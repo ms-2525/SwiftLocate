@@ -9,18 +9,6 @@ public sealed class ExplorerContextService
     private const int MaxAncestors = 12;
 
     /// <summary>
-    /// True only when the active context is confidently the Explorer FILE LIST.
-    /// Every other state (address bar, search box, rename, dialog, nav pane,
-    /// other app, unknown) returns false: fail closed, pass the key through.
-    /// Runs on the dispatcher, never on the hook thread.
-    /// </summary>
-    public bool TryGetActiveExplorer(out IntPtr hwnd, out string folder)
-    {
-        var kind = ClassifyActiveContext(out hwnd, out folder);
-        return kind == ExplorerContextKind.FileList;
-    }
-
-    /// <summary>
     /// Classifies the active keyboard context. Never throws: any failure
     /// resolves to <see cref="ExplorerContextKind.Unknown"/> (fail closed).
     /// Shell COM folder resolution runs only for FileList candidates.

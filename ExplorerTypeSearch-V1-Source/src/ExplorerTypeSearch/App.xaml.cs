@@ -21,7 +21,7 @@ public partial class App : System.Windows.Application
 
         try
         {
-            _controller = new AppController(Dispatcher);
+            _controller = AppController.CreateDefault(Dispatcher);
             _controller.Start();
         }
         catch (Exception ex)

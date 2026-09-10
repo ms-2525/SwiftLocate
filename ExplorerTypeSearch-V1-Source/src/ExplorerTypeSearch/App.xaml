@@ -24,5 +24,22 @@
         <CornerRadius x:Key="PopupCornerRadius">8</CornerRadius>
         <CornerRadius x:Key="QueryBarCornerRadius">12</CornerRadius>
         <CornerRadius x:Key="SmallCornerRadius">6</CornerRadius>
+        <!-- Typography scale: result rows, query line, lens glyph. -->
+        <sys:Double x:Key="ResultNameFontSize">14</sys:Double>
+        <sys:Double x:Key="QueryFontSize">18</sys:Double>
+        <sys:Double x:Key="LensFontSize">20</sys:Double>
+        <!-- Spacing scale: outer padding, query bar, rows, scrollbar. -->
+        <Thickness x:Key="PopupPadding">10</Thickness>
+        <Thickness x:Key="QueryBarPadding">12,7</Thickness>
+        <Thickness x:Key="QueryBarMargin">2,8,2,0</Thickness>
+        <Thickness x:Key="StatusMargin">10,0,0,0</Thickness>
+        <Thickness x:Key="RowGridMargin">2</Thickness>
+        <Thickness x:Key="RowContentMargin">0,3</Thickness>
+        <Thickness x:Key="LensMargin">0,0,8,0</Thickness>
+        <Thickness x:Key="ScrollThumbMargin">3,2</Thickness>
+        <sys:Double x:Key="ScrollBarWidth">12</sys:Double>
+        <sys:Double x:Key="ResultIconSize">20</sys:Double>
+        <sys:Double x:Key="ResultIconColumnWidth">34</sys:Double>
+        <sys:Double x:Key="ScrollThumbMinHeight">24</sys:Double>
     </Application.Resources>
 </Application>

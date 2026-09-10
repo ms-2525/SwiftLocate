@@ -18,19 +18,22 @@ public sealed class AppController : IDisposable
     private readonly SearchPopup _popup;
     private readonly NotifyIcon _tray;
 
-    public AppController(Dispatcher dispatcher)
+    public AppController(
+        Dispatcher dispatcher,
+        KeyboardHookService keyboard,
+        MouseHookService mouse,
+        ForegroundWatcherService foreground,
+        ExplorerContextService explorer,
+        SearchOrchestrator sessions,
+        SearchPopup popup)
     {
-        _dispatcher = dispatcher;
-        _keyboard = new KeyboardHookService();
-        _mouse = new MouseHookService();
-        _foreground = new ForegroundWatcherService();
-        _explorer = new ExplorerContextService();
-        _popup = new SearchPopup();
-        _sessions = new SearchOrchestrator(
-            new EverythingSearchService(),
-            new SearchPopupAdapter(_popup),
-            new DispatcherUiInvoker(dispatcher),
-            new ShellSelectionSync());
+        _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _keyboard = keyboard ?? throw new ArgumentNullException(nameof(keyboard));
+        _mouse = mouse ?? throw new ArgumentNullException(nameof(mouse));
+        _foreground = foreground ?? throw new ArgumentNullException(nameof(foreground));
+        _explorer = explorer ?? throw new ArgumentNullException(nameof(explorer));
+        _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
+        _popup = popup ?? throw new ArgumentNullException(nameof(popup));
 
         _tray = new NotifyIcon
         {
@@ -43,6 +46,30 @@ public sealed class AppController : IDisposable
         _tray.ContextMenuStrip = menu;
 
         _popup.ResultActivated += (_, result) => ActivateResult(result);
+    }
+
+    /// <summary>
+    /// Production composition root: wires the real hooks, context service,
+    /// popup, and orchestrator (Everything search + popup adapter +
+    /// dispatcher invoker + shell selection mirror). All construction lives
+    /// here so the instance constructor only declares its collaborators
+    /// (tests build <see cref="AppController"/> directly with substitutes).
+    /// </summary>
+    public static AppController CreateDefault(Dispatcher dispatcher)
+    {
+        var popup = new SearchPopup();
+        return new AppController(
+            dispatcher,
+            new KeyboardHookService(),
+            new MouseHookService(),
+            new ForegroundWatcherService(),
+            new ExplorerContextService(),
+            new SearchOrchestrator(
+                new EverythingSearchService(),
+                new SearchPopupAdapter(popup),
+                new DispatcherUiInvoker(dispatcher),
+                new ShellSelectionSync()),
+            popup);
     }
 
     public void Start()

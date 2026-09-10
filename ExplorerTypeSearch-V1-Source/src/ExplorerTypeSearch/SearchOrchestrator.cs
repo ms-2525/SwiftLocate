@@ -328,6 +328,12 @@ public sealed class SearchOrchestrator : IDisposable
 
     public void MoveSelection(int delta)
     {
+        // Idle moves are silent no-ops: the hidden popup must never be
+        // touched (a stale highlight could otherwise linger for the next
+        // session). The controller routes moves only while active; this
+        // guard makes the contract explicit at the owning boundary.
+        if (!_sessionActive)
+            return;
         _popup.MoveSelection(delta);
         TrySyncSelected(_hwnd, _activeSessionId, _popup.SelectedResult);
     }
@@ -387,8 +393,12 @@ public sealed class SearchOrchestrator : IDisposable
     /// </summary>
     public void ActivateSelected()
     {
-        if (_sessionActive)
-            AppLogger.KeyOwned(_activeSessionId, KeyOwnershipPolicy.VkReturn);
+        // Idle Enter is fully silent (the key passes natively; a hidden
+        // stale list must never activate). Previously the call always
+        // forwarded to the popup and only the audit log was gated.
+        if (!_sessionActive)
+            return;
+        AppLogger.KeyOwned(_activeSessionId, KeyOwnershipPolicy.VkReturn);
         _popup.ActivateSelected();
     }
 

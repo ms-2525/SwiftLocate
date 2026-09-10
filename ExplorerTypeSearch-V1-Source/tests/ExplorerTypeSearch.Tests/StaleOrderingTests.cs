@@ -676,11 +676,25 @@ public sealed class StaleOrderingTests : IDisposable
         var popup = new RecordingPopup();
         using var orch = new SearchOrchestrator(search, popup, new InlineInvoker());
 
+        _ = orch.StartSessionAsync(HwndA, FolderA, 'q');
+
         orch.MoveSelection(1);
         orch.MoveSelection(-1);
 
         Assert.Equal(2, popup.MoveCalls);
         Assert.Equal(-1, popup.LastMoveDelta);
+    }
+
+    [Fact]
+    public void MoveSelection_WhenIdle_SilentNoOp()
+    {
+        var search = new GatedFakeSearch();
+        var popup = new RecordingPopup();
+        using var orch = new SearchOrchestrator(search, popup, new InlineInvoker());
+
+        orch.MoveSelection(1);
+
+        Assert.Equal(0, popup.MoveCalls);
     }
 
     [Fact]
@@ -690,9 +704,23 @@ public sealed class StaleOrderingTests : IDisposable
         var popup = new RecordingPopup();
         using var orch = new SearchOrchestrator(search, popup, new InlineInvoker());
 
+        _ = orch.StartSessionAsync(HwndA, FolderA, 'q');
+
         orch.ActivateSelected();
 
         Assert.True(popup.ActivatePressed);
+    }
+
+    [Fact]
+    public void ActivateSelected_WhenIdle_SilentNoOp()
+    {
+        var search = new GatedFakeSearch();
+        var popup = new RecordingPopup();
+        using var orch = new SearchOrchestrator(search, popup, new InlineInvoker());
+
+        orch.ActivateSelected();
+
+        Assert.False(popup.ActivatePressed);
     }
 
     [Fact]

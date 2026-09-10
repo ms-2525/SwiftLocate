@@ -22,8 +22,8 @@
              purpose. Thumb drag, track-click paging and mouse-wheel all keep
              working: the template preserves PART_Track with page commands. -->
         <Style TargetType="{x:Type ScrollBar}">
-            <Setter Property="Width" Value="12"/>
-            <Setter Property="MinWidth" Value="12"/>
+            <Setter Property="Width" Value="{StaticResource ScrollBarWidth}"/>
+            <Setter Property="MinWidth" Value="{StaticResource ScrollBarWidth}"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -49,8 +49,8 @@
                                                 <Border x:Name="ThumbBorder"
                                                         Background="{StaticResource ScrollThumb}"
                                                         CornerRadius="{StaticResource SmallCornerRadius}"
-                                                        Margin="3,2"
-                                                        MinHeight="24"/>
+                                                        Margin="{StaticResource ScrollThumbMargin}"
+                                                        MinHeight="{StaticResource ScrollThumbMinHeight}"/>
                                                 <ControlTemplate.Triggers>
                                                     <Trigger Property="IsMouseOver" Value="True">
                                                         <Setter TargetName="ThumbBorder"
@@ -88,7 +88,7 @@
             BorderBrush="{StaticResource PopupBorder}"
             BorderThickness="1"
             CornerRadius="{StaticResource PopupCornerRadius}"
-            Padding="10">
+            Padding="{StaticResource PopupPadding}">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="*"/>
@@ -126,7 +126,7 @@
                                             Background="{TemplateBinding Background}"
                                             CornerRadius="{StaticResource SmallCornerRadius}"
                                             SnapsToDevicePixels="True">
-                                        <ContentPresenter Margin="0,3"/>
+                                        <ContentPresenter Margin="{StaticResource RowContentMargin}"/>
                                     </Border>
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="IsMouseOver" Value="True">
@@ -147,9 +147,9 @@
                 </ListBox.ItemContainerStyle>
                 <ListBox.ItemTemplate>
                     <DataTemplate>
-                        <Grid Margin="2">
+                        <Grid Margin="{StaticResource RowGridMargin}">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="34"/>
+                                <ColumnDefinition Width="{StaticResource ResultIconColumnWidth}"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <!-- The icon Explorer itself shows for this file:
@@ -157,8 +157,8 @@
                                  for real .exe/.lnk/… paths. Null renders an
                                  empty slot (the lookup never throws). -->
                             <Image Source="{Binding Icon}"
-                                   Width="20"
-                                   Height="20"
+                                   Width="{StaticResource ResultIconSize}"
+                                   Height="{StaticResource ResultIconSize}"
                                    HorizontalAlignment="Center"
                                    VerticalAlignment="Center"
                                    RenderOptions.BitmapScalingMode="HighQuality"/>
@@ -168,7 +168,7 @@
                                      nothing matched, so the name shows whole
                                      in the default color). Trimming still
                                      applies to the full TextBlock. -->
-                                <TextBlock FontSize="14"
+                                <TextBlock FontSize="{StaticResource ResultNameFontSize}"
                                            TextTrimming="CharacterEllipsis"
                                            VerticalAlignment="Center">
                                     <Run Text="{Binding NameBefore}"
@@ -188,25 +188,25 @@
                  query (display-only — the session owns the keys, never a
                  focusable TextBox) and the status message. -->
             <Border Grid.Row="1"
-                    Margin="2,8,2,0"
+                    Margin="{StaticResource QueryBarMargin}"
                     Background="{StaticResource QueryBarBackground}"
                     BorderBrush="{StaticResource QueryBarBorder}"
-                     BorderThickness="1"
-                     CornerRadius="{StaticResource QueryBarCornerRadius}"
-                     Padding="12,7">
+                    BorderThickness="1"
+                    CornerRadius="{StaticResource QueryBarCornerRadius}"
+                    Padding="{StaticResource QueryBarPadding}">
                 <DockPanel>
-                    <TextBlock Text="⌕" FontSize="20" Margin="0,0,8,0"
+                    <TextBlock Text="⌕" FontSize="{StaticResource LensFontSize}" Margin="{StaticResource LensMargin}"
                                VerticalAlignment="Center"/>
                     <TextBlock x:Name="QueryText"
                                AutomationProperties.AutomationId="ExplorerTypeSearch.QueryText"
                                AutomationProperties.Name="Search query"
-                               FontSize="18"
+                               FontSize="{StaticResource QueryFontSize}"
                                Foreground="{StaticResource PrimaryText}"
                                VerticalAlignment="Center"/>
                     <TextBlock x:Name="StatusText"
                                AutomationProperties.AutomationId="ExplorerTypeSearch.Status"
                                AutomationProperties.Name="Search status"
-                               Margin="10,0,0,0"
+                               Margin="{StaticResource StatusMargin}"
                                Foreground="{StaticResource SecondaryText}"
                                VerticalAlignment="Center"/>
                 </DockPanel>
