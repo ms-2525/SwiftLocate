@@ -1,0 +1,287 @@
+# TEST PLAN — Explorer Type Search
+
+## 1. Test Execution Rule
+
+The AI coding agent must run tests after every material implementation change.
+
+Required loop:
+
+1. Build.
+2. Launch.
+3. Perform targeted test.
+4. Perform regression tests.
+5. Inspect logs/errors.
+6. Diagnose root cause.
+7. Fix root cause.
+8. Rebuild.
+9. Repeat.
+10. Only mark pass when observed on the real Windows environment.
+
+A compilation success is not a functional pass.
+
+---
+
+## 2. P0 Tests — Must Pass
+
+### P0-01 Basic search
+- Open test folder.
+- Click inside file view.
+- Type `invoice`.
+- Expected: popup appears and shows invoice matches from current folder/subfolders.
+
+### P0-02 Incremental typing
+Type `i`, `in`, `inv`, `invo`, `invoi`, `invoice`.
+Expected: results correspond to the current query and never show stale earlier results.
+
+### P0-03 Backspace
+Type `invoice`, press Backspace twice.
+Expected: query becomes `invo`, results refresh.
+
+### P0-04 Escape
+Start search, press Esc.
+Expected: popup disappears and Explorer remains normal.
+
+### P0-05 Enter
+Search for unique file, press Enter.
+Expected: selected item is opened/selected according to final activation specification.
+
+### P0-06 Up/Down
+Search with several results.
+Expected: selection moves and wraps correctly.
+
+### P0-06a Home/End
+Search with several results, move into the middle, press Home then End.
+Expected: Home highlights OUR first result (Explorer's file focus follows
+it via the mirror), End highlights OUR last result; Explorer's own
+first/last-file jump never fires. On an empty list both are silent.
+
+### P0-07 Scope
+Current folder:
+`C:\Test\A`
+Query:
+`invoice`
+A matching file exists in:
+`C:\Test\B`
+Expected: B result is absent.
+
+### P0-08 Nested scope
+Matching file exists in `A\Nested`.
+Expected: nested result is present because V1 search is recursive.
+
+### P0-09 Non-Explorer safety
+Type in Notepad/Word/Chrome/Visual Studio.
+Expected: utility does nothing.
+
+### P0-10 Address bar safety
+Focus Explorer address bar and type.
+Expected: utility does not start popup.
+
+### P0-11 Explorer search box safety
+Focus Explorer search box and type.
+Expected: utility does not start popup.
+
+### P0-12 Rename safety
+Rename an Explorer item.
+Expected: utility does not start popup.
+
+### P0-13 Multiple Explorer windows
+Open A and B. Search in A, then B.
+Expected: each query is scoped to its active window.
+
+### P0-14 Explorer closes
+Start search then close Explorer.
+Expected: popup closes, no crash.
+
+### P0-15 Everything unavailable
+Stop Everything.
+Expected: no Explorer hang; utility reports recoverable error.
+
+### P0-16 Foreground loss dismisses
+Start search, then Alt+Tab away (also: taskbar switch, Win key).
+Expected: popup closes at once; typing in the new window starts nothing there until FileList typing.
+
+### P0-17 Outside click dismisses
+Start search, then click a file / empty space / nav pane in Explorer, and separately click another app.
+Expected: popup closes on the click; the click itself acts normally; popup clicks (select, double-click) keep working.
+
+### P0-18 Typing never dismisses
+Start search, type letters, Shift+capitals, digits, special characters (`- _ . ( )SPACE`).
+Expected: session stays alive through all of it; only Esc / Enter / foreground loss / outside click ends it.
+
+---
+
+## 3. P1 Tests
+
+### P1-01 Empty query
+Start, then remove all characters with Backspace.
+Expected: session STAYS (FR-011 airtight rule) — popup parks in "Type to
+search" (blank list, no error); typing resumes searching; hammering
+Backspace on the parked state never closes anything. (Esc / Enter /
+foreground loss / outside click still end sessions.)
+
+### P1-01a Word deletion (Ctrl+Backspace / Ctrl+Delete)
+Start, type `annual report`, press Ctrl+Backspace.
+Expected: query becomes `annual ` (trailing word eaten), session stays,
+results refresh. Press Ctrl+Backspace again: popup parks in "Type to
+search", session stays, typing resumes. Restart, type `annual report`,
+press Ctrl+Delete: query becomes `report`. With no popup, both chords
+behave natively (Explorer untouched by the hook).
+
+### P1-02 Fast typing
+Paste-like fast keyboard sequence manually or through UI automation.
+Expected: final query wins.
+
+### P1-03 No results
+Type nonsense.
+Expected: clean no-results state.
+
+### P1-04 Case
+Test uppercase/lowercase.
+Expected: case-insensitive by default.
+
+### P1-05 Spaces
+Search `annual report`.
+Expected: correct matching behaviour according to Everything syntax/reference.
+
+### P1-06 Unicode
+Search Unicode filenames.
+
+### P1-07 Punctuation
+Test hyphens, underscores, dots, parentheses.
+
+### P1-08 Folder result
+Search a folder name.
+Expected: folder appears and can be activated.
+
+### P1-09 Long filename
+Expected: ellipsis/truncation, no layout break.
+
+### P1-10 Long path
+No path is displayed (UX-005, owner 2026-09-10).
+Expected: name-only rows; popup remains stable. Rows show the Explorer
+icon for the file type (same as Explorer shows); the matched query text
+inside each filename renders red (rest of the name default color);
+scrollbar is the thin rounded modern style; query bar is the white
+rounded pill. Selected row is blue (also while hovered); a merely
+hovered row is grey.
+
+### P1-11 Query select (Ctrl+A)
+Start search, type 2+ characters, press Ctrl+A.
+Expected: query text highlights (OS selection color); Explorer files do NOT mass-select; typing a letter replaces the whole query; Backspace clears it into the parked empty state (session stays). Idle Ctrl+A (no popup) still selects all files natively.
+
+---
+
+## 4. P1 Window/Display Tests
+
+- Explorer maximized.
+- Explorer restored.
+- Explorer resized.
+- Explorer near screen edge.
+- Explorer on monitor 1.
+- Explorer on monitor 2.
+- Different monitor DPI.
+- 100%.
+- 125%.
+- 150%.
+- 200%.
+- Negative monitor coordinates.
+
+Expected:
+- popup remains attached to target Explorer;
+- popup remains fully visible;
+- no flicker;
+- no focus theft.
+
+---
+
+## 5. Stress Tests
+
+### S-01 Large result set
+Create at least 10,000 matching filenames.
+Expected:
+- UI remains responsive;
+- only a bounded number of results are requested/displayed.
+
+### S-02 Rapid query changes
+Perform 50+ query changes.
+Expected:
+- no stale result display;
+- no unhandled exceptions.
+
+### S-03 Long running
+Run utility for 4+ hours.
+Expected:
+- no obvious CPU growth;
+- no obvious memory leak;
+- hook remains active.
+
+### S-04 Explorer churn
+Open/close/navigate Explorer repeatedly.
+Expected:
+- no crashes;
+- no orphaned popup.
+
+### S-05 Everything restart
+Start app, stop Everything, restart Everything.
+Expected:
+- utility recovers without restart where feasible.
+
+---
+
+## 6. Regression Checklist
+
+After every fix:
+- Basic search.
+- Backspace.
+- Esc.
+- Enter.
+- Up/Down.
+- Home/End.
+- Scope.
+- Non-Explorer safety.
+- Address bar.
+- Rename.
+- Multiple Explorer windows.
+- Everything failure.
+
+---
+
+## 7. Defect Severity
+
+### P0
+- Explorer crashes/freezes.
+- Other applications' typing is broken.
+- Keyboard hook blocks Windows.
+- Search causes system-level instability.
+- Data/file operation is destructive.
+
+### P1
+- Core search unusable.
+- Wrong folder results.
+- Popup steals focus.
+- Enter opens wrong item.
+- Severe repeated crash.
+
+### P2
+- Visual defect.
+- Positioning issue in an edge configuration.
+- Minor keyboard issue with workaround.
+
+### P3
+- Cosmetic issue.
+- Documentation issue.
+- Non-critical enhancement.
+
+---
+
+## 8. Release Gate
+
+Release is blocked by any open P0 or P1 issue.
+
+Release requires:
+- all P0 tests pass;
+- all P1 tests pass or documented exceptions approved;
+- stress tests completed;
+- build reproducible;
+- Everything dependency documented;
+- no unexplained hangs.

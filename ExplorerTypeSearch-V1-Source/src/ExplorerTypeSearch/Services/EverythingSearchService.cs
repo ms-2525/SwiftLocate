@@ -1,0 +1,168 @@
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace ExplorerTypeSearch.Services;
+
+public sealed class EverythingSearchService : ISearchService
+{
+    private const uint EVERYTHING_REQUEST_FILE_NAME = 0x00000001;
+    private const uint EVERYTHING_REQUEST_PATH = 0x00000002;
+    private const uint EVERYTHING_REQUEST_FULL_PATH_AND_FILE_NAME = 0x00000004;
+    private const uint EVERYTHING_REQUEST_ATTRIBUTES = 0x00000100;
+    private const uint EVERYTHING_SORT_NAME_ASCENDING = 1;
+
+    // The Everything SDK holds process-global query state (SetSearch/Query/Reset).
+    // The gate is STATIC so the single serialized boundary holds process-wide,
+    // even if more than one service instance ever exists (proven live: two
+    // parallel instances without this corrupted each other's folder scope).
+    // Cancellation applies to gate-waiting and result handling; an in-flight
+    // native query is not abortable (SDK limitation) but completes in milliseconds.
+    private static readonly SemaphoreSlim _gate = new(1, 1);
+
+    // The SDK sorts alphabetically only and may match against paths: we
+    // over-fetch, then the pure SearchResultRanker (unit-tested) enforces
+    // the real contract — file-name matches only, prefix matches first,
+    // then alphabetical — before truncating to what the caller asked for.
+    // Over-fetch is cheap (in-memory filter over ≤ FetchLimit rows) and
+    // required: the best prefix match can sit far down an alphabetical
+    // SDK list.
+    private const int FetchLimit = 100;
+
+    public Task<IReadOnlyList<SearchResult>> SearchAsync(
+        string folder, string text, int maxResults, CancellationToken cancellationToken)
+    {
+        return Task.Run(async () =>
+        {
+            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                // Query construction lives in ONE builder (unit-tested):
+                // folder scope + literal-escaped user text. Never concatenate
+                // raw input here.
+                string search = EverythingQueryBuilder.Build(folder, text);
+
+                Native.Everything_SetSearchW(search);
+                Native.Everything_SetMatchCase(false);
+                Native.Everything_SetMatchWholeWord(false);
+                Native.Everything_SetRegex(false);
+                Native.Everything_SetMax((uint)Math.Max(maxResults, FetchLimit));
+                Native.Everything_SetOffset(0);
+                Native.Everything_SetSort(EVERYTHING_SORT_NAME_ASCENDING);
+                Native.Everything_SetRequestFlags(
+                    EVERYTHING_REQUEST_FILE_NAME |
+                    EVERYTHING_REQUEST_PATH |
+                    EVERYTHING_REQUEST_FULL_PATH_AND_FILE_NAME |
+                    EVERYTHING_REQUEST_ATTRIBUTES);
+
+                if (!Native.Everything_QueryW(true))
+                {
+                    throw new EverythingQueryException((int)Native.Everything_GetLastError());
+                }
+
+                var list = new List<SearchResult>();
+                uint count = Native.Everything_GetNumResults();
+
+                for (uint i = 0; i < count; i++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    var sb = new StringBuilder(32768);
+                    Native.Everything_GetResultFullPathNameW(i, sb, (uint)sb.Capacity);
+
+                    var path = sb.ToString();
+                    if (string.IsNullOrWhiteSpace(path))
+                        continue;
+
+                    bool isFolder = Native.Everything_IsFolderResult(i);
+                    string name = Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar));
+                    if (string.IsNullOrEmpty(name))
+                        name = path;
+
+                    list.Add(new SearchResult(name, path, isFolder));
+                }
+
+                // Ground truth shaping (filter + prefix-first rank + cap):
+                // the SDK list is alphabetical and version-dependent, the
+                // popup list is relevance-ordered by contract.
+                string normalized = EverythingQueryBuilder.NormalizeText(text);
+                return SearchResultRanker.Shape(list, normalized, maxResults);
+            }
+            finally
+            {
+                // Always restore neutral SDK state, even on failure/cancellation,
+                // so the next gated operation starts clean.
+                try { Native.Everything_Reset(); } catch { }
+                _gate.Release();
+            }
+        }, cancellationToken);
+    }
+
+    private static class Native
+    {
+        private const string Dll = "Everything64.dll";
+
+        [DllImport(Dll, CharSet = CharSet.Unicode)]
+        public static extern void Everything_SetSearchW(string search);
+
+        [DllImport(Dll)]
+        public static extern void Everything_SetMatchCase(bool enabled);
+
+        [DllImport(Dll)]
+        public static extern void Everything_SetMatchWholeWord(bool enabled);
+
+        [DllImport(Dll)]
+        public static extern void Everything_SetRegex(bool enabled);
+
+        [DllImport(Dll)]
+        public static extern void Everything_SetMax(uint max);
+
+        [DllImport(Dll)]
+        public static extern void Everything_SetOffset(uint offset);
+
+        [DllImport(Dll)]
+        public static extern void Everything_SetSort(uint sortType);
+
+        [DllImport(Dll)]
+        public static extern void Everything_SetRequestFlags(uint flags);
+
+        [DllImport(Dll, CharSet = CharSet.Unicode)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool Everything_QueryW(bool wait);
+
+        [DllImport(Dll)]
+        public static extern uint Everything_GetLastError();
+
+        [DllImport(Dll)]
+        public static extern uint Everything_GetNumResults();
+
+        [DllImport(Dll)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool Everything_IsFolderResult(uint index);
+
+        [DllImport(Dll, CharSet = CharSet.Unicode)]
+        public static extern void Everything_GetResultFullPathNameW(
+            uint index, StringBuilder buffer, uint maxCount);
+
+        [DllImport(Dll)]
+        public static extern void Everything_Reset();
+    }
+}
+
+public sealed record SearchResult(string Name, string FullPath, bool IsFolder);
+
+/// <summary>
+/// Everything query failure carrying the native error code as data (no
+/// message parsing needed). Still an <see cref="InvalidOperationException"/>
+/// so existing catch sites behave identically; diagnostics read
+/// <see cref="ErrorCode"/> (a safe int, never PII).
+/// </summary>
+public sealed class EverythingQueryException : InvalidOperationException
+{
+    public int ErrorCode { get; }
+
+    public EverythingQueryException(int errorCode)
+        : base($"Everything query failed. Error code: {errorCode}.") => ErrorCode = errorCode;
+}

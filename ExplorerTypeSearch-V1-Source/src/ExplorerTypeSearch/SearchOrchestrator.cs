@@ -1,0 +1,521 @@
+using System.Diagnostics;
+using ExplorerTypeSearch.Services;
+
+namespace ExplorerTypeSearch;
+
+/// <summary>
+/// Search-session orchestrator: owns the session binding (HWND + folder +
+/// query), the monotonic request authority, per-request cancellation, and
+/// the two stale-result guards. Extracted verbatim from AppController so the
+/// async ordering logic exists exactly once and is drivable with a fake
+/// <see cref="ISearchService"/>: production wires the real Everything
+/// service + WPF popup + dispatcher; tests wire gated fakes that force
+/// adversarial completion order (older request finishing after newer).
+///
+/// User-level invariant enforced here:
+/// a result belonging to an older query/request/folder context can NEVER
+/// replace the result belonging to the currently active query/session.
+///
+/// Guard 1 (post-await): after the search completes, a cancelled token or a
+/// superseded request ID discards the outcome before touching the UI.
+/// Guard 2 (render-guard, on the UI thread): re-checks visibility, currency,
+/// HWND binding, and query text immediately before mutating the popup, so a
+/// request that went stale between completion and render still cannot draw.
+/// </summary>
+public sealed class SearchOrchestrator : IDisposable
+{
+    private readonly ISearchService _search;
+    private readonly ISearchPopup _popup;
+    private readonly IUiInvoker _ui;
+    // Selection mirror (nullable = disabled): after every successful render
+    // and every selection move, the popup's highlighted result is also
+    // selected natively in the session window, so popup and Explorer share
+    // ONE selection. Best-effort and silent — the popup stays authoritative
+    // whether mirroring works or not.
+    private readonly ISelectionSync? _sync;
+
+    private string _query = string.Empty;
+    private string? _folder;
+    private IntPtr _hwnd;
+    // Query-text selection (Ctrl+A, BRD FR-021): while set, the popup
+    // highlights the query and the next printable REPLACES it (standard
+    // textbox behavior); Backspace clears it (empty query ends the session,
+    // same as P1-01). Independent of result selection — moving through
+    // results never disturbs it. Reset on start/cancel/replace.
+    private bool _querySelected;
+    // Window-identity triple for the per-keystroke fast path (see
+    // SessionWindowBinding): captured at session start, cleared on cancel.
+    private SessionWindowBinding _windowBinding;
+    private CancellationTokenSource? _searchCts;
+    private readonly SearchRequestTracker _requests = new();
+    // True exactly while a search session is active (set at session start,
+    // cleared in CancelSession — the sole popup-hide path). Read by the hook
+    // thread (via IsSessionActive) to decide key ownership; hence volatile.
+    private volatile bool _sessionActive;
+    // Monotonic session authority for log correlation: every session mints
+    // one ID; all query/popup/activation events in its lifetime carry it,
+    // so a session reads as one story in the log. Request IDs (per query)
+    // come from _requests. Interlocked: written on dispatcher/test thread,
+    // hook reads the active flag only.
+    private long _sessionSeq;
+    private long _activeSessionId;
+    private bool _disposed;
+
+    public SearchOrchestrator(
+        ISearchService search, ISearchPopup popup, IUiInvoker ui,
+        ISelectionSync? sync = null)
+    {
+        _search = search ?? throw new ArgumentNullException(nameof(search));
+        _popup = popup ?? throw new ArgumentNullException(nameof(popup));
+        _ui = ui ?? throw new ArgumentNullException(nameof(ui));
+        _sync = sync;
+    }
+
+    /// <summary>True exactly while a session is active. Hook-thread safe.</summary>
+    public bool IsSessionActive => _sessionActive;
+
+    /// <summary>Session HWND for folder activation. Zero when idle.</summary>
+    public IntPtr SessionHwnd => _hwnd;
+
+    /// <summary>Active session ID for activation logging. Zero when idle.</summary>
+    public long ActiveSessionId => _activeSessionId;
+
+    /// <summary>
+    /// True when a session is active AND bound to this HWND + folder (TDD §6
+    /// invariant: a session is always bound to one HWND and one folder
+    /// snapshot). The controller ends + rebinds the session when this is
+    /// false for the classified context.
+    /// </summary>
+    public bool IsBoundTo(IntPtr hwnd, string folder) =>
+        _sessionActive && hwnd == _hwnd &&
+        string.Equals(folder, _folder, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Fast-path binding check: true when a session is active AND the
+    /// freshly captured window triple still matches the session-start
+    /// triple. Lets the controller skip full classification per keystroke.
+    /// </summary>
+    public bool IsBoundToWindow(SessionWindowBinding current) =>
+        _sessionActive && _windowBinding.Matches(current);
+
+    /// <summary>Session-start window triple. Default (matches nothing) when idle.</summary>
+    public SessionWindowBinding WindowBinding => _windowBinding;
+
+    /// <summary>Bound folder snapshot for the fast path. Null when idle.</summary>
+    public string? FolderBinding => _sessionActive ? _folder : null;
+
+    /// <summary>
+    /// Starts a session on the first printable keystroke. Caller guarantees
+    /// no session is active. Returns the search execution task so tests can
+    /// await it deterministically; production discards it (fire-and-forget —
+    /// all failures are caught inside and reported on the popup, exactly as
+    /// the pre-seam async-void RunSearch behaved).
+    /// </summary>
+    public Task StartSessionAsync(
+        IntPtr hwnd, string folder, char firstChar,
+        SessionWindowBinding binding = default)
+    {
+        _hwnd = hwnd;
+        _folder = folder;
+        _windowBinding = binding;
+        _query = firstChar.ToString();
+        _querySelected = false;
+        _sessionActive = true;
+        _activeSessionId = Interlocked.Increment(ref _sessionSeq);
+        AppLogger.SessionStart(_activeSessionId, nameof(ExplorerContextKind.FileList), hwnd);
+        _popup.ShowFor(hwnd, folder);
+        AppLogger.PopupShow(_activeSessionId, hwnd);
+        return DispatchAsync();
+    }
+
+    /// <summary>Appends a printable character and re-searches. When the query
+    /// text is selected (Ctrl+A), the character REPLACES the whole query
+    /// instead (standard textbox behavior).</summary>
+    public Task AppendQueryAsync(char ch)
+    {
+        if (_querySelected)
+        {
+            _querySelected = false;
+            _popup.SetQuerySelection(false);
+            _query = ch.ToString();
+        }
+        else
+        {
+            _query += ch;
+        }
+        return DispatchAsync();
+    }
+
+    /// <summary>
+    /// Ctrl+A while active (BRD FR-021): selects the query text in the
+    /// popup. Silent no-op when idle or the query is empty (nothing to
+    /// select). Logs the swallowed chord for ownership auditing, like the
+    /// other session-owned keys.
+    /// </summary>
+    public void SelectQuery()
+    {
+        if (!_sessionActive || _query.Length == 0)
+            return;
+        AppLogger.KeyOwned(_activeSessionId, KeyOwnershipPolicy.VkA);
+        _querySelected = true;
+        _popup.SetQuerySelection(true);
+    }
+
+    /// <summary>
+    /// Session Backspace (BRD FR-011: edit the query; the session NEVER ends
+    /// from Backspace — not even at empty: an emptied query parks the popup
+    /// in its "Type to search" idle state and the next printable resumes
+    /// searching). Logs the swallowed key for ownership auditing.
+    /// In-flight requests from the longer query cannot render afterwards:
+    /// the render guard rejects them on query mismatch.
+    /// </summary>
+    public Task BackspaceAsync()
+    {
+        // Idle Backspace is fully silent (the key passes natively; the
+        // hidden popup must not be touched on every system-wide press).
+        if (!_sessionActive)
+            return Task.CompletedTask;
+
+        AppLogger.KeyOwned(_activeSessionId, KeyOwnershipPolicy.VkBack);
+
+        // Selected query + Backspace clears the whole text (standard
+        // behavior) into the parked empty state — the session stays.
+        if (_querySelected)
+        {
+            ParkEmptyQuery();
+            return Task.CompletedTask;
+        }
+
+        // Empty query + Backspace is a silent no-op (nothing to delete, and
+        // editing keys never dismiss — only Esc/Enter/attention-loss end a
+        // session). Parked state is idempotent, so repeat presses are safe.
+        if (_query.Length == 0)
+        {
+            ParkEmptyQuery();
+            return Task.CompletedTask;
+        }
+
+        _query = _query[..^1];
+        if (_query.Length == 0)
+        {
+            ParkEmptyQuery();
+            return Task.CompletedTask;
+        }
+        return DispatchAsync();
+    }
+
+    /// <summary>
+    /// Exact Ctrl+Backspace / Ctrl+Delete while active (BRD FR-011 word
+    /// chords): deletes one word — <paramref name="direction"/> -1 eats the
+    /// word LEFT of the query end ("annual report" → "annual "),
+    /// +1 eats the word RIGHT of the query start ("annual report" →
+    /// "report"). There is no caret model, so the two chords consume from
+    /// opposite ends; a fully-selected or single-word query clears entirely.
+    /// Like Backspace, NEVER ends the session: an emptied query parks in
+    /// "Type to search" and typing resumes. Logs the swallowed chord for
+    /// ownership auditing. In-flight requests from the longer query cannot
+    /// render afterwards: the render guard rejects them on query mismatch.
+    /// </summary>
+    public Task DeleteWordAsync(int direction)
+    {
+        // Idle is fully silent (the chords pass natively; the hidden popup
+        // must not be touched on every system-wide press).
+        if (!_sessionActive)
+            return Task.CompletedTask;
+
+        AppLogger.KeyOwned(
+            _activeSessionId,
+            direction < 0 ? KeyOwnershipPolicy.VkBack : KeyOwnershipPolicy.VkDelete);
+
+        // Selected query + word chord clears the whole text (standard
+        // behavior) into the parked empty state — the session stays.
+        if (_querySelected)
+        {
+            ParkEmptyQuery();
+            return Task.CompletedTask;
+        }
+
+        // Empty query + word chord is a silent no-op (nothing to delete, and
+        // editing keys never dismiss — only Esc/Enter/attention-loss end a
+        // session). Parked state is idempotent, so repeat presses are safe.
+        if (_query.Length == 0)
+        {
+            ParkEmptyQuery();
+            return Task.CompletedTask;
+        }
+
+        _query = direction < 0 ? DeleteLastWord(_query) : DeleteFirstWord(_query);
+        if (_query.Length == 0)
+        {
+            ParkEmptyQuery();
+            return Task.CompletedTask;
+        }
+        return DispatchAsync();
+    }
+
+    /// <summary>Standard Ctrl+Backspace: drops the trailing word, keeping the
+    /// preceding separator ("annual report" → "annual ").</summary>
+    private static string DeleteLastWord(string query)
+    {
+        var trimmed = query.TrimEnd();
+        var i = trimmed.LastIndexOfAny([' ', '\t']);
+        return i < 0 ? string.Empty : trimmed[..(i + 1)];
+    }
+
+    /// <summary>Mirror-image Ctrl+Delete (no caret exists, so the leading
+    /// word goes): drops the first word plus following separators
+    /// ("annual report" → "report").</summary>
+    private static string DeleteFirstWord(string query)
+    {
+        var trimmed = query.TrimStart();
+        var i = trimmed.IndexOfAny([' ', '\t']);
+        return i < 0 ? string.Empty : trimmed[i..].TrimStart();
+    }
+
+    /// <summary>
+    /// Parks an emptied query in the "Type to search" idle state without
+    /// ending the session (BRD FR-011). Single owner for the six
+    /// empty-query sites (Backspace/DeleteWord × selected/empty/emptied):
+    /// clears a dangling query selection only when one is set (so idle park
+    /// calls never touch selection state), then resets the query and parks
+    /// the popup. Callers guarantee a session is active.
+    /// </summary>
+    private void ParkEmptyQuery()
+    {
+        if (_querySelected)
+        {
+            _querySelected = false;
+            _popup.SetQuerySelection(false);
+        }
+        _query = string.Empty;
+        _popup.SetQuery(_query);
+        _popup.ShowEmptyQuery();
+    }
+
+    /// <summary>
+    /// Left/Right/Delete while active (BRD FR-011 editing keys): collapse an
+    /// active query selection, else a silent no-op. Never alters query text,
+    /// never ends the session, never throws when idle.
+    /// </summary>
+    public void ClearQuerySelection()
+    {
+        if (!_sessionActive || !_querySelected)
+            return;
+        _querySelected = false;
+        _popup.SetQuerySelection(false);
+    }
+
+    /// <summary>Session Esc: ends the session. Silent when idle.</summary>
+    public void Escape() => CancelSession(SessionEndReasons.Esc);
+
+    /// <summary>Non-FileList classification: ends the session. Silent when idle.</summary>
+    public void ContextLost() => CancelSession(SessionEndReasons.ContextLost);
+
+    /// <summary>
+    /// Foreground moved to another window (Alt+Tab, taskbar, Win/Start,
+    /// dialog): ends the session. Silent when idle. Raised by the
+    /// foreground watcher via the controller — never by keystrokes (those
+    /// keep the rebind path through ContextLost).
+    /// </summary>
+    public void ForegroundLost() => CancelSession(SessionEndReasons.ForegroundLost);
+
+    /// <summary>
+    /// Mouse button pressed outside the popup: ends the session. Silent when
+    /// idle. Clicks INSIDE the popup never reach here (the view reports
+    /// them as inside, and its own handlers select/activate).
+    /// </summary>
+    public void OutsideClick() => CancelSession(SessionEndReasons.OutsideClick);
+
+    public void MoveSelection(int delta)
+    {
+        _popup.MoveSelection(delta);
+        TrySyncSelected(_hwnd, _activeSessionId, _popup.SelectedResult);
+    }
+
+    /// <summary>
+    /// Home key (BRD FR-013): jump to the first result and mirror it into
+    /// Explorer's native selection, exactly like a move. Silent when idle
+    /// (the popup no-ops and there is nothing to mirror — TrySyncSelected
+    /// guards the rest).
+    /// </summary>
+    public void SelectFirst()
+    {
+        _popup.SelectFirst();
+        TrySyncSelected(_hwnd, _activeSessionId, _popup.SelectedResult);
+    }
+
+    /// <summary>
+    /// End key (BRD FR-013): jump to the last result and mirror it, exactly
+    /// like a move. Silent when idle.
+    /// </summary>
+    public void SelectLast()
+    {
+        _popup.SelectLast();
+        TrySyncSelected(_hwnd, _activeSessionId, _popup.SelectedResult);
+    }
+
+    /// <summary>
+    /// Mirrors one highlighted result into the session window's native
+    /// selection. Silent no-op when mirroring is disabled, idle, or there
+    /// is no selection (empty list); sync failures are logged (Debug, no
+    /// names/paths) and never surface — the popup stays authoritative.
+    /// Callers must invoke on the UI thread (COM STA), which both call
+    /// sites guarantee (render callback via IUiInvoker; moves from the
+    /// dispatcher).
+    /// </summary>
+    private void TrySyncSelected(IntPtr hwnd, long sessionId, SearchResult? selected)
+    {
+        if (_sync is null || !_sessionActive || hwnd == IntPtr.Zero || selected is null)
+            return;
+        bool ok = false;
+        try
+        {
+            ok = _sync.TrySelect(hwnd, selected.FullPath);
+        }
+        catch
+        {
+            ok = false;
+        }
+        AppLogger.SelectionSynced(sessionId, ok);
+    }
+
+    /// <summary>
+    /// Session Enter: activates the popup's current selection. Logs the
+    /// swallowed key for ownership auditing. Activation itself acts only on
+    /// what the popup currently holds — stale lists are never delivered to
+    /// the popup (both guards), so Enter can only ever open current results.
+    /// </summary>
+    public void ActivateSelected()
+    {
+        if (_sessionActive)
+            AppLogger.KeyOwned(_activeSessionId, KeyOwnershipPolicy.VkReturn);
+        _popup.ActivateSelected();
+    }
+
+    /// <summary>
+    /// Ends the session and invalidates all in-flight requests (tracker bump
+    /// + CTS cancel) so none can render afterwards. The SOLE popup-hide
+    /// path, and silent when idle (the context gate calls this on every
+    /// non-FileList keystroke).
+    /// </summary>
+    public void CancelSession(string reason)
+    {
+        _searchCts?.Cancel();
+        _requests.Next(); // Invalidate any in-flight request so it cannot render.
+        bool wasActive = _sessionActive;
+        long sessionId = _activeSessionId;
+        _sessionActive = false;
+        _activeSessionId = 0;
+        _query = string.Empty;
+        _querySelected = false;
+        _folder = null;
+        _hwnd = IntPtr.Zero;
+        _windowBinding = default;
+        _popup.Hide();
+        // Log only real session ends: the context gate calls CancelSession on
+        // EVERY non-FileList keystroke, which must stay silent when idle.
+        if (wasActive)
+        {
+            AppLogger.SessionEnd(sessionId, reason);
+            AppLogger.PopupHide(sessionId, reason);
+        }
+    }
+
+    private Task DispatchAsync()
+    {
+        if (_folder is null || string.IsNullOrWhiteSpace(_query))
+            return Task.CompletedTask;
+
+        _searchCts?.Cancel();
+        _searchCts?.Dispose();
+        _searchCts = new CancellationTokenSource();
+        var token = _searchCts.Token;
+        // Monotonic version: only this request may render. Older completions
+        // are discarded even if they finish last. No debounce delay is used;
+        // serialization lives in the search service, ordering here.
+        var requestId = _requests.Next();
+        var query = _query;
+        var folder = _folder;
+        var hwnd = _hwnd;
+        // Correlation snapshot: the session may end while this request is in
+        // flight; the events below must still carry the originating IDs.
+        var sessionId = _activeSessionId;
+        var sw = Stopwatch.StartNew();
+        // Sanitized: length + folder hash only — never the query text or path.
+        AppLogger.QueryDispatch(sessionId, requestId, query.Length, AppLogger.FolderId(folder));
+
+        _popup.SetQuery(query);
+        _popup.SetSearching(true);
+
+        return ExecuteAsync(folder, query, hwnd, sessionId, requestId, sw, token);
+    }
+
+    private async Task ExecuteAsync(
+        string folder, string query, IntPtr hwnd,
+        long sessionId, long requestId, Stopwatch sw, CancellationToken token)
+    {
+        try
+        {
+            var results = await _search.SearchAsync(folder, query, 12, token).ConfigureAwait(false);
+            if (token.IsCancellationRequested || !_requests.IsCurrent(requestId))
+            {
+                if (token.IsCancellationRequested)
+                    AppLogger.QueryCancelled(sessionId, requestId);
+                else
+                    AppLogger.ResultStale(sessionId, requestId, "superseded");
+                return;
+            }
+
+            bool rendered = await _ui.InvokeAsync(() =>
+            {
+                if (!_popup.IsVisible || !_requests.IsCurrent(requestId) || hwnd != _hwnd || query != _query)
+                    return false;
+
+                _popup.SetResults(results, query);
+                _popup.SetSearching(false);
+                // Mirror the freshly rendered top selection (index 0) into
+                // Explorer BEFORE reporting success, so Enter immediately
+                // after render opens the same item both sides show.
+                TrySyncSelected(hwnd, sessionId, _popup.SelectedResult);
+                return true;
+            }).ConfigureAwait(false);
+            if (!rendered)
+            {
+                AppLogger.ResultStale(sessionId, requestId, "render-guard");
+                return;
+            }
+            AppLogger.QueryComplete(sessionId, requestId, results.Count, sw.ElapsedMilliseconds);
+        }
+        catch (OperationCanceledException)
+        {
+            AppLogger.QueryCancelled(sessionId, requestId);
+        }
+        catch (Exception ex)
+        {
+            // Category + code only: messages may embed paths/queries.
+            // Popup mutation hops to the UI thread: continuations above run
+            // off-thread (ConfigureAwait(false)), and WPF controls are
+            // dispatcher-affine. Pre-seam this ran on the dispatcher via the
+            // async-void context; the hop preserves that legality exactly.
+            if (ex is EverythingQueryException eq)
+                AppLogger.EverythingError(sessionId, requestId, eq.ErrorCode, AppLogger.ErrorCategory(ex));
+            else
+                AppLogger.Unexpected("search", AppLogger.ErrorCategory(ex));
+            string message = ex.Message;
+            await _ui.InvokeAsync(() =>
+            {
+                _popup.SetError(message);
+                _popup.SetSearching(false);
+                return true;
+            }).ConfigureAwait(false);
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _searchCts?.Cancel();
+        _searchCts?.Dispose();
+    }
+}

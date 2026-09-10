@@ -1,0 +1,35 @@
+using System.Windows.Threading;
+using ExplorerTypeSearch.Services;
+
+namespace ExplorerTypeSearch.UI;
+
+/// <summary>
+/// Production <see cref="ISearchPopup"/>: thin pass-through to the real WPF
+/// popup. Zero logic — every call forwards verbatim so E2E behavior is
+/// identical to the pre-seam code that called the popup directly.
+/// </summary>
+public sealed class SearchPopupAdapter : ISearchPopup
+{
+    private readonly SearchPopup _popup;
+
+    public SearchPopupAdapter(SearchPopup popup)
+    {
+        _popup = popup ?? throw new ArgumentNullException(nameof(popup));
+    }
+
+    public bool IsVisible => _popup.IsVisible;
+    public void ShowFor(IntPtr explorerHwnd, string folder) => _popup.ShowFor(explorerHwnd, folder);
+    public void SetQuery(string query) => _popup.SetQuery(query);
+    public void ShowEmptyQuery() => _popup.ShowEmptyQuery();
+    public void SetQuerySelection(bool selected) => _popup.SetQuerySelection(selected);
+    public void SetSearching(bool searching) => _popup.SetSearching(searching);
+    public void SetResults(IReadOnlyList<SearchResult> results, string query) => _popup.SetResults(results, query);
+    public void SetError(string message) => _popup.SetError(message);
+    public void Hide() => _popup.Hide();
+    public void MoveSelection(int delta) => _popup.MoveSelection(delta);
+    public void SelectFirst() => _popup.SelectFirst();
+    public void SelectLast() => _popup.SelectLast();
+    public void ActivateSelected() => _popup.ActivateSelected();
+    public SearchResult? SelectedResult => _popup.SelectedResult;
+    public bool ContainsScreenPoint(int x, int y) => _popup.ContainsPhysicalPoint(x, y);
+}

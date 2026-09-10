@@ -1,0 +1,10 @@
+bin/
+obj/
+TestResults/
+.vs/
+*.user
+*.suo
+src/ExplorerTypeSearch/Native/Everything64.dll
+.augment/settings.local.json
+# Added by code-review-graph
+.code-review-graph/

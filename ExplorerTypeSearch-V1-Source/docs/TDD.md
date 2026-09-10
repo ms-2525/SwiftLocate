@@ -1,0 +1,860 @@
+# TDD — Explorer Type Search
+## Technical Design Document
+**Version:** 1.0  
+**Status:** Development baseline  
+**Platform:** Windows 10/11 x64  
+**Framework:** WPF on modern .NET LTS  
+**Search backend:** Everything SDK
+
+---
+
+# 1. Purpose
+
+This TDD converts the BRD into an implementation architecture that an AI coding agent can follow without inventing unrelated functionality.
+
+The architecture deliberately separates:
+- Windows input observation;
+- Explorer context resolution;
+- search;
+- search-session state;
+- popup presentation;
+- result activation.
+
+This separation is mandatory because global input and Explorer integration are failure-prone areas. The UI must never be allowed to block the keyboard hook or Explorer.
+
+---
+
+# 2. Architecture
+
+```text
+                         Windows Desktop
+                               |
+                      WH_KEYBOARD_LL hook
+                               |
+                               v
+                    +---------------------+
+                    | KeyboardHookService |
+                    | VERY SMALL CALLBACK |
+                    +----------+----------+
+                               |
+                         Dispatcher
+                               |
+                               v
+                    +---------------------+
+                    |   AppController      |
+                    | Search-session FSM   |
+                    +----+------------+----+
+                         |            |
+             Explorer context         | Search
+                         |            |
+                         v            v
+                +----------------+  +----------------------+
+                | ExplorerContext|  | EverythingSearch     |
+                | Service        |  | Service               |
+                +--------+-------+  +----------+-----------+
+                         |                     |
+                         | COM/Shell           | Everything SDK
+                         v                     v
+                  Windows Explorer       Everything.exe
+                         |
+                         v
+                +---------------------+
+                |    SearchPopup      |
+                | Borderless WPF      |
+                +----------+----------+
+                           |
+                           v
+                ExplorerSelectionService
+```
+
+---
+
+# 3. Project Structure
+
+```text
+ExplorerTypeSearch/
+  docs/
+    BRD.md
+    TDD.md
+    TEST-PLAN.md
+    AGENT-INSTRUCTIONS.md
+  src/
+    ExplorerTypeSearch/
+      App.xaml
+      App.xaml.cs
+      AppController.cs
+      ExplorerTypeSearch.csproj
+      app.manifest
+      Services/
+        KeyboardHookService.cs
+        ExplorerContextService.cs
+        EverythingSearchService.cs
+        ExplorerSelectionService.cs
+      UI/
+        SearchPopup.xaml
+        SearchPopup.xaml.cs
+      Native/
+        Everything64.dll   (developer-provided, not committed)
+  tests/
+    ExplorerTypeSearch.Tests/
+  scripts/
+    Get-EverythingSdk.ps1
+```
+
+The final implementation may refactor these files, but responsibilities must remain separated.
+
+---
+
+# 4. Technology Decisions
+
+## 4.1 Language
+C#.
+
+## 4.2 UI
+WPF.
+
+Reason:
+- mature desktop framework;
+- excellent overlay/window support;
+- direct Windows integration;
+- appropriate for a tiny desktop utility.
+
+## 4.3 Runtime
+Modern .NET LTS, x64.
+
+## 4.4 Search
+Everything SDK.
+
+Everything's SDK provides a DLL/IPC interface and requires Everything to be running in the background. It exposes search configuration, query execution, result enumeration, sorting and result metadata.
+
+## 4.5 Explorer discovery
+Windows Shell COM / `Shell.Application` / `IShellWindows` concepts.
+
+## 4.6 Input
+`WH_KEYBOARD_LL` only as the initial implementation mechanism.
+
+The callback must:
+- capture virtual key information;
+- enqueue/post it;
+- immediately call `CallNextHookEx`.
+
+It must not:
+- call Everything;
+- access COM;
+- touch WPF;
+- query the filesystem;
+- write logs;
+- sleep;
+- wait on locks.
+
+Microsoft documents that low-level keyboard callbacks have a strict timeout and recommends keeping the callback short.
+
+---
+
+# 5. Application Lifetime
+
+At startup:
+
+```text
+Start
+ |
+ +-- initialize logging
+ +-- initialize tray icon
+ +-- verify Everything DLL availability
+ +-- verify Everything IPC availability on first query
+ +-- install keyboard hook
+ |
+ v
+Running
+ |
+ +-- keyboard events
+ +-- Explorer context resolution on relevant event
+ +-- search sessions
+ +-- popup
+ |
+ v
+Exit
+ |
+ +-- cancel searches
+ +-- close popup
+ +-- remove keyboard hook
+ +-- dispose tray icon
+ +-- release resources
+```
+
+No normal main window is required.
+
+---
+
+# 6. Search Session State Machine
+
+States:
+
+```text
+INACTIVE
+  |
+  | printable key + Explorer file view
+  v
+ACTIVE
+  |
+  +-- printable key --> ACTIVE / new query
+  +-- Backspace ------> ACTIVE / shortened query
+  +-- Up/Down --------> ACTIVE / selection changed
+  +-- Enter ----------> INACTIVE after activation
+  +-- Esc ------------> INACTIVE
+  +-- Explorer loses focus -> INACTIVE
+  +-- Explorer context changes -> INACTIVE/rebind
+  +-- foreground window changes (Alt+Tab, taskbar, Win, dialog) -> INACTIVE
+  +-- mouse button pressed outside the popup -> INACTIVE
+```
+
+No keystroke dismisses: typing (letters, Shift+capitals, digits, special
+characters) always keeps the session. The foreground watcher
+(`ForegroundWatcherService`, EVENT_SYSTEM_FOREGROUND, no injection) and the
+observe-only mouse hook (`MouseHookService`, WH_MOUSE_LL, never swallows)
+feed the controller, which decides via the pure `SessionDismissalPolicy`
+and ends the session through `SearchOrchestrator.ForegroundLost()` /
+`OutsideClick()` (`session.end reason=foreground|outside-click`). The
+foreground handle is GA_ROOT-resolved first (raw handles are often
+children); unresolvable attention ends the session fail-safe. Popup
+hit-testing (`ContainsScreenPoint`, physical pixels → view-owned DPI math)
+reports hidden/unresolvable as outside, so geometry failures dismiss
+rather than strand a session.
+
+Invariant:
+
+> A search session is always bound to one Explorer HWND and one folder snapshot.
+
+If the active Explorer HWND changes, the old session must not continue searching the old folder.
+
+---
+
+# 7. Keyboard Processing
+
+## 7.1 Hook layer
+
+The hook layer produces a minimal `KeyboardEvent` containing:
+- virtual key;
+- key-down semantics.
+
+No character translation occurs in the hook.
+
+## 7.2 Dispatcher layer
+
+The WPF dispatcher performs:
+- modifier-state inspection;
+- `ToUnicode` translation;
+- Explorer context inspection;
+- search-session decisions.
+
+This prevents slow work from occurring in the low-level hook.
+
+## 7.3 Modified keys
+
+Do not start a search for keys modified by:
+- Ctrl;
+- Alt;
+- Windows key.
+
+Shift is allowed for producing uppercase/symbol characters (it is
+transparent: Shift+arrows/Delete arrive as the plain key and take the
+plain-key path). Ctrl+Backspace/Delete/arrows and Ctrl+Shift+arrows pass
+through natively while a session is active and the session ignores them —
+none dismisses, none edits the query.
+
+Special keys:
+- Esc (convergent cancel — passes through natively);
+- Backspace (session-owned: swallowed, edits the query; NEVER ends the
+  session — emptied query parks in "Type to search", typing resumes;
+  parked-state Backspace is a silent no-op);
+- Enter (session-owned: swallowed, activates immediately);
+- Up/Down (session-owned: swallowed, move OUR selection — native focus
+  no longer follows);
+- Home/End (session-owned: swallowed; jump to OUR first/last result with
+  mirror sync — native focus must not slam to the first/last file and tear
+  the mirrored selection; silent no-op on an empty list);
+- Left/Right (session-owned: swallowed; collapse an active query selection,
+  else silent no-op — native focus must not move under the mirrored
+  selection; there is no caret, arrows never move one);
+- Delete (session-owned: swallowed, routes to selection-clear only — never
+  edits query text, prevents accidental deletion of the focused item);
+- Ctrl+A (exact chord: Ctrl only, no Alt/Win — session-owned AND consumed:
+  selects the query text instead of mass-selecting Explorer files; typing
+  replaces the selection, Backspace clears it into the parked empty state
+  (session stays — FR-011 airtight rule). Decided from the hook's
+  press-time modifier snapshot, rated in KeyDispatchPolicy BEFORE the
+  printable rule, idle Ctrl+A ignores);
+- Ctrl+Backspace / Ctrl+Delete (exact chords: Ctrl only, no Alt/Win —
+  session-owned AND consumed: word-wise deletion, DeleteWord intent with
+  MoveDelta -1/+1 reusing the MoveSelection direction pattern; no caret
+  model, so backward eats the trailing word, forward eats the leading
+  word; selected/single-word/emptied query parks in "Type to search",
+  session stays — FR-011a; idle chords ignore);
+- Typing keys: all unmodified printables are session-owned (swallowed)
+  while a session is active, so native type-ahead cannot fight the popup.
+  The FIRST keystroke always passes through (context unconfirmed).
+- Airtight rule: NO editing/typing keystroke (printables, Backspace,
+  Delete, Left/Right, Up/Down, Home/End, Ctrl+A, Ctrl+Backspace,
+  Ctrl+Delete) can end a session — sessions end only via Esc,
+  Enter-activation, foreground loss, or outside click.
+
+Other function/navigation keys are ignored in V1.
+
+## 7.4 Per-keystroke fast path (instant feel)
+
+Full classification (UIA ancestor walk + Shell COM + folder resolve)
+costs 100s of ms and ran before EVERY keystroke — the popup could not
+feel instant. While a session is active with a handled (non-Ignore) key,
+the controller instead re-captures a cheap window triple (foreground
+root HWND + window title + focused element's UIA class — O(1) user32
+reads + one UIA property, no walk, no COM) and reuses the bound folder
+snapshot when it still matches the session-start triple
+(`SessionWindowBinding.Matches`, pure + unit-tested). Title catches
+same-window navigation; focused-class catches focus leaving the list
+(address bar, search box, rename, dialogs); empty captures never match.
+ ANY mismatch — or any unhandled key — takes the slow verified path
+ unchanged. The fast path can only skip work, never change a decision.
+
+## 7.5 Selection mirroring (shared popup/Explorer selection)
+
+After every successful render and every selection move, the
+orchestrator mirrors the popup's highlighted result into the session
+window's native selection via Shell FolderView
+`SelectItem(ParseName(name), SELECT|DESELECTOTHERS|ENSUREVISIBLE|
+FOCUSED)` (verified live 2026-09-10: exclusive select + focus + scroll
+into view; data-level, so no UIA virtualization pitfalls). Seam
+`ISelectionSync` (production `ShellSelectionSync`, recording fake in
+tests): render mirrors the top row, moves mirror the new highlight
+(incl. wrap), empty/stale renders mirror nothing, sync failure is
+logged (Debug `selection.synced ok=`) and never surfaces — the popup
+stays authoritative. `ISearchPopup.SelectedResult` is read synchronously
+on the UI thread, so mouse selection changes are mirrored correctly too
+(no index tracking, no drift). Same-name file+folder collision picks the
+first match (documented residual — same folder, same name, rare).
+
+---
+
+# 8. Explorer Context Resolution
+
+## 8.1 Foreground test
+
+Call `GetForegroundWindow`.
+
+Confirm the foreground window is Explorer using class names such as:
+- `CabinetWClass`;
+- `ExploreWClass`.
+
+Window-title matching is not acceptable.
+
+## 8.2 Focus exclusion
+
+Use `GetGUIThreadInfo` to identify the focused child window.
+
+Do not intercept typing when focus appears to be:
+- address bar;
+- search box;
+- rename editor;
+- generic edit/combo/search control.
+
+This is a conservative safety layer. It must be tested against current Windows 10 and Windows 11 Explorer.
+
+## 8.3 Folder resolution
+
+Use Shell windows enumeration and match the Shell window HWND with the foreground Explorer HWND.
+
+Read its current location and convert a `file:///` URL to a Windows path.
+
+Do not use the Explorer window title to infer the folder.
+
+## 8.4 Non-filesystem locations
+
+V1 should gracefully refuse to activate for locations that cannot be resolved to a normal filesystem path.
+
+Examples:
+- Home virtual namespace;
+- This PC;
+- Libraries;
+- search results;
+- special shell namespaces.
+
+Do not crash.
+
+---
+
+# 9. Everything Integration
+
+Everything is mandatory.
+
+The application must use the official `Everything64.dll` SDK.
+
+The SDK documentation explicitly supports:
+- `Everything_SetSearch`;
+- `Everything_SetMatchPath`;
+- `Everything_SetMax`;
+- `Everything_SetSort`;
+- `Everything_SetRequestFlags`;
+- `Everything_Query`;
+- result count/path/name APIs.
+
+## 9.1 Search expression
+
+For current-folder-only search (direct children, no subfolders):
+
+```text
+parent:"<folder>\" <userQuery>
+```
+
+Example:
+
+```text
+parent:"C:\Users\Mayank\Documents\" invoice
+```
+
+Verified live 2026-09-10 (Everything 1.4.1): `parent:` returns direct
+children only; the old bare `"folder\"` scope was recursive and must not
+be used. Drive-root scope (`parent:"C:\"`) verified live. Query text
+escaping is owned by `EverythingQueryBuilder` (unit + live tests).
+
+## 9.1a Result relevance (client-side)
+
+The SDK's name-ascending sort is alphabetical only, so a contains-match
+can outrank the prefix match the user means. The service over-fetches
+(100 rows) and the pure `SearchResultRanker` enforces the contract:
+file-name matches only (ground truth regardless of SDK path-matching),
+names starting with the query first, then alphabetical
+(case-insensitive, ordinal tiebreak), capped at the requested count.
+
+## 9.2 Query configuration
+
+V1:
+- case insensitive;
+- partial filename match;
+- regex off;
+- whole-word off;
+- file + folder results;
+- max result count around 12 visible candidates;
+- name ascending unless reference testing proves another default is preferable.
+
+## 9.3 Request flags
+
+Request only data required by the popup:
+- filename;
+- path;
+- full path;
+- attributes if needed.
+
+Do not request content, hashes, thumbnails or expensive metadata.
+
+---
+
+# 10. Search Concurrency
+
+Search must be asynchronous.
+
+Each query receives a logical generation/cancellation token.
+
+Example:
+
+```text
+Query 1: "i"
+Query 2: "in"
+Query 3: "inv"
+Query 4: "invo"
+```
+
+If Query 1 returns after Query 4, Query 1 must be ignored.
+
+Preferred pattern:
+
+```text
+CancellationTokenSource previous -> Cancel
+create new CTS
+capture query + folder + hwnd
+perform Everything call on worker thread
+verify token/query/hwnd before UI update
+```
+
+Do not allow stale results to overwrite current UI.
+
+---
+
+# 11. Popup Window
+
+The popup shall be:
+- WPF;
+- borderless;
+- transparent outer window;
+- rounded inner border;
+- no taskbar entry;
+- topmost only as needed;
+- `WS_EX_TOOLWINDOW`;
+- `WS_EX_NOACTIVATE`.
+
+The popup should not become the foreground application.
+
+The Explorer window should remain the user's logical work surface.
+
+## 11.1 Popup contents
+
+Recommended order:
+
+```text
+[search icon] query                         status
+
+[file/folder icon] filename
+                  path
+
+[file/folder icon] filename
+                  path
+
+...
+
+↑ ↓ navigate   Enter open/select   Esc close
+```
+
+The visual design is intentionally approximate in the starter implementation. Final pixel/behaviour parity requires observing the installed Listary reference and iterating.
+
+---
+
+# 12. Popup Positioning
+
+Use the active Explorer HWND rectangle.
+
+Initial target:
+- lower-right inside/near the Explorer client area;
+- margin from edges;
+- never outside visible monitor bounds.
+
+Final implementation must use DPI-aware coordinates.
+
+Important:
+- multi-monitor;
+- negative monitor coordinates;
+- 125%, 150%, 200% scaling;
+- Explorer maximized;
+- Explorer restored;
+- Explorer resized.
+
+A dedicated `PopupPlacementService` should eventually own this logic.
+
+---
+
+# 13. Result Activation
+
+V1 starter uses:
+
+```text
+explorer.exe /select,"C:\path\file.ext"
+```
+
+This is intentionally simple but is not the final parity implementation.
+
+Production requirement:
+- prefer selecting/opening in the existing Explorer window;
+- avoid creating a duplicate Explorer window where possible;
+- preserve the user's current Explorer context.
+
+The agent must investigate Shell COM selection mechanisms before declaring this area complete.
+
+---
+
+# 14. Icon Strategy
+
+V1 may use lightweight glyphs for reliability.
+
+Production target:
+- obtain the real Windows Shell icon for each result;
+- cache icons by extension/path where appropriate;
+- never perform icon extraction synchronously on the UI thread for a large result set.
+
+---
+
+# 15. Error Handling
+
+### Everything unavailable
+Show a non-blocking error in the popup or tray notification.
+
+Never freeze Explorer.
+
+### Everything query failure
+Cancel the current query and present a recoverable error.
+
+### Explorer disappears
+Close popup and cancel the session.
+
+### COM failure
+Treat Explorer context as unavailable.
+
+### Hook installation failure
+Fail startup with a clear diagnostic message.
+
+### Unexpected exception
+Catch at application boundaries, log, and keep the background utility alive where safe.
+
+---
+
+# 16. Logging
+
+Log levels:
+- Debug;
+- Information;
+- Warning;
+- Error.
+
+Do not log every keyboard event in production.
+
+Useful events:
+- app startup/shutdown;
+- hook installed/uninstalled;
+- Explorer session started;
+- query duration;
+- query result count;
+- Everything connection failure;
+- popup open/close;
+- activation failure.
+
+Logs must not contain sensitive file names by default unless diagnostic mode is explicitly enabled.
+
+---
+
+# 17. Resource Management
+
+Keyboard hook:
+- install once;
+- unhook exactly once;
+- maintain delegate lifetime.
+
+COM:
+- release enumerated Shell objects;
+- do not leak COM references.
+
+Cancellation:
+- dispose old CTS after replacement.
+
+Popup:
+- reuse one popup window rather than constructing a new WPF window for every keystroke.
+
+Everything:
+- reset search state appropriately;
+- do not terminate Everything.
+
+---
+
+# 18. Performance Budget
+
+Target:
+- idle CPU effectively negligible;
+- popup creation/reuse no visible delay;
+- search query dispatch under 50 ms on a healthy local system;
+- no UI thread blocking;
+- no synchronous filesystem enumeration;
+- no process creation per query;
+- no global polling loop faster than necessary.
+
+The performance budget is a target, not a promise. Actual results must be measured on Windows.
+
+---
+
+# 19. Testing Architecture
+
+## Unit tests
+Test:
+- search query construction;
+- state transitions;
+- stale result rejection;
+- path normalization;
+- keyboard translation rules.
+
+## Integration tests
+Test:
+- Everything SDK communication;
+- real Explorer context resolution;
+- result activation.
+
+## UI tests
+Test:
+- popup visibility;
+- query rendering;
+- selection;
+- keyboard navigation;
+- positioning.
+
+## Manual tests
+Mandatory for:
+- Explorer interaction;
+- focus edge cases;
+- multi-monitor;
+- Windows 10/11;
+- real Everything installation.
+
+---
+
+# 20. Test Data
+
+Create a deterministic test folder:
+
+```text
+ExplorerTypeSearch-TestData/
+  Invoice March.pdf
+  Invoice April.pdf
+  Invoice May.pdf
+  Annual Invoice Report.docx
+  Notes.txt
+  report-final.pdf
+  REPORT-2026.pdf
+  Client Data/
+    client-invoice.pdf
+    client-notes.txt
+  Empty Folder/
+```
+
+Also test:
+- 1,000+ files;
+- 10,000+ files;
+- long paths;
+- Unicode filenames;
+- spaces;
+- punctuation;
+- duplicate names in different subfolders.
+
+---
+
+# 21. Critical Technical Risks
+
+## R1 — Global keyboard interception
+Mitigation:
+- minimal hook callback;
+- Explorer-only decision in dispatcher;
+- strict exclusion of text controls;
+- CallNextHookEx always.
+
+## R2 — Explorer API variation
+Mitigation:
+- isolate ExplorerContextService;
+- maintain Windows 10/11 test matrix.
+
+## R3 — Wrong search scope
+Mitigation:
+- construct and log diagnostic search expression;
+- automated query-construction tests;
+- verify results against known fixture.
+
+## R4 — Stale asynchronous results
+Mitigation:
+- cancellation token + query generation checks.
+
+## R5 — Popup steals focus
+Mitigation:
+- WS_EX_NOACTIVATE;
+- no activation on Show;
+- test keyboard continuity.
+
+## R6 — Selection opens duplicate Explorer
+Mitigation:
+- replace starter `/select` strategy with same-window Shell selection before production.
+
+## R7 — DPI positioning
+Mitigation:
+- use PerMonitorV2 awareness;
+- test 100/125/150/200%.
+
+## R8 — Hook removal
+Mitigation:
+- deterministic IDisposable lifecycle and shutdown test.
+
+---
+
+# 22. Future Production Architecture
+
+After the vertical slice works, refactor toward:
+
+```text
+Core/
+  SearchSession
+  SearchQuery
+  SearchResult
+  ResultRanking
+
+Abstractions/
+  IExplorerContextProvider
+  ISearchProvider
+  IResultActivator
+  IKeyboardSource
+  IPopupView
+
+Infrastructure/
+  Win32KeyboardSource
+  ShellExplorerContextProvider
+  EverythingSearchProvider
+  ShellResultActivator
+
+Presentation/
+  SearchPopup
+  PopupPlacementService
+
+Diagnostics/
+  AppLogger
+  PerformanceMetrics
+```
+
+The key goal is testability and the ability to replace Windows integration pieces without changing business logic.
+
+---
+
+# 23. Build and Deployment
+
+For development:
+```powershell
+dotnet build -c Debug
+```
+
+For self-contained x64:
+```powershell
+dotnet publish src/ExplorerTypeSearch/ExplorerTypeSearch.csproj `
+  -c Release -r win-x64 --self-contained true `
+  -p:PublishSingleFile=true
+```
+
+Everything SDK DLL must be present beside the executable.
+
+The eventual installer can be:
+- MSIX;
+- Inno Setup;
+- WiX.
+
+Do not build an installer until the application behaviour is stable.
+
+---
+
+# 24. Non-Negotiable Engineering Rules
+
+1. Never block the keyboard hook.
+2. Never block the WPF UI thread on Everything.
+3. Never build a custom file index.
+4. Never inject code into Explorer.
+5. Never interfere with non-Explorer applications.
+6. Never intercept typing in Explorer text-entry controls.
+7. Never trust stale async results.
+8. Never claim a test passed without actually running it.
+9. Never fix a symptom without identifying the root cause.
+10. Never add unrelated features during bug fixing.
+11. Never replace Everything with custom search unless the BRD is explicitly changed.
+12. Never declare production-ready based solely on successful compilation.
+
+---
+
+# 25. Definition of Technical Completion
+
+Technical completion requires:
+- Release build succeeds;
+- Everything SDK integration works;
+- Explorer folder resolution works;
+- popup works without stealing focus;
+- keyboard flow works;
+- result activation works;
+- Windows 10 and Windows 11 test matrix passes;
+- no P0/P1 defects;
+- stress test completed;
+- idle CPU/memory checked;
+- hook lifecycle verified;
+- all known limitations documented.

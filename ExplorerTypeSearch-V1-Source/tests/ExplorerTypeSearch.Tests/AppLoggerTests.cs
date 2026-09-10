@@ -1,0 +1,395 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using ExplorerTypeSearch.Services;
+using Xunit;
+
+namespace ExplorerTypeSearch.Tests;
+
+/// <summary>
+/// TDD §16 diagnostics: level filtering, PII sanitization, session/request
+/// correlation, sink-failure survival, and hook-boundary non-blocking.
+/// Single class (xUnit runs one class sequentially) because AppLogger's
+/// sink/level are process-shared statics; Dispose restores + quiesces.
+/// Shares the LoggerSerial collection with StaleOrderingTests for the same
+/// reason (both classes reconfigure the shared static sink/level).
+/// </summary>
+[Collection("LoggerSerial")]
+public sealed class AppLoggerTests : IDisposable
+{
+    private sealed class MemorySink : IAppLogSink
+    {
+        private readonly object _gate = new();
+        private readonly List<AppLogEvent> _events = new();
+
+        /// <summary>When set and returning true, Emit throws (broken-sink simulation).</summary>
+        public Func<AppLogEvent, bool>? ThrowOn { get; set; }
+
+        /// <summary>When set, Emit blocks until the event fires (wedged-sink simulation).</summary>
+        public ManualResetEventSlim? BlockOn { get; set; }
+
+        public void Emit(AppLogEvent e)
+        {
+            BlockOn?.Wait();
+            if (ThrowOn?.Invoke(e) == true)
+                throw new InvalidOperationException("sink boom");
+            lock (_gate) { _events.Add(e); }
+        }
+
+        public List<AppLogEvent> Snapshot()
+        {
+            lock (_gate) { return new List<AppLogEvent>(_events); }
+        }
+
+        public int Count
+        {
+            get { lock (_gate) { return _events.Count; } }
+        }
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            // Leave no trace: drop leftovers to the null sink, wait for the
+            // shared worker to quiesce, restore defaults. The wedge test
+            // already released + drained inside its own finally.
+            AppLogger.Configure(null, AppLogLevel.Information);
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (AppLogger.PendingCount > 0 && DateTime.UtcNow < deadline)
+                Thread.Sleep(20);
+            AppLogger.ResetCounters();
+        }
+        catch { }
+    }
+
+    private static bool WaitForCount(MemorySink sink, int count, int timeoutMs = 5000)
+    {
+        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (sink.Count >= count) return true;
+            Thread.Sleep(25);
+        }
+        return sink.Count >= count;
+    }
+
+    [Fact]
+    public void LevelFiltering_OnlyMinimumAndAboveAreDelivered()
+    {
+        var sink = new MemorySink();
+        AppLogger.Configure(sink, AppLogLevel.Warning);
+
+        Assert.False(AppLogger.IsEnabled(AppLogLevel.Debug));
+        Assert.False(AppLogger.IsEnabled(AppLogLevel.Information));
+        Assert.True(AppLogger.IsEnabled(AppLogLevel.Warning));
+        Assert.True(AppLogger.IsEnabled(AppLogLevel.Error));
+
+        AppLogger.ContextClassified("FileList", new IntPtr(1)); // Debug
+        AppLogger.SessionStart(1, "FileList", new IntPtr(1));    // Information
+        AppLogger.ActivationFallback(1, "RevealWithSelect", "invalid-op"); // Warning
+        AppLogger.ActivationFailed(1, "RevealWithSelect", "com");          // Error
+
+        Assert.True(WaitForCount(sink, 2), "warning + error must be delivered");
+        Thread.Sleep(300); // let any straggler arrive; there must be none
+        var events = sink.Snapshot();
+        Assert.Equal(2, events.Count);
+        Assert.All(events, e => Assert.True(e.Level >= AppLogLevel.Warning));
+        Assert.Contains(events, e => e.Event == AppLogEvents.ActivationFallback);
+        Assert.Contains(events, e => e.Event == AppLogEvents.ActivationFailed);
+    }
+
+    [Fact]
+    public void SanitizedContent_NeverContainsRawUserContent()
+    {
+        var sink = new MemorySink();
+        AppLogger.Configure(sink, AppLogLevel.Debug);
+
+        string evilPath = "C:\\Users\\secret-user\\invoice-final-QUX.txt";
+        string evilQuery = "secret invoice qux 123";
+        var evilError = new IOException("access denied: " + evilPath);
+
+        AppLogger.SessionStart(7, "FileList", new IntPtr(0x1234));
+        AppLogger.QueryDispatch(7, 42, evilQuery.Length, AppLogger.FolderId(evilPath));
+        AppLogger.QueryComplete(7, 42, 4, 9);
+        AppLogger.EverythingError(7, 42, 3, AppLogger.ErrorCategory(evilError));
+        AppLogger.ActivationDecision(7, "OpenWithShell", isFolder: false, exists: true);
+        AppLogger.ActivationSuccess(7, "OpenWithShell", 11);
+        AppLogger.SessionEnd(7, SessionEndReasons.Activated);
+
+        Assert.True(WaitForCount(sink, 7), "all 7 events must arrive");
+        string log = string.Join("\n", sink.Snapshot().ConvertAll(e => e.ToJsonLine()));
+
+        Assert.DoesNotContain("secret-user", log);
+        Assert.DoesNotContain("invoice-final", log);
+        Assert.DoesNotContain("C:\\", log);
+        Assert.DoesNotContain("C:/", log);
+        Assert.DoesNotContain(evilQuery, log);
+        Assert.DoesNotContain("access denied", log);
+        // Safe metadata survives: lengths, counts, timings, codes, categories.
+        Assert.Contains($"qLen={evilQuery.Length}", log);
+        Assert.Contains("results=4;elapsedMs=9", log);
+        Assert.Contains("code=3;cat=io", log);
+        Assert.Contains("action=OpenWithShell;isFolder=False;exists=True", log);
+    }
+
+    [Fact]
+    public void Sanitizers_FolderIdIsStableHash_ErrorCategoryIsFixedVocab()
+    {
+        string a = "C:\\Users\\someone\\Documents";
+        string b = "C:\\Users\\someone\\Downloads";
+
+        string idA1 = AppLogger.FolderId(a);
+        string idA2 = AppLogger.FolderId(a);
+        Assert.Equal(idA1, idA2);
+        Assert.Equal(8, idA1.Length);
+        Assert.NotEqual(a, idA1);
+        Assert.NotEqual(idA1, AppLogger.FolderId(b));
+        Assert.Equal("none", AppLogger.FolderId(null));
+        Assert.Equal("none", AppLogger.FolderId(string.Empty));
+
+        Assert.Equal("none", AppLogger.ErrorCategory(null));
+        Assert.Equal("cancelled", AppLogger.ErrorCategory(new OperationCanceledException()));
+        Assert.Equal("com", AppLogger.ErrorCategory(new COMException("x")));
+        Assert.Equal("win32", AppLogger.ErrorCategory(new System.ComponentModel.Win32Exception(2)));
+        Assert.Equal("access", AppLogger.ErrorCategory(new UnauthorizedAccessException()));
+        Assert.Equal("io", AppLogger.ErrorCategory(new IOException("x")));
+        Assert.Equal("timeout", AppLogger.ErrorCategory(new TimeoutException()));
+        Assert.Equal("argument", AppLogger.ErrorCategory(new ArgumentException("x")));
+        Assert.Equal("invalid-op", AppLogger.ErrorCategory(new InvalidOperationException("x")));
+        Assert.Equal("unknown", AppLogger.ErrorCategory(new Exception("x")));
+    }
+
+    [Fact]
+    public void Correlation_SessionFlowSharesIdsInOrder()
+    {
+        var sink = new MemorySink();
+        AppLogger.Configure(sink, AppLogLevel.Debug);
+
+        AppLogger.SessionStart(7, "FileList", new IntPtr(0xABCD));
+        AppLogger.PopupShow(7, new IntPtr(0xABCD));
+        AppLogger.QueryDispatch(7, 42, 5, "a1b2c3d4");
+        AppLogger.ResultStale(7, 41, "superseded");
+        AppLogger.QueryComplete(7, 42, 3, 12);
+        AppLogger.ActivationDecision(7, "NavigateInExistingWindow", isFolder: true, exists: true);
+        AppLogger.ActivationSuccess(7, "NavigateInExistingWindow", 30);
+        AppLogger.SessionEnd(7, SessionEndReasons.Activated);
+        AppLogger.PopupHide(7, SessionEndReasons.Activated);
+
+        Assert.True(WaitForCount(sink, 9), "full session flow must arrive");
+        var events = sink.Snapshot();
+        string[] expected =
+        [
+            AppLogEvents.SessionStart, AppLogEvents.PopupShow,
+            AppLogEvents.QueryDispatch, AppLogEvents.ResultStale,
+            AppLogEvents.QueryComplete, AppLogEvents.ActivationDecision,
+            AppLogEvents.ActivationSuccess, AppLogEvents.SessionEnd,
+            AppLogEvents.PopupHide,
+        ];
+        Assert.Equal(expected, events.ConvertAll(e => e.Event).ToArray());
+        Assert.All(events, e => Assert.Equal(7, e.SessionId));
+        foreach (var e in events)
+        {
+            if (e.Event is AppLogEvents.QueryDispatch or AppLogEvents.ResultStale or AppLogEvents.QueryComplete)
+                Assert.True(e.RequestId is 42 or 41, $"request id on {e.Event}");
+        }
+    }
+
+    [Fact]
+    public void SinkFailure_NeverThrowsAndIsCounted()
+    {
+        var sink = new MemorySink { ThrowOn = _ => true };
+        AppLogger.Configure(sink, AppLogLevel.Debug);
+        AppLogger.ResetCounters();
+
+        // None of these may throw even though every Emit explodes.
+        AppLogger.AppStartup();
+        AppLogger.HookInstalled();
+        AppLogger.SessionStart(9, "FileList", IntPtr.Zero);
+        AppLogger.QueryDispatch(9, 1, 3, "deadbeef");
+        AppLogger.QueryComplete(9, 1, 2, 5);
+        AppLogger.EverythingError(9, 1, 1, "com");
+        AppLogger.ActivationFailed(9, "OpenWithShell", "unknown");
+        AppLogger.Unexpected("test", "unknown");
+        AppLogger.AppShutdown();
+
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (AppLogger.SinkErrorCount == 0 && DateTime.UtcNow < deadline)
+            Thread.Sleep(25);
+        Assert.True(AppLogger.SinkErrorCount > 0, "sink explosions must be counted, not raised");
+        Assert.Equal(0, sink.Count);
+    }
+
+    [Fact]
+    public void WedgedSink_LoggingNeverBlocksCallers_DropsAreCounted()
+    {
+        var gate = new ManualResetEventSlim(false);
+        var sink = new MemorySink { BlockOn = gate };
+        try
+        {
+            AppLogger.Configure(sink, AppLogLevel.Debug);
+            AppLogger.ResetCounters();
+
+            // Wedge the background drain, then burst far past the 1024 cap.
+            // Every call must still return promptly: drops, never blocks.
+            const int burst = 3000;
+            var sw = Stopwatch.StartNew();
+            for (int i = 0; i < burst; i++)
+                AppLogger.QueryDispatch(99, i, 4, "wedged");
+            sw.Stop();
+
+            Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10),
+                $"3000 log calls with a wedged sink took {sw.Elapsed} — logging blocked the caller");
+            Assert.True(AppLogger.DroppedCount > 0, "overflow must drop + count, never block");
+
+            // Release the wedge and wait until every queued event drained
+            // into THIS sink, so the next test starts from an empty queue.
+            long target = burst - AppLogger.DroppedCount;
+            gate.Set();
+            Assert.True(WaitForCount(sink, (int)target, 15000),
+                $"wedged events never drained (got {sink.Count}, want {target})");
+        }
+        finally
+        {
+            gate.Set();
+            sink.BlockOn = null;
+        }
+    }
+
+    [Fact]
+    public void FileSink_WritesSanitizedJsonLines()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "ets-logtest-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using (var fileSink = new AppLogFileSink(dir))
+            {
+                fileSink.Emit(new AppLogEvent(
+                    DateTimeOffset.UtcNow, AppLogLevel.Information,
+                    AppLogCategories.Search, AppLogEvents.QueryComplete, 5, 6,
+                    "results=4;elapsedMs=9"));
+            } // disposed (handle released) before reading: AV scanners may briefly hold new files
+
+            string[] files = Directory.GetFiles(dir, "ets-*.log");
+            Assert.Single(files);
+            string content = string.Empty;
+            bool read = false;
+            for (int i = 0; i < 10 && !read; i++)
+            {
+                try
+                {
+                    content = File.ReadAllText(files[0]);
+                    read = true;
+                }
+                catch (IOException)
+                {
+                    Thread.Sleep(200);
+                }
+            }
+            Assert.True(read, "log file must become readable");
+            Assert.Contains("\"ev\":\"query.complete\"", content);
+            Assert.Contains("\"s\":5", content);
+            Assert.Contains("\"r\":6", content);
+            Assert.Contains("results=4;elapsedMs=9", content);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void EverythingQueryException_CarriesErrorCode()
+    {
+        var ex = new EverythingQueryException(7);
+        Assert.Equal(7, ex.ErrorCode);
+        Assert.Contains("7", ex.Message);
+        Assert.IsAssignableFrom<InvalidOperationException>(ex);
+        Assert.Equal("invalid-op", AppLogger.ErrorCategory(ex));
+    }
+
+    [Fact]
+    public void KeyOwned_IsDebugHookEventWithKeyCodeOnly()
+    {
+        var sink = new MemorySink();
+        AppLogger.Configure(sink, AppLogLevel.Debug);
+
+        AppLogger.KeyOwned(11, KeyOwnershipPolicy.VkBack);
+
+        Assert.True(WaitForCount(sink, 1), "key-owned event must arrive");
+        var e = sink.Snapshot()[0];
+        Assert.Equal(AppLogLevel.Debug, e.Level);
+        Assert.Equal(AppLogCategories.Hook, e.Category);
+        Assert.Equal(AppLogEvents.KeyOwned, e.Event);
+        Assert.Equal(11, e.SessionId);
+        Assert.Equal("vk=0x8", e.Detail);
+    }
+
+    [Fact]
+    public void LogEvent_ToJsonLine_EscapesControlCharacters()
+    {
+        var e = new AppLogEvent(
+            new DateTimeOffset(2026, 9, 10, 12, 0, 0, TimeSpan.Zero),
+            AppLogLevel.Information, AppLogCategories.App, AppLogEvents.Unexpected,
+            null, null, "a\"b\nc\tde");
+
+        string line = e.ToJsonLine();
+
+        Assert.Contains("\\\"", line);
+        Assert.Contains("\\n", line);
+        Assert.Contains("\\t", line);
+        Assert.DoesNotContain("\n", line);
+        Assert.DoesNotContain("\r", line);
+    }
+
+    [Fact]
+    public void FileSink_RolloverOnOversize_CreatesSequencedFile()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "ets-logroll-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(dir);
+            string day = DateTime.UtcNow.ToString("yyyyMMdd");
+            File.WriteAllBytes(Path.Combine(dir, $"ets-{day}.log"), new byte[5L * 1024 * 1024 + 1]);
+
+            using (var fileSink = new AppLogFileSink(dir))
+            {
+                fileSink.Emit(new AppLogEvent(
+                    DateTimeOffset.UtcNow, AppLogLevel.Information,
+                    AppLogCategories.App, AppLogEvents.AppStartup, null, null, "v=1"));
+            }
+
+            Assert.True(File.Exists(Path.Combine(dir, $"ets-{day}-1.log")),
+                "oversize log must roll to a sequenced file");
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void FileSink_BlankDirectory_FallsBackWithoutThrowing_AndDisposeIsIdempotent()
+    {
+        var sink = new AppLogFileSink("   ");
+        try
+        {
+            sink.Emit(new AppLogEvent(
+                DateTimeOffset.UtcNow, AppLogLevel.Information,
+                AppLogCategories.App, AppLogEvents.AppStartup, null, null, "v=1"));
+        }
+        finally
+        {
+            sink.Dispose();
+            sink.Dispose();
+        }
+    }
+
+    [Fact]
+    public void FileSink_CreateDefault_IsUsableWithoutThrowing()
+    {
+        using var sink = AppLogFileSink.CreateDefault();
+        sink.Emit(new AppLogEvent(
+            DateTimeOffset.UtcNow, AppLogLevel.Information,
+            AppLogCategories.App, AppLogEvents.AppStartup, null, null, "v=1"));
+    }
+}

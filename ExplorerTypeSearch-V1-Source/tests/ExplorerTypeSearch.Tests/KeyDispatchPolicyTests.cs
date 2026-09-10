@@ -1,0 +1,320 @@
+using ExplorerTypeSearch.Services;
+using Xunit;
+
+namespace ExplorerTypeSearch.Tests;
+
+/// <summary>
+/// Pins the pure <see cref="KeyDispatchPolicy"/> routing table: every keystroke
+/// class the dispatcher can see maps to exactly one intent, and modified keys
+/// are never consumed. Mirrors <c>AppController.HandleKey</c> branch-for-branch;
+/// any routing change here must change the policy first, never the adapter.
+/// </summary>
+public sealed class KeyDispatchPolicyTests
+{
+    private static KeyboardEvent Key(int vk) => KeyboardEvent.FromVirtualKey(vk);
+
+    private static KeyboardEvent PlainPrintable() => new(0x41, false, false, false, false, false);
+
+    private static (char? Character, bool IsPrintable, bool IsModified) Print(char c) => (c, true, false);
+
+    private static (char? Character, bool IsPrintable, bool IsModified) NonPrint() => (null, false, false);
+
+    private static (char? Character, bool IsPrintable, bool IsModified) Modified() => (null, false, true);
+
+    [Fact]
+    public void Idle_Printable_StartsSessionCarryingCharacter()
+    {
+        var d = KeyDispatchPolicy.Decide(false, PlainPrintable(), Print('k'));
+
+        Assert.Equal(KeyIntent.StartSession, d.Intent);
+        Assert.Equal('k', d.Character);
+    }
+
+    [Fact]
+    public void Idle_PrintableModified_Ignores()
+    {
+        var d = KeyDispatchPolicy.Decide(false, PlainPrintable(), (null, false, true));
+
+        Assert.Equal(KeyIntent.Ignore, d.Intent);
+    }
+
+    [Fact]
+    public void Idle_NonPrintable_Ignores()
+    {
+        var d = KeyDispatchPolicy.Decide(false, Key(0x70), NonPrint());
+
+        Assert.Equal(KeyIntent.Ignore, d.Intent);
+    }
+
+    [Fact]
+    public void Idle_EscapeUnmodified_RoutesEscape_ConvergentCancel()
+    {
+        var d = KeyDispatchPolicy.Decide(false, Key(0x1B), NonPrint());
+
+        Assert.Equal(KeyIntent.Escape, d.Intent);
+    }
+
+    [Theory]
+    [InlineData(0x1B)]
+    [InlineData(0x08)]
+    [InlineData(0x0D)]
+    [InlineData(0x26)]
+    [InlineData(0x28)]
+    public void Idle_SpecialKeyModified_AlwaysIgnores(int vk)
+    {
+        var d = KeyDispatchPolicy.Decide(false, Key(vk), Modified());
+
+        Assert.Equal(KeyIntent.Ignore, d.Intent);
+    }
+
+    [Theory]
+    [InlineData(0x08)]
+    [InlineData(0x0D)]
+    [InlineData(0x26)]
+    [InlineData(0x28)]
+    public void Idle_SpecialKeyUnmodified_DoesNothing(int vk)
+    {
+        var d = KeyDispatchPolicy.Decide(false, Key(vk), NonPrint());
+
+        Assert.Equal(KeyIntent.Ignore, d.Intent);
+    }
+
+    [Fact]
+    public void Active_Printable_AppendsCarryingCharacter()
+    {
+        var d = KeyDispatchPolicy.Decide(true, PlainPrintable(), Print('z'));
+
+        Assert.Equal(KeyIntent.AppendQuery, d.Intent);
+        Assert.Equal('z', d.Character);
+    }
+
+    [Fact]
+    public void Active_Backspace_RoutesBackspace()
+    {
+        var d = KeyDispatchPolicy.Decide(true, Key(0x08), NonPrint());
+
+        Assert.Equal(KeyIntent.Backspace, d.Intent);
+    }
+
+    [Fact]
+    public void Active_Enter_RoutesActivate()
+    {
+        var d = KeyDispatchPolicy.Decide(true, Key(0x0D), NonPrint());
+
+        Assert.Equal(KeyIntent.ActivateSelected, d.Intent);
+    }
+
+    [Fact]
+    public void Active_Up_MovesUpOne()
+    {
+        var d = KeyDispatchPolicy.Decide(true, Key(0x26), NonPrint());
+
+        Assert.Equal(KeyIntent.MoveSelection, d.Intent);
+        Assert.Equal(-1, d.MoveDelta);
+    }
+
+    [Fact]
+    public void Active_Down_MovesDownOne()
+    {
+        var d = KeyDispatchPolicy.Decide(true, Key(0x28), NonPrint());
+
+        Assert.Equal(KeyIntent.MoveSelection, d.Intent);
+        Assert.Equal(1, d.MoveDelta);
+    }
+
+    [Fact]
+    public void Active_Home_RoutesSelectFirst()
+    {
+        // Unmodified Home jumps to the first of OUR results
+        // (hook-swallowed, so Explorer's focus cannot slam to the first
+        // file). The popup no-ops on an empty list; the decision stays
+        // stateless.
+        var d = KeyDispatchPolicy.Decide(true, Key(0x24), NonPrint());
+
+        Assert.Equal(KeyIntent.SelectFirst, d.Intent);
+    }
+
+    [Fact]
+    public void Active_End_RoutesSelectLast()
+    {
+        // Unmodified End jumps to the last of OUR results.
+        var d = KeyDispatchPolicy.Decide(true, Key(0x23), NonPrint());
+
+        Assert.Equal(KeyIntent.SelectLast, d.Intent);
+    }
+
+    [Theory]
+    [InlineData(true, 0x24, true, false, false)]   // Ctrl+Home passes
+    [InlineData(true, 0x23, true, false, false)]   // Ctrl+End passes
+    [InlineData(false, 0x24, false, false, false)] // idle Home: native
+    [InlineData(false, 0x23, false, false, false)] // idle End: native
+    public void HomeEnd_ModifiedOrIdle_Ignores(bool active, int vk, bool ctrl, bool alt, bool win)
+    {
+        var e = KeyboardEvent.FromVirtualKey(vk, ctrl: ctrl, alt: alt, win: win);
+        // The translated input must agree with the key's modifier snapshot:
+        // production Translate() reports IsModified whenever Ctrl/Alt/Win is
+        // held, so a ctrl-held Home arrives as Modified, never NonPrint.
+        var translated = (ctrl || alt || win) ? Modified() : NonPrint();
+        var d = KeyDispatchPolicy.Decide(active, e, translated);
+
+        Assert.Equal(KeyIntent.Ignore, d.Intent);
+    }
+
+    [Theory]
+    [InlineData(0x1B)]
+    [InlineData(0x08)]
+    [InlineData(0x0D)]
+    [InlineData(0x26)]
+    [InlineData(0x28)]
+    public void Active_SpecialKeyModified_AlwaysIgnores(int vk)
+    {
+        var d = KeyDispatchPolicy.Decide(true, Key(vk), Modified());
+
+        Assert.Equal(KeyIntent.Ignore, d.Intent);
+    }
+
+    [Fact]
+    public void Active_FunctionKey_IgnoredPerTddV1()
+    {
+        var d = KeyDispatchPolicy.Decide(true, Key(0x7A), NonPrint());
+
+        Assert.Equal(KeyIntent.Ignore, d.Intent);
+    }
+
+    [Fact]
+    public void Active_Delete_Ignored_AcceptedResidual()
+    {
+        // Legacy name kept: Delete still never edits text — it now routes
+        // to selection-clear (silent no-op when nothing is selected).
+        var d = KeyDispatchPolicy.Decide(true, Key(0x2E), NonPrint());
+
+        Assert.Equal(KeyIntent.ClearQuerySelection, d.Intent);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PrintableWithoutCharacter_FailSafeIgnore(bool active)
+    {
+        var d = KeyDispatchPolicy.Decide(active, PlainPrintable(), (null, true, false));
+
+        Assert.Equal(KeyIntent.Ignore, d.Intent);
+    }
+
+    private static KeyboardEvent CtrlA() => KeyboardEvent.FromVirtualKey(0x41, ctrl: true);
+
+    [Fact]
+    public void Active_CtrlA_RoutesSelectQuery()
+    {
+        // Exact Ctrl+A while active selects the query (hook-swallowed, so
+        // Explorer cannot mass-select). Translate reports it merely as
+        // "modified" — the decision reads the press-time snapshot.
+        var d = KeyDispatchPolicy.Decide(true, CtrlA(), Modified());
+
+        Assert.Equal(KeyIntent.SelectQuery, d.Intent);
+    }
+
+    [Fact]
+    public void Idle_CtrlA_Ignores_NativeSelectAllPreserved()
+    {
+        var d = KeyDispatchPolicy.Decide(false, CtrlA(), Modified());
+
+        Assert.Equal(KeyIntent.Ignore, d.Intent);
+    }
+
+    [Theory]
+    [InlineData(true, false)]   // Ctrl+Alt+A: Properties-style chords pass
+    [InlineData(false, true)]   // Ctrl+Win+A: system chords pass
+    [InlineData(true, true)]    // Ctrl+Alt+Win+A passes
+    public void Active_CtrlAWithAltOrWin_Ignores(bool alt, bool win)
+    {
+        var e = KeyboardEvent.FromVirtualKey(0x41, ctrl: true, alt: alt, win: win);
+        var d = KeyDispatchPolicy.Decide(true, e, Modified());
+
+        Assert.Equal(KeyIntent.Ignore, d.Intent);
+    }
+
+    [Fact]
+    public void Active_PlainA_StillAppends_NotSelectQuery()
+    {
+        // Unmodified A must keep appending (the rule is the exact chord).
+        var d = KeyDispatchPolicy.Decide(true, Key(0x41), Print('a'));
+
+        Assert.Equal(KeyIntent.AppendQuery, d.Intent);
+    }
+
+    [Fact]
+    public void Active_ExactCtrlBackspace_RoutesDeleteWordBackward()
+    {
+        // Exact Ctrl+Backspace while active deletes the word left of the
+        // query end (standard textbox behavior). Translate reports it merely
+        // as "modified" — the decision reads the press-time snapshot.
+        var e = KeyboardEvent.FromVirtualKey(0x08, ctrl: true);
+        var d = KeyDispatchPolicy.Decide(true, e, Modified());
+
+        Assert.Equal(KeyIntent.DeleteWord, d.Intent);
+        Assert.Equal(-1, d.MoveDelta);
+    }
+
+    [Fact]
+    public void Active_ExactCtrlDelete_RoutesDeleteWordForward()
+    {
+        // Exact Ctrl+Delete while active deletes the word right of the query
+        // start (no caret model exists — chords consume from opposite ends).
+        var e = KeyboardEvent.FromVirtualKey(0x2E, ctrl: true);
+        var d = KeyDispatchPolicy.Decide(true, e, Modified());
+
+        Assert.Equal(KeyIntent.DeleteWord, d.Intent);
+        Assert.Equal(1, d.MoveDelta);
+    }
+
+    [Theory]
+    [InlineData(0x25)] // Left
+    [InlineData(0x27)] // Right
+    [InlineData(0x2E)] // Delete
+    public void Active_EditingKey_ClearsQuerySelection(int vk)
+    {
+        // Owned editing keys never dismiss and never edit text: they
+        // collapse an active query selection, else silent no-op. (The
+        // orchestrator no-ops when nothing is selected; the decision stays
+        // stateless.)
+        var d = KeyDispatchPolicy.Decide(true, Key(vk), NonPrint());
+
+        Assert.Equal(KeyIntent.ClearQuerySelection, d.Intent);
+    }
+
+    [Theory]
+    [InlineData(0x25)] // Ctrl+Left: native word-jump passes
+    [InlineData(0x27)] // Ctrl+Right passes
+    [InlineData(0x2E)] // Ctrl+Delete passes
+    public void Active_EditingKeyModified_Ignores(int vk)
+    {
+        var d = KeyDispatchPolicy.Decide(true, Key(vk), Modified());
+
+        Assert.Equal(KeyIntent.Ignore, d.Intent);
+    }
+
+    [Theory]
+    [InlineData(0x25)] // Shift+Left arrives as Left: Shift is transparent by
+    [InlineData(0x27)] // design (TDD §7.3, KeyPress carries no Shift), so
+    [InlineData(0x2E)] // Shift+arrows/Delete take the plain-key path here.
+    public void Active_ShiftEditingKey_BehavesAsPlainKey(int vk)
+    {
+        var d = KeyDispatchPolicy.Decide(true, Key(vk), NonPrint());
+
+        Assert.Equal(KeyIntent.ClearQuerySelection, d.Intent);
+    }
+
+    [Theory]
+    [InlineData(0x25)]
+    [InlineData(0x27)]
+    [InlineData(0x2E)]
+    [InlineData(0x08)]
+    public void Idle_EditingKey_Ignores_NativeBehaviorPreserved(int vk)
+    {
+        // No session: arrows/Backspace/Delete belong to Explorer entirely.
+        var d = KeyDispatchPolicy.Decide(false, Key(vk), NonPrint());
+
+        Assert.Equal(KeyIntent.Ignore, d.Intent);
+    }
+}

@@ -1,0 +1,18 @@
+<Application x:Class="ExplorerTypeSearch.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Application.Resources>
+        <SolidColorBrush x:Key="PopupBackground" Color="#F7F8FA"/>
+        <SolidColorBrush x:Key="PopupBorder" Color="#D5D8DC"/>
+        <SolidColorBrush x:Key="PrimaryText" Color="#1F2328"/>
+        <SolidColorBrush x:Key="SecondaryText" Color="#687078"/>
+        <SolidColorBrush x:Key="SelectedBackground" Color="#DCEBFF"/>
+        <SolidColorBrush x:Key="HoverBackground" Color="#E9EBEE"/>
+        <SolidColorBrush x:Key="MatchHighlight" Color="#C00000"/>
+        <SolidColorBrush x:Key="QueryBarBackground" Color="#FFFFFF"/>
+        <SolidColorBrush x:Key="QueryBarBorder" Color="#E2E5E9"/>
+        <SolidColorBrush x:Key="ScrollThumb" Color="#C7CDD3"/>
+        <SolidColorBrush x:Key="ScrollThumbHover" Color="#A6AFB7"/>
+        <SolidColorBrush x:Key="ScrollThumbPressed" Color="#8B939C"/>
+    </Application.Resources>
+</Application>

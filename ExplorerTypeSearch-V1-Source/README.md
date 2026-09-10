@@ -1,0 +1,45 @@
+# ExplorerTypeSearch
+
+A small Windows utility that adds a Listary-style type-to-search interaction to File Explorer.
+
+## Product boundary
+
+- Windows 10/11 x64.
+- Everything is mandatory and is the search/indexing engine.
+- The utility only activates while a File Explorer window is foreground.
+- Typing a printable character starts a search session.
+- Search is restricted recursively to the current Explorer folder.
+- Results are shown in a borderless WPF popup attached to the Explorer window.
+- Esc cancels. Backspace edits. Up/Down changes selection. Enter opens/selects.
+- The popup never becomes the normal application main window.
+
+This repository is a development starter, not a signed production installer.
+
+## Prerequisites
+
+1. Windows 10/11 x64.
+2. .NET 10 SDK.
+3. Everything 1.5+ running in the background.
+4. Everything SDK `Everything64.dll` copied to `src/ExplorerTypeSearch/Native/Everything64.dll`.
+
+Run `scripts/Get-EverythingSdk.ps1` on Windows to download the official SDK and copy the x64 DLL.
+
+## Build
+
+```powershell
+dotnet restore
+dotnet build -c Debug
+dotnet run --project src/ExplorerTypeSearch
+```
+
+## Publish
+
+```powershell
+dotnet publish src/ExplorerTypeSearch/ExplorerTypeSearch.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
+```
+
+## Important
+
+The global keyboard hook is deliberately minimal. The callback must never perform search, COM calls, disk I/O, WPF work, or logging synchronously. It only identifies relevant keystrokes and posts work to the application's dispatcher.
+
+Before production use, run the complete manual/UI test matrix in `docs/TEST-PLAN.md`.

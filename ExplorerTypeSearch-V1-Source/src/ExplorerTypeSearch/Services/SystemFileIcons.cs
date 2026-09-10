@@ -1,0 +1,153 @@
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace ExplorerTypeSearch.Services;
+
+/// <summary>
+/// Real Explorer icons for the results list (owner requirement 2026-09-10:
+/// "show the icon as in the explorer" instead of a hand-kept extension
+/// table, which would rot the moment an app registers a new type).
+/// Thin wrapper over <c>SHGetFileInfo</c> — the same source Explorer
+/// itself reads — so rows show the registered type icon, and real files
+/// with their OWN icon (custom exe glyphs, shortcut arrows, …) show
+/// exactly that. One concept = one owner: all icon policy lives here;
+/// the view only binds <c>SearchResultViewModel.Icon</c>.
+/// Results are frozen <see cref="ImageSource"/>s shared from two small
+/// caches (by extension + bounded by path), so extraction — a shell call —
+/// happens at most once per type per session, never per keystroke.
+/// A failed lookup degrades to a blank icon (null), never to a broken
+/// search: same fail-soft precedent as the popup positioning code.
+/// </summary>
+public static class SystemFileIcons
+{
+    private const uint SHGFI_ICON = 0x100;
+    private const uint SHGFI_USEFILEATTRIBUTES = 0x10;
+    private const uint FILE_ATTRIBUTE_NORMAL = 0x80;
+    private const uint FILE_ATTRIBUTE_DIRECTORY = 0x10;
+
+    // Formats whose icon lives IN the file (not in the registry): these
+    // must be resolved by real path while the file exists, like Explorer.
+    private static readonly HashSet<string> PerFileIconExtensions =
+        new(StringComparer.OrdinalIgnoreCase)
+        { ".exe", ".lnk", ".url", ".ico", ".scr", ".cpl", ".msc" };
+
+    private const int MaxPathCacheEntries = 500;
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+    private struct SHFILEINFO
+    {
+        public IntPtr hIcon;
+        public int iIcon;
+        public uint dwAttributes;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+        public string szDisplayName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)]
+        public string szTypeName;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Auto)]
+    private static extern IntPtr SHGetFileInfo(
+        string pszPath, uint dwFileAttributes, ref SHFILEINFO psfi,
+        uint cbSizeFileInfo, uint uFlags);
+
+    [DllImport("user32.dll")]
+    private static extern bool DestroyIcon(IntPtr hIcon);
+
+    private static readonly Dictionary<string, ImageSource> ExtensionCache =
+        new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, ImageSource> PathCache =
+        new(StringComparer.OrdinalIgnoreCase);
+    private static readonly object Gate = new();
+    private static ImageSource? _folderIcon;
+
+    /// <summary>
+    /// Icon for one result row. Never throws: null means "render blank".
+    /// Callers must tolerate null (the XAML <c>Image</c> renders nothing).
+    /// </summary>
+    public static ImageSource? Lookup(string? fileName, string? fullPath, bool isFolder)
+    {
+        // Icons must never break search: degrade, don't throw.
+        try
+        {
+            lock (Gate)
+            {
+                if (isFolder)
+                {
+                    // A fake path + directory attribute yields the generic
+                    // folder icon (a REAL root path would return the drive
+                    // icon instead).
+                    return _folderIcon ??= Extract(
+                        @"C:\__nonexistent_folder__", FILE_ATTRIBUTE_DIRECTORY,
+                        useFileAttributes: true);
+                }
+
+                var ext = Path.GetExtension(fileName ?? string.Empty);
+                if (ext.Length == 0)
+                    ext = ".noext";
+                var path = fullPath ?? string.Empty;
+
+                // A real file with its own icon wins (custom exe glyph,
+                // shortcut arrow, …) — exactly what Explorer shows. The
+                // path cache is bounded: searches churn folders forever.
+                if (path.Length > 0 && PerFileIconExtensions.Contains(ext) && File.Exists(path))
+                {
+                    if (!PathCache.TryGetValue(path, out var byPath))
+                    {
+                        if (PathCache.Count >= MaxPathCacheEntries)
+                            PathCache.Clear();
+                        byPath = Extract(path, FILE_ATTRIBUTE_NORMAL, useFileAttributes: false);
+                        if (byPath is not null)
+                            PathCache[path] = byPath;
+                    }
+                    if (byPath is not null)
+                        return byPath;
+                    // Fell through: file vanished mid-lookup — type icon below.
+                }
+
+                // Registered type icon: needs no disk access, so it also
+                // covers nested/virtual results that don't exist locally.
+                if (!ExtensionCache.TryGetValue(ext, out var byType))
+                {
+                    byType = Extract("file" + ext, FILE_ATTRIBUTE_NORMAL, useFileAttributes: true);
+                    if (byType is not null)
+                        ExtensionCache[ext] = byType;
+                }
+                return byType;
+            }
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static ImageSource? Extract(string probePath, uint fileAttributes, bool useFileAttributes)
+    {
+        var info = new SHFILEINFO();
+        uint flags = SHGFI_ICON | (useFileAttributes ? SHGFI_USEFILEATTRIBUTES : 0);
+        var ok = SHGetFileInfo(
+            probePath, fileAttributes, ref info,
+            (uint)Marshal.SizeOf<SHFILEINFO>(), flags);
+        if (ok == IntPtr.Zero || info.hIcon == IntPtr.Zero)
+            return null;
+        try
+        {
+            // Large (32px) icon downscaled to row size stays crisp on
+            // scaled monitors; freezing makes it shareable across threads.
+            var source = Imaging.CreateBitmapSourceFromHIcon(
+                info.hIcon, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            source.Freeze();
+            return source;
+        }
+        finally
+        {
+            // The bitmap is a COPY: the native handle must always be freed
+            // or every distinct icon leaks one GDI handle per session.
+            DestroyIcon(info.hIcon);
+        }
+    }
+}

@@ -1,0 +1,474 @@
+using System.Collections.Concurrent;
+using System.IO;
+using System.Text;
+
+namespace ExplorerTypeSearch.Services;
+
+/// <summary>
+/// Log severity. Exact vocabulary from TDD §16: Debug, Information, Warning, Error.
+/// Default minimum is Information: per-keystroke Debug events are filtered in
+/// production (TDD: "Do not log every keyboard event in production").
+/// </summary>
+public enum AppLogLevel
+{
+    Debug = 0,
+    Information = 1,
+    Warning = 2,
+    Error = 3,
+}
+
+/// <summary>
+/// Fixed event categories. One per subsystem so a session can be followed
+/// keystroke → request → Everything → render → activation/cancel by grep.
+/// </summary>
+public static class AppLogCategories
+{
+    public const string App = "app";
+    public const string Hook = "hook";
+    public const string Context = "context";
+    public const string Search = "search";
+    public const string Popup = "popup";
+    public const string Activation = "activation";
+}
+
+/// <summary>
+/// Fixed event names. Closed vocabulary: adding a new event means adding a
+/// const here plus one typed <see cref="AppLogger"/> method, so the log
+/// stream stays greppable and no free-text PII can sneak into the stream.
+/// </summary>
+public static class AppLogEvents
+{
+    public const string AppStartup = "app.startup";
+    public const string AppShutdown = "app.shutdown";
+    public const string AppUnhandled = "app.unhandled";
+    public const string HookInstalled = "hook.installed";
+    public const string HookRemoved = "hook.removed";
+    public const string HookInstallFailed = "hook.install.failed";
+    public const string KeyOwned = "hook.key.owned";
+    public const string SessionStart = "session.start";
+    public const string SessionEnd = "session.end";
+    public const string ContextClassified = "context.classified";
+    public const string QueryDispatch = "query.dispatch";
+    public const string QueryComplete = "query.complete";
+    public const string ResultStale = "result.stale";
+    public const string QueryCancelled = "query.cancelled";
+    public const string EverythingError = "everything.error";
+    public const string PopupShow = "popup.show";
+    public const string PopupHide = "popup.hide";
+    public const string SelectionSynced = "selection.synced";
+    public const string ActivationDecision = "activation.decision";
+    public const string ActivationSuccess = "activation.success";
+    public const string ActivationFallback = "activation.fallback";
+    public const string ActivationFailed = "activation.failed";
+    public const string Unexpected = "unexpected";
+}
+
+/// <summary>
+/// Fixed session-end reasons (session.end detail).
+/// </summary>
+public static class SessionEndReasons
+{
+    public const string Esc = "esc";
+    public const string ContextLost = "context";
+    public const string Activated = "activated";
+    public const string ForegroundLost = "foreground";
+    public const string OutsideClick = "outside-click";
+}
+
+/// <summary>
+/// One sanitized diagnostic event. The <see cref="Detail"/> field carries
+/// <c>key=value</c> metadata ONLY (counts, lengths, timings, enum names,
+/// hashes, HWNDs) — never raw queries, filenames, or paths. The typed
+/// <see cref="AppLogger"/> methods make PII structurally impossible: they
+/// accept no free-text slots for user content.
+/// </summary>
+public sealed record AppLogEvent(
+    DateTimeOffset TimestampUtc,
+    AppLogLevel Level,
+    string Category,
+    string Event,
+    long? SessionId,
+    long? RequestId,
+    string Detail)
+{
+    /// <summary>
+    /// Single-line JSON (JSONL) rendering for the file sink. Session/request
+    /// IDs are omitted when null so unset correlation reads clean.
+    /// </summary>
+    public string ToJsonLine()
+    {
+        try
+        {
+            var sb = new StringBuilder(160);
+            sb.Append("{\"t\":\"");
+            sb.Append(TimestampUtc.ToUniversalTime().ToString("o"));
+            sb.Append("\",\"lvl\":\"");
+            sb.Append(Level.ToString());
+            sb.Append("\",\"cat\":");
+            AppendJsonString(sb, Category ?? string.Empty);
+            sb.Append(",\"ev\":");
+            AppendJsonString(sb, Event ?? string.Empty);
+            if (SessionId.HasValue) { sb.Append(",\"s\":"); sb.Append(SessionId.Value.ToString()); }
+            if (RequestId.HasValue) { sb.Append(",\"r\":"); sb.Append(RequestId.Value.ToString()); }
+            sb.Append(",\"d\":");
+            AppendJsonString(sb, Detail ?? string.Empty);
+            sb.Append('}');
+            return sb.ToString();
+        }
+        catch
+        {
+            return "{\"t\":\"?\",\"lvl\":\"Error\",\"cat\":\"app\",\"ev\":\"unexpected\",\"d\":\"render=failure\"}";
+        }
+    }
+
+    private static void AppendJsonString(StringBuilder sb, string value)
+    {
+        sb.Append('"');
+        foreach (char c in value)
+        {
+            switch (c)
+            {
+                case '"': sb.Append("\\\""); break;
+                case '\\': sb.Append("\\\\"); break;
+                case '\n': sb.Append("\\n"); break;
+                case '\r': sb.Append("\\r"); break;
+                case '\t': sb.Append("\\t"); break;
+                default:
+                    if (c < 0x20) { sb.Append("\\u"); sb.Append(((int)c).ToString("x4")); }
+                    else sb.Append(c);
+                    break;
+            }
+        }
+        sb.Append('"');
+    }
+}
+
+/// <summary>
+/// Receives drained events on the logger's background thread. May throw:
+/// <see cref="AppLogger"/> swallows sink exceptions and counts them.
+/// </summary>
+public interface IAppLogSink
+{
+    void Emit(AppLogEvent e);
+}
+
+/// <summary>
+/// Async, non-blocking, never-throws sanitized logger (TDD §16).
+///
+/// Threading contract (load-bearing for the hook boundary):
+/// - <see cref="Log"/>-family calls only level-filter, increment, enqueue,
+///   and signal — O(1), no I/O, no locks held across I/O. Safe to call from
+///   the dispatcher and worker threads. The low-level hook callback itself
+///   makes ZERO logger calls by design (see KeyboardHookService).
+/// - One long-running background task drains to the sink. A wedged or slow
+///   sink blocks only that task; once the bounded queue (1024) fills,
+///   further events are dropped and counted, never blocking callers.
+/// - Every public method swallows all exceptions: logging failures must
+///   never crash or stall the application.
+///
+/// Privacy contract: typed methods accept only safe metadata (IDs, counts,
+/// lengths, timings, enum names, hashes, HWNDs). Raw queries, filenames,
+/// and paths have no parameter slot anywhere in this API.
+/// </summary>
+public static class AppLogger
+{
+    private const int MaxQueue = 1024;
+
+    private static readonly ConcurrentQueue<AppLogEvent> _queue = new();
+    private static int _queued;
+    private static int _dropped;
+    private static int _sinkErrors;
+    private static IAppLogSink _sink = NullSink.Instance;
+    private static readonly object _workerLock = new();
+    private static Task? _worker;
+    private static volatile bool _shutdown;
+    private static readonly ManualResetEventSlim _signal = new(false);
+
+    /// <summary>Events below this level are discarded before enqueue (no allocation of consequence).</summary>
+    public static AppLogLevel MinimumLevel { get; set; } = AppLogLevel.Information;
+
+    /// <summary>Events dropped because the queue was full (slow/wedged sink). Never blocks.</summary>
+    public static long DroppedCount => Volatile.Read(ref _dropped);
+
+    /// <summary>Sink Emit calls that threw (swallowed). A rising count means the sink is broken.</summary>
+    public static long SinkErrorCount => Volatile.Read(ref _sinkErrors);
+
+    /// <summary>
+    /// Approximate events waiting to drain. Health telemetry (soak tests,
+    /// test quiescence): a monotonically growing value means the sink
+    /// cannot keep up. Never blocks.
+    /// </summary>
+    public static long PendingCount => Volatile.Read(ref _queued);
+
+    public static bool IsEnabled(AppLogLevel level) => level >= MinimumLevel;
+
+    /// <summary>
+    /// Installs the drain sink (production: <see cref="AppLogFileSink"/>).
+    /// Safe to re-call (tests install memory sinks). Never throws.
+    /// </summary>
+    public static void Configure(IAppLogSink? sink, AppLogLevel minimumLevel = AppLogLevel.Information)
+    {
+        try
+        {
+            _sink = sink ?? NullSink.Instance;
+            MinimumLevel = minimumLevel;
+            EnsureWorker();
+        }
+        catch { }
+    }
+
+    /// <summary>Resets drop/error counters. Primarily for tests; harmless in production.</summary>
+    public static void ResetCounters()
+    {
+        try
+        {
+            Interlocked.Exchange(ref _dropped, 0);
+            Interlocked.Exchange(ref _sinkErrors, 0);
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Best-effort drain on process exit. Production only — tests must NOT
+    /// call this (the worker is process-shared).
+    /// </summary>
+    public static void Shutdown(TimeSpan timeout)
+    {
+        try
+        {
+            _shutdown = true;
+            _signal.Set();
+            _worker?.Wait(timeout);
+        }
+        catch { }
+    }
+
+    // ---- typed events: no free-text slots, PII structurally impossible ----
+
+    public static void AppStartup() =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.App, AppLogEvents.AppStartup, null, null, "v=1");
+
+    public static void AppShutdown() =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.App, AppLogEvents.AppShutdown, null, null, "clean=true");
+
+    public static void AppUnhandled(string errorCategory) =>
+        Enqueue(AppLogLevel.Error, AppLogCategories.App, AppLogEvents.AppUnhandled, null, null, $"cat={errorCategory}");
+
+    public static void HookInstalled() =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.Hook, AppLogEvents.HookInstalled, null, null, "once=true");
+
+    public static void HookRemoved() =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.Hook, AppLogEvents.HookRemoved, null, null, "once=true");
+
+    public static void HookInstallFailed(string errorCategory) =>
+        Enqueue(AppLogLevel.Error, AppLogCategories.Hook, AppLogEvents.HookInstallFailed, null, null, $"cat={errorCategory}");
+
+    /// <summary>
+    /// A session-owned key was swallowed by the hook (unmodified typing
+    /// keys + Up/Down/Delete/Enter/Backspace while a session is active —
+    /// see KeyOwnershipPolicy). Debug: key codes are actions, not content,
+    /// but per-key lines stay out of production logs per TDD §16. Logged
+    /// from the dispatcher (the hook itself never logs).
+    /// </summary>
+    public static void KeyOwned(long sessionId, int virtualKey) =>
+        Enqueue(AppLogLevel.Debug, AppLogCategories.Hook, AppLogEvents.KeyOwned,
+            sessionId, null, $"vk=0x{virtualKey:x}");
+
+    public static void SessionStart(long sessionId, string contextKind, IntPtr hwnd) =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.Context, AppLogEvents.SessionStart,
+            sessionId, null, $"kind={contextKind};hwnd={HwndHex(hwnd)}");
+
+    public static void SessionEnd(long sessionId, string reason) =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.Context, AppLogEvents.SessionEnd,
+            sessionId, null, $"reason={reason}");
+
+    /// <summary>Per-keystroke classification. Debug: filtered by default (TDD: no per-key logs in production).</summary>
+    public static void ContextClassified(string kind, IntPtr hwnd) =>
+        Enqueue(AppLogLevel.Debug, AppLogCategories.Context, AppLogEvents.ContextClassified,
+            null, null, $"kind={kind};hwnd={HwndHex(hwnd)}");
+
+    /// <summary>Per-query dispatch. Debug: enable for full keystroke→request tracing.</summary>
+    public static void QueryDispatch(long sessionId, long requestId, int queryLength, string folderId) =>
+        Enqueue(AppLogLevel.Debug, AppLogCategories.Search, AppLogEvents.QueryDispatch,
+            sessionId, requestId, $"qLen={queryLength};folder={folderId}");
+
+    public static void QueryComplete(long sessionId, long requestId, int resultCount, long elapsedMs) =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.Search, AppLogEvents.QueryComplete,
+            sessionId, requestId, $"results={resultCount};elapsedMs={elapsedMs}");
+
+    /// <summary>Superseded request discarded without rendering. Debug: the race-diagnosis line.</summary>
+    public static void ResultStale(long sessionId, long requestId, string stage) =>
+        Enqueue(AppLogLevel.Debug, AppLogCategories.Search, AppLogEvents.ResultStale,
+            sessionId, requestId, $"stage={stage}");
+
+    public static void QueryCancelled(long sessionId, long requestId) =>
+        Enqueue(AppLogLevel.Debug, AppLogCategories.Search, AppLogEvents.QueryCancelled,
+            sessionId, requestId, "cancelled=true");
+
+    public static void EverythingError(long sessionId, long requestId, int errorCode, string errorCategory) =>
+        Enqueue(AppLogLevel.Error, AppLogCategories.Search, AppLogEvents.EverythingError,
+            sessionId, requestId, $"code={errorCode};cat={errorCategory}");
+
+    public static void PopupShow(long sessionId, IntPtr hwnd) =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.Popup, AppLogEvents.PopupShow,
+            sessionId, null, $"hwnd={HwndHex(hwnd)}");
+
+    public static void PopupHide(long sessionId, string reason) =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.Popup, AppLogEvents.PopupHide,
+            sessionId, null, $"reason={reason}");
+
+    /// <summary>
+    /// Popup selection mirrored into Explorer's native selection (single
+    /// shared selection). Debug: per-move line, filtered by default.
+    /// Detail carries only success — never names/paths.
+    /// </summary>
+    public static void SelectionSynced(long sessionId, bool ok) =>
+        Enqueue(AppLogLevel.Debug, AppLogCategories.Popup, AppLogEvents.SelectionSynced,
+            sessionId, null, $"ok={ok}");
+
+    public static void ActivationDecision(long sessionId, string action, bool isFolder, bool exists) =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.Activation, AppLogEvents.ActivationDecision,
+            sessionId, null, $"action={action};isFolder={isFolder};exists={exists}");
+
+    public static void ActivationSuccess(long sessionId, string action, long elapsedMs) =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.Activation, AppLogEvents.ActivationSuccess,
+            sessionId, null, $"action={action};elapsedMs={elapsedMs}");
+
+    public static void ActivationFallback(long sessionId, string action, string errorCategory) =>
+        Enqueue(AppLogLevel.Warning, AppLogCategories.Activation, AppLogEvents.ActivationFallback,
+            sessionId, null, $"action={action};cat={errorCategory}");
+
+    public static void ActivationFailed(long sessionId, string action, string errorCategory) =>
+        Enqueue(AppLogLevel.Error, AppLogCategories.Activation, AppLogEvents.ActivationFailed,
+            sessionId, null, $"action={action};cat={errorCategory}");
+
+    public static void Unexpected(string where, string errorCategory) =>
+        Enqueue(AppLogLevel.Error, AppLogCategories.App, AppLogEvents.Unexpected,
+            null, null, $"where={where};cat={errorCategory}");
+
+    // ---- sanitizers: the only sanctioned transforms of user content ----
+
+    /// <summary>
+    /// One-way correlation ID for a folder path (FNV-1a, 8 hex chars).
+    /// Lets diagnostics tell "same folder as session 12?" without ever
+    /// writing the path. Non-cryptographic; correlation only.
+    /// </summary>
+    public static string FolderId(string? folder)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(folder)) return "none";
+            unchecked
+            {
+                uint h = 2166136261;
+                foreach (char c in folder) { h ^= c; h *= 16777619; }
+                return h.ToString("x8");
+            }
+        }
+        catch { return "none"; }
+    }
+
+    /// <summary>
+    /// Stable, PII-free error category from an exception. Never includes
+    /// <see cref="Exception.Message"/> (messages may embed paths/queries).
+    /// </summary>
+    public static string ErrorCategory(Exception? ex)
+    {
+        try
+        {
+            return ex switch
+            {
+                null => "none",
+                OperationCanceledException => "cancelled",
+                System.Runtime.InteropServices.COMException => "com",
+                System.ComponentModel.Win32Exception => "win32",
+                UnauthorizedAccessException => "access",
+                IOException => "io",
+                TimeoutException => "timeout",
+                ArgumentException => "argument",
+                InvalidOperationException => "invalid-op",
+                _ => "unknown",
+            };
+        }
+        catch { return "unknown"; }
+    }
+
+    /// <summary>HWND as hex. Explicitly sanctioned safe metadata (owner-approved).</summary>
+    public static string HwndHex(IntPtr hwnd)
+    {
+        try { return "0x" + hwnd.ToString("x"); }
+        catch { return "0x0"; }
+    }
+
+    // ---- core (never throws, never blocks) ----
+
+    private static void Enqueue(
+        AppLogLevel level, string category, string @event,
+        long? sessionId, long? requestId, string detail)
+    {
+        try
+        {
+            if (level < MinimumLevel || _shutdown) return;
+            if (Interlocked.Increment(ref _queued) > MaxQueue)
+            {
+                Interlocked.Decrement(ref _queued);
+                Interlocked.Increment(ref _dropped);
+                return;
+            }
+            _queue.Enqueue(new AppLogEvent(
+                DateTimeOffset.UtcNow, level, category, @event, sessionId, requestId, detail ?? string.Empty));
+            EnsureWorker();
+            _signal.Set();
+        }
+        catch { }
+    }
+
+    private static void EnsureWorker()
+    {
+        try
+        {
+            if (_worker != null && !_worker.IsCompleted) return;
+            lock (_workerLock)
+            {
+                if (_worker != null && !_worker.IsCompleted) return;
+                _shutdown = false;
+                _worker = Task.Factory.StartNew(
+                    DrainLoop, CancellationToken.None,
+                    TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            }
+        }
+        catch { }
+    }
+
+    private static void DrainLoop()
+    {
+        while (!_shutdown)
+        {
+            try
+            {
+                _signal.Wait(TimeSpan.FromMilliseconds(200));
+                _signal.Reset();
+                DrainBatch();
+            }
+            catch { }
+        }
+        try { DrainBatch(); } catch { }
+    }
+
+    private static void DrainBatch()
+    {
+        int n = 0;
+        while (n++ < MaxQueue * 2 && _queue.TryDequeue(out var e))
+        {
+            Interlocked.Decrement(ref _queued);
+            try { _sink.Emit(e); }
+            catch { Interlocked.Increment(ref _sinkErrors); }
+        }
+    }
+
+    private sealed class NullSink : IAppLogSink
+    {
+        public static readonly NullSink Instance = new();
+        public void Emit(AppLogEvent e) { }
+    }
+}

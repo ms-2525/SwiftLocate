@@ -1,0 +1,14 @@
+# QUICK START FOR THE AI CODING AGENT
+
+1. Open this folder on a Windows 10/11 x64 development machine.
+2. Read docs/BRD.md, docs/TDD.md, docs/TEST-PLAN.md and docs/AGENT-INSTRUCTIONS.md.
+3. Verify Everything is installed and running.
+4. Run:
+   powershell -ExecutionPolicy Bypass -File scripts\Get-EverythingSdk.ps1
+5. Build:
+   powershell -ExecutionPolicy Bypass -File scripts\Build-Release.ps1
+6. Run the published/debug EXE.
+7. Follow TEST-PLAN.md.
+8. Do not claim production readiness until real Windows Explorer tests pass.
+
+The included implementation is a starter vertical slice. It is intentionally honest about areas that require Windows validation and further refinement, especially same-window Explorer result selection and exact Listary visual parity.

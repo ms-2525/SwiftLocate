@@ -1,0 +1,80 @@
+namespace ExplorerTypeSearch.Services;
+
+/// <summary>
+/// Popup-view boundary. Production implementation wraps the real WPF
+/// <c>SearchPopup</c> (see <c>UI.SearchPopupAdapter</c>). Tests substitute a
+/// recording fake to prove stale results can never mutate the visible list:
+/// the fake records every <see cref="SetResults"/> call so tests can assert
+/// a superseded request's list was never delivered.
+/// </summary>
+public interface ISearchPopup
+{
+    bool IsVisible { get; }
+    void ShowFor(IntPtr explorerHwnd, string folder);
+    void SetQuery(string query);
+    void SetSearching(bool searching);
+
+    /// <summary>
+    /// Delivers one rendered result list. <paramref name="query"/> is the
+    /// query that produced it (the render guard guarantees it equals the
+    /// live query): the view highlights the matched substring of each
+    /// filename in red (see <c>MatchHighlighter</c>). Carried explicitly —
+    /// never re-read from popup state — so a superseded list can never be
+    /// highlighted against the wrong query.
+    /// </summary>
+    void SetResults(IReadOnlyList<SearchResult> results, string query);
+    void SetError(string message);
+    void Hide();
+    void MoveSelection(int delta);
+
+    /// <summary>
+    /// Jump to the FIRST result (Home, BRD FR-013). Silent no-op on an
+    /// empty list. The orchestrator mirrors the new highlight afterwards,
+    /// exactly like <see cref="MoveSelection"/>.
+    /// </summary>
+    void SelectFirst();
+
+    /// <summary>
+    /// Jump to the LAST result (End, BRD FR-013). Silent no-op on an
+    /// empty list. Mirrored afterwards, like <see cref="MoveSelection"/>.
+    /// </summary>
+    void SelectLast();
+
+    void ActivateSelected();
+
+    /// <summary>
+    /// Currently highlighted result, null when the list is empty. The
+    /// orchestrator mirrors this into Explorer's native selection after
+    /// every render and every move, so popup and Explorer share ONE
+    /// selection (Listary behavior). Read synchronously on the UI thread.
+    /// </summary>
+    SearchResult? SelectedResult { get; }
+
+    /// <summary>
+    /// Physical-pixel hit test (see the real popup's
+    /// <c>ContainsPhysicalPoint</c>): true when the point lands inside the
+    /// popup, false while hidden or when geometry is unresolvable (fail-safe
+    /// toward dismissal). The controller uses this for the outside-click
+    /// rule — clicks inside keep the session (the popup's own handlers
+    /// select/activate), clicks outside end it.
+    /// </summary>
+    bool ContainsScreenPoint(int x, int y);
+
+    /// <summary>
+    /// Query-text selection highlight (Ctrl+A, BRD FR-021): true shows the
+    /// query as selected, false clears it. Purely visual — the query STRING
+    /// still flows through <see cref="SetQuery"/>; the orchestrator owns
+    /// what selection MEANS (replace-on-type). Read synchronously on the UI
+    /// thread, like every other member.
+    /// </summary>
+    void SetQuerySelection(bool selected);
+
+    /// <summary>
+    /// Parked empty-query state (Backspace-to-empty, BRD FR-011): the list
+    /// is cleared WITHOUT the "No match found" error styling, and the
+    /// status invites typing. Distinct from <see cref="SetResults"/>-empty
+    /// (a searched query with zero hits) — an empty query was never
+    /// searched, so "no match" would be a lie.
+    /// </summary>
+    void ShowEmptyQuery();
+}
