@@ -1,9 +1,9 @@
-using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using ExplorerTypeSearch.Interop;
 using ExplorerTypeSearch.Services;
 
 namespace ExplorerTypeSearch.UI;
@@ -259,30 +259,5 @@ public partial class SearchPopup : Window
         /// </summary>
         public ImageSource? Icon =>
             SystemFileIcons.Lookup(Result.Name, Result.FullPath, Result.IsFolder);
-    }
-
-    private static class NativeMethods
-    {
-        public const int GWL_EXSTYLE = -20;
-        public const int WS_EX_NOACTIVATE = 0x08000000;
-        public const int WS_EX_TOOLWINDOW = 0x00000080;
-
-        [StructLayout(LayoutKind.Sequential)]
-        public struct RECT { public int Left, Top, Right, Bottom; }
-
-        [DllImport("user32.dll")]
-        public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
-
-        // NOTE: GetDpiForWindow lives in user32.dll (winuser.h), NOT shcore.dll.
-        // A wrong-DLL P/Invoke throws EntryPointNotFound and silently fell back
-        // to 96 DPI, double-scaling every coordinate on scaled monitors.
-        [DllImport("user32.dll")]
-        public static extern uint GetDpiForWindow(IntPtr hWnd);
-
-        [DllImport("user32.dll", SetLastError = true)]
-        public static extern int GetWindowLong(IntPtr hWnd, int nIndex);
-
-        [DllImport("user32.dll", SetLastError = true)]
-        public static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
     }
 }

@@ -1,12 +1,11 @@
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Automation;
+using ExplorerTypeSearch.Interop;
 namespace ExplorerTypeSearch.Services;
 
 public sealed class ExplorerContextService
 {
-    private const uint GA_ROOT = 2;
     private const int MaxAncestors = 12;
 
     /// <summary>
@@ -69,12 +68,12 @@ public sealed class ExplorerContextService
 
     private static (ExplorerFocusSnapshot Snapshot, IntPtr ForegroundRootHandle) CaptureSnapshot()
     {
-        IntPtr fg = Native.GetForegroundWindow();
+        IntPtr fg = NativeMethods.GetForegroundWindow();
         if (fg == IntPtr.Zero)
             return (new ExplorerFocusSnapshot(string.Empty, string.Empty, null, Array.Empty<FocusNode>()), IntPtr.Zero);
 
         string fgClass = ClassOf(fg);
-        IntPtr root = Native.GetAncestor(fg, GA_ROOT);
+        IntPtr root = NativeMethods.GetRootWindow(fg);
         if (root == IntPtr.Zero)
             root = fg;
         string rootClass = ClassOf(root);
@@ -117,27 +116,16 @@ public sealed class ExplorerContextService
     }
 
     /// <summary>
-    /// GA_ROOT resolution for ONE handle: the single owner of "which top-level
-    /// window does this handle belong to" (the foreground handle is often a
-    /// child such as DirectUIHWND — comparing it raw against a session HWND
-    /// would false-dismiss). Used by the foreground watcher; the snapshot
-    /// path above reuses the same rule inline. Never throws: failure yields
-    /// Zero, which the dismissal policy treats as "attention left".
+    /// GA_ROOT resolution for ONE handle: the single service-level entry for
+    /// "which top-level window does this handle belong to" (the foreground
+    /// handle is often a child such as DirectUIHWND — comparing it raw
+    /// against a session HWND would false-dismiss). The rule itself lives in
+    /// <see cref="Interop.NativeMethods.GetRootWindow"/>; this wrapper keeps
+    /// the foreground watcher's call site stable. Never throws: failure
+    /// yields Zero, which the dismissal policy treats as "attention left".
     /// </summary>
-    public static IntPtr GetForegroundRoot(IntPtr hwnd)
-    {
-        try
-        {
-            if (hwnd == IntPtr.Zero)
-                return IntPtr.Zero;
-            IntPtr root = Native.GetAncestor(hwnd, GA_ROOT);
-            return root == IntPtr.Zero ? hwnd : root;
-        }
-        catch
-        {
-            return IntPtr.Zero;
-        }
-    }
+    public static IntPtr GetForegroundRoot(IntPtr hwnd) =>
+        NativeMethods.GetRootWindow(hwnd);
 
     /// <summary>
     /// Captures the cheap session-continuity triple for the CURRENT
@@ -151,10 +139,10 @@ public sealed class ExplorerContextService
     {
         try
         {
-            IntPtr fg = Native.GetForegroundWindow();
+            IntPtr fg = NativeMethods.GetForegroundWindow();
             if (fg == IntPtr.Zero)
                 return default;
-            IntPtr root = Native.GetAncestor(fg, GA_ROOT);
+            IntPtr root = NativeMethods.GetRootWindow(fg);
             if (root == IntPtr.Zero)
                 root = fg;
             return new SessionWindowBinding(root, WindowTitleOf(root), FocusedClassOf());
@@ -170,7 +158,7 @@ public sealed class ExplorerContextService
         try
         {
             var sb = new StringBuilder(512);
-            return Native.GetWindowText(hwnd, sb, sb.Capacity) > 0 ? sb.ToString() : string.Empty;
+            return NativeMethods.GetWindowText(hwnd, sb, sb.Capacity) > 0 ? sb.ToString() : string.Empty;
         }
         catch
         {
@@ -196,7 +184,7 @@ public sealed class ExplorerContextService
         try
         {
             var cls = new StringBuilder(256);
-            return Native.GetClassName(hwnd, cls, cls.Capacity) > 0 ? cls.ToString() : string.Empty;
+            return NativeMethods.GetClassName(hwnd, cls, cls.Capacity) > 0 ? cls.ToString() : string.Empty;
         }
         catch
         {
@@ -206,36 +194,14 @@ public sealed class ExplorerContextService
 
     private static string ResolveFolder(IntPtr hwnd)
     {
-        try
+        // Window lookup lives in ShellWindowLocator (single owner); only the
+        // LocationURL read + file-URL mapping is local. Unlike the old inline
+        // copy here, the locator also releases its shell/windows references.
+        return ShellWindowLocator.UseSessionWindow(hwnd, window =>
         {
-            var shellType = Type.GetTypeFromProgID("Shell.Application");
-            if (shellType is null) return string.Empty;
-
-            dynamic shell = Activator.CreateInstance(shellType)!;
-            dynamic windows = shell.Windows();
-
-            for (int i = 0; i < windows.Count; i++)
-            {
-                dynamic window = windows.Item(i);
-                try
-                {
-                    long shellHwnd = Convert.ToInt64(window.HWND);
-                    if ((IntPtr)shellHwnd != hwnd)
-                        continue;
-
-                    string locationUrl = Convert.ToString(window.LocationURL) ?? string.Empty;
-                    return FileUrlToPath(locationUrl);
-                }
-                catch { }
-                finally
-                {
-                    try { Marshal.FinalReleaseComObject(window); } catch { }
-                }
-            }
-        }
-        catch { }
-
-        return string.Empty;
+            string locationUrl = Convert.ToString(window.LocationURL) ?? string.Empty;
+            return FileUrlToPath(locationUrl);
+        }, string.Empty, continueOnWindowError: true);
     }
 
     private static string FileUrlToPath(string url)
@@ -247,20 +213,5 @@ public sealed class ExplorerContextService
         }
 
         return url;
-    }
-
-    private static class Native
-    {
-        [DllImport("user32.dll")]
-        public static extern IntPtr GetForegroundWindow();
-
-        [DllImport("user32.dll")]
-        public static extern IntPtr GetAncestor(IntPtr hWnd, uint gaFlags);
-
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-        public static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
-
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-        public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
     }
 }

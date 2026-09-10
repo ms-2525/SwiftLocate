@@ -31,7 +31,7 @@ public sealed record MouseClickEvent(int X, int Y, MouseButton Button);
 /// sleeps here. Button-UP, moves and wheel events are ignored at the
 /// callback (wheel scrolling must never dismiss a session).
 /// </summary>
-public sealed class MouseHookService : IDisposable
+public sealed class MouseHookService : GlobalHook
 {
     private const int WH_MOUSE_LL = 14;
     private const int WM_LBUTTONDOWN = 0x0201;
@@ -42,8 +42,6 @@ public sealed class MouseHookService : IDisposable
     private const int PointXOffset = 0;
     private const int PointYOffset = 4;
 
-    private IntPtr _hook;
-    private HookProc? _proc;
     private Action<MouseClickEvent>? _dispatch;
     private Func<bool>? _isActive;
 
@@ -57,21 +55,11 @@ public sealed class MouseHookService : IDisposable
     /// </summary>
     public void Start(Action<MouseClickEvent> dispatch, Func<bool>? isActive = null)
     {
-        if (_hook != IntPtr.Zero) return;
+        if (IsInstalled) return;
 
         _dispatch = dispatch ?? throw new ArgumentNullException(nameof(dispatch));
         _isActive = isActive;
-        _proc = HookCallback;
-        using var process = System.Diagnostics.Process.GetCurrentProcess();
-        using var module = process.MainModule!;
-        _hook = NativeMethods.SetWindowsHookEx(
-            WH_MOUSE_LL,
-            _proc,
-            NativeMethods.GetModuleHandle(module.ModuleName),
-            0);
-
-        if (_hook == IntPtr.Zero)
-            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        Install(WH_MOUSE_LL, HookCallback);
     }
 
     private IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
@@ -104,36 +92,13 @@ public sealed class MouseHookService : IDisposable
             }
         }
 
-        return NativeMethods.CallNextHookEx(_hook, nCode, wParam, lParam);
+        return Chain(nCode, wParam, lParam);
     }
 
-    public void Dispose()
+    protected override void Dispose(bool disposing)
     {
-        if (_hook != IntPtr.Zero)
-        {
-            NativeMethods.UnhookWindowsHookEx(_hook);
-            _hook = IntPtr.Zero;
-        }
-        _proc = null;
+        base.Dispose(disposing);
         _dispatch = null;
         _isActive = null;
-    }
-
-    private delegate IntPtr HookProc(int nCode, IntPtr wParam, IntPtr lParam);
-
-    private static class NativeMethods
-    {
-        [DllImport("user32.dll", SetLastError = true)]
-        public static extern IntPtr SetWindowsHookEx(int idHook, HookProc lpfn, IntPtr hMod, uint threadId);
-
-        [DllImport("user32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        public static extern bool UnhookWindowsHookEx(IntPtr hhk);
-
-        [DllImport("user32.dll")]
-        public static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
-
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        public static extern IntPtr GetModuleHandle(string? lpModuleName);
     }
 }

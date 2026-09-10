@@ -18,49 +18,13 @@ public static class ExplorerSelectionService
         if (explorerHwnd == IntPtr.Zero || string.IsNullOrWhiteSpace(folderPath) || !Directory.Exists(folderPath))
             return false;
 
-        try
+        // Window lookup lives in ShellWindowLocator (single owner); only the
+        // Navigate action is local.
+        return ShellWindowLocator.UseSessionWindow(explorerHwnd, window =>
         {
-            var shellType = Type.GetTypeFromProgID("Shell.Application");
-            if (shellType is null) return false;
-
-            dynamic shell = Activator.CreateInstance(shellType)!;
-            try
-            {
-                dynamic windows = shell.Windows();
-                try
-                {
-                    for (int i = 0; i < windows.Count; i++)
-                    {
-                        dynamic window = windows.Item(i);
-                        try
-                        {
-                            long shellHwnd = Convert.ToInt64(window.HWND);
-                            if ((IntPtr)shellHwnd != explorerHwnd)
-                                continue;
-
-                            window.Navigate(folderPath);
-                            return true;
-                        }
-                        catch { return false; }
-                        finally
-                        {
-                            try { Marshal.FinalReleaseComObject(window); } catch { }
-                        }
-                    }
-                }
-                finally
-                {
-                    try { Marshal.FinalReleaseComObject(windows); } catch { }
-                }
-            }
-            finally
-            {
-                try { Marshal.FinalReleaseComObject(shell); } catch { }
-            }
-        }
-        catch { }
-
-        return false;
+            window.Navigate(folderPath);
+            return true;
+        }, false);
     }
 
     /// <summary>
@@ -86,62 +50,26 @@ public static class ExplorerSelectionService
         if (!File.Exists(fullPath) && !Directory.Exists(fullPath))
             return false;
 
-        try
+        // Window lookup lives in ShellWindowLocator (single owner); only the
+        // FolderView select action is local.
+        return ShellWindowLocator.UseSessionWindow(explorerHwnd, window =>
         {
-            var shellType = Type.GetTypeFromProgID("Shell.Application");
-            if (shellType is null) return false;
-
-            dynamic shell = Activator.CreateInstance(shellType)!;
+            dynamic view = window.Document;
+            dynamic? item = null;
             try
             {
-                dynamic windows = shell.Windows();
-                try
-                {
-                    for (int i = 0; i < windows.Count; i++)
-                    {
-                        dynamic window = windows.Item(i);
-                        try
-                        {
-                            long shellHwnd = Convert.ToInt64(window.HWND);
-                            if ((IntPtr)shellHwnd != explorerHwnd)
-                                continue;
-
-                            dynamic view = window.Document;
-                            dynamic? item = null;
-                            try
-                            {
-                                item = view.Folder.ParseName(name);
-                                if (item is null) return false;
-                                // SVSI_SELECT(1)|DESELECTOTHERS(4)|ENSUREVISIBLE(8)|FOCUSED(16).
-                                view.SelectItem(item, 29);
-                                return true;
-                            }
-                            finally
-                            {
-                                try { Marshal.FinalReleaseComObject(view); } catch { }
-                                try { if (item is not null) Marshal.FinalReleaseComObject(item); } catch { }
-                            }
-                        }
-                        catch { return false; }
-                        finally
-                        {
-                            try { Marshal.FinalReleaseComObject(window); } catch { }
-                        }
-                    }
-                }
-                finally
-                {
-                    try { Marshal.FinalReleaseComObject(windows); } catch { }
-                }
+                item = view.Folder.ParseName(name);
+                if (item is null) return false;
+                // SVSI_SELECT(1)|DESELECTOTHERS(4)|ENSUREVISIBLE(8)|FOCUSED(16).
+                view.SelectItem(item, 29);
+                return true;
             }
             finally
             {
-                try { Marshal.FinalReleaseComObject(shell); } catch { }
+                try { Marshal.FinalReleaseComObject(view); } catch { }
+                try { if (item is not null) Marshal.FinalReleaseComObject(item); } catch { }
             }
-        }
-        catch { }
-
-        return false;
+        }, false);
     }
 
     public static void SelectInExplorer(IntPtr explorerHwnd, string fullPath)

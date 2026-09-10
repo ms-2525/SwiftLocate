@@ -1,9 +1,10 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using ExplorerTypeSearch.Interop;
 
 namespace ExplorerTypeSearch.Services;
 
-public sealed class KeyboardHookService : IDisposable
+public sealed class KeyboardHookService : GlobalHook
 {
     private const int WH_KEYBOARD_LL = 13;
     private const int WM_KEYDOWN = 0x0100;
@@ -17,8 +18,6 @@ public sealed class KeyboardHookService : IDisposable
     // KBDLLHOOKSTRUCT layout: vkCode(0) scanCode(4) flags(8) time(12) extra(16).
     private const int FlagsOffset = 8;
 
-    private IntPtr _hook;
-    private HookProc? _proc;
     private Action<KeyboardEvent>? _dispatch;
     private Func<KeyPress, bool>? _sessionOwnsKey;
 
@@ -37,21 +36,11 @@ public sealed class KeyboardHookService : IDisposable
     /// </summary>
     public void Start(Action<KeyboardEvent> dispatch, Func<KeyPress, bool>? sessionOwnsKey = null)
     {
-        if (_hook != IntPtr.Zero) return;
+        if (IsInstalled) return;
 
         _dispatch = dispatch ?? throw new ArgumentNullException(nameof(dispatch));
         _sessionOwnsKey = sessionOwnsKey;
-        _proc = HookCallback;
-        using var process = System.Diagnostics.Process.GetCurrentProcess();
-        using var module = process.MainModule!;
-        _hook = NativeMethods.SetWindowsHookEx(
-            WH_KEYBOARD_LL,
-            _proc,
-            NativeMethods.GetModuleHandle(module.ModuleName),
-            0);
-
-        if (_hook == IntPtr.Zero)
-            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        Install(WH_KEYBOARD_LL, HookCallback);
     }
 
     private IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
@@ -91,7 +80,7 @@ public sealed class KeyboardHookService : IDisposable
             }
         }
 
-        return NativeMethods.CallNextHookEx(_hook, nCode, wParam, lParam);
+        return Chain(nCode, wParam, lParam);
     }
 
     private static bool IsDown(int vk) => (NativeMethods.GetKeyState(vk) & 0x8000) != 0;
@@ -116,37 +105,11 @@ public sealed class KeyboardHookService : IDisposable
         return IsDown(VK_MENU);
     }
 
-    public void Dispose()
+    protected override void Dispose(bool disposing)
     {
-        if (_hook != IntPtr.Zero)
-        {
-            NativeMethods.UnhookWindowsHookEx(_hook);
-            _hook = IntPtr.Zero;
-        }
-        _proc = null;
+        base.Dispose(disposing);
         _dispatch = null;
         _sessionOwnsKey = null;
-    }
-
-    private delegate IntPtr HookProc(int nCode, IntPtr wParam, IntPtr lParam);
-
-    private static class NativeMethods
-    {
-        [DllImport("user32.dll")]
-        public static extern short GetKeyState(int nVirtKey);
-
-        [DllImport("user32.dll", SetLastError = true)]
-        public static extern IntPtr SetWindowsHookEx(int idHook, HookProc lpfn, IntPtr hMod, uint threadId);
-
-        [DllImport("user32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        public static extern bool UnhookWindowsHookEx(IntPtr hhk);
-
-        [DllImport("user32.dll")]
-        public static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
-
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        public static extern IntPtr GetModuleHandle(string? lpModuleName);
     }
 }
 
@@ -193,9 +156,9 @@ public sealed record KeyboardEvent(
 
     public (char? Character, bool IsPrintable, bool IsModified) Translate()
     {
-        bool ctrl = (Native.GetKeyState(0x11) & 0x8000) != 0;
-        bool alt = (Native.GetKeyState(0x12) & 0x8000) != 0;
-        bool win = (Native.GetKeyState(0x5B) & 0x8000) != 0 || (Native.GetKeyState(0x5C) & 0x8000) != 0;
+        bool ctrl = (NativeMethods.GetKeyState(0x11) & 0x8000) != 0;
+        bool alt = (NativeMethods.GetKeyState(0x12) & 0x8000) != 0;
+        bool win = (NativeMethods.GetKeyState(0x5B) & 0x8000) != 0 || (NativeMethods.GetKeyState(0x5C) & 0x8000) != 0;
         bool modified = ctrl || alt || win;
         if (modified) return (null, false, true);
 
@@ -211,9 +174,6 @@ public sealed record KeyboardEvent(
 
     private static class Native
     {
-        [DllImport("user32.dll")]
-        public static extern short GetKeyState(int nVirtKey);
-
         [DllImport("user32.dll")]
         public static extern bool GetKeyboardState(byte[] lpKeyState);
 

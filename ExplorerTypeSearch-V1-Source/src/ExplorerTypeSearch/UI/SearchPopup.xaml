@@ -1,10 +1,10 @@
 <Window x:Class="ExplorerTypeSearch.UI.SearchPopup"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Width="520"
-        Height="360"
-        MinHeight="110"
-        MaxHeight="520"
+        Width="{StaticResource PopupWidth}"
+        Height="{StaticResource PopupHeight}"
+        MinHeight="{StaticResource PopupMinHeight}"
+        MaxHeight="{StaticResource PopupMaxHeight}"
         WindowStyle="None"
         ResizeMode="NoResize"
         ShowInTaskbar="False"
@@ -48,7 +48,7 @@
                                             <ControlTemplate TargetType="{x:Type Thumb}">
                                                 <Border x:Name="ThumbBorder"
                                                         Background="{StaticResource ScrollThumb}"
-                                                        CornerRadius="6"
+                                                        CornerRadius="{StaticResource SmallCornerRadius}"
                                                         Margin="3,2"
                                                         MinHeight="24"/>
                                                 <ControlTemplate.Triggers>
@@ -87,7 +87,7 @@
     <Border Background="{StaticResource PopupBackground}"
             BorderBrush="{StaticResource PopupBorder}"
             BorderThickness="1"
-            CornerRadius="8"
+            CornerRadius="{StaticResource PopupCornerRadius}"
             Padding="10">
         <Grid>
             <Grid.RowDefinitions>
@@ -124,7 +124,7 @@
                                 <ControlTemplate TargetType="{x:Type ListBoxItem}">
                                     <Border x:Name="RowBorder"
                                             Background="{TemplateBinding Background}"
-                                            CornerRadius="6"
+                                            CornerRadius="{StaticResource SmallCornerRadius}"
                                             SnapsToDevicePixels="True">
                                         <ContentPresenter Margin="0,3"/>
                                     </Border>
@@ -191,9 +191,9 @@
                     Margin="2,8,2,0"
                     Background="{StaticResource QueryBarBackground}"
                     BorderBrush="{StaticResource QueryBarBorder}"
-                    BorderThickness="1"
-                    CornerRadius="12"
-                    Padding="12,7">
+                     BorderThickness="1"
+                     CornerRadius="{StaticResource QueryBarCornerRadius}"
+                     Padding="12,7">
                 <DockPanel>
                     <TextBlock Text="⌕" FontSize="20" Margin="0,0,8,0"
                                VerticalAlignment="Center"/>
