@@ -15,6 +15,21 @@ namespace ExplorerTypeSearch.Services;
 ///    ordinal tiebreak for total determinism).
 /// 3. Take at most <paramref name="maxResults"/>.
 /// Pure function over data — fully unit-testable, no Everything/COM/UI.
+///
+/// Multi-word shaping (<see cref="Shape(IEnumerable{SearchResult}, IReadOnlyList{string}, SearchMatchMode, int)"/>)
+/// extends the same contract per owner decision (entire phrase first):
+/// <list type="number">
+/// <item>Name STARTS WITH the entire phrase (single word = the rule above).</item>
+/// <item>Entire phrase contained elsewhere.</item>
+/// <item>Every word contained, in the same order.</item>
+/// <item>Every word contained, in any order.</item>
+/// <item>OR mode only: first word contained (partial match).</item>
+/// <item>OR mode only: some other word contained (partial match).</item>
+/// </list>
+/// then alphabetical (case-insensitive, ordinal tiebreak — the same total
+/// determinism, so same-name file+folder collisions keep a stable pick).
+/// AND mode filters to tiers 0–3; single-word queries behave identically
+/// in both modes.
 /// </summary>
 public static class SearchResultRanker
 {
@@ -34,5 +49,90 @@ public static class SearchResultRanker
             .ThenBy(r => r.Name, StringComparer.Ordinal)
             .Take(maxResults)
             .ToList();
+    }
+
+    /// <summary>
+    /// Multi-word shaping over tokenized words (see class tiers). Pure
+    /// function over data — fully unit-testable, no Everything/COM/UI. <paramref name="words"/> must be
+    /// non-empty (use <see cref="EverythingQueryBuilder.Tokenize"/>);
+    /// the phrase is the single-spaced join of the words.
+    /// </summary>
+    public static IReadOnlyList<SearchResult> Shape(
+        IEnumerable<SearchResult> candidates, IReadOnlyList<string> words, SearchMatchMode mode, int maxResults)
+    {
+        if (candidates is null) throw new ArgumentNullException(nameof(candidates));
+        if (words is null || words.Count == 0)
+            throw new ArgumentException("At least one word is required.", nameof(words));
+        if (maxResults <= 0)
+            throw new ArgumentOutOfRangeException(nameof(maxResults), "Must be positive.");
+
+        string phrase = string.Join(" ", words);
+        // Single-word queries behave identically in both modes: the partial
+        // tiers below are unreachable when only one word exists.
+        bool orMode = mode == SearchMatchMode.Or && words.Count > 1;
+
+        var scored = new List<(SearchResult Result, int Tier)>();
+        foreach (var r in candidates)
+        {
+            int tier = TierOf(r.Name, words, phrase, orMode);
+            if (tier >= 0)
+                scored.Add((r, tier));
+        }
+
+        return scored
+            .OrderBy(t => t.Tier)
+            .ThenBy(t => t.Result.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(t => t.Result.Name, StringComparer.Ordinal)
+            .Take(maxResults)
+            .Select(t => t.Result)
+            .ToList();
+    }
+
+    /// <summary>Tier per the class table; -1 = filtered out.</summary>
+    private static int TierOf(string name, IReadOnlyList<string> words, string phrase, bool orMode)
+    {
+        if (name.StartsWith(phrase, StringComparison.OrdinalIgnoreCase))
+            return 0;
+        if (name.Contains(phrase, StringComparison.OrdinalIgnoreCase))
+            return 1;
+        if (ContainsAll(name, words))
+            return InSameOrder(name, words) ? 2 : 3;
+        if (!orMode)
+            return -1;
+        if (name.Contains(words[0], StringComparison.OrdinalIgnoreCase))
+            return 4;
+        for (int i = 1; i < words.Count; i++)
+        {
+            if (name.Contains(words[i], StringComparison.OrdinalIgnoreCase))
+                return 5;
+        }
+        return -1;
+    }
+
+    private static bool ContainsAll(string name, IReadOnlyList<string> words)
+    {
+        foreach (string word in words)
+        {
+            if (!name.Contains(word, StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Left-to-right ordered containment (non-overlapping advance — the same
+    /// reading the highlighter segments with, so tier-2 rows highlight cleanly).
+    /// </summary>
+    private static bool InSameOrder(string name, IReadOnlyList<string> words)
+    {
+        int from = 0;
+        foreach (string word in words)
+        {
+            int i = name.IndexOf(word, from, StringComparison.OrdinalIgnoreCase);
+            if (i < 0)
+                return false;
+            from = i + word.Length;
+        }
+        return true;
     }
 }

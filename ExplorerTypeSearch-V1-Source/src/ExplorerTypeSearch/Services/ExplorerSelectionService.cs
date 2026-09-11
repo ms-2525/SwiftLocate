@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Windows.Threading;
 
 namespace ExplorerTypeSearch.Services;
 
@@ -44,10 +45,13 @@ public static class ExplorerSelectionService
         if (explorerHwnd == IntPtr.Zero || string.IsNullOrWhiteSpace(fullPath))
             return false;
 
-        string name = Path.GetFileName(fullPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        string name = Path.GetFileName(
+            fullPath.AsSpan().TrimEnd([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar])).ToString();
         if (string.IsNullOrEmpty(name))
             return false;
-        if (!File.Exists(fullPath) && !Directory.Exists(fullPath))
+        // Single existence probe: the old File.Exists + Directory.Exists pair
+        // cost two syscalls on the UI thread per render and per move.
+        if (!Path.Exists(fullPath))
             return false;
 
         // Window lookup lives in ShellWindowLocator (single owner); only the
@@ -109,9 +113,119 @@ public interface ISelectionSync
     bool TrySelect(IntPtr hwnd, string fullPath);
 }
 
-/// <summary>Production <see cref="ISelectionSync"/> over <see cref="ExplorerSelectionService"/>.</summary>
-public sealed class ShellSelectionSync : ISelectionSync
+/// <summary>Production <see cref="ISelectionSync"/> over <see cref="ExplorerSelectionService"/>.
+/// Trailing-merge debounce: holding Up/Down fires dozens of moves per second
+/// and each mirror is a slow Shell-COM round trip (spin up Shell.Application,
+/// enumerate windows, ParseName + SelectItem) plus a disk probe — all on the
+/// WPF dispatcher. Doing that synchronously per keystroke queues seconds of
+/// blocked UI behind the hook's BeginInvoke backlog (the popup freezes while
+/// Explorer, updated out-of-proc, visibly keeps moving). So this accepts each
+/// request in O(1) (fast validation only) and runs the COM for the LATEST
+/// highlight once, ~80ms after the burst ends. The popup stays authoritative
+/// (Enter opens the popup's own selection, never Explorer's), so a deferred
+/// mirror cannot mis-activate; the worst case is Explorer catching up a beat
+/// later. Tests substitute a recording fake and observe the orchestrator's
+/// immediate call — this merging lives strictly inside the production sync.
+/// STA-only like all Shell COM: the timer fires on the owning dispatcher.
+/// Never throws.</summary>
+public sealed class ShellSelectionSync : ISelectionSync, IDisposable
 {
-    public bool TrySelect(IntPtr hwnd, string fullPath) =>
-        ExplorerSelectionService.TrySyncSelection(hwnd, fullPath);
+    private static readonly TimeSpan MergeWindow = TimeSpan.FromMilliseconds(80);
+
+    private readonly Dispatcher _dispatcher;
+    private readonly DispatcherTimer _timer;
+    private readonly object _gate = new();
+    private IntPtr _hwnd;
+    private string _path = string.Empty;
+    private bool _disposed;
+
+    public ShellSelectionSync() : this(DefaultDispatcher()) { }
+
+    public ShellSelectionSync(Dispatcher? dispatcher)
+    {
+        _dispatcher = dispatcher ?? DefaultDispatcher();
+        _timer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher)
+        {
+            Interval = MergeWindow
+        };
+        _timer.Tick += (_, _) => Flush();
+    }
+
+    private static Dispatcher DefaultDispatcher()
+    {
+        try { return System.Windows.Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher; }
+        catch { return Dispatcher.CurrentDispatcher; }
+    }
+
+    public bool TrySelect(IntPtr hwnd, string fullPath)
+    {
+        // Fast synchronous validation only (no COM, throttled disk probe):
+        // preserves the fail-closed contract (bogus input → false, no timer).
+        try
+        {
+            if (hwnd == IntPtr.Zero || string.IsNullOrWhiteSpace(fullPath))
+                return false;
+            if (!Path.Exists(fullPath))
+                return false;
+        }
+        catch
+        {
+            return false;
+        }
+
+        lock (_gate)
+        {
+            _hwnd = hwnd;
+            _path = fullPath;
+        }
+        // Restart the merge window: a burst of moves pays exactly one COM
+        // call for its final highlight instead of one per keystroke.
+        try
+        {
+            if (_dispatcher.CheckAccess())
+            {
+                _timer.Stop();
+                _timer.Start();
+            }
+            else
+            {
+                _dispatcher.BeginInvoke(() => { _timer.Stop(); _timer.Start(); });
+            }
+        }
+        catch
+        {
+            // Dispatcher gone (shutdown): nothing left to mirror into.
+        }
+        return true;
+    }
+
+    private void Flush()
+    {
+        IntPtr hwnd;
+        string path;
+        try { _timer.Stop(); } catch { }
+        lock (_gate)
+        {
+            hwnd = _hwnd;
+            path = _path;
+            _hwnd = IntPtr.Zero;
+            _path = string.Empty;
+        }
+        if (_disposed || hwnd == IntPtr.Zero || path.Length == 0)
+            return;
+        try { ExplorerSelectionService.TrySyncSelection(hwnd, path); } catch { }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        try
+        {
+            if (_dispatcher.CheckAccess())
+                _timer.Stop();
+            else
+                _dispatcher.BeginInvoke(new Action(() => _timer.Stop()));
+        }
+        catch { }
+    }
 }

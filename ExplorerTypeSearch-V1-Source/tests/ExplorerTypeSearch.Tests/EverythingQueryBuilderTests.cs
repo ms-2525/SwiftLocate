@@ -41,15 +41,27 @@ public sealed class EverythingQueryBuilderTests
     }
 
     [Fact]
-    public void Spaces_QuotedAsPhrase()
+    public void Spaces_SplitIntoAndWords()
     {
-        Assert.Equal("parent:\"C:\\Test\\A\\\" \"annual report\"", EverythingQueryBuilder.Build(@"C:\Test\A", "annual report"));
+        // Owner decision: every word is a separate match (Everything native
+        // AND) — the old literal-phrase quoting is gone by contract.
+        Assert.Equal("parent:\"C:\\Test\\A\\\" annual report", EverythingQueryBuilder.Build(@"C:\Test\A", "annual report"));
+    }
+
+    [Fact]
+    public void ExtraSpaces_CollapseToSingleSeparators()
+    {
+        Assert.Equal(
+            EverythingQueryBuilder.Build(@"C:\Test\A", "annual report"),
+            EverythingQueryBuilder.Build(@"C:\Test\A", "  annual   report  "));
     }
 
     [Fact]
     public void Quote_DoubledAndQuoted_CannotBreakScope()
     {
-        Assert.Equal("parent:\"C:\\Test\\A\\\" \"say \"\"hi\"\"\"", EverythingQueryBuilder.Build(@"C:\Test\A", "say \"hi\""));
+        // Per-word escaping now: "say" stays bare, "\"hi\"" is still
+        // doubled + quoted, so user text can never break the folder scope.
+        Assert.Equal("parent:\"C:\\Test\\A\\\" say \"\"\"hi\"\"\"", EverythingQueryBuilder.Build(@"C:\Test\A", "say \"hi\""));
     }
 
     [Fact]
@@ -118,5 +130,24 @@ public sealed class EverythingQueryBuilderTests
         Assert.Equal(new string('a', EverythingQueryBuilder.MaxQueryTextLength),
             EverythingQueryBuilder.NormalizeText(new string('a', 500)));
         Assert.Throws<ArgumentException>(() => EverythingQueryBuilder.NormalizeText("   "));
+    }
+
+    [Fact]
+    public void Tokenize_SplitsTrimsAndCaps_NeverThrows()
+    {
+        Assert.Empty(EverythingQueryBuilder.Tokenize(null));
+        Assert.Empty(EverythingQueryBuilder.Tokenize("   "));
+        Assert.Empty(EverythingQueryBuilder.Tokenize(""));
+        Assert.Equal(new[] { "invoice" }, EverythingQueryBuilder.Tokenize("  invoice  "));
+        Assert.Equal(new[] { "annual", "report" }, EverythingQueryBuilder.Tokenize("  annual   report  "));
+        Assert.Equal(new[] { "mai" }, EverythingQueryBuilder.Tokenize("mai "));
+        // Pasted newline becomes a separator, not a corrupt query.
+        Assert.Equal(new[] { "annual", "report" }, EverythingQueryBuilder.Tokenize("annual\nreport"));
+        // Bounded work: extras drop after MaxWords.
+        string many = string.Join(" ", System.Linq.Enumerable.Range(0, 20).Select(i => "w" + i));
+        var words = EverythingQueryBuilder.Tokenize(many);
+        Assert.Equal(EverythingQueryBuilder.MaxWords, words.Count);
+        Assert.Equal("w0", words[0]);
+        Assert.Equal("w7", words[EverythingQueryBuilder.MaxWords - 1]);
     }
 }

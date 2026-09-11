@@ -59,6 +59,87 @@ public sealed class SearchResultRankerTests
     }
 
     [Fact]
+    public void SingleWord_MatchesLegacyOverloadInBothModes()
+    {
+        // Contract lock: one word behaves exactly like the legacy query
+        // overload, in AND and in OR (partial tiers are unreachable).
+        var candidates = new[]
+        {
+            File("sapphire.txt"), File("a-app.txt"), File("apple.txt"),
+            File("pineapple.txt"), File("cherry.txt"),
+        };
+        var legacy = SearchResultRanker.Shape(candidates, "app", 12).Select(r => r.Name).ToList();
+        var and = SearchResultRanker.Shape(candidates, ["app"], SearchMatchMode.And, 12).Select(r => r.Name).ToList();
+        var or = SearchResultRanker.Shape(candidates, ["app"], SearchMatchMode.Or, 12).Select(r => r.Name).ToList();
+        Assert.Equal(["apple.txt", "a-app.txt", "pineapple.txt", "sapphire.txt"], legacy);
+        Assert.Equal(legacy, and);
+        Assert.Equal(legacy, or);
+    }
+
+    [Fact]
+    public void Phrase_BeatsSameOrder_BeatsAnyOrder()
+    {
+        var candidates = new[]
+        {
+            File("report-annual-final.pdf"),   // all words, any order
+            File("annual-x-report.pdf"),       // all words, same order
+            File("annual report.pdf"),         // entire phrase
+        };
+        var shaped = SearchResultRanker.Shape(
+            candidates, ["annual", "report"], SearchMatchMode.And, 12);
+        Assert.Equal(
+            ["annual report.pdf", "annual-x-report.pdf", "report-annual-final.pdf"],
+            shaped.Select(r => r.Name));
+    }
+
+    [Fact]
+    public void And_FiltersPartialMatches()
+    {
+        var shaped = SearchResultRanker.Shape(
+            [File("annual-only.pdf"), File("annual report.pdf"), File("zzz.pdf")],
+            ["annual", "report"], SearchMatchMode.And, 12);
+        Assert.Single(shaped);
+        Assert.Equal("annual report.pdf", shaped[0].Name);
+    }
+
+    [Fact]
+    public void Or_KeepsPartialMatches_FirstWordBeforeOtherWords()
+    {
+        var shaped = SearchResultRanker.Shape(
+            [
+                File("zzz.pdf"),
+                File("x-report.pdf"),      // other word only
+                File("annual-only.pdf"),   // first word only
+                File("annual report.pdf"), // entire phrase
+            ],
+            ["annual", "report"], SearchMatchMode.Or, 12);
+        Assert.Equal(
+            ["annual report.pdf", "annual-only.pdf", "x-report.pdf"],
+            shaped.Select(r => r.Name));
+    }
+
+    [Fact]
+    public void MultiWord_EmptyWords_Throws()
+    {
+        Assert.Throws<ArgumentException>(() =>
+            SearchResultRanker.Shape([File("a.txt")], [], SearchMatchMode.And, 12));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            SearchResultRanker.Shape([File("a.txt")], ["a"], SearchMatchMode.And, 0));
+    }
+
+    [Fact]
+    public void MultiWord_RespectsMaxResults()
+    {
+        var candidates = new[]
+        {
+            File("annual-a.pdf"), File("annual-b.pdf"), File("annual-c.pdf"),
+        };
+        var shaped = SearchResultRanker.Shape(
+            candidates, ["annual"], SearchMatchMode.And, 2);
+        Assert.Equal(2, shaped.Count);
+    }
+
+    [Fact]
     public void MaxResults_CapsAfterRanking()
     {
         var candidates = Enumerable.Range(0, 20)

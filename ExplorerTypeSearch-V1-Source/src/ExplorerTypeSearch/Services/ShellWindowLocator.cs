@@ -84,4 +84,40 @@ public static class ShellWindowLocator
 
         return noMatch;
     }
+
+    /// <summary>
+    /// One-time idle warmup: spins up the Shell.Application COM server and
+    /// enumerates once so the FIRST keystroke's folder resolution does not
+    /// pay COM-server startup (hundreds of ms, log-proven on the first
+    /// session's critical path). Read-only, releases everything, never
+    /// throws. STA-only like all callers; invoked from the controller's
+    /// ApplicationIdle warmup, never from a hook thread.
+    /// </summary>
+    public static void Warmup()
+    {
+        try
+        {
+            var shellType = Type.GetTypeFromProgID(ShellProgId);
+            if (shellType is null) return;
+
+            dynamic shell = Activator.CreateInstance(shellType)!;
+            try
+            {
+                dynamic windows = shell.Windows();
+                try
+                {
+                    _ = Convert.ToInt32(windows.Count);
+                }
+                finally
+                {
+                    try { Marshal.FinalReleaseComObject(windows); } catch { }
+                }
+            }
+            finally
+            {
+                try { Marshal.FinalReleaseComObject(shell); } catch { }
+            }
+        }
+        catch { }
+    }
 }

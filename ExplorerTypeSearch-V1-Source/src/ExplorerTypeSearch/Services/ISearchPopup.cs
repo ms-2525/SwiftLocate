@@ -18,7 +18,7 @@ public interface ISearchPopup
     /// Delivers one rendered result list. <paramref name="query"/> is the
     /// query that produced it (the render guard guarantees it equals the
     /// live query): the view highlights the matched substring of each
-    /// filename in red (see <c>MatchHighlighter</c>). Carried explicitly —
+    /// filename in the match color (see <c>MatchHighlighter</c>). Carried explicitly —
     /// never re-read from popup state — so a superseded list can never be
     /// highlighted against the wrong query.
     /// </summary>

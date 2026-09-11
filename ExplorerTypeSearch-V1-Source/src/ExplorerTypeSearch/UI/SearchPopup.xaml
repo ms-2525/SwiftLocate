@@ -1,6 +1,8 @@
 <Window x:Class="ExplorerTypeSearch.UI.SearchPopup"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:ExplorerTypeSearch.UI"
+        xmlns:svc="clr-namespace:ExplorerTypeSearch.Services"
         Width="{StaticResource PopupWidth}"
         Height="{StaticResource PopupHeight}"
         MinHeight="{StaticResource PopupMinHeight}"
@@ -83,6 +85,31 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- Keyboard-hint key caps (preview.html status bar): shared shape so
+             every hint key renders identically. -->
+        <Style x:Key="KeyCapBorderStyle" TargetType="{x:Type Border}">
+            <Setter Property="MinWidth" Value="{StaticResource KeyCapMinWidth}"/>
+            <Setter Property="Height" Value="{StaticResource KeyCapHeight}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Padding" Value="{StaticResource KeyCapPadding}"/>
+            <Setter Property="Margin" Value="{StaticResource KeyCapMargin}"/>
+            <Setter Property="Background" Value="{StaticResource KeyCapBackground}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource KeyCapBorder}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="{StaticResource KeyCapCornerRadius}"/>
+        </Style>
+        <Style x:Key="KeyCapTextStyle" TargetType="{x:Type TextBlock}">
+            <Setter Property="Foreground" Value="{StaticResource KeyCapText}"/>
+            <Setter Property="FontSize" Value="{StaticResource KeyCapFontSize}"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="HintLabelStyle" TargetType="{x:Type TextBlock}">
+            <Setter Property="Foreground" Value="{StaticResource HintText}"/>
+            <Setter Property="FontSize" Value="{StaticResource StatusFontSize}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="{StaticResource HintGroupMargin}"/>
+        </Style>
     </Window.Resources>
     <Border Background="{StaticResource PopupBackground}"
             BorderBrush="{StaticResource PopupBorder}"
@@ -92,6 +119,7 @@
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
@@ -103,15 +131,13 @@
                      Background="Transparent"
                       ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                       MouseDoubleClick="ResultsList_MouseDoubleClick">
-                <!-- Interchanged row states (owner requirement 2026-09-10):
-                     the SELECTED row is always blue, a merely HOVERED row is
-                     grey. Pinned explicitly because this window never takes
-                     focus (ShowActivated=False), so WPF's default would paint
-                     the selection with the grey *inactive* brush and the
-                     hover with a bluish tint — exactly backwards. Selected
-                     rows keep dark text (default happy-path would flip it to
-                     white) and never show a focus rectangle (meaningless on
-                     a focusless popup). -->
+                <!-- Row states on the dark theme (preview.html): the SELECTED
+                     row is #333333, a merely HOVERED row is #2B2B2B. Pinned
+                     explicitly because this window never takes focus
+                     (ShowActivated=False), so WPF's default would paint the
+                     selection with the grey *inactive* brush — invisible on
+                     dark. Selected rows never show a focus rectangle
+                     (meaningless on a focusless popup). -->
                 <ListBox.ItemContainerStyle>
                     <Style TargetType="{x:Type ListBoxItem}">
                         <Setter Property="Background" Value="Transparent"/>
@@ -147,47 +173,149 @@
                 </ListBox.ItemContainerStyle>
                 <ListBox.ItemTemplate>
                     <DataTemplate>
-                        <Grid Margin="{StaticResource RowGridMargin}">
+                        <Grid Margin="{StaticResource RowGridMargin}"
+                              MinHeight="{StaticResource ResultRowMinHeight}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="{StaticResource ResultIconColumnWidth}"/>
                                 <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <!-- The icon Explorer itself shows for this file:
-                                 registered type icon, or the file's own icon
-                                 for real .exe/.lnk/… paths. Null renders an
-                                 empty slot (the lookup never throws). -->
-                            <Image Source="{Binding Icon}"
+                            <!-- The REAL Explorer icon for this file (see
+                                  SystemFileIcons) shown directly at 24px —
+                                  no tile: the 32px source downscaled stays
+                                  crisp. Null renders blank (the lookup never
+                                  throws). -->
+                            <!-- LowQuality: the 32px source downscaled stays
+                                 crisp either way; HighQuality forced costly
+                                 high-grade resampling on the render thread for
+                                 every icon on every keystroke re-render. -->
+                            <Image Grid.Column="0"
+                                   Source="{Binding Icon}"
                                    Width="{StaticResource ResultIconSize}"
                                    Height="{StaticResource ResultIconSize}"
-                                   HorizontalAlignment="Center"
+                                   Margin="{StaticResource ResultIconMargin}"
+                                   HorizontalAlignment="Left"
                                    VerticalAlignment="Center"
-                                   RenderOptions.BitmapScalingMode="HighQuality"/>
-                            <StackPanel Grid.Column="1">
-                                <!-- Matched query text renders red (first
-                                     case-insensitive occurrence; empty when
-                                     nothing matched, so the name shows whole
-                                     in the default color). Trimming still
-                                     applies to the full TextBlock. -->
-                                <TextBlock FontSize="{StaticResource ResultNameFontSize}"
-                                           TextTrimming="CharacterEllipsis"
-                                           VerticalAlignment="Center">
-                                    <Run Text="{Binding NameBefore}"
-                                         Foreground="{StaticResource PrimaryText}"/>
-                                    <Run Text="{Binding NameMatch}"
-                                         Foreground="{StaticResource MatchHighlight}"/>
-                                    <Run Text="{Binding NameAfter}"
-                                         Foreground="{StaticResource PrimaryText}"/>
-                                </TextBlock>
-                            </StackPanel>
+                                   RenderOptions.BitmapScalingMode="LowQuality"/>
+                            <!-- Matched words render blue (see
+                                 HighlightPartsBehavior): the TextBlock binds
+                                 the row's highlight parts and the wiring
+                                 builds the Runs — XAML carries no inline
+                                 elements at all, so neither the
+                                 whitespace-gap fault nor the TwoWay read-only
+                                 fault can recur here by construction. Single
+                                 line only (owner: compact rows, no meta). -->
+                            <TextBlock Grid.Column="1"
+                                       FontSize="{StaticResource ResultNameFontSize}"
+                                       TextTrimming="CharacterEllipsis"
+                                       VerticalAlignment="Center"
+                                       ui:HighlightPartsBehavior.Parts="{Binding Parts}"/>
+                            <!-- Extension pill (preview.html .extension): the
+                                 category colors resolve from App.xaml
+                                 Pill*Background/Pill*Foreground tokens via
+                                 the triggers below — the category DECISION
+                                 lives in FileExtensionCategory, never here. -->
+                            <Border Grid.Column="2"
+                                    x:Name="PillBorder"
+                                    MinWidth="{StaticResource PillMinWidth}"
+                                    Height="{StaticResource PillHeight}"
+                                    Padding="{StaticResource PillPadding}"
+                                    Margin="{StaticResource PillMargin}"
+                                    Background="{StaticResource PillOtherBackground}"
+                                    BorderBrush="{StaticResource PillBorder}"
+                                    BorderThickness="1"
+                                    CornerRadius="{StaticResource SmallCornerRadius}"
+                                    VerticalAlignment="Center">
+                                <TextBlock x:Name="PillText"
+                                           Text="{Binding PillText}"
+                                           FontSize="{StaticResource PillFontSize}"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource PillOtherForeground}"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"/>
+                            </Border>
                         </Grid>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding Category}" Value="{x:Static svc:FileCategory.Excel}">
+                                <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillExcelBackground}"/>
+                                <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillExcelForeground}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Category}" Value="{x:Static svc:FileCategory.Word}">
+                                <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillWordBackground}"/>
+                                <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillWordForeground}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Category}" Value="{x:Static svc:FileCategory.PowerPoint}">
+                                <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillPowerPointBackground}"/>
+                                <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillPowerPointForeground}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Category}" Value="{x:Static svc:FileCategory.Pdf}">
+                                <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillPdfBackground}"/>
+                                <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillPdfForeground}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Category}" Value="{x:Static svc:FileCategory.Folder}">
+                                <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillFolderBackground}"/>
+                                <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillFolderForeground}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Category}" Value="{x:Static svc:FileCategory.Text}">
+                                <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillTextBackground}"/>
+                                <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillTextForeground}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Category}" Value="{x:Static svc:FileCategory.Code}">
+                                <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillCodeBackground}"/>
+                                <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillCodeForeground}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Category}" Value="{x:Static svc:FileCategory.Image}">
+                                <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillImageBackground}"/>
+                                <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillImageForeground}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Category}" Value="{x:Static svc:FileCategory.Audio}">
+                                <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillAudioBackground}"/>
+                                <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillAudioForeground}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Category}" Value="{x:Static svc:FileCategory.Video}">
+                                <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillVideoBackground}"/>
+                                <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillVideoForeground}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Category}" Value="{x:Static svc:FileCategory.Archive}">
+                                <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillArchiveBackground}"/>
+                                <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillArchiveForeground}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Category}" Value="{x:Static svc:FileCategory.Executable}">
+                                <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillExecutableBackground}"/>
+                                <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillExecutableForeground}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Category}" Value="{x:Static svc:FileCategory.Shortcut}">
+                                <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillShortcutBackground}"/>
+                                <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillShortcutForeground}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Category}" Value="{x:Static svc:FileCategory.Database}">
+                                <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillDatabaseBackground}"/>
+                                <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillDatabaseForeground}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Category}" Value="{x:Static svc:FileCategory.Web}">
+                                <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillShortcutBackground}"/>
+                                <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillShortcutForeground}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Category}" Value="{x:Static svc:FileCategory.System}">
+                                <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillSystemBackground}"/>
+                                <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillSystemForeground}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Category}" Value="{x:Static svc:FileCategory.Font}">
+                                <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillFontBackground}"/>
+                                <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillFontForeground}"/>
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
                     </DataTemplate>
                 </ListBox.ItemTemplate>
             </ListBox>
 
-            <!-- Rounded search bar: white pill carrying the lens, the typed
-                 query (display-only — the session owns the keys, never a
-                 focusable TextBox) and the status message. -->
+            <!-- Search bar (preview.html .search-box): dark rounded bar
+                 carrying the lens, the typed query (display-only — the
+                 session owns the keys, never a focusable TextBox; owner Q2)
+                 and no clear button (clearing is a session keystroke, not a
+                 popup click — a dead × would lie). -->
             <Border Grid.Row="1"
+                    Height="{StaticResource QueryBarHeight}"
                     Margin="{StaticResource QueryBarMargin}"
                     Background="{StaticResource QueryBarBackground}"
                     BorderBrush="{StaticResource QueryBarBorder}"
@@ -195,22 +323,212 @@
                     CornerRadius="{StaticResource QueryBarCornerRadius}"
                     Padding="{StaticResource QueryBarPadding}">
                 <DockPanel>
-                    <TextBlock Text="⌕" FontSize="{StaticResource LensFontSize}" Margin="{StaticResource LensMargin}"
-                               VerticalAlignment="Center"/>
+                    <!-- Match-mode toggle (owner Q2): the lens doubles
+                          as the toggle button. Compact single-row modern
+                          menu: one click flips AND↔OR. Mouse-only by
+                          necessity: this window never takes keyboard focus,
+                          so no key path can reach the menu (keyboard flow
+                          always uses the AND default). -->
+                    <Button x:Name="ModeButton"
+                            AutomationProperties.AutomationId="ExplorerTypeSearch.ModeButton"
+                            AutomationProperties.Name="Match mode settings"
+                            DockPanel.Dock="Left"
+                            VerticalAlignment="Center"
+                            Margin="{StaticResource LensMargin}"
+                            ToolTip="Match all words (AND) — click to change"
+                            Click="ModeButton_Click">
+                        <Button.Style>
+                            <Style TargetType="{x:Type Button}">
+                                <Setter Property="Background" Value="Transparent"/>
+                                <Setter Property="BorderThickness" Value="0"/>
+                                <Setter Property="Padding" Value="4"/>
+                                <Setter Property="Foreground" Value="{StaticResource MutedText}"/>
+                                <Setter Property="Cursor" Value="Hand"/>
+                                <Setter Property="Focusable" Value="False"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="{x:Type Button}">
+                                            <Border Background="{TemplateBinding Background}"
+                                                    CornerRadius="{StaticResource SmallCornerRadius}"
+                                                    Padding="{TemplateBinding Padding}"
+                                                    SnapsToDevicePixels="True">
+                                                <ContentPresenter HorizontalAlignment="Center"
+                                                                  VerticalAlignment="Center"/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter Property="Foreground" Value="{StaticResource PrimaryText}"/>
+                                                    <Setter Property="Background" Value="{StaticResource HoverBackground}"/>
+                                                </Trigger>
+                                                <Trigger Property="IsPressed" Value="True">
+                                                    <Setter Property="Background" Value="{StaticResource SelectedBackground}"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </Button.Style>
+                        <Button.ContextMenu>
+                            <ContextMenu Foreground="{StaticResource PrimaryText}"
+                                         SnapsToDevicePixels="True">
+                                <ContextMenu.Template>
+                                    <ControlTemplate TargetType="{x:Type ContextMenu}">
+                                        <Border Background="{StaticResource QueryBarBackground}"
+                                                BorderBrush="{StaticResource QueryBarBorder}"
+                                                BorderThickness="1"
+                                                CornerRadius="{StaticResource SmallCornerRadius}"
+                                                Padding="4"
+                                                SnapsToDevicePixels="True">
+                                            <ItemsPresenter/>
+                                        </Border>
+                                    </ControlTemplate>
+                                </ContextMenu.Template>
+                                <ContextMenu.Resources>
+                                    <Style TargetType="{x:Type MenuItem}">
+                                        <Setter Property="Background" Value="Transparent"/>
+                                        <Setter Property="Foreground" Value="{StaticResource PrimaryText}"/>
+                                        <Setter Property="Padding" Value="0"/>
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="{x:Type MenuItem}">
+                                                    <Border x:Name="ItemBorder"
+                                                            Background="Transparent"
+                                                            CornerRadius="{StaticResource SmallCornerRadius}"
+                                                            Padding="10,8"
+                                                            SnapsToDevicePixels="True">
+                                                        <ContentPresenter ContentSource="Header"/>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsHighlighted" Value="True">
+                                                            <Setter TargetName="ItemBorder"
+                                                                    Property="Background"
+                                                                    Value="{StaticResource HoverBackground}"/>
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ContextMenu.Resources>
+                                <MenuItem x:Name="ModeToggleItem"
+                                          AutomationProperties.AutomationId="ExplorerTypeSearch.ModeToggle"
+                                          AutomationProperties.Name="Match mode toggle"
+                                          Click="ModeToggleItem_Click">
+                                    <MenuItem.Header>
+                                        <Grid MinWidth="230">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0"
+                                                        VerticalAlignment="Center">
+                                                <TextBlock x:Name="ModeToggleTitle"
+                                                           Text="Match all words"
+                                                           FontSize="{StaticResource ResultNameFontSize}"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{StaticResource PrimaryText}"/>
+                                                <TextBlock x:Name="ModeToggleSubtitle"
+                                                           Text="AND · Click to switch to Any"
+                                                           FontSize="{StaticResource StatusFontSize}"
+                                                           Foreground="{StaticResource HintText}"
+                                                           Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                            <Border Grid.Column="1"
+                                                    MinWidth="{StaticResource PillMinWidth}"
+                                                    Height="{StaticResource PillHeight}"
+                                                    Padding="{StaticResource PillPadding}"
+                                                    Margin="12,0,0,0"
+                                                    Background="{StaticResource SelectedBackground}"
+                                                    BorderBrush="{StaticResource QueryBarBorder}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="{StaticResource SmallCornerRadius}"
+                                                    VerticalAlignment="Center">
+                                                <TextBlock x:Name="ModeTogglePillText"
+                                                           Text="AND"
+                                                           FontSize="{StaticResource PillFontSize}"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{StaticResource PrimaryText}"
+                                                           HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center"/>
+                                            </Border>
+                                        </Grid>
+                                    </MenuItem.Header>
+                                </MenuItem>
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                        <!-- Sharp vector lens (replaces the blurry ⌕ font
+                             glyph): 10px ring + round-cap handle, strokes
+                             follow the button Foreground so hover turns it
+                             white with the rounded hover tile above. -->
+                        <Grid Width="16" Height="16"
+                              SnapsToDevicePixels="True">
+                            <Ellipse Width="10" Height="10"
+                                     HorizontalAlignment="Left"
+                                     VerticalAlignment="Top"
+                                     Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                     StrokeThickness="2"
+                                     SnapsToDevicePixels="True"/>
+                            <Line X1="9.5" Y1="9.5" X2="14.5" Y2="14.5"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="2"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  SnapsToDevicePixels="True"/>
+                        </Grid>
+                    </Button>
+                    <!-- HorizontalAlignment=Left is load-bearing: this is the
+                         DockPanel's fill child, so the default Stretch makes
+                         the TextBlock as wide as the bar — and the Ctrl+A
+                         selection highlight (SetQuerySelection paints this
+                         TextBlock's Background) then floods the whole query
+                         bar instead of hugging the typed text. Left sizing
+                         keeps the highlight on the text only. -->
                     <TextBlock x:Name="QueryText"
                                AutomationProperties.AutomationId="ExplorerTypeSearch.QueryText"
                                AutomationProperties.Name="Search query"
                                FontSize="{StaticResource QueryFontSize}"
-                               Foreground="{StaticResource PrimaryText}"
-                               VerticalAlignment="Center"/>
-                    <TextBlock x:Name="StatusText"
-                               AutomationProperties.AutomationId="ExplorerTypeSearch.Status"
-                               AutomationProperties.Name="Search status"
-                               Margin="{StaticResource StatusMargin}"
-                               Foreground="{StaticResource SecondaryText}"
-                               VerticalAlignment="Center"/>
+                               Foreground="{StaticResource QueryTextForeground}"
+                               VerticalAlignment="Center"
+                               HorizontalAlignment="Left"/>
                 </DockPanel>
             </Border>
+
+            <!-- Status bar (preview.html .status-bar): result count / state
+                 message on the left, keyboard hints on the right. StatusText
+                 keeps its AutomationId — the orchestrator contract is
+                 unchanged, only the placement moved out of the query bar. -->
+            <Grid Grid.Row="2" Margin="{StaticResource StatusBarMargin}" VerticalAlignment="Center">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="StatusText"
+                           AutomationProperties.AutomationId="ExplorerTypeSearch.Status"
+                           AutomationProperties.Name="Search status"
+                           FontSize="{StaticResource StatusFontSize}"
+                           Foreground="{StaticResource HintText}"
+                           VerticalAlignment="Center"/>
+                <StackPanel Grid.Column="1"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center">
+                    <Border Style="{StaticResource KeyCapBorderStyle}">
+                        <TextBlock Style="{StaticResource KeyCapTextStyle}" Text="↑"/>
+                    </Border>
+                    <Border Style="{StaticResource KeyCapBorderStyle}">
+                        <TextBlock Style="{StaticResource KeyCapTextStyle}" Text="↓"/>
+                    </Border>
+                    <TextBlock Style="{StaticResource HintLabelStyle}" Text="Navigate"/>
+                    <Border Style="{StaticResource KeyCapBorderStyle}">
+                        <TextBlock Style="{StaticResource KeyCapTextStyle}" Text="Enter"/>
+                    </Border>
+                    <TextBlock Style="{StaticResource HintLabelStyle}" Text="Open"/>
+                    <Border Style="{StaticResource KeyCapBorderStyle}">
+                        <TextBlock Style="{StaticResource KeyCapTextStyle}" Text="Esc"/>
+                    </Border>
+                    <TextBlock Style="{StaticResource HintLabelStyle}" Margin="{StaticResource NoMargin}" Text="Close"/>
+                </StackPanel>
+            </Grid>
         </Grid>
     </Border>
 </Window>

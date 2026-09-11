@@ -15,6 +15,11 @@
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Product icon (dark tile + match-blue magnifier, drawn by
+         scripts/New-AppIcon.ps1): Win32 exe icon + embedded resource for
+         the tray NotifyIcon (single-file publish keeps resources loadable,
+         so the tray never depends on loose files). -->
+    <ApplicationIcon>..\..\assets\app.ico</ApplicationIcon>
     <!-- WFO0003 is a documented false positive here: the manifest DPI block
          (PerMonitorV2) serves the WPF popup positioning (proven live on scaled
          monitors); WinForms hosts only the tray NotifyIcon. The WinForms
@@ -23,6 +28,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="..\..\assets\app.ico" LogicalName="ExplorerTypeSearch.assets.app.ico" />
     <None Include="Native\Everything64.dll" Condition="Exists('Native\Everything64.dll')">
       <Link>Everything64.dll</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

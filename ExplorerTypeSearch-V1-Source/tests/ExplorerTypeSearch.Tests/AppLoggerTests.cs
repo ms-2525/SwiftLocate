@@ -157,6 +157,35 @@ public sealed class AppLoggerTests : IDisposable
         Assert.Equal("argument", AppLogger.ErrorCategory(new ArgumentException("x")));
         Assert.Equal("invalid-op", AppLogger.ErrorCategory(new InvalidOperationException("x")));
         Assert.Equal("unknown", AppLogger.ErrorCategory(new Exception("x")));
+
+        Assert.Equal("none", AppLogger.ExceptionType(null));
+        Assert.Equal("System.InvalidOperationException",
+            AppLogger.ExceptionType(new InvalidOperationException("x")));
+        Assert.Equal("0x0", AppLogger.HResultHex(null));
+        Assert.Equal("0x80131509", AppLogger.HResultHex(new InvalidOperationException("x")));
+    }
+
+    /// <summary>
+    /// Crash-line diagnostics (added after the 2026-09-10 first-render crash):
+    /// the unhandled-event line must carry the exception TYPE + HResult so
+    /// the log alone names the root cause — while the message (may embed
+    /// paths/queries) must never appear.
+    /// </summary>
+    [Fact]
+    public void AppUnhandledException_LogsTypeAndHResultWithoutMessage()
+    {
+        var sink = new MemorySink();
+        AppLogger.Configure(sink, AppLogLevel.Debug);
+
+        AppLogger.AppUnhandled(new InvalidOperationException("secret-path-C:\\boom"));
+
+        Assert.True(WaitForCount(sink, 1), "crash line must be delivered");
+        string log = string.Join("\n", sink.Snapshot().ConvertAll(e => e.ToJsonLine()));
+        Assert.Contains("\"ev\":\"app.unhandled\"", log);
+        Assert.Contains("cat=invalid-op", log);
+        Assert.Contains("type=System.InvalidOperationException", log);
+        Assert.Contains("hr=0x80131509", log);
+        Assert.DoesNotContain("secret-path", log);
     }
 
     [Fact]

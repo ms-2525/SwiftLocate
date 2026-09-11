@@ -78,7 +78,13 @@ public sealed class ExplorerContextService
                 var current = walker.GetParent(element);
                 while (current is not null && ancestors.Count < MaxAncestors)
                 {
-                    ancestors.Add(ReadNode(current));
+                    // Ancestors are matched on ClassName + AutomationId ONLY
+                    // (see ExplorerContextClassifier: ControlType/Name are
+                    // read for the focused node alone). Skipping those two
+                    // cross-process COM reads per ancestor cuts ~24 round
+                    // trips off every full classification — the first
+                    // keystroke's critical path to first paint.
+                    ancestors.Add(ReadAncestorNode(current));
                     current = walker.GetParent(current);
                 }
             }
@@ -114,6 +120,13 @@ public sealed class ExplorerContextService
     /// </summary>
     public static IntPtr GetForegroundRoot(IntPtr hwnd) =>
         NativeMethods.GetRootWindow(hwnd);
+
+    /// <summary>
+    /// Top-level (GA_ROOT-resolved) window class for <paramref name="hwnd"/>
+    /// (dialog folder-follow needs the class without a full UIA snapshot).
+    /// Empty when unreadable. Never throws.
+    /// </summary>
+    public static string RootClassOf(IntPtr hwnd) => ClassOf(hwnd);
 
     /// <summary>
     /// Captures the cheap session-continuity triple for the CURRENT
@@ -165,6 +178,17 @@ public sealed class ExplorerContextService
         {
             return string.Empty;
         }
+    }
+
+    private static FocusNode ReadAncestorNode(AutomationElement element)
+    {
+        // Lightweight ancestor read: ClassName + AutomationId only. The
+        // classifier never consults an ancestor's ControlType or Name, so
+        // those COM reads are pure latency (see CaptureSnapshot call site).
+        string cls = string.Empty, aid = string.Empty;
+        try { cls = element.Current.ClassName ?? string.Empty; } catch { }
+        try { aid = element.Current.AutomationId ?? string.Empty; } catch { }
+        return new FocusNode(string.Empty, cls, aid, string.Empty);
     }
 
     private static string ClassOf(IntPtr hwnd)

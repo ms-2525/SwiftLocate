@@ -14,10 +14,29 @@ public partial class App : System.Windows.Application
 
         // Diagnostics first: every later lifecycle event must be capturable.
         // File sink drains on a background thread; logging never blocks startup.
-        AppLogger.Configure(AppLogFileSink.CreateDefault(), AppLogLevel.Information);
+        // Support lever (fail-soft, default Information): set ETS_DIAG_LEVEL=debug
+        // in the process environment to capture Debug lines (context
+        // classifications, dialog-sync skips) when diagnosing a report.
+        AppLogger.Configure(AppLogFileSink.CreateDefault(), DiagLevelFromEnvironment());
         AppLogger.AppStartup();
+        // Rich crash line first: the exception object carries type + HResult
+        // (no message/stack — PII), so the log alone names the root cause.
         DispatcherUnhandledException += (_, args) =>
-            AppLogger.AppUnhandled(AppLogger.ErrorCategory(args.Exception));
+            AppLogger.AppUnhandled(args.Exception);
+        // Backstop for fatals OUTSIDE the dispatcher (background continuations
+        // that escape, native-boundary throws): without this they die silent
+        // with no log line at all. Best-effort flush, never throws. A crash
+        // that passes through BOTH handlers logs twice — duplicates are
+        // preferable to gaps in a crash line.
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            try
+            {
+                AppLogger.AppUnhandled(args.ExceptionObject as Exception);
+                AppLogger.Shutdown(TimeSpan.FromSeconds(2));
+            }
+            catch { }
+        };
 
         try
         {
@@ -47,5 +66,26 @@ public partial class App : System.Windows.Application
             try { AppLogger.Unexpected("shutdown", AppLogger.ErrorCategory(ex)); } catch { }
         }
         base.OnExit(e);
+    }
+
+    /// <summary>
+    /// Support log-level lever. <c>ETS_DIAG_LEVEL=debug</c> captures Debug
+    /// lines for a diagnosis run; anything else (including unset) keeps the
+    /// production default. Never throws.
+    /// </summary>
+    private static AppLogLevel DiagLevelFromEnvironment()
+    {
+        try
+        {
+            return string.Equals(
+                Environment.GetEnvironmentVariable("ETS_DIAG_LEVEL"),
+                "debug", StringComparison.OrdinalIgnoreCase)
+                ? AppLogLevel.Debug
+                : AppLogLevel.Information;
+        }
+        catch
+        {
+            return AppLogLevel.Information;
+        }
     }
 }

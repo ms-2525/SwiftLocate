@@ -71,57 +71,111 @@ public static class SystemFileIcons
     public static ImageSource? Lookup(string? fileName, string? fullPath, bool isFolder)
     {
         // Icons must never break search: degrade, don't throw.
+        // Locking rule: the gate guards the DICTIONARIES only and is never
+        // held across shell (SHGetFileInfo) or disk (File.Exists) I/O. Those
+        // calls run on the UI thread per rendered row — holding one global
+        // lock across them serialized all 12 rows behind the slowest icon
+        // and stalled first paint. Cache probes/inserts hop in and out.
         try
         {
-            lock (Gate)
+            if (isFolder)
             {
-                if (isFolder)
+                lock (Gate)
                 {
-                    // A fake path + directory attribute yields the generic
-                    // folder icon (a REAL root path would return the drive
-                    // icon instead).
-                    return _folderIcon ??= Extract(
-                        @"C:\__nonexistent_folder__", FILE_ATTRIBUTE_DIRECTORY,
-                        useFileAttributes: true);
+                    if (_folderIcon is not null)
+                        return _folderIcon;
                 }
-
-                var ext = Path.GetExtension(fileName ?? string.Empty);
-                if (ext.Length == 0)
-                    ext = ".noext";
-                var path = fullPath ?? string.Empty;
-
-                // A real file with its own icon wins (custom exe glyph,
-                // shortcut arrow, …) — exactly what Explorer shows. The
-                // path cache is bounded: searches churn folders forever.
-                if (path.Length > 0 && PerFileIconExtensions.Contains(ext) && File.Exists(path))
+                // A fake path + directory attribute yields the generic
+                // folder icon (a REAL root path would return the drive
+                // icon instead).
+                var folderIcon = Extract(
+                    @"C:\__nonexistent_folder__", FILE_ATTRIBUTE_DIRECTORY,
+                    useFileAttributes: true);
+                if (folderIcon is null)
+                    return null;
+                lock (Gate)
                 {
-                    if (!PathCache.TryGetValue(path, out var byPath))
+                    _folderIcon ??= folderIcon;
+                    return _folderIcon;
+                }
+            }
+
+            var ext = Path.GetExtension(fileName ?? string.Empty);
+            if (ext.Length == 0)
+                ext = ".noext";
+            var path = fullPath ?? string.Empty;
+
+            // A real file with its own icon wins (custom exe glyph,
+            // shortcut arrow, …) — exactly what Explorer shows. The
+            // path cache is bounded: searches churn folders forever.
+            if (path.Length > 0 && PerFileIconExtensions.Contains(ext) && File.Exists(path))
+            {
+                lock (Gate)
+                {
+                    if (PathCache.TryGetValue(path, out var pathHit) && pathHit is not null)
+                        return pathHit;
+                }
+                var byPath = Extract(path, FILE_ATTRIBUTE_NORMAL, useFileAttributes: false);
+                if (byPath is not null)
+                {
+                    lock (Gate)
                     {
                         if (PathCache.Count >= MaxPathCacheEntries)
                             PathCache.Clear();
-                        byPath = Extract(path, FILE_ATTRIBUTE_NORMAL, useFileAttributes: false);
-                        if (byPath is not null)
-                            PathCache[path] = byPath;
+                        // A racing lookup may have inserted first: keep the
+                        // first winner so all rows share one frozen source.
+                        if (PathCache.TryGetValue(path, out var raced) && raced is not null)
+                            return raced;
+                        PathCache[path] = byPath;
                     }
-                    if (byPath is not null)
-                        return byPath;
-                    // Fell through: file vanished mid-lookup — type icon below.
+                    return byPath;
                 }
+                // Fell through: file vanished mid-lookup — type icon below.
+            }
 
-                // Registered type icon: needs no disk access, so it also
-                // covers nested/virtual results that don't exist locally.
-                if (!ExtensionCache.TryGetValue(ext, out var byType))
-                {
-                    byType = Extract("file" + ext, FILE_ATTRIBUTE_NORMAL, useFileAttributes: true);
-                    if (byType is not null)
-                        ExtensionCache[ext] = byType;
-                }
+            // Registered type icon: needs no disk access, so it also
+            // covers nested/virtual results that don't exist locally.
+            lock (Gate)
+            {
+                if (ExtensionCache.TryGetValue(ext, out var typeHit))
+                    return typeHit;
+            }
+            var byType = Extract("file" + ext, FILE_ATTRIBUTE_NORMAL, useFileAttributes: true);
+            if (byType is null)
+                return null;
+            lock (Gate)
+            {
+                if (ExtensionCache.TryGetValue(ext, out var racedType))
+                    return racedType;
+                ExtensionCache[ext] = byType;
                 return byType;
             }
         }
         catch
         {
             return null;
+        }
+    }
+
+    /// <summary>
+    /// One-time idle warmup: pre-extracts the generic folder icon plus the
+    /// registered type icons for the most common extensions, so the FIRST
+    /// render does not pay a dozen cold SHGetFileInfo calls on the UI thread
+    /// (each a shell round trip) while the user waits for first paint.
+    /// Disk-free (USEFILEATTRIBUTES probes only — no per-file icons, which
+    /// need real paths and stay lazy). Never throws. Invoked from the
+    /// controller's ApplicationIdle warmup on the dispatcher (STA).
+    /// </summary>
+    public static void Warmup()
+    {
+        try { Lookup(null, null, true); } catch { }
+        string[] common = [
+            ".txt", ".pdf", ".docx", ".xlsx", ".pptx",
+            ".png", ".jpg", ".jpeg", ".zip", ".mp4", ".mp3", ".csv"
+        ];
+        foreach (var ext in common)
+        {
+            try { Lookup("warmup" + ext, null, false); } catch { }
         }
     }
 

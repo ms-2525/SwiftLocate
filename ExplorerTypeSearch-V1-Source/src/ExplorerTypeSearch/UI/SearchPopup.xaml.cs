@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -12,9 +13,65 @@ public partial class SearchPopup : Window
 {
     public event EventHandler<SearchResult>? ResultActivated;
 
+    /// <summary>
+    /// Raised when the user picks a match mode in the lens settings menu.
+    /// The controller persists it and re-runs the live session, if any.
+    /// </summary>
+    public event EventHandler<SearchMatchMode>? MatchModeChanged;
+
+    private SearchMatchMode _mode = SearchMatchMode.And;
+    private bool _menuOpen;
+
+    /// <summary>
+    /// True while the lens settings menu is open. The controller consults
+    /// this before the outside-click dismissal rule: the menu is a separate
+    /// window OUTSIDE the popup rect, so without this every menu click
+    /// would end the session the user is configuring.
+    /// </summary>
+    public bool IsMenuOpen => _menuOpen;
+
     public SearchPopup()
     {
         InitializeComponent();
+        ModeButton.ContextMenu.Closed += (_, _) => _menuOpen = false;
+    }
+
+    /// <summary>Reflects the persisted/active mode in the toggle row.</summary>
+    public void SetMatchMode(SearchMatchMode mode)
+    {
+        _mode = mode;
+        bool isAnd = mode == SearchMatchMode.And;
+        ModeToggleTitle.Text = isAnd ? "Match all words" : "Match any word";
+        ModeToggleSubtitle.Text = isAnd
+            ? "AND · Click to switch to Any"
+            : "OR · Click to switch to All";
+        ModeTogglePillText.Text = isAnd ? "AND" : "OR";
+        ModeButton.ToolTip = isAnd
+            ? "Match all words (AND) — click to change"
+            : "Match any word (OR) — click to change";
+    }
+
+    private void ModeButton_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = ModeButton.ContextMenu;
+        if (menu is null)
+            return;
+        menu.PlacementTarget = ModeButton;
+        menu.Placement = PlacementMode.Bottom;
+        _menuOpen = true;
+        menu.IsOpen = true;
+    }
+
+    private void ModeToggleItem_Click(object sender, RoutedEventArgs e) =>
+        RaiseModeSelected(_mode == SearchMatchMode.And ? SearchMatchMode.Or : SearchMatchMode.And);
+
+    private void RaiseModeSelected(SearchMatchMode mode)
+    {
+        ModeButton.ContextMenu.IsOpen = false;
+        if (mode == _mode)
+            return;
+        SetMatchMode(mode);
+        MatchModeChanged?.Invoke(this, mode);
     }
 
     public void ShowFor(IntPtr explorerHwnd, string folder)
@@ -47,8 +104,10 @@ public partial class SearchPopup : Window
     /// <summary>
     /// Query-text selection highlight (see <c>ISearchPopup.SetQuerySelection</c>).
     /// Uses the OS selection colors (shared system brushes — follows the
-    /// user's theme, no local color invention); clearing restores the XAML
-    /// values via ClearValue.
+    /// user's theme, no local color invention); clearing restores the white
+    /// query text (QueryTextForeground token). NOTE: Foreground must be
+    /// re-applied explicitly — ClearValue would also wipe the XAML
+    /// StaticResource value, leaving inherited/default (not white).
     /// </summary>
     public void SetQuerySelection(bool selected)
     {
@@ -60,7 +119,8 @@ public partial class SearchPopup : Window
         else
         {
             QueryText.ClearValue(TextBlock.BackgroundProperty);
-            QueryText.ClearValue(TextBlock.ForegroundProperty);
+            QueryText.Foreground = TryFindResource("QueryTextForeground") as System.Windows.Media.Brush
+                ?? System.Windows.Media.Brushes.White;
         }
     }
 
@@ -93,15 +153,19 @@ public partial class SearchPopup : Window
 
     public void SetResults(IReadOnlyList<SearchResult> results, string query)
     {
+        // Tokenized once per render (not per row): the raw query may carry
+        // leading/trailing/multi spaces, while matching and highlighting run
+        // on words — so "mai " still highlights "mai" red (Q5).
+        var words = EverythingQueryBuilder.Tokenize(query);
         ResultsList.ItemsSource = results
-            .Select((r, i) => new SearchResultViewModel(r, i + 1, query))
+            .Select((r, i) => new SearchResultViewModel(r, i + 1, words))
             .ToList();
 
         if (ResultsList.Items.Count > 0)
         {
             ResultsList.SelectedIndex = 0;
-            if (StatusText.Text == "No match found")
-                StatusText.Text = string.Empty;
+            int count = ResultsList.Items.Count;
+            StatusText.Text = count == 1 ? "1 result" : $"{count} results";
         }
         else
         {
@@ -159,23 +223,52 @@ public partial class SearchPopup : Window
         ResultsList.SelectedItem is SearchResultViewModel vm ? vm.Result : null;
 
     /// <summary>
+    /// Own top-level HWND once the window source exists (Zero before
+    /// first Show). Used by the controller to recognize our own
+    /// foreground events: the popup becoming foreground is interacting
+    /// with the search app, never attention loss.
+    /// </summary>
+    public IntPtr WindowHandle
+    {
+        get
+        {
+            try { return new WindowInteropHelper(this).Handle; }
+            catch { return IntPtr.Zero; }
+        }
+    }
+
+    /// <summary>
+    /// True when <paramref name="hwnd"/> is our own popup window.
+    /// </summary>
+    public bool IsOwnWindow(IntPtr hwnd) =>
+        hwnd != IntPtr.Zero && hwnd == WindowHandle;
+
+    /// <summary>
     /// Physical-pixel hit test for the outside-click dismissal rule: true
     /// when (<paramref name="x"/>, <paramref name="y"/>) (physical screen
     /// pixels, as delivered by the low-level mouse hook) lands inside this
-    /// popup. False while hidden. The view owns this geometry because only
-    /// it knows the DIP↔pixel scale (<see cref="PointFromScreen"/>); the
-    /// dismissal DECISION lives in <c>SessionDismissalPolicy</c>. Must run
-    /// on the UI thread (the sole caller is the dispatched click handler).
+    /// popup. False while hidden. The view owns this geometry; the dismissal
+    /// DECISION lives in <c>SessionDismissalPolicy</c>. Must run on the UI
+    /// thread (the sole caller is the dispatched click handler).
+    /// <para/>
+    /// Implemented with Win32 <c>GetWindowRect</c> (physical pixels — the
+    /// same space as the hook) so no DIP conversion can misclassify an
+    /// inside click as outside on scaled monitors. Any unresolvable
+    /// geometry reports outside so the session ends rather than going stale.
     /// </summary>
     public bool ContainsPhysicalPoint(int x, int y)
     {
-        if (!IsVisible || ActualWidth <= 0 || ActualHeight <= 0)
+        if (!IsVisible)
             return false;
         try
         {
-            var local = PointFromScreen(new System.Windows.Point(x, y));
-            return local.X >= 0 && local.X < ActualWidth
-                && local.Y >= 0 && local.Y < ActualHeight;
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero)
+                return false;
+            if (!NativeMethods.GetWindowRect(hwnd, out var rect))
+                return false;
+            return x >= rect.Left && x < rect.Right
+                && y >= rect.Top && y < rect.Bottom;
         }
         catch
         {
@@ -239,17 +332,31 @@ public partial class SearchPopup : Window
             exStyle | NativeMethods.WS_EX_NOACTIVATE | NativeMethods.WS_EX_TOOLWINDOW);
     }
 
-    private sealed record SearchResultViewModel(SearchResult Result, int Number, string Query)
+    private sealed record SearchResultViewModel(SearchResult Result, int Number, IReadOnlyList<string> Words)
     {
         public string Name => Result.Name;
 
-        // Matched-text split (see MatchHighlighter): one-line delegations
-        // so the row template can bind three Runs (middle one red). The
-        // decision lives in the service; this is wiring only.
-        private MatchHighlighter.HighlightedName Split => MatchHighlighter.Split(Result.Name, Query);
-        public string NameBefore => Split.Before;
-        public string NameMatch => Split.Match;
-        public string NameAfter => Split.After;
+        /// <summary>
+        /// Pill category + captions (see <c>FileExtensionCategory</c>): the
+        /// XAML row template binds <c>Category</c> (brush triggers),
+        /// <c>PillText</c> ("PDF"/"FOLDER") and <c>MetaText</c> (second
+        /// line) — data only, colors live in App.xaml tokens.
+        /// </summary>
+        public FileCategory Category =>
+            FileExtensionCategory.Classify(Result.Name, Result.IsFolder);
+
+        public string PillText =>
+            FileExtensionCategory.PillText(Result.Name, Result.IsFolder);
+
+        public string MetaText =>
+            FileExtensionCategory.TypeLabel(Result.Name, Result.IsFolder);
+
+        // Matched-text parts (see MatchHighlighter): computed ONCE per row.
+        // Words arrive tokenized per render (not per row) from SetResults;
+        // the decision lives in the service, the Runs wiring in
+        // HighlightPartsBehavior — this is data only.
+        public IReadOnlyList<MatchHighlighter.NamePart> Parts { get; } =
+            MatchHighlighter.MultiSplit(Result.Name, Words);
 
         /// <summary>
         /// The icon Explorer itself shows for this row (registered type

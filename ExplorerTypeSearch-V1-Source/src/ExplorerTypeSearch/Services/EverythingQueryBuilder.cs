@@ -10,31 +10,39 @@ namespace ExplorerTypeSearch.Services;
 /// Contract (verified live against Everything 1.4.1 on 2026-09-10 with a
 /// probe fixture: current-folder file, same-token subfolder file,
 /// contains-token file — only direct children returned):
-/// <code>parent:"&lt;folder&gt;\" &lt;text&gt;</code>
-/// where folder is normalized to one trailing backslash and quoted, and
-/// text is escaped to match literally. <c>parent:</c> scopes to DIRECT
-/// children only — subfolders are excluded (owner requirement 2026-09-10,
-/// overriding the BRD's original recursive default). A bare
-/// <c>"&lt;folder&gt;\"</c> scope is recursive and must NOT be used.
-/// Text escaping:
+/// <code>parent:"&lt;folder&gt;\" &lt;word1&gt; &lt;word2&gt; …</code>
+/// where folder is normalized to one trailing backslash and quoted, and the
+/// typed text is TOKENIZED: each whitespace-separated word is escaped
+/// individually and joined with bare spaces, so Everything applies its
+/// native AND semantics (a file must contain every word). <c>parent:</c>
+/// scopes to DIRECT children only — subfolders are excluded (owner
+/// requirement 2026-09-10, overriding the BRD's original recursive default).
+/// A bare <c>"&lt;folder&gt;\"</c> scope is recursive and must NOT be used.
+/// Word escaping (per word, same rules as the old whole-text escaping):
 /// <list type="bullet">
 /// <item>Simple tokens (<c>invoice</c>) stay bare — so existing live behavior
 /// for the common case is unchanged.</item>
-/// <item>Text containing whitespace or Everything operator characters
-/// (space <c>" * ? | ! ( ) [ ] { } + - : ; &lt; &gt; = , / \ ' &amp; ^ % $ # @ ~</c>)
+/// <item>A word containing Everything operator characters
+/// (space cannot occur inside a word; <c>" * ? | ! ( ) [ ] { } + - : ; &lt; &gt; = , / \ ' &amp; ^ % $ # @ ~</c>)
 /// is wrapped in <c>"..."</c> with inner <c>"</c> doubled to <c>""</c>,
 /// so it matches literally instead of altering the query.</item>
 /// </list>
+/// Interior multi-space runs collapse to one separator (tokenization splits
+/// on whitespace runs), so pasted double spaces can never emit a fragile
+/// empty SDK term. Words beyond <see cref="MaxWords"/> are dropped (bounded
+/// work for OR fan-out; documented, tested).
 /// Control characters are replaced with spaces (a pasted newline must not
 /// corrupt the SDK query). Text over <see cref="MaxQueryTextLength"/> is
 /// truncated — Everything bounds results anyway and the UI shows 12.
 /// Fail-fast: empty folder/text or a folder containing <c>"</c> (illegal
 /// on Windows) throws <see cref="ArgumentException"/> instead of
 /// emitting a corrupt query.
-/// </summary>
 public static class EverythingQueryBuilder
 {
     public const int MaxQueryTextLength = 256;
+
+    /// <summary>Maximum words per query (tokenizer drops the rest).</summary>
+    public const int MaxWords = 8;
 
     // Note: '.', '-', '_' stay bare (safe in filenames, no operator meaning),
     // so common names like "my-file.pdf" keep the exact pre-builder query.
@@ -72,20 +80,61 @@ public static class EverythingQueryBuilder
             throw new ArgumentException("Folder must not contain a quote character.", nameof(folder));
 
         string normalizedFolder = folder.TrimEnd('\\', '/') + "\\";
-        string t = NormalizeText(text);
+        var words = Tokenize(text);
+        if (words.Count == 0)
+            throw new ArgumentException("Query text must be non-empty.", nameof(text));
 
-        string doubled = t.Replace("\"", "\"\"");
-        bool needsQuoting = false;
+        var sb = new System.Text.StringBuilder();
+        sb.Append("parent:\"").Append(normalizedFolder).Append('"');
+        foreach (string word in words)
+            sb.Append(' ').Append(EscapeWord(word));
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// Total word splitter over raw typed text: trim + control-chars-to-spaces
+    /// + truncate (via <see cref="NormalizeText"/>) then split on whitespace
+    /// runs, capped at <see cref="MaxWords"/>. NEVER throws: blank or
+    /// unmatchable input yields an empty list (callers decide fail-fast vs
+    /// park). Single owner, so the SDK query, the ranker, and the highlight
+    /// can never disagree on what the words are.
+    /// </summary>
+    public static IReadOnlyList<string> Tokenize(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return Array.Empty<string>();
+        string normalized;
+        try
+        {
+            normalized = NormalizeText(text);
+        }
+        catch (ArgumentException)
+        {
+            // Control-chars-only and friends: nothing matchable remains.
+            return Array.Empty<string>();
+        }
+        string[] parts = normalized.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length <= MaxWords)
+            return parts;
+        return parts[..MaxWords];
+    }
+
+    /// <summary>
+    /// Escapes ONE normalized word to match literally: bare unless it holds
+    /// an operator character, else <c>"..."</c> with inner quotes doubled.
+    /// Words never contain whitespace (the tokenizer split on it), so no
+    /// phrase quoting happens here — AND semantics come from bare-space joining.
+    /// </summary>
+    private static string EscapeWord(string word)
+    {
+        // Skip the doubling allocation for the common quoteless word:
+        // Replace is a no-op without quotes, so only pay for it when needed.
+        string doubled = word.Contains('"') ? word.Replace("\"", "\"\"") : word;
         foreach (char c in doubled)
         {
-            if (char.IsWhiteSpace(c) || OperatorChars.Contains(c))
-            {
-                needsQuoting = true;
-                break;
-            }
+            if (OperatorChars.Contains(c))
+                return "\"" + doubled + "\"";
         }
-
-        string escapedText = needsQuoting ? "\"" + doubled + "\"" : doubled;
-        return "parent:\"" + normalizedFolder + "\" " + escapedText;
+        return doubled;
     }
 }

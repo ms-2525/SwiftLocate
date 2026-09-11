@@ -29,6 +29,7 @@ public static class AppLogCategories
     public const string Search = "search";
     public const string Popup = "popup";
     public const string Activation = "activation";
+    public const string Dialog = "dialog";
 }
 
 /// <summary>
@@ -60,7 +61,21 @@ public static class AppLogEvents
     public const string ActivationSuccess = "activation.success";
     public const string ActivationFallback = "activation.fallback";
     public const string ActivationFailed = "activation.failed";
+    public const string DialogSync = "dialog.sync";
+    public const string DialogSkipped = "dialog.skip";
     public const string Unexpected = "unexpected";
+}
+
+/// <summary>
+/// Fixed dialog-sync skip reasons (dialog.skip detail). Closed vocabulary
+/// like <see cref="SessionEndReasons"/> — callers pass only these.
+/// </summary>
+public static class DialogSyncReasons
+{
+    public const string NoFolder = "no-folder";
+    public const string NotReturn = "not-return";
+    public const string AlreadySynced = "already";
+    public const string Unsupported = "unsupported";
 }
 
 /// <summary>
@@ -254,6 +269,18 @@ public static class AppLogger
     public static void AppUnhandled(string errorCategory) =>
         Enqueue(AppLogLevel.Error, AppLogCategories.App, AppLogEvents.AppUnhandled, null, null, $"cat={errorCategory}");
 
+    /// <summary>
+    /// Fatal-error line with root-cause metadata: category + CLR exception
+    /// TYPE full name + HResult. Added after the 2026-09-10 first-render
+    /// crash, where <c>cat=unknown</c> alone forced a trip to Event Viewer —
+    /// the type (<c>XamlParseException</c>) would have named it instantly.
+    /// Still PII-free by construction: no <see cref="Exception.Message"/>
+    /// (may embed paths/queries) and no stack (may embed user frames).
+    /// </summary>
+    public static void AppUnhandled(Exception? ex) =>
+        Enqueue(AppLogLevel.Error, AppLogCategories.App, AppLogEvents.AppUnhandled,
+            null, null, $"cat={ErrorCategory(ex)};type={ExceptionType(ex)};hr={HResultHex(ex)}");
+
     public static void HookInstalled() =>
         Enqueue(AppLogLevel.Information, AppLogCategories.Hook, AppLogEvents.HookInstalled, null, null, "once=true");
 
@@ -342,6 +369,23 @@ public static class AppLogger
         Enqueue(AppLogLevel.Error, AppLogCategories.Activation, AppLogEvents.ActivationFailed,
             sessionId, null, $"action={action};cat={errorCategory}");
 
+    /// <summary>
+    /// A foreground file dialog was steered to the last Explorer folder.
+    /// Information: foreground returns are rare (never per-keystroke).
+    /// Detail carries the folder hash + dispatch success — never the path.
+    /// </summary>
+    public static void DialogSynced(string folderId, bool ok) =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.Dialog, AppLogEvents.DialogSync,
+            null, null, $"folder={folderId};ok={ok}");
+
+    /// <summary>
+    /// A foreground file dialog was deliberately left alone. Debug: filtered
+    /// by default (every foreign dialog sighting would otherwise log).
+    /// </summary>
+    public static void DialogSyncSkipped(string reason) =>
+        Enqueue(AppLogLevel.Debug, AppLogCategories.Dialog, AppLogEvents.DialogSkipped,
+            null, null, $"reason={reason}");
+
     public static void Unexpected(string where, string errorCategory) =>
         Enqueue(AppLogLevel.Error, AppLogCategories.App, AppLogEvents.Unexpected,
             null, null, $"where={where};cat={errorCategory}");
@@ -397,6 +441,25 @@ public static class AppLogger
     public static string HwndHex(IntPtr hwnd)
     {
         try { return "0x" + hwnd.ToString("x"); }
+        catch { return "0x0"; }
+    }
+
+    /// <summary>
+    /// CLR exception TYPE full name (e.g. <c>System.Windows.Markup.XamlParseException</c>).
+    /// Sanctioned safe metadata like <see cref="ErrorCategory"/>: a type name
+    /// carries no user content (all exceptions here are framework/own types),
+    /// and it is the single fastest root-cause discriminator in a crash line.
+    /// </summary>
+    public static string ExceptionType(Exception? ex)
+    {
+        try { return ex?.GetType().FullName ?? "none"; }
+        catch { return "none"; }
+    }
+
+    /// <summary>Exception HResult as hex. Safe metadata (a code, never content).</summary>
+    public static string HResultHex(Exception? ex)
+    {
+        try { return ex is null ? "0x0" : "0x" + ex.HResult.ToString("x"); }
         catch { return "0x0"; }
     }
 

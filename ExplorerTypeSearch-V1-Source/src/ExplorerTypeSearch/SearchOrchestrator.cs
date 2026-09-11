@@ -33,6 +33,10 @@ public sealed class SearchOrchestrator : IDisposable
     // ONE selection. Best-effort and silent — the popup stays authoritative
     // whether mirroring works or not.
     private readonly ISelectionSync? _sync;
+    // User match preference (AND/OR words). Read live on every dispatch so
+    // a menu toggle applies immediately; defaults to AND when the caller
+    // passes none (all existing tests construct without it).
+    private readonly SearchSettings _settings;
 
     private string _query = string.Empty;
     private string? _folder;
@@ -63,12 +67,13 @@ public sealed class SearchOrchestrator : IDisposable
 
     public SearchOrchestrator(
         ISearchService search, ISearchPopup popup, IUiInvoker ui,
-        ISelectionSync? sync = null)
+        ISelectionSync? sync = null, SearchSettings? settings = null)
     {
         _search = search ?? throw new ArgumentNullException(nameof(search));
         _popup = popup ?? throw new ArgumentNullException(nameof(popup));
         _ui = ui ?? throw new ArgumentNullException(nameof(ui));
         _sync = sync;
+        _settings = settings ?? new SearchSettings();
     }
 
     /// <summary>True exactly while a session is active. Hook-thread safe.</summary>
@@ -431,6 +436,19 @@ public sealed class SearchOrchestrator : IDisposable
         }
     }
 
+    /// <summary>
+    /// Re-runs the current query with current settings (match-mode toggle).
+    /// Silent unless a searchable session is live — <see cref="DispatchAsync"/>
+    /// already no-ops parked/empty queries. Fire-and-forget like the other
+    /// session entry points (failures surface on the popup inside).
+    /// </summary>
+    public Task RefreshAsync()
+    {
+        if (!_sessionActive)
+            return Task.CompletedTask;
+        return DispatchAsync();
+    }
+
     private Task DispatchAsync()
     {
         if (_folder is null || string.IsNullOrWhiteSpace(_query))
@@ -457,16 +475,83 @@ public sealed class SearchOrchestrator : IDisposable
         _popup.SetQuery(query);
         _popup.SetSearching(true);
 
+        // OR fan-out: one single-word SDK call per word, merged + ranked
+        // below under the SAME request guards. No OR-query syntax is ever
+        // emitted (no parser gamble), and ISearchService never learns the
+        // mode. AND — and any single word — stays on the single-call path
+        // with byte-identical behavior.
+        var words = EverythingQueryBuilder.Tokenize(query);
+        if (_settings.MatchMode == SearchMatchMode.Or && words.Count > 1)
+            return ExecuteFanOutAsync(folder, query, words, hwnd, sessionId, requestId, sw, token);
         return ExecuteAsync(folder, query, hwnd, sessionId, requestId, sw, token);
     }
 
-    private async Task ExecuteAsync(
+    /// <summary>Per-word fetch budget for OR fan-out: matches the service's
+    /// internal over-fetch, so merged global ranking loses nothing the
+    /// single-call path would have kept (it then takes the usual 12).</summary>
+    private const int FanOutPerWordCap = 100;
+
+    private Task ExecuteAsync(
         string folder, string query, IntPtr hwnd,
+        long sessionId, long requestId, Stopwatch sw, CancellationToken token) =>
+        RunGuardedAsync(
+            fetchToken => _search.SearchAsync(folder, query, 12, fetchToken),
+            query, hwnd, sessionId, requestId, sw, token);
+
+    /// <summary>
+    /// OR-mode fan-out: one single-word SDK call per word (concurrently
+    /// dispatched, serialized at the SDK gate like always), merged distinct
+    /// by path and ranked globally — under the SAME stale/render guards as
+    /// the single-call path, so partial completions can never render.
+    /// </summary>
+    private Task ExecuteFanOutAsync(
+        string folder, string query, IReadOnlyList<string> words, IntPtr hwnd,
+        long sessionId, long requestId, Stopwatch sw, CancellationToken token) =>
+        RunGuardedAsync(
+            async fetchToken =>
+            {
+                var perWord = await Task.WhenAll(
+                    words.Select(word =>
+                        _search.SearchAsync(folder, word, FanOutPerWordCap, fetchToken)))
+                    .ConfigureAwait(false);
+                return SearchResultRanker.Shape(
+                    MergeDistinct(perWord), words, SearchMatchMode.Or, 12);
+            },
+            query, hwnd, sessionId, requestId, sw, token);
+
+    /// <summary>
+    /// Merges per-word result lists distinct by full path
+    /// (case-insensitive). First word wins ties, deterministically in word
+    /// order — the ranker re-sorts everything afterwards regardless.
+    /// </summary>
+    private static IEnumerable<SearchResult> MergeDistinct(
+        IReadOnlyList<IReadOnlyList<SearchResult>> perWord)
+    {
+        var merged = new Dictionary<string, SearchResult>(StringComparer.OrdinalIgnoreCase);
+        foreach (var list in perWord)
+        {
+            foreach (var result in list)
+            {
+                if (!merged.ContainsKey(result.FullPath))
+                    merged[result.FullPath] = result;
+            }
+        }
+        return merged.Values;
+    }
+
+    /// <summary>
+    /// Shared fetch→stale-guard→render→log pipeline for both search paths.
+    /// Statement-identical to the pre-fan-out ExecuteAsync body, so the
+    /// single-call path keeps its proven ordering behavior verbatim.
+    /// </summary>
+    private async Task RunGuardedAsync(
+        Func<CancellationToken, Task<IReadOnlyList<SearchResult>>> fetch,
+        string query, IntPtr hwnd,
         long sessionId, long requestId, Stopwatch sw, CancellationToken token)
     {
         try
         {
-            var results = await _search.SearchAsync(folder, query, 12, token).ConfigureAwait(false);
+            var results = await fetch(token).ConfigureAwait(false);
             if (token.IsCancellationRequested || !_requests.IsCurrent(requestId))
             {
                 if (token.IsCancellationRequested)
@@ -476,19 +561,8 @@ public sealed class SearchOrchestrator : IDisposable
                 return;
             }
 
-            bool rendered = await _ui.InvokeAsync(() =>
-            {
-                if (!_popup.IsVisible || !_requests.IsCurrent(requestId) || hwnd != _hwnd || query != _query)
-                    return false;
-
-                _popup.SetResults(results, query);
-                _popup.SetSearching(false);
-                // Mirror the freshly rendered top selection (index 0) into
-                // Explorer BEFORE reporting success, so Enter immediately
-                // after render opens the same item both sides show.
-                TrySyncSelected(hwnd, sessionId, _popup.SelectedResult);
-                return true;
-            }).ConfigureAwait(false);
+            bool rendered = await RenderResultsAsync(results, query, hwnd, sessionId, requestId)
+                .ConfigureAwait(false);
             if (!rendered)
             {
                 AppLogger.ResultStale(sessionId, requestId, "render-guard");
@@ -521,11 +595,38 @@ public sealed class SearchOrchestrator : IDisposable
         }
     }
 
+    /// <summary>
+    /// Render-guard callback (Guard 2, on the UI thread): re-checks
+    /// visibility, currency, HWND binding, and query text immediately before
+    /// mutating the popup, so a request that went stale between completion
+    /// and render still cannot draw. Returns whether anything rendered.
+    /// </summary>
+    private Task<bool> RenderResultsAsync(
+        IReadOnlyList<SearchResult> results, string query, IntPtr hwnd,
+        long sessionId, long requestId) =>
+        _ui.InvokeAsync(() =>
+        {
+            if (!_popup.IsVisible || !_requests.IsCurrent(requestId) || hwnd != _hwnd || query != _query)
+                return false;
+
+            _popup.SetResults(results, query);
+            _popup.SetSearching(false);
+            // Mirror the freshly rendered top selection (index 0) into
+            // Explorer BEFORE reporting success, so Enter immediately
+            // after render opens the same item both sides show.
+            TrySyncSelected(hwnd, sessionId, _popup.SelectedResult);
+            return true;
+        });
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
         _searchCts?.Cancel();
         _searchCts?.Dispose();
+        // Production sync owns a dispatcher merge timer (trailing Explorer
+        // mirror): stop it so no COM fires after teardown. Fakes are not
+        // disposable — the cast is a no-op for them.
+        try { (_sync as IDisposable)?.Dispose(); } catch { }
     }
 }

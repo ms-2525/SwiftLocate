@@ -15,8 +15,9 @@ namespace ExplorerTypeSearch.Services;
 /// one. The callback captures only the foreground HWND (O(1)) and hands it
 /// to the non-blocking dispatch target; GA_ROOT resolution + the dismissal
 /// decision happen on the dispatcher. Own-process foreground events are NOT
-/// filtered: our only foreground-capable window is the tray menu, and a
-/// session open behind it should still end. Never throws out of the
+/// filtered here: the controller exempts our own windows itself (popup via
+/// IsOwnWindow, lens menu and tray menu via their open flags) — using the
+/// tray menu must never end the session behind it. Never throws out of the
 /// callback (a WinEventProc has no chain to protect, but an exception
 /// crossing the native boundary is fatal — so it cannot happen).
 /// </summary>
@@ -34,8 +35,10 @@ public sealed class ForegroundWatcherService : IDisposable
     /// <summary>
     /// Installs the watcher. <paramref name="dispatch"/> receives foreground
     /// window handles and MUST be non-blocking (enqueue only, e.g.
-    /// Dispatcher.BeginInvoke). <paramref name="isActive"/> gates dispatch
-    /// the same way as the hooks (no session → no work).
+    /// Dispatcher.BeginInvoke). <paramref name="isActive"/> optionally gates
+    /// dispatch (no session → no work); when null — the production wiring —
+    /// every move dispatches, because dialog folder-follow observes idle
+    /// foreground moves. The dispatch target self-guards session work.
     /// </summary>
     public void Start(Action<IntPtr> dispatch, Func<bool>? isActive = null)
     {
@@ -60,7 +63,12 @@ public sealed class ForegroundWatcherService : IDisposable
         // object-level events some providers emit under this event).
         if (eventType != EVENT_SYSTEM_FOREGROUND || idObject != OBJID_WINDOW || hwnd == IntPtr.Zero)
             return;
-        if (_isActive?.Invoke() != true)
+        // A null gate means "no gate" (production: dialog folder-follow must
+        // observe every move, session or not). Only an explicit gate that
+        // returns false suppresses dispatch — the old `!= true` check made a
+        // null gate drop every event, which is why the UNGATED production
+        // wiring silently killed Alt+Tab dismissal entirely.
+        if (_isActive is not null && !_isActive())
             return;
         try
         {

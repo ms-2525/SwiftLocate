@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows.Threading;
 using System.Drawing;
 using System.Windows.Forms;
+using ExplorerTypeSearch.Interop;
 using ExplorerTypeSearch.Services;
 using ExplorerTypeSearch.UI;
 
@@ -16,7 +17,24 @@ public sealed class AppController : IDisposable
     private readonly ExplorerContextService _explorer;
     private readonly SearchOrchestrator _sessions;
     private readonly SearchPopup _popup;
+    private readonly SearchSettings _settings;
+    // Listary Quick Switch parity (dialog folder-follow): last-Explorer-folder
+    // state + the UIA navigator that steers native file dialogs. The service
+    // owns the state, the policy owns the decision, the controller only feeds
+    // observations (foreground + FileList keystrokes) and executes.
+    private readonly DialogFolderSyncService _dialogSync;
+    private readonly IFileDialogNavigator _dialogNavigator;
     private readonly NotifyIcon _tray;
+    // Product icon backing the tray. Owned (disposed with the controller)
+    // unless the load fell back to the shared system icon, which must never
+    // be disposed.
+    private readonly Icon _trayIcon;
+    private readonly bool _ownsTrayIcon;
+    // True while the tray context menu is open. Right-clicking the tray icon
+    // must not end the session: the menu is our own app, not attention loss
+    // (reported live: opening it hid the search box). Tracked via the menu's
+    // own Opened/Closed events — never via foreground heuristics.
+    private bool _trayMenuOpen;
 
     public AppController(
         Dispatcher dispatcher,
@@ -25,7 +43,10 @@ public sealed class AppController : IDisposable
         ForegroundWatcherService foreground,
         ExplorerContextService explorer,
         SearchOrchestrator sessions,
-        SearchPopup popup)
+        SearchPopup popup,
+        SearchSettings? settings = null,
+        DialogFolderSyncService? dialogSync = null,
+        IFileDialogNavigator? dialogNavigator = null)
     {
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _keyboard = keyboard ?? throw new ArgumentNullException(nameof(keyboard));
@@ -34,18 +55,60 @@ public sealed class AppController : IDisposable
         _explorer = explorer ?? throw new ArgumentNullException(nameof(explorer));
         _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
         _popup = popup ?? throw new ArgumentNullException(nameof(popup));
+        _settings = settings ?? new SearchSettings();
+        _dialogSync = dialogSync ?? new DialogFolderSyncService();
+        _dialogNavigator = dialogNavigator ?? new FileDialogNavigator();
 
+        _trayIcon = LoadProductIcon(out _ownsTrayIcon);
         _tray = new NotifyIcon
         {
-            Icon = SystemIcons.Application,
+            Icon = _trayIcon,
             Visible = true,
             Text = "Explorer Type Search"
         };
         var menu = new ContextMenuStrip();
         menu.Items.Add("Exit", null, (_, _) => System.Windows.Application.Current.Shutdown());
+        menu.Opened += (_, _) => _trayMenuOpen = true;
+        menu.Closed += (_, _) => _trayMenuOpen = false;
         _tray.ContextMenuStrip = menu;
 
         _popup.ResultActivated += (_, result) => ActivateResult(result);
+        // Match-mode menu (concrete popup — the ISearchPopup seam stays
+        // untouched): reflect the persisted mode, then persist + re-search
+        // on every change. Fire-and-forget like the other session entries.
+        _popup.SetMatchMode(_settings.MatchMode);
+        _popup.MatchModeChanged += (_, mode) =>
+        {
+            if (mode == _settings.MatchMode)
+                return;
+            _settings.MatchMode = mode;
+            _settings.Save();
+            _ = _sessions.RefreshAsync();
+        };
+    }
+
+    /// <summary>
+    /// Loads the product icon (embedded <c>assets/app.ico</c>) for the tray.
+    /// Fail-soft to the generic system icon: a missing resource must never
+    /// break startup — the tray still works, just with a plainer glyph.
+    /// Single-file publish keeps embedded resources loadable, so this never
+    /// depends on loose files next to the exe.
+    /// </summary>
+    private static Icon LoadProductIcon(out bool owned)
+    {
+        try
+        {
+            using var stream = typeof(AppController).Assembly
+                .GetManifestResourceStream("ExplorerTypeSearch.assets.app.ico");
+            if (stream is not null)
+            {
+                owned = true;
+                return new Icon(stream);
+            }
+        }
+        catch { }
+        owned = false;
+        return SystemIcons.Application;
     }
 
     /// <summary>
@@ -58,6 +121,7 @@ public sealed class AppController : IDisposable
     public static AppController CreateDefault(Dispatcher dispatcher)
     {
         var popup = new SearchPopup();
+        var settings = SearchSettings.Load();
         return new AppController(
             dispatcher,
             new KeyboardHookService(),
@@ -68,8 +132,10 @@ public sealed class AppController : IDisposable
                 new EverythingSearchService(),
                 new SearchPopupAdapter(popup),
                 new DispatcherUiInvoker(dispatcher),
-                new ShellSelectionSync()),
-            popup);
+                new ShellSelectionSync(dispatcher),
+                settings),
+            popup,
+            settings);
     }
 
     public void Start()
@@ -98,10 +164,15 @@ public sealed class AppController : IDisposable
         }
 
         // Session dismissal (owner requirement: a session is keyboard-driven;
-        // ANY attention shift ends it). Both watchers are observe-only event
-        // sources with the same non-blocking contract as the keyboard hook:
-        // O(1) capture on the system thread, decisions here on the
-        // dispatcher. Install failures fail startup fast for the same reason
+        // ANY attention shift ends it) plus dialog folder-follow (which must
+        // observe foreground moves with NO session active — the common case).
+        // Both watchers are observe-only event sources with the same
+        // non-blocking contract as the keyboard hook: O(1) capture on the
+        // system thread, decisions here on the dispatcher. The mouse hook
+        // stays session-gated (clicks only dismiss); the foreground watcher
+        // is deliberately UNGATED — HandleForeground self-guards dismissal
+        // with IsSessionActive, while folder-follow needs every move.
+        // Install failures fail startup fast for the same reason
         // as the keyboard hook — a session that cannot be dismissed would go
         // silently stale. Typing is unaffected: no keystroke dismisses (see
         // SessionDismissalPolicy), only foreground moves and button-downs
@@ -112,8 +183,7 @@ public sealed class AppController : IDisposable
                 e => _dispatcher.BeginInvoke(() => HandleMouseClick(e)),
                 () => _sessions.IsSessionActive);
             _foreground.Start(
-                hwnd => _dispatcher.BeginInvoke(() => HandleForeground(hwnd)),
-                () => _sessions.IsSessionActive);
+                hwnd => _dispatcher.BeginInvoke(() => HandleForeground(hwnd)));
         }
         catch (Exception ex)
         {
@@ -124,6 +194,54 @@ public sealed class AppController : IDisposable
             try { _keyboard.Dispose(); } catch { }
             throw;
         }
+
+        // One-time idle warmup (best-effort, never throws): the first session
+        // pays every cold bill at once — first WPF Show (500-800ms log-proven:
+        // session.start→popup.show on a fresh process vs ~15ms later),
+        // Shell-COM server spin-up, WinForms screen cache, and cold icon
+        // extraction — which is why the first typed character feels like it
+        // takes seconds. Pay it here at ApplicationIdle, when nobody waits,
+        // so the first keystroke only pays classification + search.
+        try
+        {
+            _dispatcher.BeginInvoke(
+                DispatcherPriority.ApplicationIdle, new Action(Warmup));
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Pays the first-session cold bills at idle (see <c>Start</c>). Shows
+    /// and hides the popup transparently (no taskbar, no focus steal — the
+    /// window is ShowActivated=False + NOACTIVATE + fully transparent) with a
+    /// forced layout so the first real ShowFor skips HWND creation,
+    /// OnSourceInitialized, and template inflation. Then spins up Shell COM,
+    /// the WinForms screen cache, and the common icon set. Every step is
+    /// individually guarded: a failed warmup must never break startup, it
+    /// only means the first keystroke stays as slow as before.
+    /// </summary>
+    private void Warmup()
+    {
+        try
+        {
+            if (!_popup.IsVisible)
+            {
+                double opacity = _popup.Opacity;
+                try
+                {
+                    _popup.Opacity = 0;
+                    _popup.Show();
+                    try { _popup.UpdateLayout(); } catch { }
+                }
+                catch { }
+                try { _popup.Hide(); } catch { }
+                try { _popup.Opacity = opacity; } catch { }
+            }
+        }
+        catch { }
+        try { _ = System.Windows.Forms.Screen.AllScreens.Length; } catch { }
+        try { ShellWindowLocator.Warmup(); } catch { }
+        try { SystemFileIcons.Warmup(); } catch { }
     }
 
     /// <summary>
@@ -131,26 +249,117 @@ public sealed class AppController : IDisposable
     /// switch, Win/Start, dialogs, lock). Ends the session unless the new
     /// foreground root IS the session window. GA_ROOT resolution first: the
     /// raw handle is often a child (DirectUIHWND) of the session window.
+    /// Clicks anywhere inside the search app never dismiss: our own popup
+    /// becoming foreground, and the lens settings menu (a separate window
+    /// outside the popup rect) taking foreground while open, both belong
+    /// to the session being used — not attention loss.
     /// </summary>
     private void HandleForeground(IntPtr foregroundHwnd)
     {
+        // Dialog folder-follow runs for EVERY foreground change, session or
+        // not — the common case (picker open, no typing anywhere) has no
+        // search session at all. Observe-only here; navigation is deferred to
+        // ApplicationIdle and re-verified there. Never affects dismissal below.
+        try { TrackDialogFollow(foregroundHwnd); } catch { }
         if (!_sessions.IsSessionActive)
             return;
+        // Tray menu open: its window takes foreground while the user reads
+        // it — same exemption as the lens menu below. Without this, merely
+        // right-clicking the tray icon ends the session (the menu is our own
+        // app, never attention leaving it).
+        if (_trayMenuOpen)
+            return;
+        // Lens menu open: its window takes foreground while the user
+        // configures the live session — must not end it (mirrors the
+        // outside-click guard in HandleMouseClick).
+        if (_popup.IsMenuOpen)
+            return;
         IntPtr root = ExplorerContextService.GetForegroundRoot(foregroundHwnd);
+        // Own popup foreground is interacting with the search app,
+        // never attention leaving it.
+        if (_popup.IsOwnWindow(root))
+            return;
         if (SessionDismissalPolicy.ShouldDismissOnForeground(
                 true, _sessions.SessionHwnd, root))
             _sessions.ForegroundLost();
     }
 
     /// <summary>
-    /// Mouse button pressed while a session may be active. Ends the session
-    /// unless the press landed inside the popup (inside presses belong to
-    /// the popup's own select/double-click handlers). Wheel events never
-    /// arrive here — the hook does not dispatch them.
+    /// Listary Quick Switch parity (dialog folder-follow): feeds Explorer
+    /// folder visits into <see cref="DialogFolderSyncService"/> and steers a
+    /// foreground native file dialog back to the last folder on return.
+    /// Observe-only on this path: classification + state only. Navigation is
+    /// deferred to ApplicationIdle (the dialog may still be painting) and
+    /// re-checks the foreground first, so a user who already moved on never
+    /// gets a background dialog steered from under another app. Fail-closed
+    /// throughout — any doubt logs one Debug line and skips.
+    /// </summary>
+    private void TrackDialogFollow(IntPtr foregroundHwnd)
+    {
+        IntPtr root = ExplorerContextService.GetForegroundRoot(foregroundHwnd);
+        if (root == IntPtr.Zero)
+            return;
+        string rootClass = ExplorerContextService.RootClassOf(root);
+        if (ExplorerContextClassifier.IsExplorerRootClass(rootClass))
+        {
+            if (_explorer.ClassifyActiveContext(out _, out string folder) == ExplorerContextKind.FileList)
+                _dialogSync.NoteExplorerFolder(folder);
+            return;
+        }
+        if (!ExplorerContextClassifier.IsDialogRootClass(rootClass))
+            return;
+        _dialogSync.NoteDialogSeen(root);
+        if (!_dialogSync.ShouldSyncDialog(root, out string target))
+        {
+            AppLogger.DialogSyncSkipped(_dialogSync.SyncBlockReason(root));
+            return;
+        }
+        IntPtr dialog = root;
+        string targetFolder = target;
+        _dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+        {
+            try
+            {
+                if (ExplorerContextService.GetForegroundRoot(NativeMethods.GetForegroundWindow()) != dialog)
+                    return;
+                bool ok = _dialogNavigator.TryNavigate(dialog, targetFolder);
+                _dialogSync.MarkSynced(dialog, targetFolder);
+                if (ok)
+                    AppLogger.DialogSynced(AppLogger.FolderId(targetFolder), true);
+                else
+                    AppLogger.DialogSyncSkipped(DialogSyncReasons.Unsupported);
+            }
+            catch { }
+        }));
+    }
+
+    /// <summary>
+    /// Mouse button pressed while a session may be active. LEFT button
+    /// outside the popup ends the session (the click commits attention
+    /// elsewhere); clicks INSIDE the popup never reach here (the view reports
+    /// them as inside, and its own handlers select/double-click). Wheel
+    /// events never arrive here — the hook does not dispatch them.
+    /// Non-left buttons (right/middle/X) NEVER dismiss: they open context
+    /// menus rather than committing focus — notably the tray icon's own
+    /// right-click, which must leave the session alone (the button-down lands
+    /// before the menu opens, so a menu-open guard alone would be too late).
+    /// A foreign context menu still ends the session moments later when it
+    /// takes foreground (see HandleForeground); ours is exempted there.
     /// </summary>
     private void HandleMouseClick(MouseClickEvent e)
     {
         if (!_sessions.IsSessionActive)
+            return;
+        // Clicks on our own tray menu (any button, e.g. picking Exit) belong
+        // to an open session being used — same exemption as the lens menu.
+        if (_trayMenuOpen)
+            return;
+        if (e.Button != MouseButton.Left)
+            return;
+        // The lens settings menu is a separate window outside the popup
+        // rect: its clicks belong to an open session being configured, so
+        // they must not dismiss it (see SearchPopup.IsMenuOpen).
+        if (_popup.IsMenuOpen)
             return;
         if (SessionDismissalPolicy.ShouldDismissOnClick(
                 true, _popup.ContainsPhysicalPoint(e.X, e.Y)))
@@ -171,10 +380,11 @@ public sealed class AppController : IDisposable
         // slow path — never for idle/background keystrokes. ToUnicode can
         // disturb dead-key state, so calling it for keys we will ignore
         // (e.g. typing in Notepad) would be a real regression.
+        (char? Character, bool IsPrintable, bool IsModified)? translated = null;
         if (_sessions.IsSessionActive)
         {
-            var translated = e.Translate();
-            var fast = KeyDispatchPolicy.Decide(true, e, translated);
+            translated = e.Translate();
+            var fast = KeyDispatchPolicy.Decide(true, e, translated.Value);
             if (fast.Intent != KeyIntent.Ignore &&
                 _sessions.IsBoundToWindow(_explorer.CaptureWindowBinding()) &&
                 _sessions.FolderBinding is string boundFolder)
@@ -193,6 +403,11 @@ public sealed class AppController : IDisposable
             _sessions.ContextLost();
             return;
         }
+        // Folder visit for dialog folder-follow (covers Ctrl+S-style flows
+        // where the dialog opens without an Explorer foreground event in
+        // between). Same-folder repeats are no-ops inside the service; the
+        // per-keystroke fast path above skips this (perf-critical, same folder).
+        _dialogSync.NoteExplorerFolder(folder);
 
         // TDD §6: a session is bound to one HWND + folder snapshot. A
         // keystroke classified FileList in a DIFFERENT window/folder ends the
@@ -206,9 +421,14 @@ public sealed class AppController : IDisposable
         // Routing table lives in ONE pure place (KeyDispatchPolicy,
         // unit-tested): this adapter only executes the decided intent.
         // Translate stays here on the dispatcher (never on the hook thread),
-        // and only on the FileList path, exactly as before.
+        // and only on the FileList path, exactly as before. Reuses the
+        // single Translate from the fast path when present: one ToUnicode
+        // per keystroke (a second call would re-sample live modifiers AND
+        // risk double-consuming dead-key state for the same press). The
+        // sample stays valid across ContextLost above — it describes the
+        // keystroke, not the session.
         var decision = KeyDispatchPolicy.Decide(
-            _sessions.IsSessionActive, e, e.Translate());
+            _sessions.IsSessionActive, e, translated ?? e.Translate());
         ExecuteDecision(decision, hwnd, folder);
     }
 
@@ -382,5 +602,9 @@ public sealed class AppController : IDisposable
         _popup.Close();
         _tray.Visible = false;
         _tray.Dispose();
+        if (_ownsTrayIcon)
+        {
+            try { _trayIcon.Dispose(); } catch { }
+        }
     }
 }

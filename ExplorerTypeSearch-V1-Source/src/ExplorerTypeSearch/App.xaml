@@ -3,43 +3,116 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:sys="clr-namespace:System;assembly=mscorlib">
     <Application.Resources>
-        <SolidColorBrush x:Key="PopupBackground" Color="#F7F8FA"/>
-        <SolidColorBrush x:Key="PopupBorder" Color="#D5D8DC"/>
-        <SolidColorBrush x:Key="PrimaryText" Color="#1F2328"/>
-        <SolidColorBrush x:Key="SecondaryText" Color="#687078"/>
-        <SolidColorBrush x:Key="SelectedBackground" Color="#DCEBFF"/>
-        <SolidColorBrush x:Key="HoverBackground" Color="#E9EBEE"/>
-        <SolidColorBrush x:Key="MatchHighlight" Color="#C00000"/>
-        <SolidColorBrush x:Key="QueryBarBackground" Color="#FFFFFF"/>
-        <SolidColorBrush x:Key="QueryBarBorder" Color="#E2E5E9"/>
-        <SolidColorBrush x:Key="ScrollThumb" Color="#C7CDD3"/>
-        <SolidColorBrush x:Key="ScrollThumbHover" Color="#A6AFB7"/>
-        <SolidColorBrush x:Key="ScrollThumbPressed" Color="#8B939C"/>
-        <!-- Popup chrome geometry: window size + corner radii live here so
-             the popup keeps one consistent shape (no per-element literals). -->
-        <sys:Double x:Key="PopupWidth">520</sys:Double>
-        <sys:Double x:Key="PopupHeight">360</sys:Double>
+        <!-- Preview.html dark theme (owner-confirmed 2026-09-11): popup
+             gradient #282828→#1B1B1B, selected #333, hover #2B2B2B,
+             primary #F5F5F5, secondary #B9B9B9, muted/meta #858585,
+             hints #777, match highlight blue #72B4FF (was red #C00000 —
+             SearchPopupRenderTests reads this token, so it follows). -->
+        <LinearGradientBrush x:Key="PopupBackground" StartPoint="0,0" EndPoint="1,1">
+            <GradientStop Color="#FA282828" Offset="0"/>
+            <GradientStop Color="#FA1B1B1B" Offset="1"/>
+        </LinearGradientBrush>
+        <SolidColorBrush x:Key="PopupBorder" Color="#24FFFFFF"/>
+        <SolidColorBrush x:Key="PrimaryText" Color="#F5F5F5"/>
+        <SolidColorBrush x:Key="QueryTextForeground" Color="#FFFFFF"/>
+        <SolidColorBrush x:Key="SecondaryText" Color="#B9B9B9"/>
+        <SolidColorBrush x:Key="MutedText" Color="#858585"/>
+        <SolidColorBrush x:Key="HintText" Color="#777777"/>
+        <SolidColorBrush x:Key="SelectedBackground" Color="#333333"/>
+        <SolidColorBrush x:Key="HoverBackground" Color="#2B2B2B"/>
+        <SolidColorBrush x:Key="MatchHighlight" Color="#72B4FF"/>
+        <SolidColorBrush x:Key="QueryBarBackground" Color="#292929"/>
+        <SolidColorBrush x:Key="QueryBarBorder" Color="#24FFFFFF"/>
+        <SolidColorBrush x:Key="ScrollThumb" Color="#454545"/>
+        <SolidColorBrush x:Key="ScrollThumbHover" Color="#555555"/>
+        <SolidColorBrush x:Key="ScrollThumbPressed" Color="#666666"/>
+        <!-- Popup chrome geometry: middle size between the old 520x360 and
+             the preview 770x535 (owner Q5: "middle size") — 640x450. -->
+        <sys:Double x:Key="PopupWidth">640</sys:Double>
+        <sys:Double x:Key="PopupHeight">450</sys:Double>
         <sys:Double x:Key="PopupMinHeight">110</sys:Double>
-        <sys:Double x:Key="PopupMaxHeight">520</sys:Double>
-        <CornerRadius x:Key="PopupCornerRadius">8</CornerRadius>
-        <CornerRadius x:Key="QueryBarCornerRadius">12</CornerRadius>
-        <CornerRadius x:Key="SmallCornerRadius">6</CornerRadius>
-        <!-- Typography scale: result rows, query line, lens glyph. -->
+        <sys:Double x:Key="PopupMaxHeight">560</sys:Double>
+        <CornerRadius x:Key="PopupCornerRadius">14</CornerRadius>
+        <CornerRadius x:Key="QueryBarCornerRadius">11</CornerRadius>
+        <CornerRadius x:Key="SmallCornerRadius">9</CornerRadius>
+        <!-- Typography scale: result rows, meta line, query line, lens. -->
         <sys:Double x:Key="ResultNameFontSize">14</sys:Double>
-        <sys:Double x:Key="QueryFontSize">18</sys:Double>
+        <sys:Double x:Key="PillFontSize">11</sys:Double>
+        <sys:Double x:Key="StatusFontSize">11</sys:Double>
+        <sys:Double x:Key="QueryFontSize">16</sys:Double>
         <sys:Double x:Key="LensFontSize">20</sys:Double>
         <!-- Spacing scale: outer padding, query bar, rows, scrollbar. -->
         <Thickness x:Key="PopupPadding">10</Thickness>
-        <Thickness x:Key="QueryBarPadding">12,7</Thickness>
-        <Thickness x:Key="QueryBarMargin">2,8,2,0</Thickness>
+        <Thickness x:Key="QueryBarPadding">14,0</Thickness>
+        <Thickness x:Key="QueryBarMargin">2,6,2,0</Thickness>
         <Thickness x:Key="StatusMargin">10,0,0,0</Thickness>
-        <Thickness x:Key="RowGridMargin">2</Thickness>
-        <Thickness x:Key="RowContentMargin">0,3</Thickness>
-        <Thickness x:Key="LensMargin">0,0,8,0</Thickness>
-        <Thickness x:Key="ScrollThumbMargin">3,2</Thickness>
-        <sys:Double x:Key="ScrollBarWidth">12</sys:Double>
-        <sys:Double x:Key="ResultIconSize">20</sys:Double>
-        <sys:Double x:Key="ResultIconColumnWidth">34</sys:Double>
+        <Thickness x:Key="StatusBarMargin">14,3,14,3</Thickness>
+        <Thickness x:Key="RowGridMargin">0,1</Thickness>
+        <Thickness x:Key="RowContentMargin">10,3</Thickness>
+        <Thickness x:Key="LensMargin">0,0,11,0</Thickness>
+        <Thickness x:Key="ScrollThumbMargin">1,2</Thickness>
+        <Thickness x:Key="PillPadding">9,0</Thickness>
+        <Thickness x:Key="PillMargin">14,0,0,0</Thickness>
+        <sys:Double x:Key="ScrollBarWidth">8</sys:Double>
+        <sys:Double x:Key="ResultIconSize">24</sys:Double>
+        <Thickness x:Key="ResultIconMargin">0,0,12,0</Thickness>
+        <sys:Double x:Key="ResultRowMinHeight">32</sys:Double>
+        <sys:Double x:Key="QueryBarHeight">48</sys:Double>
+        <sys:Double x:Key="PillMinWidth">48</sys:Double>
+        <sys:Double x:Key="PillHeight">20</sys:Double>
+        <SolidColorBrush x:Key="PillBorder" Color="#14FFFFFF"/>
+        <SolidColorBrush x:Key="KeyCapBackground" Color="#292929"/>
+        <SolidColorBrush x:Key="KeyCapBorder" Color="#454545"/>
+        <SolidColorBrush x:Key="KeyCapText" Color="#999999"/>
+        <sys:Double x:Key="KeyCapMinWidth">20</sys:Double>
+        <sys:Double x:Key="KeyCapHeight">14</sys:Double>
+        <sys:Double x:Key="KeyCapFontSize">10</sys:Double>
+        <CornerRadius x:Key="KeyCapCornerRadius">4</CornerRadius>
+        <Thickness x:Key="KeyCapPadding">5,1,5,0</Thickness>
+        <Thickness x:Key="KeyCapMargin">0,0,5,0</Thickness>
+        <Thickness x:Key="HintGroupMargin">0,0,13,0</Thickness>
+        <Thickness x:Key="NoMargin">0</Thickness>
+        <!-- GridLength, NOT Double: ColumnDefinition.Width only accepts
+             GridLength (a Double token crashes row-template instantiation
+             with "'34' is not a valid value for property 'Width'"). -->
+        <GridLength x:Key="ResultIconColumnWidth">36</GridLength>
         <sys:Double x:Key="ScrollThumbMinHeight">24</sys:Double>
+        <!-- Extension pill brushes (owner table 2026-09-11: Background +
+             Text per category; Web reuses the Shortcut sky-blue pair).
+             Border stays the shared translucent PillBorder above. -->
+        <SolidColorBrush x:Key="PillExcelBackground" Color="#2922C55E"/>
+        <SolidColorBrush x:Key="PillExcelForeground" Color="#5EE58B"/>
+        <SolidColorBrush x:Key="PillWordBackground" Color="#2B3B82F6"/>
+        <SolidColorBrush x:Key="PillWordForeground" Color="#75B4FF"/>
+        <SolidColorBrush x:Key="PillPowerPointBackground" Color="#2BF97316"/>
+        <SolidColorBrush x:Key="PillPowerPointForeground" Color="#FF9B5C"/>
+        <SolidColorBrush x:Key="PillPdfBackground" Color="#2BEF4444"/>
+        <SolidColorBrush x:Key="PillPdfForeground" Color="#FF7777"/>
+        <SolidColorBrush x:Key="PillFolderBackground" Color="#2BEAB308"/>
+        <SolidColorBrush x:Key="PillFolderForeground" Color="#F6D35A"/>
+        <SolidColorBrush x:Key="PillTextBackground" Color="#2BEC4899"/>
+        <SolidColorBrush x:Key="PillTextForeground" Color="#F579B4"/>
+        <SolidColorBrush x:Key="PillCodeBackground" Color="#2BA855F7"/>
+        <SolidColorBrush x:Key="PillCodeForeground" Color="#C084FC"/>
+        <SolidColorBrush x:Key="PillImageBackground" Color="#2906B6D4"/>
+        <SolidColorBrush x:Key="PillImageForeground" Color="#67E8F9"/>
+        <SolidColorBrush x:Key="PillAudioBackground" Color="#2914B8A6"/>
+        <SolidColorBrush x:Key="PillAudioForeground" Color="#5EEAD4"/>
+        <SolidColorBrush x:Key="PillVideoBackground" Color="#29F43F5E"/>
+        <SolidColorBrush x:Key="PillVideoForeground" Color="#FB7185"/>
+        <SolidColorBrush x:Key="PillArchiveBackground" Color="#29F59E0B"/>
+        <SolidColorBrush x:Key="PillArchiveForeground" Color="#FBBF24"/>
+        <SolidColorBrush x:Key="PillExecutableBackground" Color="#29DC2626"/>
+        <SolidColorBrush x:Key="PillExecutableForeground" Color="#F87171"/>
+        <SolidColorBrush x:Key="PillShortcutBackground" Color="#290EA5E9"/>
+        <SolidColorBrush x:Key="PillShortcutForeground" Color="#7DD3FC"/>
+        <SolidColorBrush x:Key="PillDatabaseBackground" Color="#298B5CF6"/>
+        <SolidColorBrush x:Key="PillDatabaseForeground" Color="#A78BFA"/>
+        <SolidColorBrush x:Key="PillSystemBackground" Color="#2964748B"/>
+        <SolidColorBrush x:Key="PillSystemForeground" Color="#CBD5E1"/>
+        <SolidColorBrush x:Key="PillFontBackground" Color="#249CA3AF"/>
+        <SolidColorBrush x:Key="PillFontForeground" Color="#C4C9D1"/>
+        <SolidColorBrush x:Key="PillOtherBackground" Color="#249CA3AF"/>
+        <SolidColorBrush x:Key="PillOtherForeground" Color="#B9BEC7"/>
     </Application.Resources>
 </Application>

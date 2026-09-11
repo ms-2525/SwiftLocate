@@ -104,6 +104,21 @@ public static class ExplorerContextClassifier
     private const string HeaderClass = "UIViewHeader";
     private const string ColumnHeaderClass = "UIColumnHeader";
 
+    /// <summary>
+    /// True for top-level Explorer windows (dialog folder-follow reuses the
+    /// same identifiers as classification — one owner, no string fork).
+    /// </summary>
+    public static bool IsExplorerRootClass(string rootClass) =>
+        Cabinet.Equals(rootClass, StringComparison.OrdinalIgnoreCase)
+        || Explore.Equals(rootClass, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// True for top-level dialog windows (<c>#32770</c> — file pickers,
+    /// Properties, and friends; the navigator fails closed on non-file ones).
+    /// </summary>
+    public static bool IsDialogRootClass(string rootClass) =>
+        DialogClass.Equals(rootClass, StringComparison.OrdinalIgnoreCase);
+
     public static ExplorerContextKind Classify(ExplorerFocusSnapshot snapshot)
     {
         if (snapshot is null)

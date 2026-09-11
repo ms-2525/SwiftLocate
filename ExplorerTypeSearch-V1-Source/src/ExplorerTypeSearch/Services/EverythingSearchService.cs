@@ -62,33 +62,61 @@ public sealed class EverythingSearchService : ISearchService
                     throw new EverythingQueryException((int)Native.Everything_GetLastError());
                 }
 
-                var list = new List<SearchResult>();
                 uint count = Native.Everything_GetNumResults();
+                // Pre-sized: the native count is already capped by SetMax, so
+                // this capacity is exact and the list never regrows mid-loop.
+                var list = new List<SearchResult>((int)Math.Min(count, FetchLimit));
 
+                // One reusable buffer for all rows: the old code allocated a
+                // 32KB StringBuilder PER RESULT per keystroke (~3.2MB of
+                // short-lived garbage on every keystroke). 1024 covers every
+                // realistic Explorer path; the growth check below preserves
+                // exact behavior for pathological >1023-char paths.
+                var sb = new StringBuilder(1024);
                 for (uint i = 0; i < count; i++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
 
-                    var sb = new StringBuilder(32768);
+                    sb.Clear();
                     Native.Everything_GetResultFullPathNameW(i, sb, (uint)sb.Capacity);
+                    if (sb.Length >= sb.Capacity - 1)
+                    {
+                        // Possible truncation: regrow to the old 32KB budget
+                        // and re-read this row once so long paths stay exact.
+                        sb.EnsureCapacity(32768);
+                        sb.Clear();
+                        Native.Everything_GetResultFullPathNameW(i, sb, (uint)sb.Capacity);
+                    }
 
                     var path = sb.ToString();
                     if (string.IsNullOrWhiteSpace(path))
                         continue;
 
                     bool isFolder = Native.Everything_IsFolderResult(i);
-                    string name = Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar));
+                    // Span trim: the old path.TrimEnd(...) allocated a throwaway
+                    // string for EVERY row even when nothing trailed.
+                    var nameSpan = Path.GetFileName(
+                        path.AsSpan().TrimEnd(Path.DirectorySeparatorChar));
+                    string name = nameSpan.IsEmpty ? path : nameSpan.ToString();
                     if (string.IsNullOrEmpty(name))
                         name = path;
 
                     list.Add(new SearchResult(name, path, isFolder));
                 }
 
-                // Ground truth shaping (filter + prefix-first rank + cap):
+                // Ground truth shaping (filter + tiered rank + cap):
                 // the SDK list is alphabetical and version-dependent, the
-                // popup list is relevance-ordered by contract.
-                string normalized = EverythingQueryBuilder.NormalizeText(text);
-                return SearchResultRanker.Shape(list, normalized, maxResults);
+                // popup list is relevance-ordered by contract. Single words
+                // take the legacy path (byte-identical ordering); multiple
+                // words rank AND-style here — OR fan-out is orchestrated
+                // above (one single-word call per word) and re-ranked there,
+                // so this service never needs to know the user's mode.
+                var words = EverythingQueryBuilder.Tokenize(text);
+                if (words.Count == 0)
+                    throw new ArgumentException("Query text must be non-empty.", nameof(text));
+                if (words.Count == 1)
+                    return SearchResultRanker.Shape(list, words[0], maxResults);
+                return SearchResultRanker.Shape(list, words, SearchMatchMode.And, maxResults);
             }
             finally
             {
