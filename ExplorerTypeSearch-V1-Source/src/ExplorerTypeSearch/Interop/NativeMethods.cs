@@ -96,6 +96,14 @@ public static class NativeMethods
     public static extern IntPtr GetParent(IntPtr hWnd);
 
     /// <summary>
+    /// Owning process of a window (dialog folder-follow logs the picker app's
+    /// process name — product names only, never user content — so a skip can
+    /// be attributed to a custom picker). Zero on failure. Never throws.
+    /// </summary>
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+    /// <summary>
     /// Synchronous cross-thread message with a ceiling (dialog folder-follow
     /// notify + commit — the only caller is
     /// <see cref="Services.FileDialogNavigator"/>). Unlike SendMessage, a hung

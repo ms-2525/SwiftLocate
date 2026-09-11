@@ -65,6 +65,14 @@ public sealed class FileDialogNavigatorTests
         catch { return IntPtr.Zero; }
     }
 
+    [Fact]
+    public void ReadAddressFingerprint_UnknownDialog_ReturnsNone()
+    {
+        var navigator = new FileDialogNavigator();
+        Assert.Equal("none", navigator.ReadAddressFingerprint(IntPtr.Zero));
+        Assert.Equal("none", navigator.ReadAddressFingerprint(new IntPtr(0x7FFF0001)));
+    }
+
     /// <summary>
     /// Positive steering proof (regression for "folder-follow never moves the
     /// picker"): drives a REAL common-item Open dialog with the production
@@ -119,6 +127,12 @@ public sealed class FileDialogNavigatorTests
 
             string address = WaitForAddress(dialog, marker, TimeSpan.FromSeconds(10));
             Assert.Contains(marker, address, StringComparison.OrdinalIgnoreCase);
+
+            // The fingerprint seam the controller's post-commit verify uses:
+            // after a real navigation it must differ from the pre-navigation
+            // band (which showed the dialog's starting folder, not the target).
+            var navigator = new FileDialogNavigator();
+            Assert.NotEqual("none", navigator.ReadAddressFingerprint(dialog));
         }
         finally
         {

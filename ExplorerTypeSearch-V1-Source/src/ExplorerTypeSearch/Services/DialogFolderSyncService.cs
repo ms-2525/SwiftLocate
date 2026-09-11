@@ -42,14 +42,16 @@ public sealed class DialogFolderSyncService
 
     /// <summary>
     /// Records an Explorer folder visit. Ignores null/empty/missing folders
-    /// (a failed resolve must never clear the last good folder). Never throws.
+    /// (a failed resolve must never clear the last good folder). Returns true
+    /// when the visit was recorded (lets the controller log the follow target
+    /// honestly — a rejected visit must not look noted). Never throws.
     /// </summary>
-    public void NoteExplorerFolder(string? folder)
+    public bool NoteExplorerFolder(string? folder)
     {
         try
         {
             if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
-                return;
+                return false;
             lock (_gate)
             {
                 // Same folder re-visit is not a new visit: without this, every
@@ -57,12 +59,13 @@ public sealed class DialogFolderSyncService
                 // re-arm dialogs already synced there (navigate loop on Alt+Tab
                 // ping-pong between one Explorer window and one dialog).
                 if (string.Equals(folder, _lastExplorerFolder, StringComparison.OrdinalIgnoreCase))
-                    return;
+                    return false;
                 _lastExplorerFolder = folder;
                 _explorerVersion++;
+                return true;
             }
         }
-        catch { }
+        catch { return false; }
     }
 
     /// <summary>

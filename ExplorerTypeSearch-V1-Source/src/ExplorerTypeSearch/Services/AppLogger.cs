@@ -63,6 +63,10 @@ public static class AppLogEvents
     public const string ActivationFailed = "activation.failed";
     public const string DialogSync = "dialog.sync";
     public const string DialogSkipped = "dialog.skip";
+    public const string DialogSeen = "dialog.seen";
+    public const string DialogExplorer = "dialog.explorer";
+    public const string DialogCommit = "dialog.commit";
+    public const string DialogVerify = "dialog.verify";
     public const string Unexpected = "unexpected";
 }
 
@@ -76,6 +80,7 @@ public static class DialogSyncReasons
     public const string NotReturn = "not-return";
     public const string AlreadySynced = "already";
     public const string Unsupported = "unsupported";
+    public const string MovedOn = "moved-on";
 }
 
 /// <summary>
@@ -386,6 +391,43 @@ public static class AppLogger
         Enqueue(AppLogLevel.Debug, AppLogCategories.Dialog, AppLogEvents.DialogSkipped,
             null, null, $"reason={reason}");
 
+    /// <summary>
+    /// A foreground file dialog was observed (first step of folder-follow).
+    /// Debug: foreground returns are rare (never per-keystroke). Detail
+    /// carries only the HWND + owning process name (product names, never
+    /// titles — titles may embed filenames).
+    /// </summary>
+    public static void DialogSeen(IntPtr hwnd, string processName) =>
+        Enqueue(AppLogLevel.Debug, AppLogCategories.Dialog, AppLogEvents.DialogSeen,
+            null, null, $"hwnd={HwndHex(hwnd)};proc={SanitizeProcessName(processName)}");
+
+    /// <summary>
+    /// An Explorer folder visit was recorded as the follow target. Debug:
+    /// visits are rare (foreground moves + FileList keystrokes). Detail
+    /// carries the one-way folder hash — never the path.
+    /// </summary>
+    public static void DialogExplorerNoted(string folderId) =>
+        Enqueue(AppLogLevel.Debug, AppLogCategories.Dialog, AppLogEvents.DialogExplorer,
+            null, null, $"folder={folderId}");
+
+    /// <summary>
+    /// A deferred dialog navigation is now being attempted (the idle
+    /// callback re-verified the foreground and is committing). Debug: pairs
+    /// with the <c>dialog.sync</c> / <c>dialog.skip</c> line that follows it.
+    /// </summary>
+    public static void DialogCommitStarted(IntPtr hwnd, string folderId) =>
+        Enqueue(AppLogLevel.Debug, AppLogCategories.Dialog, AppLogEvents.DialogCommit,
+            null, null, $"hwnd={HwndHex(hwnd)};folder={folderId}");
+
+    /// <summary>
+    /// Post-commit address check (did the picker actually move?). Debug: runs
+    /// ~2s after a dispatched navigation. Detail carries one-way hashes of
+    /// the address-band text before/after — never the text itself.
+    /// </summary>
+    public static void DialogVerifyResult(string beforeId, string afterId) =>
+        Enqueue(AppLogLevel.Debug, AppLogCategories.Dialog, AppLogEvents.DialogVerify,
+            null, null, $"before={beforeId};after={afterId};changed={!string.Equals(beforeId, afterId, StringComparison.Ordinal)}");
+
     public static void Unexpected(string where, string errorCategory) =>
         Enqueue(AppLogLevel.Error, AppLogCategories.App, AppLogEvents.Unexpected,
             null, null, $"where={where};cat={errorCategory}");
@@ -410,6 +452,29 @@ public static class AppLogger
             }
         }
         catch { return "none"; }
+    }
+
+    /// <summary>
+    /// Process names are product metadata, but a hostile value must never
+    /// break the line shape: letters/digits/dots/dashes only, capped,
+    /// everything else folded. Never throws.
+    /// </summary>
+    public static string SanitizeProcessName(string? name)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(name))
+                return "unknown";
+            var sb = new StringBuilder(48);
+            foreach (char c in name.Trim())
+            {
+                if (sb.Length >= 48)
+                    break;
+                sb.Append(char.IsLetterOrDigit(c) || c == '.' || c == '-' || c == '_' ? c : '?');
+            }
+            return sb.Length == 0 ? "unknown" : sb.ToString();
+        }
+        catch { return "unknown"; }
     }
 
     /// <summary>

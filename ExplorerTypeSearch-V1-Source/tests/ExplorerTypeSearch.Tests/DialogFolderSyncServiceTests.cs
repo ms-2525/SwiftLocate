@@ -117,6 +117,19 @@ public sealed class DialogFolderSyncServiceTests
     }
 
     [Fact]
+    public void NoteExplorerFolder_ReportsWhetherVisitWasRecorded()
+    {
+        var sync = new DialogFolderSyncService();
+
+        Assert.True(sync.NoteExplorerFolder(ExistingFolder()));
+        // Same-folder re-visit is not a new visit.
+        Assert.False(sync.NoteExplorerFolder(ExistingFolder()));
+        Assert.False(sync.NoteExplorerFolder(MissingFolder()));
+        Assert.False(sync.NoteExplorerFolder(string.Empty));
+        Assert.False(sync.NoteExplorerFolder(null));
+    }
+
+    [Fact]
     public void ZeroHwnd_AlwaysIgnored_NeverThrows()
     {
         var sync = new DialogFolderSyncService();

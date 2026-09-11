@@ -302,18 +302,21 @@ public sealed class AppController : IDisposable
         string rootClass = ExplorerContextService.RootClassOf(root);
         if (ExplorerContextClassifier.IsExplorerRootClass(rootClass))
         {
-            if (_explorer.ClassifyActiveContext(out _, out string folder) == ExplorerContextKind.FileList)
-                _dialogSync.NoteExplorerFolder(folder);
+            if (_explorer.ClassifyActiveContext(out _, out string folder) == ExplorerContextKind.FileList
+                && _dialogSync.NoteExplorerFolder(folder))
+                AppLogger.DialogExplorerNoted(AppLogger.FolderId(folder));
             return;
         }
         if (!ExplorerContextClassifier.IsDialogRootClass(rootClass))
             return;
         _dialogSync.NoteDialogSeen(root);
+        AppLogger.DialogSeen(root, OwningProcessName(root));
         if (!_dialogSync.ShouldSyncDialog(root, out string target))
         {
             AppLogger.DialogSyncSkipped(_dialogSync.SyncBlockReason(root));
             return;
         }
+        AppLogger.DialogCommitStarted(root, AppLogger.FolderId(target));
         IntPtr dialog = root;
         string targetFolder = target;
         _dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
@@ -321,16 +324,69 @@ public sealed class AppController : IDisposable
             try
             {
                 if (ExplorerContextService.GetForegroundRoot(NativeMethods.GetForegroundWindow()) != dialog)
+                {
+                    AppLogger.DialogSyncSkipped(DialogSyncReasons.MovedOn);
                     return;
+                }
+                string before = _dialogNavigator.ReadAddressFingerprint(dialog);
                 bool ok = _dialogNavigator.TryNavigate(dialog, targetFolder);
                 _dialogSync.MarkSynced(dialog, targetFolder);
                 if (ok)
+                {
                     AppLogger.DialogSynced(AppLogger.FolderId(targetFolder), true);
+                    VerifyDialogMoved(dialog, before);
+                }
                 else
                     AppLogger.DialogSyncSkipped(DialogSyncReasons.Unsupported);
             }
             catch { }
         }));
+    }
+
+    /// <summary>
+    /// Owning process name for a dialog HWND (folder-follow diagnostics: tells
+    /// a standard picker from a custom one). Product name only, sanitized at
+    /// the log boundary; "unknown" when unreadable. Never throws.
+    /// </summary>
+    private static string OwningProcessName(IntPtr hwnd)
+    {
+        try
+        {
+            NativeMethods.GetWindowThreadProcessId(hwnd, out uint pid);
+            if (pid == 0)
+                return "unknown";
+            using var proc = System.Diagnostics.Process.GetProcessById(unchecked((int)pid));
+            return proc.ProcessName;
+        }
+        catch
+        {
+            return "unknown";
+        }
+    }
+
+    /// <summary>
+    /// Post-commit truth check (diagnostics): re-reads the picker's address
+    /// band ~2s after a dispatched navigation and logs whether it actually
+    /// moved (before/after one-way hashes — never paths). Fire-and-forget on
+    /// the threadpool: cross-thread sends are synchronous and safe, and every
+    /// failure (app exiting, dialog closed) just skips the line. Never throws.
+    /// </summary>
+    private void VerifyDialogMoved(IntPtr dialog, string before)
+    {
+        try
+        {
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(2000).ConfigureAwait(false);
+                    string after = _dialogNavigator.ReadAddressFingerprint(dialog);
+                    AppLogger.DialogVerifyResult(before, after);
+                }
+                catch { }
+            });
+        }
+        catch { }
     }
 
     /// <summary>

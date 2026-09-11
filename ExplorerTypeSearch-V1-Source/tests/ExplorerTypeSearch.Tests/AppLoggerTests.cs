@@ -327,6 +327,45 @@ public sealed class AppLoggerTests : IDisposable
     }
 
     [Fact]
+    public void DialogTraceEvents_CarryHashesAndHwndsOnly()
+    {
+        var sink = new MemorySink();
+        AppLogger.Configure(sink, AppLogLevel.Debug);
+
+        string folder = "C:\\Users\\secret-user\\Documents";
+        AppLogger.DialogSeen(new IntPtr(0xD1A6), "notepad");
+        AppLogger.DialogExplorerNoted(AppLogger.FolderId(folder));
+        AppLogger.DialogCommitStarted(new IntPtr(0xD1A6), AppLogger.FolderId(folder));
+        AppLogger.DialogSynced(AppLogger.FolderId(folder), true);
+        AppLogger.DialogVerifyResult("aaaa1111", "bbbb2222");
+        AppLogger.DialogSyncSkipped(DialogSyncReasons.MovedOn);
+
+        Assert.True(WaitForCount(sink, 6), "all 6 dialog trace events must arrive");
+        string log = string.Join("\n", sink.Snapshot().ConvertAll(e => e.ToJsonLine()));
+        Assert.DoesNotContain("secret-user", log);
+        Assert.DoesNotContain("C:\\", log);
+        Assert.Contains("\"ev\":\"dialog.seen\"", log);
+        Assert.Contains("\"ev\":\"dialog.explorer\"", log);
+        Assert.Contains("\"ev\":\"dialog.commit\"", log);
+        Assert.Contains("\"ev\":\"dialog.sync\"", log);
+        Assert.Contains("\"ev\":\"dialog.verify\"", log);
+        Assert.Contains("reason=moved-on", log);
+        Assert.Contains("hwnd=0xd1a6;proc=notepad", log);
+        Assert.Contains("before=aaaa1111;after=bbbb2222;changed=True", log);
+    }
+
+    [Fact]
+    public void SanitizeProcessName_FoldsHostileValues()
+    {
+        Assert.Equal("notepad", AppLogger.SanitizeProcessName("notepad"));
+        Assert.Equal("unknown", AppLogger.SanitizeProcessName(null));
+        Assert.Equal("unknown", AppLogger.SanitizeProcessName("   "));
+        // Path separators and spaces never survive into the line shape.
+        Assert.DoesNotContain("\\", AppLogger.SanitizeProcessName("C:\\evil\\x.exe"));
+        Assert.DoesNotContain(" ", AppLogger.SanitizeProcessName("evil proc"));
+    }
+
+    [Fact]
     public void EverythingQueryException_CarriesErrorCode()
     {
         var ex = new EverythingQueryException(7);

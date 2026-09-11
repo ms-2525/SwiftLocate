@@ -41,6 +41,14 @@ public interface IFileDialogNavigator
     /// unsupported or anything failed. Never throws.
     /// </summary>
     bool TryNavigate(IntPtr dialogHwnd, string folder);
+
+    /// <summary>
+    /// One-way fingerprint of the dialog's address band (control 1001).
+    /// Lets the controller verify a dispatched navigation actually moved the
+    /// picker (before/after hashes) without ever reading a path into the log.
+    /// Returns "none" when the band is missing or unreadable. Never throws.
+    /// </summary>
+    string ReadAddressFingerprint(IntPtr dialogHwnd);
 }
 
 /// <summary>Production <see cref="IFileDialogNavigator"/> over Win32 child
@@ -203,6 +211,44 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
     }
 
     private const uint CommitTimeoutMs = 2000;
+
+    // Address band control ID (breadcrumb toolbar text, e.g. "Address: X").
+    // Matched on ID only: unlike the filename box (where the ID is shared up
+    // the combo chain and the class disambiguates), nothing else in a dialog
+    // carries 1001, and band classes vary across dialog styles.
+    private const int DialogAddressBandId = 1001;
+
+    /// <inheritdoc/>
+    public string ReadAddressFingerprint(IntPtr dialogHwnd)
+    {
+        try
+        {
+            if (dialogHwnd == IntPtr.Zero)
+                return "none";
+            string address = string.Empty;
+            NativeMethods.EnumChildWindows(dialogHwnd, (hwnd, _) =>
+            {
+                try
+                {
+                    if (address.Length == 0
+                        && NativeMethods.GetDlgCtrlID(hwnd) == DialogAddressBandId)
+                    {
+                        var text = new StringBuilder(512);
+                        if (NativeMethods.SendMessageText(
+                                hwnd, NativeMethods.WM_GETTEXT, (IntPtr)text.Capacity, text) > 0)
+                            address = text.ToString();
+                    }
+                }
+                catch { }
+                return true;
+            }, IntPtr.Zero);
+            return AppLogger.FolderId(address);
+        }
+        catch
+        {
+            return "none";
+        }
+    }
 
     private static bool CommitDialog(IntPtr dialogHwnd, IntPtr commitHwnd)
     {
