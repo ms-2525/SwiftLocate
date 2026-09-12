@@ -27,6 +27,83 @@ public sealed class ExplorerContextServiceTests
         Assert.Null(exception);
     }
 
+    // Foreground-primed fast start (200ms budget): the first keystroke reuses
+    // the watcher's off-path classification only when live HWND + title +
+    // focus class ALL match the primed snapshot. Anything else falls back to
+    // the slow verified path — the matcher below is the whole gate.
+
+    [Fact]
+    public void TryMatchPrimed_FullMatch_ReturnsFolder()
+    {
+        var hwnd = new IntPtr(0xA);
+        bool ok = ExplorerContextService.TryMatchPrimed(
+            hwnd, "Docs", @"C:\Docs", "DirectUIHWND",
+            hwnd, "Docs", "DirectUIHWND", out string folder);
+        Assert.True(ok);
+        Assert.Equal(@"C:\Docs", folder);
+    }
+
+    [Fact]
+    public void TryMatchPrimed_HwndChanged_NoMatch_WindowSwitched()
+    {
+        bool ok = ExplorerContextService.TryMatchPrimed(
+            new IntPtr(0xA), "Docs", @"C:\Docs", "DirectUIHWND",
+            new IntPtr(0xB), "Docs", "DirectUIHWND", out string folder);
+        Assert.False(ok);
+        Assert.Equal(string.Empty, folder);
+    }
+
+    [Fact]
+    public void TryMatchPrimed_TitleChanged_NoMatch_NavigatedAway()
+    {
+        var hwnd = new IntPtr(0xA);
+        bool ok = ExplorerContextService.TryMatchPrimed(
+            hwnd, "Docs", @"C:\Docs", "DirectUIHWND",
+            hwnd, "Pics", "DirectUIHWND", out string folder);
+        Assert.False(ok);
+        Assert.Equal(string.Empty, folder);
+    }
+
+    [Fact]
+    public void TryMatchPrimed_FocusChanged_NoMatch_LeftFileList()
+    {
+        var hwnd = new IntPtr(0xA);
+        bool ok = ExplorerContextService.TryMatchPrimed(
+            hwnd, "Docs", @"C:\Docs", "DirectUIHWND",
+            hwnd, "Docs", "Edit", out string folder);
+        Assert.False(ok);
+        Assert.Equal(string.Empty, folder);
+    }
+
+    [Fact]
+    public void TryMatchPrimed_EmptyPrime_NeverMatches_FailClosed()
+    {
+        Assert.False(ExplorerContextService.TryMatchPrimed(
+            IntPtr.Zero, "Docs", @"C:\Docs", "DirectUIHWND",
+            new IntPtr(0xA), "Docs", "DirectUIHWND", out _));
+        Assert.False(ExplorerContextService.TryMatchPrimed(
+            new IntPtr(0xA), string.Empty, @"C:\Docs", "DirectUIHWND",
+            new IntPtr(0xA), "Docs", "DirectUIHWND", out _));
+        Assert.False(ExplorerContextService.TryMatchPrimed(
+            new IntPtr(0xA), "Docs", string.Empty, "DirectUIHWND",
+            new IntPtr(0xA), "Docs", "DirectUIHWND", out _));
+        Assert.False(ExplorerContextService.TryMatchPrimed(
+            new IntPtr(0xA), "Docs", @"C:\Docs", string.Empty,
+            new IntPtr(0xA), "Docs", "DirectUIHWND", out _));
+    }
+
+    [Fact]
+    public void PrimeFileListContext_EmptyFolder_NeverPrimes_NeverThrows()
+    {
+        var svc = new ExplorerContextService();
+        var exception = Record.Exception(() =>
+        {
+            svc.PrimeFileListContext(new IntPtr(0xA), string.Empty);
+            svc.PrimeFileListContext(IntPtr.Zero, @"C:\Docs");
+        });
+        Assert.Null(exception);
+    }
+
     // Hang guard (2026-09-12: rapid cross-monitor typing ghosted the popup as
     // "not responding" and Windows offered End Task — no crash line in log.md
     // because the UI thread was blocked, not crashed). The per-keystroke fast

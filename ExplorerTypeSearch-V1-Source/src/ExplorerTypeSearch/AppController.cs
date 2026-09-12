@@ -258,8 +258,13 @@ public sealed class AppController : IDisposable
         // calls (it must stay O(1) with no I/O).
         try
         {
+            // Send priority (200ms budget): keystrokes jump ahead of queued
+            // Normal renders/mirrors instead of waiting behind them — input
+            // always wins, and the stale-guard drops superseded renders when
+            // the queue drains. Esc-to-hidden (400-750ms log-proven waits)
+            // and second-keystroke appends were paying that queue.
             _keyboard.Start(
-                e => _dispatcher.BeginInvoke(() => HandleKey(e)),
+                e => _dispatcher.BeginInvoke(DispatcherPriority.Send, () => HandleKey(e)),
                 press => KeyOwnershipPolicy.Decide(press, _sessions.IsSessionActive) == KeyOwnership.SessionOwned);
             AppLogger.HookInstalled();
         }
@@ -484,6 +489,12 @@ public sealed class AppController : IDisposable
                 _lastExplorerHwnd = root;
             if (_dialogSync.NoteExplorerFolder(folder))
                 AppLogger.DialogExplorerNoted(AppLogger.FolderId(folder));
+            // Fast-start prime (200ms budget): this resolve just paid full
+            // Shell COM off any keystroke — remember hwnd→folder so the next
+            // first keystroke can skip its own 150-650ms classification when
+            // the window still matches (title + focus re-read fresh there).
+            // Never throws (fail-safe inside); an empty folder never primes.
+            _explorer.PrimeFileListContext(root, folder);
             return;
         }
         if (!ExplorerContextClassifier.IsDialogRootClass(rootClass))
@@ -655,6 +666,12 @@ public sealed class AppController : IDisposable
         // omitting hook→dispatch wait, classification, ShowFor, and the async
         // first frame — the user-measured ~1s lives in those gaps.
         long hookTimestamp = e.HookTimestamp;
+        // Queue-wait split (Debug): keypress→HandleKey-entry, so the head
+        // divides into dispatcher wait (here) vs classification (keyMs on
+        // session.start). Only with a real hook stamp — synthetic/test keys
+        // carry 0 and stay silent.
+        if (hookTimestamp > 0)
+            AppLogger.KeyDispatchWait(AppLogger.KeyMs(hookTimestamp));
         // Fast path: active session + handled (non-Ignore) key + window
         // triple still bound → reuse the folder snapshot, skipping the
         // UIA ancestor-walk + Shell-COM folder resolution that costs 100s
@@ -672,6 +689,10 @@ public sealed class AppController : IDisposable
         {
             translated = e.Translate();
             var fast = KeyDispatchPolicy.Decide(true, e, translated.Value);
+            // Captured once: the continuity triple for the verify below AND
+            // the session binding if this key starts/continues work (one UIA
+            // read instead of two).
+            var bindingNow = _explorer.CaptureWindowBinding();
             // HWND pre-check first (hang guard 2026-09-12): two Win32 reads.
             // A window switch skips CaptureWindowBinding's UIA read entirely
             // and falls to the slow verified path below; same-window bursts
@@ -680,10 +701,10 @@ public sealed class AppController : IDisposable
                 ExplorerContextService.IsSameWindow(
                     _sessions.SessionHwnd,
                     ExplorerContextService.GetForegroundRoot(NativeMethods.GetForegroundWindow())) &&
-                _sessions.IsBoundToWindow(_explorer.CaptureWindowBinding()) &&
+                _sessions.IsBoundToWindow(bindingNow) &&
                 _sessions.FolderBinding is string boundFolder)
             {
-                ExecuteDecision(fast, _sessions.SessionHwnd, boundFolder, hookTimestamp);
+                ExecuteDecision(fast, _sessions.SessionHwnd, boundFolder, hookTimestamp, bindingNow);
                 return;
             }
         }
@@ -692,10 +713,23 @@ public sealed class AppController : IDisposable
         // FileList context. Any other state dismisses an active session and
         // passes the key through untouched (the hook passes everything
         // except session-owned keys).
-        if (_explorer.ClassifyActiveContext(out var hwnd, out var folder) != ExplorerContextKind.FileList)
+        // PRIMED FAST START first (200ms budget): the foreground watcher
+        // already paid full classification (UIA walk + Shell COM, 150-650ms
+        // log-proven) off the keystroke path. Hit reuses it on three fresh
+        // cheap reads; miss falls through to the full verify below. Either
+        // way hwnd/folder/binding are freshly established here, never older
+        // than this keystroke.
+        IntPtr hwnd;
+        string folder;
+        SessionWindowBinding binding;
+        if (!_explorer.TryGetPrimedFileList(out hwnd, out folder, out binding))
         {
-            _sessions.ContextLost();
-            return;
+            if (_explorer.ClassifyActiveContext(out hwnd, out folder) != ExplorerContextKind.FileList)
+            {
+                _sessions.ContextLost();
+                return;
+            }
+            binding = _explorer.CaptureWindowBinding();
         }
         // Folder visit for dialog folder-follow (covers Ctrl+S-style flows
         // where the dialog opens without an Explorer foreground event in
@@ -723,7 +757,7 @@ public sealed class AppController : IDisposable
         // keystroke, not the session.
         var decision = KeyDispatchPolicy.Decide(
             _sessions.IsSessionActive, e, translated ?? e.Translate());
-        ExecuteDecision(decision, hwnd, folder, hookTimestamp);
+        ExecuteDecision(decision, hwnd, folder, hookTimestamp, binding);
     }
 
     /// <summary>
@@ -733,8 +767,11 @@ public sealed class AppController : IDisposable
     /// window triple that later fast paths must match.
     /// <paramref name="hookTimestamp"/> is the press-time hook stamp, passed
     /// to session start/end for keypress→pixels log timing (0 = unknown).
+    /// <paramref name="binding"/> is the continuity triple captured for this
+    /// keystroke (primed or fresh) — passed in so session start never pays a
+    /// second UIA read on the critical path.
     /// </summary>
-    private void ExecuteDecision(KeyDecision decision, IntPtr hwnd, string folder, long hookTimestamp = 0)
+    private void ExecuteDecision(KeyDecision decision, IntPtr hwnd, string folder, long hookTimestamp, SessionWindowBinding binding)
     {
         switch (decision.Intent)
         {
@@ -753,7 +790,7 @@ public sealed class AppController : IDisposable
                 // Captures the window triple so later fast paths can verify
                 // the session is still in the same window/folder/focus.
                 _ = _sessions.StartSessionAsync(
-                    hwnd, folder, decision.Character, _explorer.CaptureWindowBinding(), hookTimestamp);
+                    hwnd, folder, decision.Character, binding, hookTimestamp);
                 return;
 
             // Session consumes UNMODIFIED Backspace only (BRD FR-011: edit the

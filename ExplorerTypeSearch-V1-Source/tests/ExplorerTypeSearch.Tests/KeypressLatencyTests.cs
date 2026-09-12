@@ -81,6 +81,20 @@ public sealed class KeypressLatencyTests : IDisposable
     }
 
     [Fact]
+    public void KeyDispatchWait_LogsQueueMs()
+    {
+        var sink = new MemorySink();
+        AppLogger.Configure(sink, AppLogLevel.Debug);
+
+        AppLogger.KeyDispatchWait(42);
+
+        Assert.True(WaitForCount(sink, 1));
+        string? detail = DetailFor(sink, AppLogEvents.KeyDispatchWait);
+        Assert.NotNull(detail);
+        Assert.Contains("queueMs=42", detail);
+    }
+
+    [Fact]
     public void WarmupDone_LogsElapsedAndOk()
     {
         var sink = new MemorySink();

@@ -25,6 +25,25 @@ public sealed class ExplorerContextService
     private string _focusCacheClass = string.Empty;
     private long _focusCacheTick;
 
+    // Foreground-primed FileList context (200ms-budget fast start). The
+    // first keystroke's slow path costs 150-650ms log-proven (UIA ancestor
+    // walk + Shell COM folder resolve + binding capture), which alone blows
+    // the keypress→pixels budget while ShowFor + first frame cost ~20ms.
+    // The foreground watcher pays that classification OFF the keystroke
+    // (nobody measures a foreground move), and the first keystroke reuses
+    // it when the live window still matches on all three cheap Win32/UIA
+    // reads below. Any doubt falls through to the slow verified path.
+    // Residual edge (documented, mirrors FocusClassCacheTtlMs): a same-HWND
+    // navigation to a DIFFERENT folder with an IDENTICAL title and focus
+    // class reuses the stale folder — title changes on every normal
+    // navigation, so only same-named-folder swaps slip through, and the
+    // results visibly belong to the old folder (fail-evident, Esc-able).
+    private readonly object _primeGate = new();
+    private IntPtr _primeHwnd;
+    private string _primeTitle = string.Empty;
+    private string _primeFolder = string.Empty;
+    private string _primeFocusClass = string.Empty;
+
     /// <summary>
     /// Classifies the active keyboard context. Never throws: any failure
     /// resolves to <see cref="ExplorerContextKind.Unknown"/> (fail closed).
@@ -57,6 +76,112 @@ public sealed class ExplorerContextService
             folder = string.Empty;
             LogClassification(ExplorerContextKind.Unknown, IntPtr.Zero);
             return ExplorerContextKind.Unknown;
+        }
+    }
+
+    /// <summary>
+    /// Primes the fast-start cache from a foreground move (controller calls
+    /// this OFF the keystroke path, where 100s of ms cost nobody anything).
+    /// Reads title + focus class live for <paramref name="hwnd"/>; stores
+    /// only when <paramref name="folder"/> is a real folder. Never throws.
+    /// </summary>
+    public void PrimeFileListContext(IntPtr hwnd, string folder)
+    {
+        try
+        {
+            if (hwnd == IntPtr.Zero || string.IsNullOrEmpty(folder))
+                return;
+            string title = WindowTitleOf(hwnd);
+            string focus = FocusClassOf(hwnd);
+            if (title.Length == 0 || focus.Length == 0)
+                return;
+            lock (_primeGate)
+            {
+                _primeHwnd = hwnd;
+                _primeTitle = title;
+                _primeFolder = folder;
+                _primeFocusClass = focus;
+            }
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Pure prime-match decision (unit-tested): the live HWND + title +
+    /// focus class must all equal the primed snapshot, and the primed folder
+    /// must be non-empty. Empty/zero primes never match (fail closed).
+    /// </summary>
+    public static bool TryMatchPrimed(
+        IntPtr primedHwnd, string primedTitle, string primedFolder, string primedFocus,
+        IntPtr hwnd, string title, string focusClass, out string folder)
+    {
+        folder = string.Empty;
+        try
+        {
+            if (primedHwnd == IntPtr.Zero || primedHwnd != hwnd)
+                return false;
+            if (string.IsNullOrEmpty(primedTitle) || !string.Equals(primedTitle, title, StringComparison.Ordinal))
+                return false;
+            if (string.IsNullOrEmpty(primedFocus) || !string.Equals(primedFocus, focusClass, StringComparison.Ordinal))
+                return false;
+            if (string.IsNullOrEmpty(primedFolder))
+                return false;
+            folder = primedFolder;
+            return true;
+        }
+        catch
+        {
+            folder = string.Empty;
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Fast-start probe for the first keystroke: three cheap reads (GA_ROOT
+    /// HWND + title + single-UId focus class, tens of ms worst case) against
+    /// the foreground-primed snapshot. Hit returns the primed folder plus a
+    /// session binding built from the SAME reads (no duplicate UIA cost).
+    /// Miss (or any failure) returns false → caller takes the slow verified
+    /// path. Never throws.
+    /// </summary>
+    public bool TryGetPrimedFileList(out IntPtr hwnd, out string folder, out SessionWindowBinding binding)
+    {
+        hwnd = IntPtr.Zero;
+        folder = string.Empty;
+        binding = default;
+        try
+        {
+            IntPtr fg = NativeMethods.GetForegroundWindow();
+            if (fg == IntPtr.Zero)
+                return false;
+            IntPtr root = NativeMethods.GetRootWindow(fg);
+            if (root == IntPtr.Zero)
+                root = fg;
+            string title = WindowTitleOf(root);
+            string focus = FocusClassOf(root);
+            IntPtr primedHwnd;
+            string primedTitle, primedFolder, primedFocus;
+            lock (_primeGate)
+            {
+                // Snapshot under the gate so folder always belongs to the
+                // same prime generation as the hwnd/title/focus it matched.
+                primedHwnd = _primeHwnd;
+                primedTitle = _primeTitle;
+                primedFolder = _primeFolder;
+                primedFocus = _primeFocusClass;
+            }
+            if (!TryMatchPrimed(primedHwnd, primedTitle, primedFolder, primedFocus, root, title, focus, out folder))
+                return false;
+            hwnd = root;
+            binding = new SessionWindowBinding(root, title, focus);
+            return true;
+        }
+        catch
+        {
+            hwnd = IntPtr.Zero;
+            folder = string.Empty;
+            binding = default;
+            return false;
         }
     }
 

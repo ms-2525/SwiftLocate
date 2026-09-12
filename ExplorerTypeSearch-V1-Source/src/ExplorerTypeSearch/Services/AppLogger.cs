@@ -46,6 +46,7 @@ public static class AppLogEvents
     public const string HookRemoved = "hook.removed";
     public const string HookInstallFailed = "hook.install.failed";
     public const string KeyOwned = "hook.key.owned";
+    public const string KeyDispatchWait = "key.dispatch";
     public const string SessionStart = "session.start";
     public const string SessionEnd = "session.end";
     public const string ContextClassified = "context.classified";
@@ -332,6 +333,17 @@ public static class AppLogger
     public static void KeyOwned(long sessionId, int virtualKey) =>
         Enqueue(AppLogLevel.Debug, AppLogCategories.Hook, AppLogEvents.KeyOwned,
             sessionId, null, $"vk=0x{virtualKey:x}");
+
+    /// <summary>
+    /// Hook→dispatcher queue wait per keystroke, measured at HandleKey entry
+    /// from the hook-thread stamp. Debug (per-key, like context.classified):
+    /// splits the keypress→session.start head into queue wait vs
+    /// classification, so a blown 200ms budget points at the right half.
+    /// -1 (unknown stamp) logs nothing — callers check.
+    /// </summary>
+    public static void KeyDispatchWait(long queueMs) =>
+        Enqueue(AppLogLevel.Debug, AppLogCategories.Hook, AppLogEvents.KeyDispatchWait,
+            null, null, $"queueMs={queueMs}");
 
     public static void SessionStart(long sessionId, string contextKind, IntPtr hwnd, long keyToStartMs = -1) =>
         Enqueue(AppLogLevel.Information, AppLogCategories.Context, AppLogEvents.SessionStart,

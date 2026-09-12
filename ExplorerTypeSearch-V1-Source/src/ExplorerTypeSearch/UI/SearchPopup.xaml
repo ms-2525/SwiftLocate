@@ -444,6 +444,10 @@
                                     </ControlTemplate>
                                 </ContextMenu.Template>
                                 <ContextMenu.Resources>
+                                    <!-- Every lens-menu row is a bordered card
+                                         like the app surface: subtle PillBorder
+                                         at rest, stronger QueryBarBorder on
+                                         hover. Margin separates the cards. -->
                                     <Style TargetType="{x:Type MenuItem}">
                                         <Setter Property="Background" Value="Transparent"/>
                                         <Setter Property="Foreground" Value="{StaticResource PrimaryText}"/>
@@ -453,7 +457,10 @@
                                                 <ControlTemplate TargetType="{x:Type MenuItem}">
                                                     <Border x:Name="ItemBorder"
                                                             Background="Transparent"
+                                                            BorderBrush="{StaticResource PillBorder}"
+                                                            BorderThickness="1"
                                                             CornerRadius="{StaticResource SmallCornerRadius}"
+                                                            Margin="0,2"
                                                             Padding="10,8"
                                                             SnapsToDevicePixels="True">
                                                         <ContentPresenter ContentSource="Header"/>
@@ -463,8 +470,86 @@
                                                             <Setter TargetName="ItemBorder"
                                                                     Property="Background"
                                                                     Value="{StaticResource HoverBackground}"/>
+                                                            <Setter TargetName="ItemBorder"
+                                                                    Property="BorderBrush"
+                                                                    Value="{StaticResource QueryBarBorder}"/>
                                                         </Trigger>
                                                     </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                    <!-- Max-results slider: modern dark track +
+                                         round thumb from the app tokens (same
+                                         ScrollThumb family as the results
+                                         scrollbar), never the default 90s
+                                         blue. PART_Track + page commands keep
+                                         drag, track-click paging and wheel. -->
+                                    <Style TargetType="{x:Type Slider}">
+                                        <Setter Property="Background" Value="Transparent"/>
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="{x:Type Slider}">
+                                                    <Border Background="Transparent"
+                                                            Padding="0,7"
+                                                            SnapsToDevicePixels="True">
+                                                        <Grid VerticalAlignment="Center">
+                                                            <Border Height="4"
+                                                                    CornerRadius="2"
+                                                                    Background="{StaticResource SelectedBackground}"
+                                                                    SnapsToDevicePixels="True"/>
+                                                            <Track x:Name="PART_Track"
+                                                                   Focusable="False">
+                                                                <Track.DecreaseRepeatButton>
+                                                                    <RepeatButton Command="Slider.DecreaseLarge"
+                                                                                  Focusable="False">
+                                                                        <RepeatButton.Template>
+                                                                            <ControlTemplate TargetType="{x:Type RepeatButton}">
+                                                                                <Rectangle Fill="Transparent"/>
+                                                                            </ControlTemplate>
+                                                                        </RepeatButton.Template>
+                                                                    </RepeatButton>
+                                                                </Track.DecreaseRepeatButton>
+                                                                <Track.Thumb>
+                                                                    <Thumb Focusable="False"
+                                                                           Width="14"
+                                                                           Height="14">
+                                                                        <Thumb.Template>
+                                                                            <ControlTemplate TargetType="{x:Type Thumb}">
+                                                                                <Ellipse x:Name="ThumbCircle"
+                                                                                         Fill="{StaticResource ScrollThumb}"
+                                                                                         Stroke="{StaticResource QueryBarBorder}"
+                                                                                         StrokeThickness="1"
+                                                                                         SnapsToDevicePixels="True"/>
+                                                                                <ControlTemplate.Triggers>
+                                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                                        <Setter TargetName="ThumbCircle"
+                                                                                                Property="Fill"
+                                                                                                Value="{StaticResource ScrollThumbHover}"/>
+                                                                                    </Trigger>
+                                                                                    <Trigger Property="IsDragging" Value="True">
+                                                                                        <Setter TargetName="ThumbCircle"
+                                                                                                Property="Fill"
+                                                                                                Value="{StaticResource ScrollThumbPressed}"/>
+                                                                                    </Trigger>
+                                                                                </ControlTemplate.Triggers>
+                                                                            </ControlTemplate>
+                                                                        </Thumb.Template>
+                                                                    </Thumb>
+                                                                </Track.Thumb>
+                                                                <Track.IncreaseRepeatButton>
+                                                                    <RepeatButton Command="Slider.IncreaseLarge"
+                                                                                  Focusable="False">
+                                                                        <RepeatButton.Template>
+                                                                            <ControlTemplate TargetType="{x:Type RepeatButton}">
+                                                                                <Rectangle Fill="Transparent"/>
+                                                                            </ControlTemplate>
+                                                                        </RepeatButton.Template>
+                                                                    </RepeatButton>
+                                                                </Track.IncreaseRepeatButton>
+                                                            </Track>
+                                                        </Grid>
+                                                    </Border>
                                                 </ControlTemplate>
                                             </Setter.Value>
                                         </Setter>
@@ -632,7 +717,8 @@
                                                     <Button.Style>
                                                         <Style TargetType="{x:Type Button}">
                                                             <Setter Property="Background" Value="Transparent"/>
-                                                            <Setter Property="BorderThickness" Value="0"/>
+                                                            <Setter Property="BorderBrush" Value="{StaticResource QueryBarBorder}"/>
+                                                            <Setter Property="BorderThickness" Value="1"/>
                                                             <Setter Property="Padding" Value="8,2"/>
                                                             <Setter Property="FontSize" Value="{StaticResource ResultNameFontSize}"/>
                                                             <Setter Property="FontWeight" Value="SemiBold"/>
@@ -643,6 +729,8 @@
                                                                 <Setter.Value>
                                                                     <ControlTemplate TargetType="{x:Type Button}">
                                                                         <Border Background="{TemplateBinding Background}"
+                                                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                                                BorderThickness="{TemplateBinding BorderThickness}"
                                                                                 CornerRadius="{StaticResource SmallCornerRadius}"
                                                                                 Padding="{TemplateBinding Padding}"
                                                                                 SnapsToDevicePixels="True">
@@ -685,7 +773,8 @@
                                                     <Button.Style>
                                                         <Style TargetType="{x:Type Button}">
                                                             <Setter Property="Background" Value="Transparent"/>
-                                                            <Setter Property="BorderThickness" Value="0"/>
+                                                            <Setter Property="BorderBrush" Value="{StaticResource QueryBarBorder}"/>
+                                                            <Setter Property="BorderThickness" Value="1"/>
                                                             <Setter Property="Padding" Value="8,2"/>
                                                             <Setter Property="FontSize" Value="{StaticResource ResultNameFontSize}"/>
                                                             <Setter Property="FontWeight" Value="SemiBold"/>
@@ -696,6 +785,8 @@
                                                                 <Setter.Value>
                                                                     <ControlTemplate TargetType="{x:Type Button}">
                                                                         <Border Background="{TemplateBinding Background}"
+                                                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                                                BorderThickness="{TemplateBinding BorderThickness}"
                                                                                 CornerRadius="{StaticResource SmallCornerRadius}"
                                                                                 Padding="{TemplateBinding Padding}"
                                                                                 SnapsToDevicePixels="True">
