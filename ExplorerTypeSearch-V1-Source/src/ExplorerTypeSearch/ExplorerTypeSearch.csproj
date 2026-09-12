@@ -10,7 +10,7 @@
     <Platforms>x64</Platforms>
     <PlatformTarget>x64</PlatformTarget>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-    <AssemblyName>ExplorerTypeSearch</AssemblyName>
+    <AssemblyName>SwiftLocate</AssemblyName>
     <RootNamespace>ExplorerTypeSearch</RootNamespace>
     <!-- MUST stay false. Single-file Release crashes at startup inside
          WPF HwndSubclass (DllNotFoundException in SetWindowLongPtrWndProc,
@@ -33,7 +33,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="..\..\assets\app.ico" LogicalName="ExplorerTypeSearch.assets.app.ico" />
+    <EmbeddedResource Include="..\..\assets\app.ico" LogicalName="SwiftLocate.assets.app.ico" />
     <None Include="Native\Everything64.dll" Condition="Exists('Native\Everything64.dll')">
       <Link>Everything64.dll</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

@@ -8,7 +8,7 @@ namespace ExplorerTypeSearch.Services;
 /// toggle in the popup's settings menu). Single owner for the setting's
 /// storage shape, location, and fail-soft policy.
 /// Location mirrors the log sink family:
-/// <c>%LocalAppData%\ExplorerTypeSearch\settings.json</c> (temp fallback).
+/// <c>%LocalAppData%\SwiftLocate\settings.json</c> (temp fallback).
 /// Fail-soft everywhere, never throws: a missing/corrupt/unreadable file
 /// loads factory defaults (AND), and a failed save is silently dropped —
 /// losing a preference must never break searching (same precedent as the
@@ -28,12 +28,12 @@ public sealed class SearchSettings
         {
             return Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "ExplorerTypeSearch", "settings.json");
+                "SwiftLocate", "settings.json");
         }
         catch
         {
-            try { return Path.Combine(Path.GetTempPath(), "ExplorerTypeSearch-settings.json"); }
-            catch { return "ExplorerTypeSearch-settings.json"; }
+            try { return Path.Combine(Path.GetTempPath(), "SwiftLocate-settings.json"); }
+            catch { return "SwiftLocate-settings.json"; }
         }
     }
 

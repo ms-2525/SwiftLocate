@@ -1,4 +1,7 @@
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using ExplorerTypeSearch.Interop;
 
 namespace ExplorerTypeSearch.Services;
 
@@ -19,8 +22,17 @@ public static class ShellWindowLocator
 
     /// <summary>
     /// Invokes <paramref name="onMatch"/> with the Shell window whose HWND
-    /// equals <paramref name="hwnd"/>. Returns <paramref name="noMatch"/>
-    /// when there is no match or anything fails (fail-closed, never throws).
+    /// equals <paramref name="hwnd"/>. Win11 Explorer tabs share one frame
+    /// HWND and enumerate as one Shell window each — the first match is the
+    /// first tab, not the visible one. When several match, the visible tab
+    /// is the one whose <c>LocationName</c> matches the frame title (including
+    /// Win11's <c>"Name and N more tab(s) - File Explorer"</c>); the
+    /// folder path still comes from that tab's <c>LocationURL</c> (TDD §8.3:
+    /// never infer the path from the title). No title match (Mode B: extra
+    /// tabs missing from <c>Shell.Windows</c>, or a single-tab path title)
+    /// falls back to the first HWND match — same as before, never a guess.
+    /// Returns <paramref name="noMatch"/> when there is no match or anything
+    /// fails (fail-closed, never throws).
     /// <paramref name="continueOnWindowError"/> preserves the old
     /// folder-resolve contract (a throwing window is skipped and enumeration
     /// continues); navigate/mirror abort on the first window error instead.
@@ -45,7 +57,11 @@ public static class ShellWindowLocator
                 dynamic windows = shell.Windows();
                 try
                 {
-                    for (int i = 0; i < windows.Count; i++)
+                    string title = ReadWindowTitle(hwnd);
+                    int fallbackIndex = -1;
+                    int chosenIndex = -1;
+                    int count = windows.Count;
+                    for (int i = 0; i < count; i++)
                     {
                         dynamic window = windows.Item(i);
                         try
@@ -54,7 +70,18 @@ public static class ShellWindowLocator
                             if ((IntPtr)shellHwnd != hwnd)
                                 continue;
 
-                            return onMatch(window);
+                            if (fallbackIndex < 0)
+                                fallbackIndex = i;
+
+                            string locationName = string.Empty;
+                            try
+                            {
+                                locationName = Convert.ToString(window.LocationName) ?? string.Empty;
+                            }
+                            catch { }
+
+                            if (chosenIndex < 0 && TitleMatchesTab(title, locationName))
+                                chosenIndex = i;
                         }
                         catch
                         {
@@ -68,6 +95,24 @@ public static class ShellWindowLocator
                         {
                             try { Marshal.FinalReleaseComObject(window); } catch { }
                         }
+                    }
+
+                    int use = chosenIndex >= 0 ? chosenIndex : fallbackIndex;
+                    if (use < 0)
+                        return noMatch;
+
+                    dynamic chosen = windows.Item(use);
+                    try
+                    {
+                        return onMatch(chosen);
+                    }
+                    catch
+                    {
+                        return noMatch;
+                    }
+                    finally
+                    {
+                        try { Marshal.FinalReleaseComObject(chosen); } catch { }
                     }
                 }
                 finally
@@ -83,6 +128,186 @@ public static class ShellWindowLocator
         catch { }
 
         return noMatch;
+    }
+
+    /// <summary>
+    /// Folder of <paramref name="window"/> via
+    /// <c>QueryService(SID_STopLevelBrowser)</c> →
+    /// <c>IShellBrowser.QueryActiveShellView</c> →
+    /// <c>IFolderView.GetFolder(IPersistFolder2)</c> → <c>GetCurFolder</c>.
+    /// Used only as a fallback on the <em>already-matched</em> Shell window
+    /// when <c>LocationURL</c> is empty (virtual folders). This is that
+    /// window's own view — not a frame-wide "visible tab" probe, and never
+    /// a substitute for picking the right <c>Shell.Windows</c> row.
+    /// Empty when the view is not a filesystem folder or anything fails.
+    /// Never throws.
+    /// </summary>
+    public static string TryFolderFromActiveView(object? window)
+    {
+        if (window is null)
+            return string.Empty;
+        try
+        {
+            var provider = (IComServiceProvider)(object)window;
+            Guid sid = SidTopLevelBrowser;
+            Guid iidBrowser = IidShellBrowser;
+            if (provider.QueryService(ref sid, ref iidBrowser, out IntPtr browser) != 0
+                || browser == IntPtr.Zero)
+                return string.Empty;
+            try
+            {
+                if (VTableQueryActiveShellView(browser, out IntPtr view) != 0
+                    || view == IntPtr.Zero)
+                    return string.Empty;
+                try
+                {
+                    return PathFromShellView(view);
+                }
+                finally
+                {
+                    Marshal.Release(view);
+                }
+            }
+            finally
+            {
+                Marshal.Release(browser);
+            }
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    /// <summary>
+    /// True when <paramref name="windowTitle"/> is the Explorer frame title
+    /// for the tab named <paramref name="locationName"/> (exact,
+    /// <c>"Name - File Explorer"</c> with ASCII/en/em dash, or Win11
+    /// <c>"Name and N more tab(s) - File Explorer"</c>). Used only to
+    /// pick among tabs that already share an HWND — never to invent a
+    /// folder path. Comparison is exact on the tab name (not substring):
+    /// <c>Doc</c> must not win <c>Documents</c>. Empty inputs never match.
+    /// Never throws.
+    /// </summary>
+    public static bool TitleMatchesTab(string? windowTitle, string? locationName)
+    {
+        if (string.IsNullOrEmpty(windowTitle) || string.IsNullOrEmpty(locationName))
+            return false;
+        if (string.Equals(windowTitle, locationName, StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (!windowTitle.StartsWith(locationName, StringComparison.OrdinalIgnoreCase))
+            return false;
+        int n = locationName.Length;
+        if (windowTitle.Length < n + 3 || windowTitle[n] != ' ')
+            return false;
+        char dash = windowTitle[n + 1];
+        if (dash == '-' || dash == '\u2013' || dash == '\u2014')
+            return true;
+        // Win11 multi-tab: remainder is "and N more tab(s)[- File Explorer]".
+        // StartsWith + this clause is an exact name match (LocationName
+        // length is pinned); "Doc" cannot win "Documents and 1 more tab".
+        return MoreTabsClause.IsMatch(windowTitle.AsSpan(n + 1));
+    }
+
+    // Remainder after "{LocationName} ". Optional " - File Explorer" so a
+    // title that stops at "more tab" still matches; "tabs?" covers plural.
+    private static readonly Regex MoreTabsClause = new(
+        @"^and\s+\d+\s+more\s+tabs?(?:\s*[-\u2013\u2014]\s*File Explorer)?\s*$",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private static string ReadWindowTitle(IntPtr hwnd)
+    {
+        try
+        {
+            var sb = new StringBuilder(512);
+            return NativeMethods.GetWindowText(hwnd, sb, sb.Capacity) > 0
+                ? sb.ToString()
+                : string.Empty;
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    // IShellBrowser vtable (IUnknown-based): slot 15 is QueryActiveShellView.
+    // IFolderView: slot 5 is GetFolder. IPersistFolder2: slot 5 is
+    // GetCurFolder (slot 4 there is Initialize — never call it).
+    private const int QueryActiveShellViewSlot = 15;
+    private const int FolderViewGetFolderSlot = 5;
+    private const int PersistFolder2GetCurFolderSlot = 5;
+    private static readonly Guid SidTopLevelBrowser = new("4C96BE40-915C-11CF-99D3-00AA004AE837");
+    private static readonly Guid IidShellBrowser = new("000214E2-0000-0000-C000-000000000046");
+    private static readonly Guid IidFolderView = new("CDE725B0-CCC9-4519-917E-325D72FAB4CE");
+    private static readonly Guid IidPersistFolder2 = new("1AC3D9F0-175C-11D1-95BE-00609797EA4F");
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate int QueryActiveShellViewFn(IntPtr self, out IntPtr ppshv);
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate int GetFolderFn(IntPtr self, ref Guid riid, out IntPtr ppv);
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate int GetPidlFn(IntPtr self, out IntPtr pidl);
+
+    private static int VTableQueryActiveShellView(IntPtr browser, out IntPtr view)
+    {
+        view = IntPtr.Zero;
+        IntPtr vtable = Marshal.ReadIntPtr(browser);
+        IntPtr fn = Marshal.ReadIntPtr(vtable, QueryActiveShellViewSlot * IntPtr.Size);
+        var call = Marshal.GetDelegateForFunctionPointer<QueryActiveShellViewFn>(fn);
+        return call(browser, out view);
+    }
+
+    private static string PathFromShellView(IntPtr view)
+    {
+        // IPersistIDList / IPersistFolder2 QI on IShellView is E_NOINTERFACE
+        // on current Win11; the working chain is IFolderView.GetFolder.
+        Guid iidFv = IidFolderView;
+        if (Marshal.QueryInterface(view, in iidFv, out IntPtr folderView) != 0
+            || folderView == IntPtr.Zero)
+            return string.Empty;
+        IntPtr persist = IntPtr.Zero;
+        IntPtr pidl = IntPtr.Zero;
+        try
+        {
+            IntPtr vtable = Marshal.ReadIntPtr(folderView);
+            IntPtr fn = Marshal.ReadIntPtr(vtable, FolderViewGetFolderSlot * IntPtr.Size);
+            var getFolder = Marshal.GetDelegateForFunctionPointer<GetFolderFn>(fn);
+            Guid iidPersist = IidPersistFolder2;
+            if (getFolder(folderView, ref iidPersist, out persist) != 0
+                || persist == IntPtr.Zero)
+                return string.Empty;
+            IntPtr persistVtable = Marshal.ReadIntPtr(persist);
+            IntPtr getCur = Marshal.ReadIntPtr(
+                persistVtable, PersistFolder2GetCurFolderSlot * IntPtr.Size);
+            var call = Marshal.GetDelegateForFunctionPointer<GetPidlFn>(getCur);
+            if (call(persist, out pidl) != 0 || pidl == IntPtr.Zero)
+                return string.Empty;
+            var sb = new StringBuilder(32768);
+            return SHGetPathFromIDListW(pidl, sb) ? sb.ToString() : string.Empty;
+        }
+        finally
+        {
+            if (pidl != IntPtr.Zero)
+                Marshal.FreeCoTaskMem(pidl);
+            if (persist != IntPtr.Zero)
+                Marshal.Release(persist);
+            Marshal.Release(folderView);
+        }
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SHGetPathFromIDListW(IntPtr pidl, StringBuilder pszPath);
+
+    [ComImport]
+    [Guid("6D5140C1-7436-11CE-8034-00AA006009FA")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IComServiceProvider
+    {
+        [PreserveSig]
+        int QueryService(ref Guid guidService, ref Guid riid, out IntPtr ppvObject);
     }
 
     /// <summary>

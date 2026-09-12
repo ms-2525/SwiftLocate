@@ -19,16 +19,18 @@ public sealed class AppController : IDisposable
     private readonly SearchPopup _popup;
     private readonly SearchSettings _settings;
     // Listary Quick Switch parity (dialog folder-follow): last-Explorer-folder
-    // state + the UIA navigator that steers native file dialogs. The service
+    // state + the Win32 navigator that steers native file dialogs. The service
     // owns the state, the policy owns the decision, the controller only feeds
     // observations (foreground + FileList keystrokes) and executes.
     private readonly DialogFolderSyncService _dialogSync;
     private readonly IFileDialogNavigator _dialogNavigator;
-    // Last shell-owned Explorer window that showed a real folder. Read at
-    // commit time for the window's LIVE folder (active tab), so tab switches
-    // and same-window navigation — neither fires a foreground event — still
-    // steer the picker to where the user actually was. Never touches the
-    // decision state (that stays in DialogFolderSyncService).
+    // Last Explorer frame (CabinetWClass/ExploreWClass, or any shell window
+    // that already resolved a folder). Read for the window's LIVE folder on
+    // dialog return and at idle commit: tab switches and same-window
+    // navigation fire no foreground event, and a brand-new frame can miss
+    // the first COM publish. Remember the HWND even when that first resolve
+    // is empty so the dialog path can retry. Never remember tray/XAML
+    // staging islands. Decision state stays in DialogFolderSyncService.
     private IntPtr _lastExplorerHwnd;
     private readonly NotifyIcon _tray;
     // Product icon backing the tray. Owned (disposed with the controller)
@@ -41,6 +43,7 @@ public sealed class AppController : IDisposable
     // (reported live: opening it hid the search box). Tracked via the menu's
     // own Opened/Closed events — never via foreground heuristics.
     private bool _trayMenuOpen;
+    private readonly ToolStripMenuItem _startOnLoginItem;
 
     public AppController(
         Dispatcher dispatcher,
@@ -70,10 +73,21 @@ public sealed class AppController : IDisposable
         {
             Icon = _trayIcon,
             Visible = true,
-            Text = "Explorer Type Search"
+            Text = "SwiftLocate"
         };
         var menu = new ContextMenuStrip();
+        _startOnLoginItem = new ToolStripMenuItem("Start on login")
+        {
+            Name = "StartOnLogin",
+        };
+        _startOnLoginItem.Click += (_, _) => ToggleStartOnLogin();
+        menu.Items.Add(_startOnLoginItem);
+        menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => System.Windows.Application.Current.Shutdown());
+        // Re-read the shortcut file every time the menu opens: the file is
+        // the tick's source of truth, so a hand-delete via shell:startup
+        // cannot leave a stale check.
+        menu.Opening += (_, _) => SyncStartOnLoginUi();
         menu.Opened += (_, _) => _trayMenuOpen = true;
         menu.Closed += (_, _) => _trayMenuOpen = false;
         _tray.ContextMenuStrip = menu;
@@ -91,6 +105,29 @@ public sealed class AppController : IDisposable
             _settings.Save();
             _ = _sessions.RefreshAsync();
         };
+        // Start-on-login is NOT a settings.json key: the Startup-folder
+        // shortcut is the source of truth (same rule as the tray tick).
+        _popup.StartOnLoginMenuOpening += (_, _) => SyncStartOnLoginUi();
+        _popup.StartOnLoginClicked += (_, _) => ToggleStartOnLogin();
+        SyncStartOnLoginUi();
+    }
+
+    /// <summary>
+    /// Flip the Startup-folder shortcut, then paint both menus from the
+    /// file that actually exists — a failed write must never leave the
+    /// tick / ON pill lying.
+    /// </summary>
+    private void ToggleStartOnLogin()
+    {
+        StartupShortcutService.Toggle();
+        SyncStartOnLoginUi();
+    }
+
+    private void SyncStartOnLoginUi()
+    {
+        bool on = StartupShortcutService.IsEnabled;
+        _startOnLoginItem.Checked = on;
+        _popup.SetStartOnLogin(on);
     }
 
     /// <summary>
@@ -105,7 +142,7 @@ public sealed class AppController : IDisposable
         try
         {
             using var stream = typeof(AppController).Assembly
-                .GetManifestResourceStream("ExplorerTypeSearch.assets.app.ico");
+                .GetManifestResourceStream("SwiftLocate.assets.app.ico");
             if (stream is not null)
             {
                 owned = true;
@@ -311,14 +348,14 @@ public sealed class AppController : IDisposable
         // Explorer visit (folder-follow): any window owned by the Windows
         // shell that is backed by a real folder counts — resolved from the
         // EVENT window itself, never from the current foreground (which
-        // Win11's Alt+Tab flapping has already moved on from), and never by
-        // window class (CabinetWClass today, XAML islands tomorrow — the
-        // Shell match is by HWND, the gate is a real folder). No app names,
-        // no class names: "shell-owned + shows a folder" is the whole rule.
+        // Win11's Alt+Tab flapping has already moved on from). The visit
+        // gate is still "shell-owned + shows a folder". Explorer *frames*
+        // (CabinetWClass/ExploreWClass) are also remembered when COM has
+        // not published a folder yet, so a later dialog return can retry.
         if (IsShellWindow(root))
         {
             string folder = ExplorerContextService.TryResolveFolder(root);
-            if (folder.Length != 0)
+            if (folder.Length != 0 || ExplorerContextClassifier.IsExplorerRootClass(rootClass))
                 _lastExplorerHwnd = root;
             if (_dialogSync.NoteExplorerFolder(folder))
                 AppLogger.DialogExplorerNoted(AppLogger.FolderId(folder));
@@ -328,10 +365,28 @@ public sealed class AppController : IDisposable
             return;
         _dialogSync.NoteDialogSeen(root);
         AppLogger.DialogSeen(root, OwningProcessName(root));
-        if (!_dialogSync.ShouldSyncDialog(root, out string target))
+        // Live folder before the already-synced check: in-window navigation
+        // never fired a visit, so last-folder can still name the previous
+        // directory. A same-path re-read is a no-op (not a fake return).
+        if (_lastExplorerHwnd != IntPtr.Zero)
         {
-            AppLogger.DialogSyncSkipped(_dialogSync.SyncBlockReason(root));
-            return;
+            string liveNow = ExplorerContextService.TryResolveFolder(_lastExplorerHwnd);
+            if (_dialogSync.RefreshExplorerFolder(liveNow))
+                AppLogger.DialogExplorerNoted(AppLogger.FolderId(liveNow));
+        }
+        bool shouldSync = _dialogSync.ShouldSyncDialog(root, out string target);
+        if (!shouldSync)
+        {
+            string reason = _dialogSync.SyncBlockReason(root);
+            // COM can still be a beat behind at this instant. Recheck live
+            // at idle when the only block is already-synced; not-return /
+            // no-folder stay skipped (Quick Switch is on-return only).
+            if (reason != DialogSyncReasons.AlreadySynced || _lastExplorerHwnd == IntPtr.Zero)
+            {
+                AppLogger.DialogSyncSkipped(reason);
+                return;
+            }
+            target = _dialogSync.LastExplorerFolder;
         }
         IntPtr dialog = root;
         string recordedFolder = target;
@@ -345,13 +400,16 @@ public sealed class AppController : IDisposable
                     AppLogger.DialogSyncSkipped(DialogSyncReasons.MovedOn);
                     return;
                 }
-                // Live target: tab switches and same-window navigation fire no
-                // foreground event, so the snapshot may be stale. Re-read the
-                // last Explorer window's CURRENT folder (the active tab) and
-                // steer there; fall back to the recorded folder when the
-                // window is gone (closed since the visit).
                 string live = ExplorerContextService.TryResolveFolder(explorerHwnd);
-                string targetFolder = live.Length != 0 ? live : recordedFolder;
+                if (_dialogSync.RefreshExplorerFolder(live))
+                    AppLogger.DialogExplorerNoted(AppLogger.FolderId(live));
+                if (!_dialogSync.ShouldSyncDialog(dialog, out string targetFolder))
+                {
+                    AppLogger.DialogSyncSkipped(_dialogSync.SyncBlockReason(dialog));
+                    return;
+                }
+                if (targetFolder.Length == 0)
+                    targetFolder = live.Length != 0 ? live : recordedFolder;
                 AppLogger.DialogCommitStarted(dialog, AppLogger.FolderId(targetFolder));
                 string before = _dialogNavigator.ReadAddressFingerprint(dialog);
                 bool ok = _dialogNavigator.TryNavigate(dialog, targetFolder);
@@ -503,8 +561,8 @@ public sealed class AppController : IDisposable
         }
         // Folder visit for dialog folder-follow (covers Ctrl+S-style flows
         // where the dialog opens without an Explorer foreground event in
-        // between). Same-folder repeats are no-ops inside the service; the
-        // per-keystroke fast path above skips this (perf-critical, same folder).
+        // between). The per-keystroke fast path above skips this (same folder,
+        // already noted on the slow path that started the session).
         _dialogSync.NoteExplorerFolder(folder);
 
         // TDD §6: a session is bound to one HWND + folder snapshot. A

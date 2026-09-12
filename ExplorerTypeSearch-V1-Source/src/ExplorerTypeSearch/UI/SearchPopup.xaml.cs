@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -5,6 +6,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using ExplorerTypeSearch.Interop;
 using ExplorerTypeSearch.Services;
 
@@ -20,7 +22,22 @@ public partial class SearchPopup : Window
     /// </summary>
     public event EventHandler<SearchMatchMode>? MatchModeChanged;
 
+    /// <summary>
+    /// Raised when the lens menu is about to show. The controller re-reads
+    /// the Startup-folder shortcut (the file is the source of truth) so a
+    /// hand-deleted <c>SwiftLocate.lnk</c> cannot leave the ON pill lying.
+    /// </summary>
+    public event EventHandler? StartOnLoginMenuOpening;
+
+    /// <summary>
+    /// Raised when the user clicks Start on login. The popup only
+    /// dispatches; the controller toggles the shortcut and calls
+    /// <see cref="SetStartOnLogin"/> with the file's real state.
+    /// </summary>
+    public event EventHandler? StartOnLoginClicked;
+
     private SearchMatchMode _mode = SearchMatchMode.And;
+    private bool _startOnLogin;
     private bool _menuOpen;
 
     /// <summary>
@@ -31,10 +48,20 @@ public partial class SearchPopup : Window
     /// </summary>
     public bool IsMenuOpen => _menuOpen;
 
+    private const string IdleStatus = "Type to search";
+    private const string NoMatchStatus = "No match found";
+
     public SearchPopup()
     {
         InitializeComponent();
+        ModeButton.ContextMenu.Opened += (_, _) =>
+        {
+            _menuOpen = true;
+            StartOnLoginMenuOpening?.Invoke(this, EventArgs.Empty);
+        };
         ModeButton.ContextMenu.Closed += (_, _) => _menuOpen = false;
+        ApplyKeyCapLabel(HintKeyEnterIcon, "Enter");
+        ApplyKeyCapLabel(HintKeyEscIcon, "Esc");
     }
 
     /// <summary>Reflects the persisted/active mode in the toggle row.</summary>
@@ -52,6 +79,16 @@ public partial class SearchPopup : Window
             : "Match any word (OR) — click to change";
     }
 
+    /// <summary>Reflects whether the Startup-folder shortcut exists.</summary>
+    public void SetStartOnLogin(bool enabled)
+    {
+        _startOnLogin = enabled;
+        StartOnLoginSubtitle.Text = _startOnLogin
+            ? "ON · Click to turn off"
+            : "OFF · Click to turn on";
+        StartOnLoginPillText.Text = _startOnLogin ? "ON" : "OFF";
+    }
+
     private void ModeButton_Click(object sender, RoutedEventArgs e)
     {
         var menu = ModeButton.ContextMenu;
@@ -60,11 +97,21 @@ public partial class SearchPopup : Window
         menu.PlacementTarget = ModeButton;
         menu.Placement = PlacementMode.Bottom;
         _menuOpen = true;
+        // Refresh before show so the ON/OFF pill is already right on first
+        // paint. ContextMenu.Opened is a second pass (and may not fire in
+        // headless tests that never realize the popup HWND).
+        StartOnLoginMenuOpening?.Invoke(this, EventArgs.Empty);
         menu.IsOpen = true;
     }
 
     private void ModeToggleItem_Click(object sender, RoutedEventArgs e) =>
         RaiseModeSelected(_mode == SearchMatchMode.And ? SearchMatchMode.Or : SearchMatchMode.And);
+
+    private void StartOnLoginItem_Click(object sender, RoutedEventArgs e)
+    {
+        ModeButton.ContextMenu.IsOpen = false;
+        StartOnLoginClicked?.Invoke(this, EventArgs.Empty);
+    }
 
     private void RaiseModeSelected(SearchMatchMode mode)
     {
@@ -99,7 +146,8 @@ public partial class SearchPopup : Window
     {
         ResultsList.ItemsSource = Array.Empty<SearchResultViewModel>();
         ResultsList.SelectedIndex = -1;
-        StatusText.Text = "Type to search";
+        StatusText.Text = IdleStatus;
+        ShowEmptyState(IdleStatus);
     }
 
     /// <summary>
@@ -150,6 +198,7 @@ public partial class SearchPopup : Window
     {
         _ = message;
         StatusText.Text = "Search error";
+        HideEmptyState();
     }
 
     public void SetResults(IReadOnlyList<SearchResult> results, string query, bool truncated = false)
@@ -164,6 +213,7 @@ public partial class SearchPopup : Window
 
         if (ResultsList.Items.Count > 0)
         {
+            HideEmptyState();
             ResultsList.SelectedIndex = 0;
             if (truncated)
                 SetTopResultsStatus(ResultsList.Items.Count);
@@ -174,7 +224,13 @@ public partial class SearchPopup : Window
         {
             // Explicit empty state (owner requirement 2026-09-10): never a
             // blank list, and with zero rows no file path is shown either.
-            StatusText.Text = "No match found";
+            StatusText.Text = NoMatchStatus;
+            // Empty query is idle (ShowFor / park), not a failed search —
+            // the no-match card is only for a typed query with zero hits.
+            if (string.IsNullOrEmpty(query))
+                HideEmptyState();
+            else
+                ShowEmptyState(NoMatchStatus);
         }
     }
 
@@ -210,6 +266,43 @@ public partial class SearchPopup : Window
         TryFindResource("StatusCountFontWeight") is FontWeight fw
             ? fw
             : FontWeights.Bold;
+
+    private void ShowEmptyState(string message)
+    {
+        EmptyStateText.Text = message;
+        EmptyStateHost.Visibility = Visibility.Visible;
+    }
+
+    private void HideEmptyState() =>
+        EmptyStateHost.Visibility = Visibility.Collapsed;
+
+    /// <summary>
+    /// Turns a key-cap word into a filled letter outline so it stays sharp
+    /// at this size (the same reason the arrows are Paths, not glyphs).
+    /// </summary>
+    private void ApplyKeyCapLabel(Path path, string text)
+    {
+        double em = TryFindResource("KeyCapLabelEmSize") is double size ? size : 12;
+        double height = TryFindResource("KeyCapLabelSize") is double h ? h : 9;
+        var formatted = new FormattedText(
+            text,
+            CultureInfo.InvariantCulture,
+            System.Windows.FlowDirection.LeftToRight,
+            new Typeface(
+                new System.Windows.Media.FontFamily("Segoe UI"),
+                FontStyles.Normal,
+                FontWeights.SemiBold,
+                FontStretches.Normal),
+            em,
+            System.Windows.Media.Brushes.Black,
+            pixelsPerDip: 1.0);
+        var geometry = formatted.BuildGeometry(new System.Windows.Point(0, 0));
+        geometry.Freeze();
+        path.Data = geometry;
+        var bounds = geometry.Bounds;
+        if (bounds.Height > 0)
+            path.Width = height * (bounds.Width / bounds.Height);
+    }
 
     public void MoveSelection(int delta)
     {

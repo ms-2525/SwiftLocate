@@ -68,14 +68,21 @@
         <SolidColorBrush x:Key="KeyCapBackground" Color="#292929"/>
         <SolidColorBrush x:Key="KeyCapBorder" Color="#454545"/>
         <SolidColorBrush x:Key="KeyCapText" Color="#999999"/>
-        <sys:Double x:Key="KeyCapMinWidth">20</sys:Double>
-        <sys:Double x:Key="KeyCapHeight">14</sys:Double>
-        <sys:Double x:Key="KeyCapFontSize">10</sys:Double>
+        <sys:Double x:Key="KeyCapMinWidth">22</sys:Double>
+        <sys:Double x:Key="KeyCapHeight">16</sys:Double>
+        <sys:Double x:Key="KeyCapIconSize">8</sys:Double>
+        <sys:Double x:Key="KeyCapIconStroke">1.5</sys:Double>
+        <sys:Double x:Key="KeyCapLabelSize">9</sys:Double>
+        <sys:Double x:Key="KeyCapLabelEmSize">12</sys:Double>
+        <Thickness x:Key="EmptyStatePadding">20,12</Thickness>
+        <sys:Double x:Key="EmptyStateMinWidth">200</sys:Double>
         <CornerRadius x:Key="KeyCapCornerRadius">4</CornerRadius>
-        <Thickness x:Key="KeyCapPadding">5,1,5,0</Thickness>
+        <Thickness x:Key="KeyCapPadding">6,0</Thickness>
         <Thickness x:Key="KeyCapMargin">0,0,5,0</Thickness>
         <Thickness x:Key="HintGroupMargin">0,0,13,0</Thickness>
         <Thickness x:Key="NoMargin">0</Thickness>
+        <sys:String x:Key="ProductDisplayName">SwiftLocate</sys:String>
+        <SolidColorBrush x:Key="BrandPillBackground" Color="#2972B4FF"/>
         <!-- GridLength, NOT Double: ColumnDefinition.Width only accepts
              GridLength (a Double token crashes row-template instantiation
              with "'34' is not a valid value for property 'Width'"). -->

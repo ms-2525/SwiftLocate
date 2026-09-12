@@ -11,26 +11,25 @@ namespace ExplorerTypeSearch.Services;
 /// tests substitute a recording fake to prove the controller only navigates
 /// on return, plus fail-closed facts below that run headless.
 /// <para/>
-/// Safety contract (load-bearing):
-/// the filename box (control 1148) is used only when it is EMPTY — a typed
-/// filename is in-progress user intent and is never clobbered. That makes
-/// the IDOK commit safe in both kinds: a bare existing-folder path
-/// NAVIGATES (standard dialog behavior) and can never commit a save.
-/// Anything unrecognized (custom pickers, elevated dialogs, missing
-/// controls) fails closed with false. Never throws.
+/// Safety contract (load-bearing): an existing-folder path is committed
+/// through the address bar (Enter) or the filename box (IDOK). A folder
+/// path NAVIGATES and can never commit a save. Filename-box steering
+/// saves and restores any typed name (ThioJoe HasEditControl). Anything
+/// unrecognized (custom pickers, elevated dialogs, missing controls) fails
+/// closed with false. Never throws.
 /// <para/>
-/// Steering shape (proven live on Win11, 3/3 runs — the naive shape provably
-/// cannot work): a bare WM_SETTEXT is reverted by the dialog's async box
-/// re-sync within ~500ms, and a posted Enter is ignored, so the dialog never
-/// moves. The working sequence is SETTEXT → CBN_EDITCHANGE to the combo (the
-/// dialog adopts the text synchronously) → WM_COMMAND IDOK click (standard
-/// Open-button behavior: a folder path navigates). All sends are synchronous
-/// with a timeout ceiling, so a hung dialog fails closed instead of blocking.
+/// Steering shape (ThioJoe modern path first — proven live: Win11 Save
+/// dialogs often have no 1148 filename edit at all, but they do have the
+/// address band): expand the breadcrumb if needed, SETTEXT the path, Enter
+/// on that edit. Fallback is SETTEXT → CBN_EDITCHANGE → IDOK on the
+/// filename combo, then restore the original name. Bare SETTEXT without
+/// notify/Enter is reverted by the dialog's async re-sync. All sends are
+/// synchronous with a timeout ceiling, so a hung dialog fails closed
+/// instead of blocking.
 /// <para/>
 /// Win32, not UIA, by observed necessity (2026-09-10): UIA's descendant walk
 /// structurally omits the dialog's bottom pane (no 1148/1001 edit is ever
-/// exposed — verified live on Win11 26100), while the child HWNDs exist
-/// synchronously at dialog creation, so no retry loop is needed either.
+/// exposed — verified live on Win11 26100).
 /// </summary>
 public interface IFileDialogNavigator
 {
@@ -52,7 +51,7 @@ public interface IFileDialogNavigator
 }
 
 /// <summary>Production <see cref="IFileDialogNavigator"/> over Win32 child
-/// windows + <c>WM_SETTEXT</c> + CBN_EDITCHANGE notify + IDOK commit.
+/// windows: address-bar Enter first, filename-box IDOK fallback.
 /// No UIA/COM: callable from any thread, though the controller invokes it on
 /// the dispatcher. Never throws.
 /// </summary>
@@ -61,6 +60,11 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
     // Long-path ceiling for the filename-box probe (4K chars; anything longer
     // in the box is not a state we navigate from — fail closed).
     private const int MaxProbeChars = 4096;
+    // Breadcrumb expand is async; poll this long then give up. Idle-path
+    // only, never the hook.
+    private const int AddressExpandTimeoutMs = 800;
+    // Explorerframe breadcrumb edit (sibling of toolbar 1001 when expanded).
+    private const int AddressBandEditId = 41477;
 
     public bool TryNavigate(IntPtr dialogHwnd, string folder)
     {
@@ -68,18 +72,14 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
         {
             if (dialogHwnd == IntPtr.Zero || string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
                 return false;
-            IntPtr edit = FindFilenameEdit(dialogHwnd);
-            if (edit == IntPtr.Zero || !HasCommitButton(dialogHwnd, out IntPtr commit))
-                return false;
-            if (!IsEditEmpty(edit))
-                return false;
-            // A failed text-set must not fall through to commit (a commit on
-            // the stale box content would be a no-op beep at best).
-            if (!SetEditText(edit, folder))
-                return false;
-            if (!NotifyEditChange(edit))
-                return false;
-            return CommitDialog(dialogHwnd, commit);
+            // Filename box (1148) is the proven Open-dialog path. Win11 Save
+            // dialogs often have no 1148 at all — those fall through to the
+            // address bar (ThioJoe modern path). Address-bar-first broke
+            // Open: a click on the breadcrumb left the dialog in edit mode
+            // so IDOK never ran and Cancel could not close it.
+            if (TryNavigateFilenameBox(dialogHwnd, folder))
+                return true;
+            return TryNavigateAddressBar(dialogHwnd, folder);
         }
         catch
         {
@@ -88,11 +88,91 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
     }
 
     /// <summary>
+    /// ThioJoe modern-dialog path: put the folder in the address band and
+    /// Enter. Does not touch the filename box, so Save dialogs keep their
+    /// typed name and IDOK is never sent.
+    /// </summary>
+    private static bool TryNavigateAddressBar(IntPtr dialogHwnd, string folder)
+    {
+        IntPtr edit = FindAddressEdit(dialogHwnd);
+        if (edit == IntPtr.Zero)
+        {
+            IntPtr toolbar = FindChild(dialogHwnd, NativeMethods.DialogAddressBandId, "ToolbarWindow32");
+            if (toolbar == IntPtr.Zero || !ClickControl(toolbar))
+                return false;
+            edit = WaitForAddressEdit(dialogHwnd);
+        }
+        if (edit == IntPtr.Zero)
+            return false;
+        if (!SetEditText(edit, folder))
+            return false;
+        return SendEnter(edit);
+    }
+
+    /// <summary>
+    /// ThioJoe HasEditControl path: park the typed filename, IDOK a folder
+    /// path (navigates), restore the name. Tried first because it is the
+    /// proven Open-dialog sequence; Save dialogs without a 1148 fall through
+    /// to the address bar.
+    /// </summary>
+    private static bool TryNavigateFilenameBox(IntPtr dialogHwnd, string folder)
+    {
+        IntPtr edit = FindFilenameEdit(dialogHwnd);
+        if (edit == IntPtr.Zero || !HasCommitButton(dialogHwnd, out IntPtr commit))
+            return false;
+        string original = ReadEditText(edit);
+        if (!SetEditText(edit, folder))
+            return false;
+        if (!NotifyEditChange(edit))
+        {
+            RestoreEditText(edit, original);
+            return false;
+        }
+        bool committed = CommitDialog(dialogHwnd, commit);
+        RestoreEditText(edit, original);
+        return committed;
+    }
+
+    /// <summary>
     /// The inner Edit of the "File name:" combo (class <c>Edit</c>, control ID
     /// 1148). Matched on both class and ID: ID alone would also hit the
     /// parent ComboBoxEx32/ComboBox, which must not receive the text.
     /// </summary>
-    private static IntPtr FindFilenameEdit(IntPtr dialogHwnd)
+    private static IntPtr FindFilenameEdit(IntPtr dialogHwnd) =>
+        FindChild(dialogHwnd, NativeMethods.DialogFileNameControlId, "Edit");
+
+    private static bool HasCommitButton(IntPtr dialogHwnd, out IntPtr commitHwnd)
+    {
+        commitHwnd = FindChild(dialogHwnd, NativeMethods.DialogCommitButtonId, "Button");
+        return commitHwnd != IntPtr.Zero;
+    }
+
+    private static IntPtr FindAddressEdit(IntPtr dialogHwnd)
+    {
+        // 41477 is the expanded breadcrumb ComboBoxEx edit (the one that
+        // accepts a path + Enter). 1001 Edit is the same band in some
+        // styles; prefer 41477 so we don't SETTEXT a display-only child.
+        IntPtr edit = FindChild(dialogHwnd, AddressBandEditId, "Edit");
+        return edit != IntPtr.Zero
+            ? edit
+            : FindChild(dialogHwnd, NativeMethods.DialogAddressBandId, "Edit");
+    }
+
+    private static IntPtr WaitForAddressEdit(IntPtr dialogHwnd)
+    {
+        var deadline = DateTime.UtcNow.AddMilliseconds(AddressExpandTimeoutMs);
+        while (true)
+        {
+            IntPtr edit = FindAddressEdit(dialogHwnd);
+            if (edit != IntPtr.Zero)
+                return edit;
+            if (DateTime.UtcNow >= deadline)
+                return IntPtr.Zero;
+            Thread.Sleep(25);
+        }
+    }
+
+    private static IntPtr FindChild(IntPtr dialogHwnd, int id, string className)
     {
         IntPtr found = IntPtr.Zero;
         try
@@ -102,8 +182,8 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
                 try
                 {
                     if (found == IntPtr.Zero
-                        && NativeMethods.GetDlgCtrlID(hwnd) == NativeMethods.DialogFileNameControlId
-                        && ClassOf(hwnd) == "Edit")
+                        && NativeMethods.GetDlgCtrlID(hwnd) == id
+                        && ClassOf(hwnd) == className)
                         found = hwnd;
                 }
                 catch { }
@@ -114,28 +194,53 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
         return found;
     }
 
-    private static bool HasCommitButton(IntPtr dialogHwnd, out IntPtr commitHwnd)
+    private static bool ClickControl(IntPtr hwnd)
     {
-        IntPtr found = IntPtr.Zero;
         try
         {
-            NativeMethods.EnumChildWindows(dialogHwnd, (hwnd, _) =>
-            {
-                try
-                {
-                    if (found == IntPtr.Zero
-                        && NativeMethods.GetDlgCtrlID(hwnd) == NativeMethods.DialogCommitButtonId
-                        && ClassOf(hwnd) == "Button")
-                        found = hwnd;
-                }
-                catch { }
-                return true;
-            }, IntPtr.Zero);
+            if (!NativeMethods.GetClientRect(hwnd, out NativeMethods.RECT rect))
+                return false;
+            // Left-of-center: the path text, not the dropdown chevron.
+            int x = Math.Max(16, (rect.Right - rect.Left) / 3);
+            int y = Math.Max(4, (rect.Bottom - rect.Top) / 2);
+            IntPtr pos = MakeLParam(x, y);
+            IntPtr down = NativeMethods.SendMessageTimeout(
+                hwnd, NativeMethods.WM_LBUTTONDOWN, (IntPtr)NativeMethods.MK_LBUTTON, pos,
+                NativeMethods.SMTO_NORMAL, CommitTimeoutMs, out _);
+            if (down == IntPtr.Zero)
+                return false;
+            IntPtr up = NativeMethods.SendMessageTimeout(
+                hwnd, NativeMethods.WM_LBUTTONUP, IntPtr.Zero, pos,
+                NativeMethods.SMTO_NORMAL, CommitTimeoutMs, out _);
+            return up != IntPtr.Zero;
         }
-        catch { }
-        commitHwnd = found;
-        return found != IntPtr.Zero;
+        catch
+        {
+            return false;
+        }
     }
+
+    private static bool SendEnter(IntPtr hwnd)
+    {
+        try
+        {
+            // Posted key-down/up, not SendMessage: the dialog treats queued
+            // input as a real Enter (ThioJoe). Scan 0x1C; up has transition bits.
+            IntPtr vk = (IntPtr)NativeMethods.VK_RETURN;
+            IntPtr downL = (IntPtr)0x001C0001;
+            IntPtr upL = unchecked((IntPtr)(nint)unchecked((int)0xC01C0001));
+            if (!NativeMethods.PostMessage(hwnd, NativeMethods.WM_KEYDOWN, vk, downL))
+                return false;
+            return NativeMethods.PostMessage(hwnd, NativeMethods.WM_KEYUP, vk, upL);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static IntPtr MakeLParam(int low, int high) =>
+        (IntPtr)((high << 16) | (low & 0xFFFF));
 
     private static string ClassOf(IntPtr hwnd)
     {
@@ -150,21 +255,32 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
         }
     }
 
-    private static bool IsEditEmpty(IntPtr editHwnd)
+    private static string ReadEditText(IntPtr editHwnd)
     {
         try
         {
             var text = new StringBuilder(MaxProbeChars);
             int copied = NativeMethods.SendMessageText(
                 editHwnd, NativeMethods.WM_GETTEXT, (IntPtr)text.Capacity, text);
-            if (copied <= 0)
-                return true;
-            return string.IsNullOrWhiteSpace(text.ToString());
+            return copied <= 0 ? string.Empty : text.ToString();
         }
         catch
         {
-            return false;
+            return string.Empty;
         }
+    }
+
+    private static void RestoreEditText(IntPtr editHwnd, string original)
+    {
+        // Best-effort: navigation already dispatched (or failed closed). A
+        // restore miss leaves the folder path in the box — ugly, not a save.
+        try
+        {
+            if (!SetEditText(editHwnd, original ?? string.Empty))
+                return;
+            NotifyEditChange(editHwnd);
+        }
+        catch { }
     }
 
     private static bool SetEditText(IntPtr editHwnd, string folder)
@@ -212,12 +328,6 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
 
     private const uint CommitTimeoutMs = 2000;
 
-    // Address band control ID (breadcrumb toolbar text, e.g. "Address: X").
-    // Matched on ID only: unlike the filename box (where the ID is shared up
-    // the combo chain and the class disambiguates), nothing else in a dialog
-    // carries 1001, and band classes vary across dialog styles.
-    private const int DialogAddressBandId = 1001;
-
     /// <inheritdoc/>
     public string ReadAddressFingerprint(IntPtr dialogHwnd)
     {
@@ -231,7 +341,7 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
                 try
                 {
                     if (address.Length == 0
-                        && NativeMethods.GetDlgCtrlID(hwnd) == DialogAddressBandId)
+                        && NativeMethods.GetDlgCtrlID(hwnd) == NativeMethods.DialogAddressBandId)
                     {
                         var text = new StringBuilder(512);
                         if (NativeMethods.SendMessageText(
@@ -252,12 +362,12 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
 
     private static bool CommitDialog(IntPtr dialogHwnd, IntPtr commitHwnd)
     {
-        // Standard Open-button click delivered as WM_COMMAND IDOK/BN_CLICKED —
+        // Standard Open/Save-button click delivered as WM_COMMAND IDOK/BN_CLICKED —
         // never global SendKeys (which would land wherever focus happens to
         // be). A bare existing-folder path NAVIGATES (standard behavior in
-        // both Open and Save kinds) and can never commit anything: the
-        // empty-only guard above guarantees no filename is present.
-        // Timeout-ceilinged for the same reason as the notify above.
+        // both Open and Save kinds) and can never commit a save: Directory.Exists
+        // plus SETTEXT of that folder is the whole payload. Timeout-ceilinged
+        // for the same reason as the notify above.
         try
         {
             IntPtr wParam = (IntPtr)((NativeMethods.DialogCommitButtonId & 0xFFFF)

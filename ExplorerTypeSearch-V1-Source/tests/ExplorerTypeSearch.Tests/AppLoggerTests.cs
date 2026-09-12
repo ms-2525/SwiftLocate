@@ -284,6 +284,20 @@ public sealed class AppLoggerTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(true, null, AppLogLevel.Debug)]
+    [InlineData(true, "", AppLogLevel.Debug)]
+    [InlineData(false, null, AppLogLevel.Information)]
+    [InlineData(false, "debug", AppLogLevel.Debug)]
+    [InlineData(true, "information", AppLogLevel.Information)]
+    [InlineData(false, "INFORMATION", AppLogLevel.Information)]
+    [InlineData(true, "DEBUG", AppLogLevel.Debug)]
+    public void ResolveStartupLevel_DebugBuildAlwaysLogsUnlessQuieted(
+        bool debugBuild, string? env, AppLogLevel expected)
+    {
+        Assert.Equal(expected, AppLogger.ResolveStartupLevel(debugBuild, env));
+    }
+
     [Fact]
     public void FileSink_WritesSanitizedJsonLines()
     {
@@ -298,15 +312,15 @@ public sealed class AppLoggerTests : IDisposable
                     "results=4;elapsedMs=9"));
             } // disposed (handle released) before reading: AV scanners may briefly hold new files
 
-            string[] files = Directory.GetFiles(dir, "ets-*.log");
-            Assert.Single(files);
+            string path = Path.Combine(dir, AppLogFileSink.FileName);
+            Assert.True(File.Exists(path), "exe-folder log.md must be created");
             string content = string.Empty;
             bool read = false;
             for (int i = 0; i < 10 && !read; i++)
             {
                 try
                 {
-                    content = File.ReadAllText(files[0]);
+                    content = File.ReadAllText(path);
                     read = true;
                 }
                 catch (IOException)
@@ -315,6 +329,8 @@ public sealed class AppLoggerTests : IDisposable
                 }
             }
             Assert.True(read, "log file must become readable");
+            Assert.StartsWith("# SwiftLocate diagnostics", content);
+            Assert.Contains("Give this file to an AI agent", content);
             Assert.Contains("\"ev\":\"query.complete\"", content);
             Assert.Contains("\"s\":5", content);
             Assert.Contains("\"r\":6", content);
@@ -417,8 +433,7 @@ public sealed class AppLoggerTests : IDisposable
         try
         {
             Directory.CreateDirectory(dir);
-            string day = DateTime.UtcNow.ToString("yyyyMMdd");
-            File.WriteAllBytes(Path.Combine(dir, $"ets-{day}.log"), new byte[5L * 1024 * 1024 + 1]);
+            File.WriteAllBytes(Path.Combine(dir, AppLogFileSink.FileName), new byte[5L * 1024 * 1024 + 1]);
 
             using (var fileSink = new AppLogFileSink(dir))
             {
@@ -427,8 +442,8 @@ public sealed class AppLoggerTests : IDisposable
                     AppLogCategories.App, AppLogEvents.AppStartup, null, null, "v=1"));
             }
 
-            Assert.True(File.Exists(Path.Combine(dir, $"ets-{day}-1.log")),
-                "oversize log must roll to a sequenced file");
+            Assert.True(File.Exists(Path.Combine(dir, "log-1.md")),
+                "oversize log.md must roll to a sequenced file");
         }
         finally
         {

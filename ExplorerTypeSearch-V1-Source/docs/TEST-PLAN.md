@@ -169,6 +169,13 @@ hovered row is grey.
 Start search, type 2+ characters, press Ctrl+A.
 Expected: query text highlights (OS selection color); Explorer files do NOT mass-select; typing a letter replaces the whole query; Backspace clears it into the parked empty state (session stays). Idle Ctrl+A (no popup) still selects all files natively.
 
+### P1-12 Start on login
+Right-click the tray icon: "Start on login" is present (tick = shortcut exists).
+Open a search, click the lens, "Start on login" shows ON or OFF to match the tray tick.
+Click it on: `SwiftLocate.lnk` appears in the Startup folder; both menus show on.
+Click it off: the shortcut is gone; both menus show off.
+After a Debug rebuild, turning it off then on retargets the shortcut at the running exe.
+
 ---
 
 ## 4. P1 Window/Display Tests

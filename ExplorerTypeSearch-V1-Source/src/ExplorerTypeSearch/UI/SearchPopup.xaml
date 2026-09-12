@@ -86,7 +86,11 @@
             </Setter>
         </Style>
         <!-- Keyboard-hint key caps (preview.html status bar): shared shape so
-             every hint key renders identically. -->
+             every hint key renders identically. Arrow caps are square and
+             hold a vector chevron (Unicode ↑↓ sit off-center and blur at
+             this size — same reason the lens is a Path, not a glyph). -->
+        <StreamGeometry x:Key="ChevronUpGeometry">M1,7 L5,2.5 L9,7</StreamGeometry>
+        <StreamGeometry x:Key="ChevronDownGeometry">M1,3 L5,7.5 L9,3</StreamGeometry>
         <Style x:Key="KeyCapBorderStyle" TargetType="{x:Type Border}">
             <Setter Property="MinWidth" Value="{StaticResource KeyCapMinWidth}"/>
             <Setter Property="Height" Value="{StaticResource KeyCapHeight}"/>
@@ -97,16 +101,45 @@
             <Setter Property="BorderBrush" Value="{StaticResource KeyCapBorder}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="CornerRadius" Value="{StaticResource KeyCapCornerRadius}"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="UseLayoutRounding" Value="True"/>
+            <Setter Property="ClipToBounds" Value="True"/>
         </Style>
-        <Style x:Key="KeyCapTextStyle" TargetType="{x:Type TextBlock}">
-            <Setter Property="Foreground" Value="{StaticResource KeyCapText}"/>
-            <Setter Property="FontSize" Value="{StaticResource KeyCapFontSize}"/>
+        <Style x:Key="KeyCapIconBorderStyle" TargetType="{x:Type Border}"
+               BasedOn="{StaticResource KeyCapBorderStyle}">
+            <Setter Property="Width" Value="{StaticResource KeyCapHeight}"/>
+            <Setter Property="MinWidth" Value="{StaticResource KeyCapHeight}"/>
+            <Setter Property="Padding" Value="{StaticResource NoMargin}"/>
+        </Style>
+        <Style x:Key="KeyCapIconStyle" TargetType="{x:Type Path}">
+            <Setter Property="Stroke" Value="{StaticResource KeyCapText}"/>
+            <Setter Property="StrokeThickness" Value="{StaticResource KeyCapIconStroke}"/>
+            <Setter Property="StrokeStartLineCap" Value="Round"/>
+            <Setter Property="StrokeEndLineCap" Value="Round"/>
+            <Setter Property="StrokeLineJoin" Value="Round"/>
+            <Setter Property="Fill" Value="Transparent"/>
+            <Setter Property="Stretch" Value="Uniform"/>
+            <Setter Property="Width" Value="{StaticResource KeyCapIconSize}"/>
+            <Setter Property="Height" Value="{StaticResource KeyCapIconSize}"/>
             <Setter Property="HorizontalAlignment" Value="Center"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <!-- Filled letter outlines for Enter/Esc (same reason as the
+             chevrons: a 10px TextBlock glyph blurs; a Path does not). -->
+        <Style x:Key="KeyCapLabelStyle" TargetType="{x:Type Path}">
+            <Setter Property="Fill" Value="{StaticResource KeyCapText}"/>
+            <Setter Property="Stretch" Value="Uniform"/>
+            <Setter Property="Height" Value="{StaticResource KeyCapLabelSize}"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
         </Style>
         <Style x:Key="HintLabelStyle" TargetType="{x:Type TextBlock}">
             <Setter Property="Foreground" Value="{StaticResource HintText}"/>
             <Setter Property="FontSize" Value="{StaticResource StatusFontSize}"/>
+            <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
+            <Setter Property="TextOptions.TextRenderingMode" Value="ClearType"/>
+            <Setter Property="TextOptions.TextHintingMode" Value="Fixed"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="Margin" Value="{StaticResource HintGroupMargin}"/>
         </Style>
@@ -123,10 +156,10 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
+            <Grid Grid.Row="0">
             <ListBox x:Name="ResultsList"
                      AutomationProperties.AutomationId="ExplorerTypeSearch.ResultsList"
                      AutomationProperties.Name="Search results"
-                     Grid.Row="0"
                      BorderThickness="0"
                      Background="Transparent"
                       ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -308,6 +341,31 @@
                     </DataTemplate>
                 </ListBox.ItemTemplate>
             </ListBox>
+            <!-- Idle / no-match card in the results area (Option B): the
+                 footer status line is kept; this box repeats the same
+                 sentence so the list is never a blank hole. Hidden while
+                 rows are showing. Not interactive. -->
+            <Border x:Name="EmptyStateHost"
+                    Visibility="Collapsed"
+                    IsHitTestVisible="False"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    MinWidth="{StaticResource EmptyStateMinWidth}"
+                    Padding="{StaticResource EmptyStatePadding}"
+                    Background="{StaticResource QueryBarBackground}"
+                    BorderBrush="{StaticResource QueryBarBorder}"
+                    BorderThickness="1"
+                    CornerRadius="{StaticResource QueryBarCornerRadius}"
+                    SnapsToDevicePixels="True">
+                <TextBlock x:Name="EmptyStateText"
+                           AutomationProperties.AutomationId="ExplorerTypeSearch.EmptyState"
+                           AutomationProperties.Name="Empty search state"
+                           FontSize="{StaticResource ResultNameFontSize}"
+                           Foreground="{StaticResource HintText}"
+                           TextAlignment="Center"
+                           TextOptions.TextFormattingMode="Display"/>
+            </Border>
+            </Grid>
 
             <!-- Search bar (preview.html .search-box): dark rounded bar
                  carrying the lens, the typed query (display-only — the
@@ -455,6 +513,53 @@
                                         </Grid>
                                     </MenuItem.Header>
                                 </MenuItem>
+                                <!-- Same two-line + pill chrome as the match-mode
+                                     row: this MenuItem template has no check glyph,
+                                     so ON/OFF is the visible tick. -->
+                                <MenuItem x:Name="StartOnLoginItem"
+                                          AutomationProperties.AutomationId="ExplorerTypeSearch.StartOnLogin"
+                                          AutomationProperties.Name="Start on login"
+                                          Click="StartOnLoginItem_Click">
+                                    <MenuItem.Header>
+                                        <Grid MinWidth="230">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0"
+                                                        VerticalAlignment="Center">
+                                                <TextBlock x:Name="StartOnLoginTitle"
+                                                           Text="Start on login"
+                                                           FontSize="{StaticResource ResultNameFontSize}"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{StaticResource PrimaryText}"/>
+                                                <TextBlock x:Name="StartOnLoginSubtitle"
+                                                           Text="OFF · Click to turn on"
+                                                           FontSize="{StaticResource StatusFontSize}"
+                                                           Foreground="{StaticResource HintText}"
+                                                           Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                            <Border Grid.Column="1"
+                                                    MinWidth="{StaticResource PillMinWidth}"
+                                                    Height="{StaticResource PillHeight}"
+                                                    Padding="{StaticResource PillPadding}"
+                                                    Margin="12,0,0,0"
+                                                    Background="{StaticResource SelectedBackground}"
+                                                    BorderBrush="{StaticResource QueryBarBorder}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="{StaticResource SmallCornerRadius}"
+                                                    VerticalAlignment="Center">
+                                                <TextBlock x:Name="StartOnLoginPillText"
+                                                           Text="OFF"
+                                                           FontSize="{StaticResource PillFontSize}"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{StaticResource PrimaryText}"
+                                                           HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center"/>
+                                            </Border>
+                                        </Grid>
+                                    </MenuItem.Header>
+                                </MenuItem>
                             </ContextMenu>
                         </Button.ContextMenu>
                         <!-- Sharp vector lens (replaces the blurry ⌕ font
@@ -495,10 +600,14 @@
             </Border>
 
             <!-- Status bar (preview.html .status-bar): result count / state
-                 message on the left, keyboard hints on the right. StatusText
-                 keeps its AutomationId — the orchestrator contract is
-                 unchanged, only the placement moved out of the query bar. -->
-            <Grid Grid.Row="2" Margin="{StaticResource StatusBarMargin}" VerticalAlignment="Center">
+                 message on the left, keyboard hints + product-name pill on
+                 the right. StatusText keeps its AutomationId — the
+                 orchestrator contract is unchanged, only the placement
+                 moved out of the query bar. -->
+            <Grid Grid.Row="2"
+                  Margin="{StaticResource StatusBarMargin}"
+                  VerticalAlignment="Center"
+                  UseLayoutRounding="True">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
@@ -512,21 +621,65 @@
                 <StackPanel Grid.Column="1"
                             Orientation="Horizontal"
                             VerticalAlignment="Center">
-                    <Border Style="{StaticResource KeyCapBorderStyle}">
-                        <TextBlock Style="{StaticResource KeyCapTextStyle}" Text="↑"/>
+                    <Border x:Name="HintKeyUp"
+                            Style="{StaticResource KeyCapIconBorderStyle}"
+                            AutomationProperties.AutomationId="ExplorerTypeSearch.HintKeyUp"
+                            AutomationProperties.Name="Up">
+                        <Path x:Name="HintKeyUpIcon"
+                              Style="{StaticResource KeyCapIconStyle}"
+                              Data="{StaticResource ChevronUpGeometry}"/>
                     </Border>
-                    <Border Style="{StaticResource KeyCapBorderStyle}">
-                        <TextBlock Style="{StaticResource KeyCapTextStyle}" Text="↓"/>
+                    <Border x:Name="HintKeyDown"
+                            Style="{StaticResource KeyCapIconBorderStyle}"
+                            AutomationProperties.AutomationId="ExplorerTypeSearch.HintKeyDown"
+                            AutomationProperties.Name="Down">
+                        <Path x:Name="HintKeyDownIcon"
+                              Style="{StaticResource KeyCapIconStyle}"
+                              Data="{StaticResource ChevronDownGeometry}"/>
                     </Border>
                     <TextBlock Style="{StaticResource HintLabelStyle}" Text="Navigate"/>
-                    <Border Style="{StaticResource KeyCapBorderStyle}">
-                        <TextBlock Style="{StaticResource KeyCapTextStyle}" Text="Enter"/>
+                    <Border x:Name="HintKeyEnter"
+                            Style="{StaticResource KeyCapBorderStyle}"
+                            AutomationProperties.AutomationId="ExplorerTypeSearch.HintKeyEnter"
+                            AutomationProperties.Name="Enter">
+                        <Path x:Name="HintKeyEnterIcon"
+                              Style="{StaticResource KeyCapLabelStyle}"/>
                     </Border>
                     <TextBlock Style="{StaticResource HintLabelStyle}" Text="Open"/>
-                    <Border Style="{StaticResource KeyCapBorderStyle}">
-                        <TextBlock Style="{StaticResource KeyCapTextStyle}" Text="Esc"/>
+                    <Border x:Name="HintKeyEsc"
+                            Style="{StaticResource KeyCapBorderStyle}"
+                            AutomationProperties.AutomationId="ExplorerTypeSearch.HintKeyEsc"
+                            AutomationProperties.Name="Esc">
+                        <Path x:Name="HintKeyEscIcon"
+                              Style="{StaticResource KeyCapLabelStyle}"/>
                     </Border>
-                    <TextBlock Style="{StaticResource HintLabelStyle}" Margin="{StaticResource NoMargin}" Text="Close"/>
+                    <TextBlock Style="{StaticResource HintLabelStyle}"
+                               Margin="{StaticResource NoMargin}"
+                               Text="Close"/>
+                    <!-- Product badge: same pill chrome as result-row /
+                         match-mode pills; accent fill from BrandPill +
+                         MatchHighlight. Not interactive. -->
+                    <Border x:Name="BrandPill"
+                            AutomationProperties.AutomationId="ExplorerTypeSearch.Brand"
+                            AutomationProperties.Name="{StaticResource ProductDisplayName}"
+                            MinWidth="{StaticResource PillMinWidth}"
+                            Height="{StaticResource PillHeight}"
+                            Padding="{StaticResource PillPadding}"
+                            Margin="{StaticResource PillMargin}"
+                            Background="{StaticResource BrandPillBackground}"
+                            BorderBrush="{StaticResource PillBorder}"
+                            BorderThickness="1"
+                            CornerRadius="{StaticResource SmallCornerRadius}"
+                            VerticalAlignment="Center"
+                            SnapsToDevicePixels="True">
+                        <TextBlock x:Name="BrandPillText"
+                                   Text="{StaticResource ProductDisplayName}"
+                                   FontSize="{StaticResource PillFontSize}"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource MatchHighlight}"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"/>
+                    </Border>
                 </StackPanel>
             </Grid>
         </Grid>

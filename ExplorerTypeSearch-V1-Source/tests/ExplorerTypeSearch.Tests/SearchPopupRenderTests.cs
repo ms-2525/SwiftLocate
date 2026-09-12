@@ -1,5 +1,7 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -541,6 +543,395 @@ public sealed class SearchPopupRenderTests
         bool anyBold = runs.Any(r => r.FontWeight == bold);
         bool ok = status.Text == expectedText && !anyBold;
         return $"{state}:{(ok ? "ok" : "FAIL")} text=[{status.Text}] bold={anyBold}";
+    }
+
+    /// <summary>
+    /// Footer key caps: arrow hints AND Enter/Esc labels are vector Paths
+    /// (Unicode glyphs and 10px TextBlocks sit off-center and blur). Every
+    /// glyph is centered inside its box. Token padding is vertically
+    /// symmetric so the old 1,0 optical hack cannot return.
+    /// </summary>
+    [Fact]
+    public void HintKeyCaps_ArrowsAreVectorAndCenteredInBox()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                var resources = System.Windows.Application.Current!.Resources;
+                var padding = (Thickness)resources["KeyCapPadding"];
+                diag = padding.Top == padding.Bottom
+                    ? "pad:ok"
+                    : $"pad:FAIL top={padding.Top} bottom={padding.Bottom}";
+
+                popup = new SearchPopup();
+                LayoutPopup(popup, resources);
+
+                var upBox = (Border)popup.FindName("HintKeyUp")!;
+                var downBox = (Border)popup.FindName("HintKeyDown")!;
+                var upIcon = (System.Windows.Shapes.Path)popup.FindName("HintKeyUpIcon")!;
+                var downIcon = (System.Windows.Shapes.Path)popup.FindName("HintKeyDownIcon")!;
+                var enterBox = (Border)popup.FindName("HintKeyEnter")!;
+                var escBox = (Border)popup.FindName("HintKeyEsc")!;
+                var enterIcon = (System.Windows.Shapes.Path)popup.FindName("HintKeyEnterIcon")!;
+                var escIcon = (System.Windows.Shapes.Path)popup.FindName("HintKeyEscIcon")!;
+
+                diag += " | " + MeasureCapAlignment(upBox, upIcon, "up");
+                diag += " | " + MeasureCapAlignment(downBox, downIcon, "down");
+                diag += " | " + MeasureCapAlignment(enterBox, enterIcon, "enter");
+                diag += " | " + MeasureCapAlignment(escBox, escIcon, "esc");
+
+                bool keysAreText = upBox.Child is TextBlock
+                                   || downBox.Child is TextBlock
+                                   || enterBox.Child is TextBlock
+                                   || escBox.Child is TextBlock;
+                if (keysAreText)
+                    diag += " | FAIL keys-are-text";
+                if (enterIcon.Data is null || enterIcon.Data.Bounds.IsEmpty)
+                    diag += " | FAIL enter-empty-geometry";
+                if (escIcon.Data is null || escIcon.Data.Bounds.IsEmpty)
+                    diag += " | FAIL esc-empty-geometry";
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+                if (diag.Length > 0)
+                    diag += " | ";
+                diag += $"threw={ex.GetType().Name}:{ex.Message}";
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+        Assert.DoesNotContain("FAIL", diag, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Product name sits in the existing pill chrome at the end of the hint
+    /// strip, uses the ProductDisplayName token, and stays visible in every
+    /// status-bar state (it is chrome, not search state).
+    /// </summary>
+    [Fact]
+    public void BrandPill_ShowsProductName_AtEndOfHintStrip_InEveryStatus()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                var resources = System.Windows.Application.Current!.Resources;
+                string product = (string)resources["ProductDisplayName"];
+                diag = string.IsNullOrWhiteSpace(product) ? "FAIL empty-name" : $"name={product}";
+                if (resources["BrandPillBackground"] is not Brush)
+                    diag += " | FAIL missing-BrandPillBackground";
+
+                popup = new SearchPopup();
+
+                popup.ShowEmptyQuery();
+                LayoutPopup(popup, resources);
+                diag += " | " + DescribeBrand(popup, "empty", product);
+
+                popup.SetSearching(true);
+                LayoutPopup(popup, resources);
+                diag += " | " + DescribeBrand(popup, "searching", product);
+
+                popup.SetSearching(false);
+                popup.SetResults(
+                    new[] { new SearchResult("apple.txt", "C:\\docs\\apple.txt", false) },
+                    "app");
+                LayoutPopup(popup, resources);
+                diag += " | " + DescribeBrand(popup, "results", product);
+
+                popup.SetResults(Array.Empty<SearchResult>(), "zzz");
+                LayoutPopup(popup, resources);
+                diag += " | " + DescribeBrand(popup, "no-match", product);
+
+                popup.SetError("x");
+                LayoutPopup(popup, resources);
+                diag += " | " + DescribeBrand(popup, "error", product);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+                if (diag.Length > 0)
+                    diag += " | ";
+                diag += $"threw={ex.GetType().Name}:{ex.Message}";
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+        Assert.True(
+            !diag.Contains("FAIL", StringComparison.Ordinal),
+            diag);
+    }
+
+    /// <summary>
+    /// Option B: idle and no-match repeat the footer sentence inside a
+    /// results-area box (never a blank hole). The footer line stays. The
+    /// box hides when rows exist, on ShowFor (empty query is not a failed
+    /// search), and on error.
+    /// </summary>
+    [Fact]
+    public void EmptyStateBox_MirrorsFooter_IdleAndNoMatch_HidesWhenRowsExist()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                var resources = System.Windows.Application.Current!.Resources;
+                popup = new SearchPopup();
+
+                popup.ShowEmptyQuery();
+                LayoutPopup(popup, resources);
+                diag = DescribeEmpty(popup, "idle",
+                    expectVisible: true, expectText: "Type to search",
+                    expectStatus: "Type to search");
+
+                popup.SetResults(Array.Empty<SearchResult>(), "zzz");
+                LayoutPopup(popup, resources);
+                diag += " | " + DescribeEmpty(popup, "no-match",
+                    expectVisible: true, expectText: "No match found",
+                    expectStatus: "No match found");
+
+                popup.SetResults(
+                    new[] { new SearchResult("apple.txt", "C:\\docs\\apple.txt", false) },
+                    "app");
+                LayoutPopup(popup, resources);
+                diag += " | " + DescribeEmpty(popup, "results",
+                    expectVisible: false, expectText: "",
+                    expectStatus: null);
+
+                popup.SetResults(Array.Empty<SearchResult>(), string.Empty);
+                LayoutPopup(popup, resources);
+                diag += " | " + DescribeEmpty(popup, "empty-query-results",
+                    expectVisible: false, expectText: "",
+                    expectStatus: "No match found");
+
+                popup.ShowEmptyQuery();
+                popup.SetError("x");
+                LayoutPopup(popup, resources);
+                diag += " | " + DescribeEmpty(popup, "error",
+                    expectVisible: false, expectText: "",
+                    expectStatus: "Search error");
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+                if (diag.Length > 0)
+                    diag += " | ";
+                diag += $"threw={ex.GetType().Name}:{ex.Message}";
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+        Assert.True(
+            !diag.Contains("FAIL", StringComparison.Ordinal),
+            diag);
+    }
+
+    /// <summary>
+    /// Lens "Start on login" row: default OFF, SetStartOnLogin paints ON/OFF
+    /// via the same two-line + pill chrome as match-mode, click only raises
+    /// (no shortcut I/O in the view), menu open asks the controller to
+    /// re-read the file. Stable AutomationId.
+    /// </summary>
+    [Fact]
+    public void StartOnLogin_PillFollowsSet_ClickOnlyRaises()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                popup = new SearchPopup();
+                var item = (MenuItem)popup.FindName("StartOnLoginItem")!;
+                var pill = (TextBlock)popup.FindName("StartOnLoginPillText")!;
+                var subtitle = (TextBlock)popup.FindName("StartOnLoginSubtitle")!;
+                string id = AutomationProperties.GetAutomationId(item);
+                diag = $"default={pill.Text};id={id}";
+                if (pill.Text != "OFF" || id != "ExplorerTypeSearch.StartOnLogin")
+                    throw new InvalidOperationException(diag);
+
+                popup.SetStartOnLogin(true);
+                diag = $"on={pill.Text};sub={subtitle.Text}";
+                if (pill.Text != "ON" || subtitle.Text != "ON · Click to turn off")
+                    throw new InvalidOperationException(diag);
+
+                popup.SetStartOnLogin(false);
+                diag = $"off={pill.Text};sub={subtitle.Text}";
+                if (pill.Text != "OFF" || subtitle.Text != "OFF · Click to turn on")
+                    throw new InvalidOperationException(diag);
+
+                int clicks = 0;
+                popup.StartOnLoginClicked += (_, _) => clicks++;
+                item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                diag = $"clicks={clicks};pill={pill.Text}";
+                if (clicks != 1 || pill.Text != "OFF")
+                    throw new InvalidOperationException(diag);
+
+                int opens = 0;
+                popup.StartOnLoginMenuOpening += (_, _) => opens++;
+                var button = (Button)popup.FindName("ModeButton")!;
+                button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                try
+                {
+                    diag = $"opens={opens};menuOpen={popup.IsMenuOpen}";
+                    if (opens < 1 || !popup.IsMenuOpen)
+                        throw new InvalidOperationException(diag);
+                }
+                finally
+                {
+                    button.ContextMenu.IsOpen = false;
+                }
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
+    private static string DescribeEmpty(
+        SearchPopup popup,
+        string state,
+        bool expectVisible,
+        string expectText,
+        string? expectStatus)
+    {
+        var host = (Border)popup.FindName("EmptyStateHost")!;
+        var text = (TextBlock)popup.FindName("EmptyStateText")!;
+        var status = (TextBlock)popup.FindName("StatusText")!;
+        bool visible = host.Visibility == Visibility.Visible
+                       && host.ActualWidth > 0
+                       && host.ActualHeight > 0;
+        string id = AutomationProperties.GetAutomationId(text);
+        bool idOk = id == "ExplorerTypeSearch.EmptyState";
+        bool visOk = expectVisible ? visible : host.Visibility == Visibility.Collapsed;
+        bool textOk = !expectVisible || text.Text == expectText;
+        string statusRendered = status.Inlines.Count > 0
+            ? string.Concat(status.Inlines.OfType<Run>().Select(r => r.Text))
+            : status.Text;
+        bool statusOk = expectStatus is null
+            || statusRendered == expectStatus
+            || status.Text == expectStatus;
+        bool ok = visOk && textOk && statusOk && idOk;
+        return $"{state}:{(ok ? "ok" : "FAIL")} vis={host.Visibility} " +
+               $"box=[{text.Text}] status=[{status.Text}|{statusRendered}] " +
+               $"w={host.ActualWidth:0.0} h={host.ActualHeight:0.0} id=[{id}]";
+    }
+
+    private static void LayoutPopup(SearchPopup popup, ResourceDictionary resources)
+    {
+        // Measure the chrome Border, not the Window: a Window with no HWND
+        // (never Show()'d) reports 0x0. Same pattern as the row-template
+        // tests, which measure the ListBox rather than depending on Show().
+        double width = (double)resources["PopupWidth"];
+        double height = (double)resources["PopupHeight"];
+        var chrome = (Border)popup.Content;
+        chrome.Measure(new Size(width, height));
+        chrome.Arrange(new Rect(0, 0, width, height));
+        chrome.UpdateLayout();
+    }
+
+    private static string DescribeBrand(SearchPopup popup, string state, string product)
+    {
+        var brand = popup.FindName("BrandPill") as Border;
+        var text = popup.FindName("BrandPillText") as TextBlock;
+        var statusText = (TextBlock)popup.FindName("StatusText")!;
+        var statusGrid = (Grid)statusText.Parent;
+        var hints = statusGrid.Children.OfType<StackPanel>().Single();
+        var last = hints.Children.Count > 0 ? hints.Children[hints.Children.Count - 1] : null;
+        var chrome = (Border)popup.Content;
+        Point ToChrome(FrameworkElement el, Point p) =>
+            el.TransformToVisual(chrome).Transform(p);
+
+        bool named = brand is not null && text is not null;
+        bool label = text?.Text == product;
+        bool atEnd = named && ReferenceEquals(last, brand);
+        bool visible = brand is not null
+                       && brand.Visibility == Visibility.Visible
+                       && brand.ActualWidth > 0
+                       && brand.ActualHeight > 0;
+        bool inside = false;
+        if (brand is not null && brand.ActualWidth > 0)
+        {
+            double right = ToChrome(brand, new Point(brand.ActualWidth, 0)).X;
+            double chromeRight = chrome.ActualWidth - chrome.BorderThickness.Right;
+            inside = right <= chromeRight + 0.5;
+        }
+
+        string id = brand is null
+            ? ""
+            : AutomationProperties.GetAutomationId(brand);
+        bool idOk = id == "ExplorerTypeSearch.Brand";
+
+        bool ok = named && label && atEnd && visible && inside && idOk;
+        return $"{state}:{(ok ? "ok" : "FAIL")} text=[{text?.Text}] " +
+               $"atEnd={atEnd} visible={visible} inside={inside} id=[{id}] " +
+               $"w={brand?.ActualWidth:0.0} h={brand?.ActualHeight:0.0}";
+    }
+
+    private static string MeasureCapAlignment(
+        FrameworkElement box, FrameworkElement glyph, string name)
+    {
+        Point Local(Point p) => glyph.TransformToVisual(box).Transform(p);
+        var topLeft = Local(new Point(0, 0));
+        var bottomRight = Local(new Point(glyph.ActualWidth, glyph.ActualHeight));
+        var center = Local(new Point(glyph.ActualWidth / 2, glyph.ActualHeight / 2));
+        var boxCenter = new Point(box.ActualWidth / 2, box.ActualHeight / 2);
+        double dx = Math.Abs(center.X - boxCenter.X);
+        double dy = Math.Abs(center.Y - boxCenter.Y);
+        bool sized = box.ActualWidth > 0 && box.ActualHeight > 0
+                     && glyph.ActualWidth > 0 && glyph.ActualHeight > 0;
+        bool inside = sized
+                      && topLeft.X >= -0.5
+                      && topLeft.Y >= -0.5
+                      && bottomRight.X <= box.ActualWidth + 0.5
+                      && bottomRight.Y <= box.ActualHeight + 0.5;
+        bool centered = sized && dx <= 1.0 && dy <= 1.0;
+        string verdict = inside && centered ? "ok" : "FAIL";
+        return $"{name}:{verdict} dx={dx:0.00} dy={dy:0.00} " +
+               $"box={box.ActualWidth:0.0}x{box.ActualHeight:0.0} " +
+               $"glyph={glyph.ActualWidth:0.0}x{glyph.ActualHeight:0.0}";
     }
 
     /// <summary>First ellipsis-trimmed TextBlock under a row container (the name line).</summary>

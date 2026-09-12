@@ -62,14 +62,19 @@ public static class NativeMethods
     public const int WS_EX_NOACTIVATE = 0x08000000;
     public const int WS_EX_TOOLWINDOW = 0x00000080;
 
-    // Dialog folder-follow steering (see FileDialogNavigator): the filename
-    // box is driven with WM_SETTEXT + a CBN_EDITCHANGE notification, then
-    // committed with an IDOK click delivered as WM_COMMAND — all targeted at
-    // specific HWNDs, never global SendKeys (which would land wherever focus
-    // happens to be).
+    // Dialog folder-follow steering (see FileDialogNavigator): address-bar
+    // click + Enter, or filename-box SETTEXT + CBN_EDITCHANGE + IDOK — all
+    // targeted at specific HWNDs, never global SendKeys (which would land
+    // wherever focus happens to be).
     public const uint WM_COMMAND = 0x0111;
+    public const uint WM_KEYDOWN = 0x0100;
+    public const uint WM_KEYUP = 0x0101;
+    public const uint WM_LBUTTONDOWN = 0x0201;
+    public const uint WM_LBUTTONUP = 0x0202;
     public const int CBN_EDITCHANGE = 5;
     public const int BN_CLICKED = 0;
+    public const int VK_RETURN = 0x0D;
+    public const int MK_LBUTTON = 0x0001;
 
     [DllImport("user32.dll", SetLastError = true)]
     public static extern int GetWindowLong(IntPtr hWnd, int nIndex);
@@ -116,16 +121,37 @@ public static class NativeMethods
         IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam,
         uint fuFlags, uint uTimeout, out IntPtr lpdwResult);
 
+    /// <summary>
+    /// Posted (async) input to a specific HWND (address-bar Enter — ThioJoe
+    /// shape). Unlike SendMessage, the dialog processes it as queued input.
+    /// Never throws (P/Invoke failure surfaces as false).
+    /// </summary>
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
     public const uint SMTO_NORMAL = 0x0000;
 
     // Common Item Dialog control IDs (stable framework identifiers, same
     // precedent as ExplorerContextClassifier): 1148 = "File name:" combo,
-    // 1 = Open/Save commit button. The address band (1001) is a breadcrumb
-    // toolbar, not an edit — navigation goes through the filename box.
+    // 1 = Open/Save commit button, 1001 = address breadcrumb (toolbar or
+    // edit once expanded). Navigation prefers the address band (ThioJoe
+    // modern path — Save dialogs often have no 1148); filename + IDOK is
+    // the fallback, with the original name restored.
     public const int DialogFileNameControlId = 1148;
     public const int DialogCommitButtonId = 1;
+    public const int DialogAddressBandId = 1001;
     public const int WM_GETTEXT = 0x000D;
     public const int WM_SETTEXT = 0x000C;
+
+    /// <summary>
+    /// Client rect of a window (address-bar click: lParam of WM_LBUTTON*
+    /// is client coordinates). False on failure. Never throws past the
+    /// P/Invoke (failure is the bool).
+    /// </summary>
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
 
     /// <summary>Child-window enumeration callback. Return true to continue.</summary>
     public delegate bool EnumChildProc(IntPtr hwnd, IntPtr lParam);

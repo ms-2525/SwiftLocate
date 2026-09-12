@@ -30,9 +30,17 @@ Never block the whole run on docs lookup when local sources suffice.
 
 ## 3. C# dead-code check (no new package, agent-owned)
 
-- `dotnet build -warnaserror` + `dotnet test` must pass; treat warnings as dead-code signals, fix root cause, never suppress to green.
+- `dotnet build -p:Platform=x64 -warnaserror` + `dotnet test -p:Platform=x64` must pass; treat warnings as dead-code signals, fix root cause, never suppress to green.
 - Search before creating (Grep): reuse or generalize existing service/component; if replacing, delete old + update callers in the same change.
 - Never leave `*New`, `*V2`, `*Legacy` duplicates; one concept = one owner file listed in `AI_LEDGER.md` §4.
+
+## 4. ONE EXE RULE (build/run — never ask owner to run commands)
+
+1. Always build with: `dotnet build -p:Platform=x64 -warnaserror`. Always test with: `dotnet test -p:Platform=x64`. Never omit `Platform=x64`. Never use AnyCPU / default platform. Never `dotnet publish -p:PublishSingleFile=true` (deterministic WPF startup crash).
+2. After a code change, the ONLY exe the owner runs is: `src\ExplorerTypeSearch\bin\x64\Debug\net10.0-windows\win-x64\SwiftLocate.exe`. Do not copy it to Desktop, Downloads, another bin folder, or the repo root.
+3. Before rebuild/publish: stop EVERY running `SwiftLocate.exe` (tray icon → Exit, then `Get-Process` confirm). A locked exe leaves the owner on the OLD binary. After build, start THAT Debug path above (or `scripts\Build-Release.ps1` for a ship folder). Tell the owner which full path you started.
+4. These are NOT the owner app — never tell the owner to run them: `tests\...\bin\...\SwiftLocate.exe` (test host copy); any `bin\Debug\...` path WITHOUT `\x64\` (stale AnyCPU leftover). Do not launch them. Delete leftovers only with owner OK; never create new ones.
+5. Release/ship: ONLY `scripts\Build-Release.ps1` (self-contained FOLDER). Do not invent a second publish directory.
 
 <!-- code-review-graph MCP tools -->
 ## MCP Tools: code-review-graph

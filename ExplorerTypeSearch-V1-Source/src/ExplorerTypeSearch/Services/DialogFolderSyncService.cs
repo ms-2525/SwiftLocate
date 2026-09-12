@@ -7,9 +7,9 @@ namespace ExplorerTypeSearch.Services;
 /// remembers the last visited Explorer folder and, per foreground file
 /// dialog, whether Explorer was visited after the dialog appeared and what
 /// the dialog was last synced to. Single owner — the controller only feeds
-/// observations (<see cref="NoteExplorerFolder"/>, <see cref="NoteDialogSeen"/>)
-/// and asks (<see cref="ShouldSyncDialog"/>), then reports attempts via
-/// <see cref="MarkSynced"/>.
+/// observations (<see cref="NoteExplorerFolder"/>, <see cref="NoteDialogSeen"/>,
+/// <see cref="RefreshExplorerFolder"/>) and asks (<see cref="ShouldSyncDialog"/>),
+/// then reports attempts via <see cref="MarkSynced"/>.
 /// <para/>
 /// Ordering uses a monotonic sequence instead of wall-clock time: tests stay
 /// deterministic (no same-tick flakes) and the "visited after" question is
@@ -45,27 +45,77 @@ public sealed class DialogFolderSyncService
     /// (a failed resolve must never clear the last good folder). Returns true
     /// when the visit was recorded (lets the controller log the follow target
     /// honestly — a rejected visit must not look noted). Never throws.
+    /// <para/>
+    /// Same-folder clicks still count: the owner brings the already-open
+    /// Explorer window to the foreground and then the picker, which is the
+    /// Quick Switch "return". Loop prevention is <see cref="MarkSynced"/>
+    /// (already-synced), not a same-folder skip here.
     /// </summary>
     public bool NoteExplorerFolder(string? folder)
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+            if (!TryNormalizeExisting(folder, out string normalized))
                 return false;
             lock (_gate)
             {
-                // Same folder re-visit is not a new visit: without this, every
-                // foreground flicker back to the same Explorer window would
-                // re-arm dialogs already synced there (navigate loop on Alt+Tab
-                // ping-pong between one Explorer window and one dialog).
-                if (string.Equals(folder, _lastExplorerFolder, StringComparison.OrdinalIgnoreCase))
-                    return false;
-                _lastExplorerFolder = folder;
+                _lastExplorerFolder = normalized;
                 _explorerVersion++;
                 return true;
             }
         }
         catch { return false; }
+    }
+
+    /// <summary>
+    /// Applies a live re-read of the Explorer window's current folder.
+    /// Same-window navigation and tab switches fire no foreground event, so
+    /// the last visit can still name the folder the user has already left.
+    /// <para/>
+    /// Unlike <see cref="NoteExplorerFolder"/> this is not a visit: a
+    /// same-path re-read is a no-op (must not impersonate "returned from
+    /// Explorer" for a dialog that just opened). A <em>different</em> path
+    /// updates last-folder and versions, which re-arms already-synced
+    /// dialogs. Invalid/missing input is ignored. Never throws.
+    /// </summary>
+    public bool RefreshExplorerFolder(string? folder)
+    {
+        try
+        {
+            if (!TryNormalizeExisting(folder, out string normalized))
+                return false;
+            lock (_gate)
+            {
+                if (string.Equals(_lastExplorerFolder, normalized, StringComparison.OrdinalIgnoreCase))
+                    return false;
+                _lastExplorerFolder = normalized;
+                _explorerVersion++;
+                return true;
+            }
+        }
+        catch { return false; }
+    }
+
+    /// <summary>
+    /// Stable folder identity for already-synced comparisons (full path,
+    /// trailing slash stripped except drive roots). Never throws past the
+    /// caller — invalid input surfaces as empty.
+    /// </summary>
+    private static string NormalizeFolder(string folder)
+    {
+        string full = Path.GetFullPath(folder);
+        return full.Length > 3
+            ? full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            : full;
+    }
+
+    private static bool TryNormalizeExisting(string? folder, out string normalized)
+    {
+        normalized = string.Empty;
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+            return false;
+        normalized = NormalizeFolder(folder);
+        return normalized.Length != 0;
     }
 
     /// <summary>
@@ -168,10 +218,13 @@ public sealed class DialogFolderSyncService
         {
             if (dialogHwnd == IntPtr.Zero || string.IsNullOrWhiteSpace(folder))
                 return;
+            string normalized = NormalizeFolder(folder);
+            if (normalized.Length == 0)
+                return;
             lock (_gate)
             {
                 if (_dialogs.TryGetValue(dialogHwnd, out var state))
-                    _dialogs[dialogHwnd] = state with { LastSyncedFolder = folder };
+                    _dialogs[dialogHwnd] = state with { LastSyncedFolder = normalized };
             }
         }
         catch { }

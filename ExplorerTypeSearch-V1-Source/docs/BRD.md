@@ -284,6 +284,16 @@ selection; Left/Right/Delete collapse it (ClearQuerySelection, silent no-op
 when nothing is selected). When NO
 session is active, Ctrl+A is untouched (native Explorer select-all).
 
+### FR-022 — Start on login
+The user can opt in to launch SwiftLocate when signing in to Windows,
+from both the tray right-click menu and the search-icon (lens) settings
+menu. The on/off state is the presence of `SwiftLocate.lnk` in the user's
+Startup folder — not a `settings.json` key. The shortcut target is the
+running exe; its working directory is that exe's folder so
+`Everything64.dll` still loads after a login launch. A failed write
+must never leave the tick / ON pill lying: both menus re-read the file
+on open and after a click.
+
 ---
 
 ## 7. UX Requirements
@@ -503,7 +513,6 @@ Potential future features:
 - search ranking refinement;
 - direct-child vs recursive mode;
 - exclusion rules;
-- startup with Windows;
 - installer;
 - update mechanism;
 - accessibility;

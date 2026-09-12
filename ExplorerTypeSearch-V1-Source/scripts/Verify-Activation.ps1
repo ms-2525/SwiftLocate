@@ -202,7 +202,7 @@ try {
     Check 'Everything indexed actdir' $indexed
     if (-not $indexed) { throw 'Actdir not indexed; aborting.' }
 
-    Get-Process -Name ExplorerTypeSearch -ErrorAction SilentlyContinue | Stop-Process -Force
+    Get-Process -Name SwiftLocate -ErrorAction SilentlyContinue | Stop-Process -Force
     try {
         $staleEd = Find-WindowByName '*qzx*'
         if ($staleEd) { Close-Window $staleEd; Start-Sleep -Milliseconds 500 }

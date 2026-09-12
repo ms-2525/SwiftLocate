@@ -235,7 +235,7 @@ try {
     Check 'Everything indexed both fixtures' $indexed
     if (-not $indexed) { throw 'Fixtures not indexed; aborting.' }
 
-    Get-Process -Name ExplorerTypeSearch -ErrorAction SilentlyContinue | Stop-Process -Force
+    Get-Process -Name SwiftLocate -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep -Seconds 1
     Start-Process 'explorer.exe' -ArgumentList "`"$StaleDir`""
     Start-Process 'explorer.exe' -ArgumentList "`"$StaleDirB`""

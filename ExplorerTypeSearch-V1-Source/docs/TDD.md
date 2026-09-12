@@ -184,6 +184,13 @@ Exit
 
 No normal main window is required.
 
+Optional start-on-login is a single `SwiftLocate.lnk` in the user's
+Startup folder (file existence is the source of truth — never a
+settings.json key). Target = `Environment.ProcessPath`; working
+directory = that exe's folder so `Everything64.dll` is found at login.
+Both the tray tick and the lens ON/OFF pill read that file; a failed
+write is fail-soft (menus re-read, never lie).
+
 ---
 
 # 6. Search Session State Machine

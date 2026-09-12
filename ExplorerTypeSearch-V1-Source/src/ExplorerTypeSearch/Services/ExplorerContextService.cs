@@ -211,7 +211,8 @@ public sealed class ExplorerContextService
     /// <summary>
     /// Resolves the filesystem folder shown by the Explorer window
     /// <paramref name="hwnd"/> (any frame class — the Shell window match is by
-    /// HWND, never by class name). Empty when the window is not an Explorer
+    /// HWND, never by class name; Win11 tabs sharing that HWND resolve to the
+    /// visible tab). Empty when the window is not an Explorer
     /// file window (Home, taskbar, desktop, foreign app) or anything fails.
     /// Dialog folder-follow uses this on the foreground EVENT window itself:
     /// classifying the current foreground instead races Win11's Alt+Tab
@@ -226,8 +227,16 @@ public sealed class ExplorerContextService
         {
             string folder = ShellWindowLocator.UseSessionWindow(hwnd, window =>
             {
+                // Matched row first: once TitleMatchesTab picks the visible
+                // tab, LocationURL is already that tab's folder (Mode A).
+                // QueryActiveShellView is a fallback on THIS window only
+                // (empty LocationURL / virtual folder) — never a way to
+                // discover a tab that has no Shell.Windows row (Mode B).
                 string locationUrl = Convert.ToString(window.LocationURL) ?? string.Empty;
-                return FileUrlToPath(locationUrl);
+                string fromUrl = FileUrlToPath(locationUrl);
+                if (fromUrl.Length != 0)
+                    return fromUrl;
+                return ShellWindowLocator.TryFolderFromActiveView(window);
             }, string.Empty, continueOnWindowError: true);
             return Directory.Exists(folder) ? folder : string.Empty;
         }

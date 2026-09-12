@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
@@ -314,6 +315,42 @@ public sealed class AppControllerTests : IDisposable
 
         Assert.True(error is null, $"error=[{error}]");
         Assert.True(stillIdle);
+    }
+
+    [Fact]
+    public void TrayAndLens_StartOnLogin_MatchShortcutFile()
+    {
+        // Read-only: both menus paint from the Startup-folder file. This
+        // never toggles the real shortcut (tests must not write shell:startup).
+        bool trayMatches = false;
+        bool lensMatches = false;
+        string diag = string.Empty;
+        RunOnSta(() =>
+        {
+            var sessionPopup = new VisibilityPopup();
+            using var orch = new SearchOrchestrator(
+                new InstantSearch(), sessionPopup, new InlineInvoker());
+            var popup = new SearchPopup();
+            using var controller = BuildController(orch, popup);
+            var tray = (System.Windows.Forms.NotifyIcon)typeof(AppController)
+                .GetField("_tray", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .GetValue(controller)!;
+            var item = tray.ContextMenuStrip!.Items
+                .OfType<System.Windows.Forms.ToolStripMenuItem>()
+                .First(i => i.Name == "StartOnLogin");
+            bool fileOn = StartupShortcutService.IsEnabled;
+            var pill = (TextBlock)popup.FindName("StartOnLoginPillText")!;
+            var menuItem = (System.Windows.Controls.MenuItem)popup.FindName("StartOnLoginItem")!;
+            string id = AutomationProperties.GetAutomationId(menuItem);
+            trayMatches = item.Checked == fileOn && item.Text == "Start on login";
+            lensMatches = pill.Text == (fileOn ? "ON" : "OFF")
+                && id == "ExplorerTypeSearch.StartOnLogin";
+            diag = $"fileOn={fileOn} checked={item.Checked} pill={pill.Text} id={id}";
+        }, out var error);
+
+        Assert.True(error is null, $"error=[{error}] diag=[{diag}]");
+        Assert.True(trayMatches, diag);
+        Assert.True(lensMatches, diag);
     }
 
     [Fact]

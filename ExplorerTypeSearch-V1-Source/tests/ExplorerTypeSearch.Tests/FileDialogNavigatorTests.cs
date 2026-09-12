@@ -16,6 +16,7 @@ namespace ExplorerTypeSearch.Tests;
 /// by <see cref="TryNavigate_SteersLiveOpenDialog_ToFolder"/> below against a
 /// real common-item dialog.
 /// </summary>
+[Collection("LiveDialogSerial")]
 public sealed class FileDialogNavigatorTests
 {
     private readonly FileDialogNavigator _navigator = new();
@@ -142,6 +143,74 @@ public sealed class FileDialogNavigatorTests
         }
     }
 
+    /// <summary>
+    /// Save dialogs ship with a typed/default filename (Excel Book1.xlsx,
+    /// Notepad *.txt). Empty-only steering skipped those pickers, so Quick
+    /// Switch looked dead. This pins the ThioJoe restore: a filled box still
+    /// navigates, and the original name is still in the box afterwards.
+    /// </summary>
+    [Fact]
+    public void TryNavigate_SteersLiveSaveDialog_WithTypedFilename()
+    {
+        string target = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        if (target.Length == 0 || !Directory.Exists(target))
+            target = Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string marker = Path.GetFileName(target);
+        string title = "ETS-NAV-SAVE-" + Guid.NewGuid().ToString("N");
+        string typedName = "ets-nav-save-" + Guid.NewGuid().ToString("N") + ".txt";
+        string leaked = Path.Combine(target, typedName);
+        string leakedTemp = Path.Combine(Path.GetTempPath(), typedName);
+
+        using var dialogClosed = new ManualResetEventSlim(false);
+        var dialogThread = new Thread(() =>
+        {
+            try
+            {
+                using var dlg = new SaveFileDialog
+                {
+                    Title = title,
+                    Filter = "All files (*.*)|*.*",
+                    FileName = typedName,
+                    InitialDirectory = Path.GetTempPath(),
+                    OverwritePrompt = false,
+                };
+                dlg.ShowDialog();
+            }
+            catch { }
+            finally { dialogClosed.Set(); }
+        });
+        dialogThread.SetApartmentState(ApartmentState.STA);
+        dialogThread.IsBackground = true;
+        dialogThread.Start();
+
+        try
+        {
+            IntPtr dialog = WaitForWindow(title, TimeSpan.FromSeconds(15));
+            Assert.True(dialog != IntPtr.Zero, "Live Save dialog did not appear.");
+            Assert.True(WaitForSteerControl(dialog, TimeSpan.FromSeconds(10)),
+                "Save dialog never grew an address band or filename box. Controls: " + DumpControls(dialog));
+
+            bool dispatched = new FileDialogNavigator().TryNavigate(dialog, target);
+            Assert.True(dispatched, "TryNavigate declined a live Save dialog with a typed filename. Controls: " + DumpControls(dialog));
+
+            string address = WaitForAddress(dialog, marker, TimeSpan.FromSeconds(10));
+            Assert.Contains(marker, address, StringComparison.OrdinalIgnoreCase);
+
+            string box = ReadFilenameBox(dialog);
+            if (box.Length != 0)
+                Assert.Contains(typedName, box, StringComparison.OrdinalIgnoreCase);
+            Assert.False(File.Exists(leaked), "IDOK saved the typed name instead of navigating.");
+        }
+        finally
+        {
+            try { if (File.Exists(leaked)) File.Delete(leaked); } catch { }
+            try { if (File.Exists(leakedTemp)) File.Delete(leakedTemp); } catch { }
+            CancelDialog(title);
+            Assert.True(dialogClosed.Wait(TimeSpan.FromSeconds(10)), "Live Save dialog did not close.");
+            Assert.True(dialogThread.Join(TimeSpan.FromSeconds(10)), "Save dialog thread hung.");
+        }
+    }
+
     private static IntPtr WaitForWindow(string titlePrefix, TimeSpan timeout)
     {
         var deadline = DateTime.UtcNow + timeout;
@@ -153,6 +222,41 @@ public sealed class FileDialogNavigatorTests
             Thread.Sleep(200);
         }
         return IntPtr.Zero;
+    }
+
+    private static bool WaitForSteerControl(IntPtr dialog, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            if (HasSteerControl(dialog))
+                return true;
+            Thread.Sleep(100);
+        }
+        return HasSteerControl(dialog);
+    }
+
+    private static bool HasSteerControl(IntPtr dialog)
+    {
+        bool found = false;
+        try
+        {
+            NativeMethods.EnumChildWindows(dialog, (hwnd, _) =>
+            {
+                try
+                {
+                    int id = NativeMethods.GetDlgCtrlID(hwnd);
+                    string cls = ClassOf(hwnd);
+                    if ((id == NativeMethods.DialogFileNameControlId && cls == "Edit")
+                        || (id == NativeMethods.DialogAddressBandId && (cls == "Edit" || cls == "ToolbarWindow32")))
+                        found = true;
+                }
+                catch { }
+                return !found;
+            }, IntPtr.Zero);
+        }
+        catch { }
+        return found;
     }
 
     private static string WaitForAddress(IntPtr dialog, string marker, TimeSpan timeout)
@@ -167,6 +271,53 @@ public sealed class FileDialogNavigatorTests
             Thread.Sleep(250);
         }
         return last;
+    }
+
+    private static string DumpControls(IntPtr dialog)
+    {
+        var sb = new StringBuilder();
+        try
+        {
+            NativeMethods.EnumChildWindows(dialog, (hwnd, _) =>
+            {
+                try
+                {
+                    int id = NativeMethods.GetDlgCtrlID(hwnd);
+                    sb.Append(id).Append(':').Append(ClassOf(hwnd)).Append(';');
+                }
+                catch { }
+                return true;
+            }, IntPtr.Zero);
+        }
+        catch { }
+        return sb.ToString();
+    }
+
+    private static string ReadFilenameBox(IntPtr dialog)
+    {
+        string text = string.Empty;
+        try
+        {
+            NativeMethods.EnumChildWindows(dialog, (hwnd, _) =>
+            {
+                try
+                {
+                    if (text.Length == 0
+                        && NativeMethods.GetDlgCtrlID(hwnd) == NativeMethods.DialogFileNameControlId
+                        && ClassOf(hwnd) == "Edit")
+                    {
+                        var sb = new StringBuilder(512);
+                        if (NativeMethods.SendMessageText(
+                                hwnd, NativeMethods.WM_GETTEXT, (IntPtr)sb.Capacity, sb) > 0)
+                            text = sb.ToString();
+                    }
+                }
+                catch { }
+                return true;
+            }, IntPtr.Zero);
+        }
+        catch { }
+        return text;
     }
 
     private static string ReadAddressBand(IntPtr dialog)
@@ -217,6 +368,7 @@ public sealed class FileDialogNavigatorTests
             const uint wmCommand = 0x0111;
             IntPtr wParam = (IntPtr)(2 | (0 << 16)); // IDCANCEL, BN_CLICKED
             Native.CancelCommand(dialog, wmCommand, wParam, cancel);
+            Native.CancelCommand(dialog, 0x0010 /* WM_CLOSE */, IntPtr.Zero, IntPtr.Zero);
         }
         catch { }
     }

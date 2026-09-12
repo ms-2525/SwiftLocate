@@ -248,7 +248,7 @@ try {
     Check 'Everything indexed keydir' $indexed
     if (-not $indexed) { throw 'Keydir not indexed; aborting.' }
 
-    Get-Process -Name ExplorerTypeSearch -ErrorAction SilentlyContinue | Stop-Process -Force
+    Get-Process -Name SwiftLocate -ErrorAction SilentlyContinue | Stop-Process -Force
     try {
         # Close stale probe windows from earlier runs (unique kb* names only;
         # never touch the editor process itself — it may host user tabs).

@@ -1,0 +1,60 @@
+using ExplorerTypeSearch.Services;
+using Xunit;
+
+namespace ExplorerTypeSearch.Tests;
+
+/// <summary>
+/// Win11 Explorer tabs share one frame HWND and enumerate as one Shell
+/// window each. <see cref="ShellWindowLocator.TitleMatchesTab"/> is the
+/// pure pick among those tabs (visible tab = frame title matches
+/// LocationName, including "Name and N more tab(s) - File Explorer").
+/// The folder path still comes from LocationURL — this matcher never
+/// infers a path from the title (TDD §8.3).
+/// </summary>
+public sealed class ShellWindowLocatorTests
+{
+    [Theory]
+    [InlineData("Downloads - File Explorer", "Downloads", true)]
+    [InlineData("Downloads", "Downloads", true)]
+    [InlineData("pictures - File Explorer", "Pictures", true)]
+    [InlineData("Local Disk (C:) - File Explorer", "Local Disk (C:)", true)]
+    [InlineData("Documents - File Explorer", "Doc", false)]
+    [InlineData("Documents - File Explorer", "Downloads", false)]
+    [InlineData("Downloads - File Explorer", "Download", false)]
+    [InlineData("", "Downloads", false)]
+    [InlineData("Downloads - File Explorer", "", false)]
+    [InlineData(null, "Downloads", false)]
+    [InlineData("Downloads", null, false)]
+    [InlineData("Pictures \u2013 File Explorer", "Pictures", true)]
+    [InlineData("Pictures \u2014 File Explorer", "Pictures", true)]
+    [InlineData("This PC and 1 more tab - File Explorer", "This PC", true)]
+    [InlineData("Downloads and 2 more tabs - File Explorer", "Downloads", true)]
+    [InlineData("Downloads and 1 more tab - File Explorer", "Downloads", true)]
+    [InlineData("Downloads and 1 more tab - File Explorer", "Download", false)]
+    [InlineData("This PC and 1 more tab - File Explorer", "Downloads", false)]
+    [InlineData("Documents and 1 more tab - File Explorer", "Doc", false)]
+    [InlineData("Doc and 1 more tab - File Explorer", "Documents", false)]
+    [InlineData("Local Disk (C:) and 1 more tab - File Explorer", "Local Disk (C:)", true)]
+    public void TitleMatchesTab_PicksVisibleTabName(
+        string? title, string? locationName, bool expected)
+    {
+        Assert.Equal(expected, ShellWindowLocator.TitleMatchesTab(title, locationName));
+    }
+
+    [Fact]
+    public void TryFolderFromActiveView_Null_ReturnsEmpty_NeverThrows()
+    {
+        var exception = Record.Exception(() =>
+            Assert.Equal(string.Empty, ShellWindowLocator.TryFolderFromActiveView(null)));
+        Assert.Null(exception);
+    }
+
+    [Fact]
+    public void UseSessionWindow_ZeroHwnd_ReturnsNoMatch_NeverThrows()
+    {
+        var exception = Record.Exception(() =>
+            Assert.Equal("none", ShellWindowLocator.UseSessionWindow(
+                IntPtr.Zero, _ => "hit", "none")));
+        Assert.Null(exception);
+    }
+}

@@ -14,10 +14,10 @@ public partial class App : System.Windows.Application
 
         // Diagnostics first: every later lifecycle event must be capturable.
         // File sink drains on a background thread; logging never blocks startup.
-        // Support lever (fail-soft, default Information): set ETS_DIAG_LEVEL=debug
-        // in the process environment to capture Debug lines (context
-        // classifications, dialog-sync skips) when diagnosing a report.
-        AppLogger.Configure(AppLogFileSink.CreateDefault(), DiagLevelFromEnvironment());
+        // Debug builds write Debug lines to log.md next to the exe (owner
+        // hands that file to an agent). Release stays Information unless
+        // ETS_DIAG_LEVEL=debug.
+        AppLogger.Configure(AppLogFileSink.CreateDefault(), StartupLogLevel());
         AppLogger.AppStartup();
         // Rich crash line first: the exception object carries type + HResult
         // (no message/stack — PII), so the log alone names the root cause.
@@ -69,19 +69,20 @@ public partial class App : System.Windows.Application
     }
 
     /// <summary>
-    /// Support log-level lever. <c>ETS_DIAG_LEVEL=debug</c> captures Debug
-    /// lines for a diagnosis run; anything else (including unset) keeps the
-    /// production default. Never throws.
+    /// Debug-folder builds always capture Debug lines. Release uses
+    /// Information unless <c>ETS_DIAG_LEVEL=debug</c>. Never throws.
     /// </summary>
-    private static AppLogLevel DiagLevelFromEnvironment()
+    private static AppLogLevel StartupLogLevel()
     {
         try
         {
-            return string.Equals(
-                Environment.GetEnvironmentVariable("ETS_DIAG_LEVEL"),
-                "debug", StringComparison.OrdinalIgnoreCase)
-                ? AppLogLevel.Debug
-                : AppLogLevel.Information;
+            return AppLogger.ResolveStartupLevel(
+#if DEBUG
+                debugBuild: true,
+#else
+                debugBuild: false,
+#endif
+                Environment.GetEnvironmentVariable("ETS_DIAG_LEVEL"));
         }
         catch
         {

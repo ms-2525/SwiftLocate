@@ -62,7 +62,7 @@ try {
     Check 'Everything indexed fixture' $indexed
     if (-not $indexed) { throw 'Fixture not indexed; aborting slice.' }
 
-    Get-Process -Name ExplorerTypeSearch -ErrorAction SilentlyContinue | Stop-Process -Force
+    Get-Process -Name SwiftLocate -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep -Seconds 1
     Start-Process 'explorer.exe' -ArgumentList "`"$Fixture`""
 
