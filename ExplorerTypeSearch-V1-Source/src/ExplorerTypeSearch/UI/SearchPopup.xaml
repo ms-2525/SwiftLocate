@@ -17,74 +17,6 @@
          AutomationProperties.AutomationId="ExplorerTypeSearch.Popup"
          AutomationProperties.Name="Explorer type search popup">
     <Window.Resources>
-        <!-- Modern scrollbar: thin rounded thumb floating over a transparent
-             track — no 90s arrow buttons. Vertical only: the results list
-             never scrolls horizontally (HorizontalScrollBarVisibility is
-             Disabled below), so no horizontal template is provided on
-             purpose. Thumb drag, track-click paging and mouse-wheel all keep
-             working: the template preserves PART_Track with page commands. -->
-        <Style TargetType="{x:Type ScrollBar}">
-            <Setter Property="Width" Value="{StaticResource ScrollBarWidth}"/>
-            <Setter Property="MinWidth" Value="{StaticResource ScrollBarWidth}"/>
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="{x:Type ScrollBar}">
-                        <Grid Background="Transparent">
-                            <Track x:Name="PART_Track"
-                                   IsDirectionReversed="True"
-                                   Focusable="False">
-                                <Track.DecreaseRepeatButton>
-                                    <RepeatButton Command="ScrollBar.PageUpCommand"
-                                                  Focusable="False">
-                                        <RepeatButton.Template>
-                                            <ControlTemplate TargetType="{x:Type RepeatButton}">
-                                                <Rectangle Fill="Transparent"/>
-                                            </ControlTemplate>
-                                        </RepeatButton.Template>
-                                    </RepeatButton>
-                                </Track.DecreaseRepeatButton>
-                                <Track.Thumb>
-                                    <Thumb Focusable="False">
-                                        <Thumb.Template>
-                                            <ControlTemplate TargetType="{x:Type Thumb}">
-                                                <Border x:Name="ThumbBorder"
-                                                        Background="{StaticResource ScrollThumb}"
-                                                        CornerRadius="{StaticResource SmallCornerRadius}"
-                                                        Margin="{StaticResource ScrollThumbMargin}"
-                                                        MinHeight="{StaticResource ScrollThumbMinHeight}"/>
-                                                <ControlTemplate.Triggers>
-                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter TargetName="ThumbBorder"
-                                                                Property="Background"
-                                                                Value="{StaticResource ScrollThumbHover}"/>
-                                                    </Trigger>
-                                                    <Trigger Property="IsDragging" Value="True">
-                                                        <Setter TargetName="ThumbBorder"
-                                                                Property="Background"
-                                                                Value="{StaticResource ScrollThumbPressed}"/>
-                                                    </Trigger>
-                                                </ControlTemplate.Triggers>
-                                            </ControlTemplate>
-                                        </Thumb.Template>
-                                    </Thumb>
-                                </Track.Thumb>
-                                <Track.IncreaseRepeatButton>
-                                    <RepeatButton Command="ScrollBar.PageDownCommand"
-                                                  Focusable="False">
-                                        <RepeatButton.Template>
-                                            <ControlTemplate TargetType="{x:Type RepeatButton}">
-                                                <Rectangle Fill="Transparent"/>
-                                            </ControlTemplate>
-                                        </RepeatButton.Template>
-                                    </RepeatButton>
-                                </Track.IncreaseRepeatButton>
-                            </Track>
-                        </Grid>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
         <!-- Keyboard-hint key caps (preview.html status bar): shared shape so
              every hint key renders identically. Arrow caps are square and
              hold a vector chevron (Unicode ↑↓ sit off-center and blur at
@@ -1001,20 +933,19 @@
                                         </Grid>
                                     </MenuItem.Header>
                                 </MenuItem>
-                                <!-- Explorer-tabs info (owner request
-                                      2026-09-12): same two-line layout as the
-                                      siblings; the "i" pill is the info
-                                      affordance. Status-only like the
-                                      Everything row: no Click, not a toggle,
-                                      StaysOpenOnClick — hovering the row shows
-                                      the first-tab rule, nothing acts. -->
-                                <MenuItem x:Name="TabInfoItem"
-                                          AutomationProperties.AutomationId="ExplorerTypeSearch.TabInfo"
-                                          AutomationProperties.Name="Explorer tabs info"
-                                          AutomationProperties.HelpText="If an Explorer window has several tabs, only the folder in the first tab is searched. To search another folder, open it in its own Explorer window."
-                                          StaysOpenOnClick="True"
+                                <!-- Features readme (owner request): same two-line
+                                      layout as the siblings; the "i" pill is
+                                      the info affordance. CLICKABLE (unlike
+                                      the old hover-tooltip row it replaces):
+                                      opens the scrollable FeaturesWindow pop
+                                      so longer future text fits. Closes the
+                                      menu on click like the toggles. -->
+                                <MenuItem x:Name="FeaturesItem"
+                                          AutomationProperties.AutomationId="ExplorerTypeSearch.Features"
+                                          AutomationProperties.Name="Features and notes"
+                                          AutomationProperties.HelpText="What SwiftLocate does — click to read."
                                           IsCheckable="False"
-                                          ToolTip="If an Explorer window has several tabs, only the folder in the first tab is searched. To search another folder, open it in its own Explorer window.">
+                                          Click="FeaturesItem_Click">
                                     <MenuItem.Header>
                                         <Grid MinWidth="{StaticResource MenuRowMinWidth}">
                                             <Grid.ColumnDefinitions>
@@ -1023,13 +954,13 @@
                                             </Grid.ColumnDefinitions>
                                             <StackPanel Grid.Column="0"
                                                         VerticalAlignment="Center">
-                                                <TextBlock x:Name="TabInfoTitle"
-                                                           Text="Explorer tabs"
+                                                <TextBlock x:Name="FeaturesTitle"
+                                                           Text="Features &amp; notes"
                                                            FontSize="{StaticResource ResultNameFontSize}"
                                                            FontWeight="SemiBold"
                                                            Foreground="{StaticResource PrimaryText}"/>
-                                                <TextBlock x:Name="TabInfoSubtitle"
-                                                           Text="Search uses the first tab"
+                                                <TextBlock x:Name="FeaturesSubtitle"
+                                                           Text="What SwiftLocate does — click to read"
                                                            FontSize="{StaticResource StatusFontSize}"
                                                            Foreground="{StaticResource HintText}"
                                                            Margin="{StaticResource MenuRowSubtitleMargin}"/>
@@ -1044,7 +975,7 @@
                                                     BorderThickness="1"
                                                     CornerRadius="{StaticResource SmallCornerRadius}"
                                                     VerticalAlignment="Center">
-                                                <TextBlock x:Name="TabInfoPillText"
+                                                <TextBlock x:Name="FeaturesPillText"
                                                            Text="i"
                                                            FontSize="{StaticResource PillFontSize}"
                                                            FontWeight="SemiBold"

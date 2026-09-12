@@ -13,6 +13,13 @@ namespace ExplorerTypeSearch.Services;
 public interface IUiInvoker
 {
     Task<bool> InvokeAsync(Func<bool> render);
+
+    /// <summary>
+    /// Fire-and-forget UI-thread post BELOW render priority (Background):
+    /// already-queued renders paint first. For trailing work that must not
+    /// delay pixels (the Explorer selection mirror) — never for rendering.
+    /// </summary>
+    void Post(Action work);
 }
 
 /// <summary>Production invoker: runs the guard on the WPF dispatcher.</summary>
@@ -26,4 +33,7 @@ public sealed class DispatcherUiInvoker : IUiInvoker
     }
 
     public Task<bool> InvokeAsync(Func<bool> render) => _dispatcher.InvokeAsync(render).Task;
+
+    public void Post(Action work) =>
+        _dispatcher.BeginInvoke(DispatcherPriority.Background, work);
 }

@@ -5,6 +5,7 @@ namespace ExplorerTypeSearch;
 
 public partial class App : System.Windows.Application
 {
+    private SingleInstanceGuard? _instanceGuard;
     private AppController? _controller;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -18,6 +19,17 @@ public partial class App : System.Windows.Application
         // hands that file to an agent). Release stays Information unless
         // ETS_DIAG_LEVEL=debug.
         AppLogger.Configure(AppLogFileSink.CreateDefault(), StartupLogLevel());
+        // Single instance first: a second launch must never install hooks,
+        // tray, or popup (double hooks = swallowed-key races + two popups).
+        // Best-effort log line, then silent exit — this is a tray-only app
+        // with no main window to foreground.
+        if (!SingleInstanceGuard.TryAcquire(out _instanceGuard))
+        {
+            AppLogger.AppAlreadyRunning();
+            AppLogger.Shutdown(TimeSpan.FromSeconds(2));
+            Shutdown();
+            return;
+        }
         AppLogger.AppStartup();
         // Rich crash line first: the exception object carries type + HResult
         // (no message/stack — PII), so the log alone names the root cause.
@@ -56,6 +68,8 @@ public partial class App : System.Windows.Application
         try
         {
             _controller?.Dispose();
+            _instanceGuard?.Dispose();
+            _instanceGuard = null;
             AppLogger.AppShutdown();
             AppLogger.Shutdown(TimeSpan.FromSeconds(2));
         }

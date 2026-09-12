@@ -1,0 +1,5 @@
+{
+  "longRunningTestSeconds": 30,
+  "diagnosticMessages": false,
+  "methodDisplay": "method"
+}

@@ -64,6 +64,10 @@ public partial class SearchPopup : Window
     private bool _suppressMaxResultsEcho;
     private bool _startOnLogin;
     private bool _menuOpen;
+    // Features readme pop (owner request): single live instance, owned by
+    // this popup (centers on it, counts as own chrome for dismissal).
+    // Nulled on Closed so the next click builds a fresh one.
+    private FeaturesWindow? _featuresWindow;
     // Popup size (owner request: 50/75/100% uniform scale of the whole popup
     // AND the lens menu, picked from the lens menu row). Base geometry is
     // captured once from the App.xaml tokens so 100% is today's exact tree —
@@ -376,6 +380,46 @@ public partial class SearchPopup : Window
     {
         ModeButton.ContextMenu.IsOpen = false;
         StartOnLoginClicked?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// The live Features readme pop, or null when closed. Single instance
+    /// (see <c>FeaturesItem_Click</c>); the dismissal guards read it too.
+    /// </summary>
+    public FeaturesWindow? ActiveFeaturesWindow => _featuresWindow;
+
+    /// <summary>
+    /// Features readme row (same dispatch shape as the toggles): close the
+    /// menu and show the scrollable <see cref="FeaturesWindow"/> pop (one
+    /// live instance, re-shown on repeat clicks). Owned by this popup so it
+    /// centers on it and counts as own chrome for session dismissal.
+    /// Never throws: a readme failure must never break search.
+    /// </summary>
+    private void FeaturesItem_Click(object sender, RoutedEventArgs e)
+    {
+        try { ModeButton.ContextMenu.IsOpen = false; }
+        catch { }
+        try
+        {
+            if (_featuresWindow is null)
+            {
+                // Owner only once a HWND exists (WPF rejects an owner that
+                // was never shown): in prod the menu implies a shown popup;
+                // unowned it simply centers on the screen instead.
+                _featuresWindow = new FeaturesWindow();
+                try
+                {
+                    if (IsVisible)
+                        _featuresWindow.Owner = this;
+                }
+                catch { }
+                _featuresWindow.Closed += (_, _) => _featuresWindow = null;
+            }
+            _featuresWindow.Show();
+            try { _featuresWindow.Activate(); }
+            catch { }
+        }
+        catch { }
     }
 
     private void RaiseModeSelected(SearchMatchMode mode)
@@ -1012,16 +1056,33 @@ public partial class SearchPopup : Window
     }
 
     /// <summary>
-    /// True when <paramref name="hwnd"/> is our own popup window.
+    /// True when <paramref name="hwnd"/> is our own popup window OR the open
+    /// Features readme pop (owned chrome — same exemption as the lens menu:
+    /// reading it is interacting with the search app, never attention loss).
     /// </summary>
-    public bool IsOwnWindow(IntPtr hwnd) =>
-        hwnd != IntPtr.Zero && hwnd == WindowHandle;
+    public bool IsOwnWindow(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero)
+            return false;
+        if (hwnd == WindowHandle)
+            return true;
+        try
+        {
+            var window = _featuresWindow;
+            if (window is not null && hwnd == new WindowInteropHelper(window).Handle)
+                return true;
+        }
+        catch { }
+        return false;
+    }
 
     /// <summary>
     /// Physical-pixel hit test for the outside-click dismissal rule: true
     /// when (<paramref name="x"/>, <paramref name="y"/>) (physical screen
     /// pixels, as delivered by the low-level mouse hook) lands inside this
-    /// popup. False while hidden. The view owns this geometry; the dismissal
+    /// popup OR the open Features readme pop (owned chrome — reading it is
+    /// interacting with the search app, never attention loss). False while
+    /// hidden. The view owns this geometry; the dismissal
     /// DECISION lives in <c>SessionDismissalPolicy</c>. Must run on the UI
     /// thread (the sole caller is the dispatched click handler).
     /// <para/>
@@ -1041,13 +1102,42 @@ public partial class SearchPopup : Window
                 return false;
             if (!NativeMethods.GetWindowRect(hwnd, out var rect))
                 return false;
-            return x >= rect.Left && x < rect.Right
-                && y >= rect.Top && y < rect.Bottom;
+            if (x >= rect.Left && x < rect.Right
+                && y >= rect.Top && y < rect.Bottom)
+                return true;
+            return IsInFeaturesWindow(x, y);
         }
         catch
         {
             // Unresolvable geometry must never veto a dismissal: report
             // outside so the session ends rather than going stale.
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Readme-chrome hit test (see <see cref="ContainsPhysicalPoint"/>):
+    /// true while the Features pop is visible and the point lands inside
+    /// its window rect. Closed/hidden/unknown geometry reads outside.
+    /// Never throws.
+    /// </summary>
+    private bool IsInFeaturesWindow(int x, int y)
+    {
+        try
+        {
+            var window = _featuresWindow;
+            if (window is null || !window.IsVisible)
+                return false;
+            IntPtr hwnd = new WindowInteropHelper(window).Handle;
+            if (hwnd == IntPtr.Zero)
+                return false;
+            if (!NativeMethods.GetWindowRect(hwnd, out var rect))
+                return false;
+            return x >= rect.Left && x < rect.Right
+                && y >= rect.Top && y < rect.Bottom;
+        }
+        catch
+        {
             return false;
         }
     }

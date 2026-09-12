@@ -175,6 +175,10 @@ public sealed class StaleOrderingTests : IDisposable
 
         public int PendingCount { get { lock (_gate) { return _queue.Count; } } }
 
+        /// <summary>Post-paint posts run inline (the stale-ordering contract
+        /// only gates renders; nothing under test holds a Post).</summary>
+        public void Post(Action work) => work();
+
         public bool ReleaseNext()
         {
             (Func<bool> Render, TaskCompletionSource<bool> Done) next;

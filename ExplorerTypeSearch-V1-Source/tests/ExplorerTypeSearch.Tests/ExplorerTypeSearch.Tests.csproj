@@ -21,6 +21,9 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.0" />
   </ItemGroup>
   <ItemGroup>
+    <!-- 30s per-test failsafe: runner flags any test exceeding
+         xunit.runner.json longRunningTestSeconds instead of hanging silently. -->
+    <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- Everything SDK must sit beside the test binary: DllImport("Everything64.dll")
          does not probe the app project's Native\ folder. -->
     <None Include="..\..\src\ExplorerTypeSearch\Native\Everything64.dll" Condition="Exists('..\..\src\ExplorerTypeSearch\Native\Everything64.dll')">

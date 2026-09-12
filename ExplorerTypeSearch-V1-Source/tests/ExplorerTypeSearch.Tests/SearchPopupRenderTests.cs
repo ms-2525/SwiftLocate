@@ -1867,48 +1867,82 @@ public sealed class SearchPopupRenderTests
         return null;
     }
 
-    /// <summary>Explorer-tabs info lens row (owner request 2026-09-12):
-    /// same two-line + pill chrome as its siblings, status-only (no Click,
-    /// not a toggle, stays open), and the hover tooltip states the
-    /// first-tab rule verbatim.</summary>
+    /// <summary>Features readme lens row (owner request): same two-line +
+    /// pill chrome as its siblings, clickable (no hover tooltip anymore) —
+    /// one click opens the scrollable FeaturesWindow pop carrying the
+    /// current-folder rule, the file-dialog follow and the first-tab note.
+    /// The readme counts as own chrome (no session dismissal).</summary>
     [Fact]
-    public void TabInfoRow_ExplainsFirstTabRule()
+    public void FeaturesRow_OpensScrollableReadme()
     {
         Exception? error = null;
         string diag = string.Empty;
         var thread = new Thread(() =>
         {
             SearchPopup? popup = null;
+            FeaturesWindow? readme = null;
             try
             {
                 EnsureTestApplication();
                 popup = new SearchPopup();
+                // Prod path: the lens menu is only reachable while the popup
+                // is shown (ShowFor), which also gives the readme an owner.
+                popup.ShowFor(IntPtr.Zero, "C:\\");
+                Dispatcher.CurrentDispatcher.Invoke(static () => { }, DispatcherPriority.Loaded);
 
-                var item = (MenuItem)popup.FindName("TabInfoItem")!;
-                var subtitle = (TextBlock)popup.FindName("TabInfoSubtitle")!;
-                var pill = (TextBlock)popup.FindName("TabInfoPillText")!;
+                var item = (MenuItem)popup.FindName("FeaturesItem")!;
+                var subtitle = (TextBlock)popup.FindName("FeaturesSubtitle")!;
+                var pill = (TextBlock)popup.FindName("FeaturesPillText")!;
                 string id = AutomationProperties.GetAutomationId(item);
                 string name = AutomationProperties.GetName(item);
-                string tip = item.ToolTip as string ?? string.Empty;
-                diag = $"id={id};sub={subtitle.Text};pill={pill.Text};tip={tip}";
-                if (id != "ExplorerTypeSearch.TabInfo")
+                diag = $"id={id};name={name};sub={subtitle.Text};pill={pill.Text}";
+                if (id != "ExplorerTypeSearch.Features")
                     throw new InvalidOperationException(diag);
                 if (item.IsCheckable)
-                    throw new InvalidOperationException("Tab info row must not be a toggle");
-                if (subtitle.Text != "Search uses the first tab")
+                    throw new InvalidOperationException("Features row must not be a toggle");
+                if (subtitle.Text != "What SwiftLocate does — click to read")
                     throw new InvalidOperationException(diag);
                 if (pill.Text != "i")
                     throw new InvalidOperationException(diag);
-                if (!tip.Contains("first tab", StringComparison.Ordinal))
-                    throw new InvalidOperationException(diag);
-                if (!tip.Contains("own Explorer window", StringComparison.Ordinal))
+                if (item.ToolTip is not null)
+                    throw new InvalidOperationException("Features row must not have a hover tooltip");
+
+                item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                readme = popup.ActiveFeaturesWindow;
+                diag = $"readmeNull={readme is null}";
+                if (readme is null)
                     throw new InvalidOperationException(diag);
 
-                // Status-only like the Everything row: a click must change nothing.
-                string before = subtitle.Text;
-                item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-                if (subtitle.Text != before)
-                    throw new InvalidOperationException("Tab info row click must change nothing");
+                string windowId = AutomationProperties.GetAutomationId(readme);
+                var body1 = (TextBlock)readme.FindName("FeaturesBody1")!;
+                var body2 = (TextBlock)readme.FindName("FeaturesBody2")!;
+                var note = (TextBlock)readme.FindName("FeaturesNote")!;
+                var scrollerState = (readme.FindName("FeaturesScroller")
+                    as ScrollViewer)?.VerticalScrollBarVisibility;
+                var close = (System.Windows.Controls.Button)readme.FindName("CloseButton")!;
+                diag = $"windowId={windowId};scrollerNull={scrollerState is null}";
+                if (windowId != "ExplorerTypeSearch.FeaturesWindow")
+                    throw new InvalidOperationException(diag);
+                if (!body1.Text.Contains("subfolders", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"body1=[{body1.Text}]");
+                if (!body2.Text.Contains("dialog", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException($"body2=[{body2.Text}]");
+                if (!note.Text.Contains("first tab", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"note=[{note.Text}]");
+                if (scrollerState is null)
+                    throw new InvalidOperationException("missing FeaturesScroller");
+                if (scrollerState != ScrollBarVisibility.Auto)
+                    throw new InvalidOperationException("Readme text must scroll when it outgrows the pop");
+
+                IntPtr readmeHwnd =
+                    new System.Windows.Interop.WindowInteropHelper(readme).Handle;
+                diag += $";readmeHwnd={readmeHwnd:X};popupHwnd={popup.WindowHandle:X};active={popup.ActiveFeaturesWindow is not null};visible={readme.IsVisible}";
+                if (!popup.IsOwnWindow(readmeHwnd))
+                    throw new InvalidOperationException("Readme must count as own chrome");
+
+                close.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                readme = null;
+                diag += ";closed-ok";
             }
             catch (Exception ex)
             {
@@ -1917,6 +1951,7 @@ public sealed class SearchPopupRenderTests
             }
             finally
             {
+                try { readme?.Close(); } catch { }
                 try { popup?.Close(); } catch { }
             }
         });
@@ -1924,6 +1959,7 @@ public sealed class SearchPopupRenderTests
         thread.Start();
         Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
         Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+        Assert.DoesNotContain("FAIL", diag, StringComparison.Ordinal);
     }
 
     /// <summary>First ellipsis-trimmed TextBlock under a row container (the name line).</summary>

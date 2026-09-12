@@ -19,6 +19,10 @@ namespace ExplorerTypeSearch.Tests;
 internal sealed class InlineInvoker : IUiInvoker
 {
     public Task<bool> InvokeAsync(Func<bool> render) => Task.FromResult(render());
+
+    /// <summary>Tests run single-threaded: the post-paint post runs inline,
+    /// preserving production order (render, then mirror) with zero timing.</summary>
+    public void Post(Action work) => work();
 }
 
 /// <summary>Instantly-completing search returning one canned file result.</summary>

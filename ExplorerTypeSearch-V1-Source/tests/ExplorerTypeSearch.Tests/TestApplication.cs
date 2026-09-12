@@ -20,6 +20,14 @@ internal static class TestApplication
     /// resources are loaded. NOTE: an Application ctor does NOT load its
     /// XAML (production Main() calls InitializeComponent explicitly), so a
     /// bare instance would leave every StaticResource lookup failing.
+    /// <para/>
+    /// Mirrors production shutdown (<c>App.OnStartup</c> sets
+    /// <c>OnExplicitShutdown</c>): tests show and close popups constantly,
+    /// and the default <c>OnLastWindowClose</c> would shut the shared
+    /// Application down the first time zero windows remain — every later
+    /// <c>Show()</c> then silently no-ops (HWND exists via EnsureHandle but
+    /// the window never becomes visible). Explicit shutdown keeps later
+    /// shows working; test windows still close explicitly in finallys.
     /// </summary>
     public static void Ensure()
     {
@@ -29,6 +37,7 @@ internal static class TestApplication
             {
                 var app = new App();
                 app.InitializeComponent();
+                app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             }
         }
     }

@@ -74,6 +74,16 @@ public sealed class SearchOrchestrator : IDisposable
     // not Running); cleared on any success. While set, the next dispatch
     // retries Ensure once ("when I see the error") instead of searching blind.
     private bool _engineDown;
+    // Optimistic-render base: the last AUTHORITATIVE list (rows + query +
+    // folder + truncation). An extending keystroke re-shapes THIS list
+    // synchronously for instant text, then the engine replaces it ~100ms
+    // later. Written only on successful renders, cleared on session
+    // start/end — never from optimistic paints, so every keystroke filters
+    // from authority, never from a previous approximation.
+    private IReadOnlyList<SearchResult> _lastRows = Array.Empty<SearchResult>();
+    private string _lastRowsQuery = string.Empty;
+    private string? _lastRowsFolder;
+    private bool _lastTruncated;
 
     public SearchOrchestrator(
         ISearchService search, ISearchPopup popup, IUiInvoker ui,
@@ -150,6 +160,12 @@ public sealed class SearchOrchestrator : IDisposable
         _querySelected = false;
         _sessionActive = true;
         _activeSessionId = Interlocked.Increment(ref _sessionSeq);
+        // Fresh session, no authoritative base yet: the first query paints
+        // via skeleton + engine, later keystrokes via the optimistic base.
+        _lastRows = Array.Empty<SearchResult>();
+        _lastRowsQuery = string.Empty;
+        _lastRowsFolder = null;
+        _lastTruncated = false;
         // keyMs here = hook→dispatcher→classification: the unlogged head of
         // perceived show latency (the slow verified path costs 100s of ms).
         long keyToStartMs = AppLogger.KeyMs(hookTimestamp);
@@ -416,9 +432,8 @@ public sealed class SearchOrchestrator : IDisposable
     /// selection. Silent no-op when mirroring is disabled, idle, or there
     /// is no selection (empty list); sync failures are logged (Debug, no
     /// names/paths) and never surface — the popup stays authoritative.
-    /// Callers must invoke on the UI thread (COM STA), which both call
-    /// sites guarantee (render callback via IUiInvoker; moves from the
-    /// dispatcher).
+    /// Callers must invoke on the UI thread (COM STA), which all call sites
+    /// guarantee (post-paint post via IUiInvoker; moves from the dispatcher).
     /// </summary>
     private void TrySyncSelected(IntPtr hwnd, long sessionId, SearchResult? selected)
     {
@@ -481,6 +496,12 @@ public sealed class SearchOrchestrator : IDisposable
         _folder = null;
         _hwnd = IntPtr.Zero;
         _windowBinding = default;
+        // No session, no base: a later session repaints from skeleton, never
+        // from this session's rows.
+        _lastRows = Array.Empty<SearchResult>();
+        _lastRowsQuery = string.Empty;
+        _lastRowsFolder = null;
+        _lastTruncated = false;
         _popup.Hide();
         // Log only real session ends: the context gate calls CancelSession on
         // EVERY non-FileList keystroke, which must stay silent when idle.
@@ -529,6 +550,11 @@ public sealed class SearchOrchestrator : IDisposable
         AppLogger.QueryDispatch(sessionId, requestId, query.Length, AppLogger.FolderId(folder));
 
         _popup.SetQuery(query);
+        // Instant text: an extending keystroke narrows the last authoritative
+        // list synchronously (same tick as the typed echo), so result text
+        // moves WITH the keypress; the engine fetch below replaces it with
+        // the authoritative set ~100ms later. Never throws (pure shaping).
+        PaintOptimistic(folder, query, sessionId, requestId);
         _popup.SetSearching(true);
 
         // OR fan-out: one single-word SDK call per word, merged + ranked
@@ -541,6 +567,60 @@ public sealed class SearchOrchestrator : IDisposable
             return ExecuteFanOutAsync(folder, query, words, hwnd, sessionId, requestId, sw, token);
         return ExecuteAsync(folder, query, hwnd, sessionId, requestId, sw, token);
     }
+
+    /// <summary>
+    /// Optimistic instant paint (perf: perceived keystroke→text latency).
+    /// When the new query strictly EXTENDS the last authoritative query in
+    /// the same folder, the authoritative set can only narrow (AND) or keep
+    /// every row (OR extension) — so re-shaping the last rendered rows with
+    /// the SAME ground-truth predicate paints text synchronously, in the
+    /// same UI tick as the typed echo. The engine result replaces it shortly
+    /// after under the usual guards. Skipped (old rows stay) when: no base,
+    /// folder changed, query shortened/edited (deletions keep stale rows
+    /// ~100ms rather than risk a false empty card), mode payload empty, or
+    /// nothing still matches (also no false empty card). Never mirrors the
+    /// selection — the authoritative render owns the single post-paint
+    /// mirror. Runs on the UI thread like every popup mutation (DispatchAsync
+    /// calls it directly). Never throws.
+    /// </summary>
+    private void PaintOptimistic(string folder, string query, long sessionId, long requestId)
+    {
+        try
+        {
+            if (_lastRows.Count == 0 || _lastRowsQuery.Length == 0)
+                return;
+            if (!string.Equals(folder, _lastRowsFolder, StringComparison.OrdinalIgnoreCase))
+                return;
+            if (query.Length <= _lastRowsQuery.Length)
+                return;
+            if (!query.StartsWith(_lastRowsQuery, StringComparison.OrdinalIgnoreCase))
+                return;
+            var words = EverythingQueryBuilder.Tokenize(query);
+            if (words.Count == 0)
+                return;
+            var optimistic = ShapeForMode(_lastRows, words, _settings.MatchMode, _lastRows.Count);
+            if (optimistic.Count == 0)
+                return;
+            _popup.SetResults(optimistic, query, _lastTruncated);
+            AppLogger.ResultOptimistic(sessionId, requestId, _lastRows.Count, optimistic.Count);
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Mode-correct shaping shared by the optimistic paint: single words
+    /// take the legacy path, multi-word AND/OR their ranked path — the same
+    /// branch the engine dispatch takes, so the instant set agrees with the
+    /// authoritative ground truth on every row it shows.
+    /// </summary>
+    private static IReadOnlyList<SearchResult> ShapeForMode(
+        IEnumerable<SearchResult> candidates, IReadOnlyList<string> words,
+        SearchMatchMode mode, int maxResults) =>
+        (mode == SearchMatchMode.Or && words.Count > 1)
+            ? SearchResultRanker.Shape(candidates, words, SearchMatchMode.Or, maxResults)
+            : words.Count == 1
+                ? SearchResultRanker.Shape(candidates, words[0], maxResults)
+                : SearchResultRanker.Shape(candidates, words, SearchMatchMode.And, maxResults);
 
     /// <summary>Per-word fetch budget for OR fan-out: matches the service's
     /// internal over-fetch, so merged global ranking loses nothing the
@@ -648,6 +728,7 @@ public sealed class SearchOrchestrator : IDisposable
             }
 
             IReadOnlyList<SearchResult> results;
+            var fetchSw = Stopwatch.StartNew();
             try
             {
                 results = await fetch(token).ConfigureAwait(false);
@@ -686,6 +767,7 @@ public sealed class SearchOrchestrator : IDisposable
                 }
                 _engineDown = false;
                 // Engine is back: retry the fetch once under the same guards.
+                fetchSw.Restart();
                 results = await fetch(token).ConfigureAwait(false);
             }
 
@@ -700,6 +782,8 @@ public sealed class SearchOrchestrator : IDisposable
 
             var (shown, truncated) = SearchResultRanker.Cap(
                 results, EffectiveMaxResults);
+            fetchSw.Stop();
+            AppLogger.QueryFetch(sessionId, requestId, fetchSw.ElapsedMilliseconds);
             bool rendered = await RenderResultsAsync(
                     shown, truncated, query, hwnd, sessionId, requestId)
                 .ConfigureAwait(false);
@@ -758,11 +842,16 @@ public sealed class SearchOrchestrator : IDisposable
     /// visibility, currency, HWND binding, and query text immediately before
     /// mutating the popup, so a request that went stale between completion
     /// and render still cannot draw. Returns whether anything rendered.
+    /// Perf: the callback paints ONLY (results + status). The Explorer
+    /// selection mirror posts BELOW render priority after the paint, so the
+    /// Shell-COM round trip can never hold result-text pixels hostage —
+    /// Enter still opens the popup's current selection regardless.
     /// </summary>
-    private Task<bool> RenderResultsAsync(
+    private async Task<bool> RenderResultsAsync(
         IReadOnlyList<SearchResult> results, bool truncated, string query, IntPtr hwnd,
-        long sessionId, long requestId) =>
-        _ui.InvokeAsync(() =>
+        long sessionId, long requestId)
+    {
+        bool rendered = await _ui.InvokeAsync(() =>
         {
             if (!IsCurrentRender(requestId, hwnd, query))
                 return false;
@@ -770,12 +859,22 @@ public sealed class SearchOrchestrator : IDisposable
             _popup.SetResults(results, query, truncated);
             _popup.SetSearching(false);
             _popup.SetEverythingStatus(EverythingHostStatus.Running);
-            // Mirror the freshly rendered top selection (index 0) into
-            // Explorer BEFORE reporting success, so Enter immediately
-            // after render opens the same item both sides show.
-            TrySyncSelected(hwnd, sessionId, _popup.SelectedResult);
+            // New authoritative base for the optimistic paint: later
+            // extending keystrokes narrow THESE rows instantly.
+            _lastRows = results;
+            _lastRowsQuery = query;
+            _lastRowsFolder = _folder;
+            _lastTruncated = truncated;
             return true;
-        });
+        }).ConfigureAwait(false);
+        if (rendered)
+        {
+            // Post-paint mirror: the highlighted top row (index 0) follows
+            // into Explorer after pixels land, never before.
+            _ui.Post(() => TrySyncSelected(hwnd, sessionId, _popup.SelectedResult));
+        }
+        return rendered;
+    }
 
     public void Dispose()
     {

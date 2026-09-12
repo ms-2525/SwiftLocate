@@ -40,6 +40,7 @@ public static class AppLogCategories
 public static class AppLogEvents
 {
     public const string AppStartup = "app.startup";
+    public const string AppAlreadyRunning = "app.already-running";
     public const string AppShutdown = "app.shutdown";
     public const string AppUnhandled = "app.unhandled";
     public const string HookInstalled = "hook.installed";
@@ -53,6 +54,8 @@ public static class AppLogEvents
     public const string ContextPrimed = "context.primed";
     public const string QueryDispatch = "query.dispatch";
     public const string QueryComplete = "query.complete";
+    public const string QueryFetch = "query.fetch";
+    public const string ResultOptimistic = "result.optimistic";
     public const string ResultStale = "result.stale";
     public const string QueryCancelled = "query.cancelled";
     public const string EverythingError = "everything.error";
@@ -297,6 +300,14 @@ public static class AppLogger
     public static void AppStartup() =>
         Enqueue(AppLogLevel.Information, AppLogCategories.App, AppLogEvents.AppStartup, null, null, "v=1");
 
+    /// <summary>
+    /// Second launch while the single instance is alive: exits without
+    /// hooks/tray/popup. Best-effort line (the first instance holds the
+    /// log file with <c>FileShare.Read</c>, so this may not reach disk).
+    /// </summary>
+    public static void AppAlreadyRunning() =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.App, AppLogEvents.AppAlreadyRunning, null, null, "exit=true");
+
     public static void AppShutdown() =>
         Enqueue(AppLogLevel.Information, AppLogCategories.App, AppLogEvents.AppShutdown, null, null, "clean=true");
 
@@ -373,6 +384,21 @@ public static class AppLogger
     public static void QueryComplete(long sessionId, long requestId, int resultCount, long elapsedMs) =>
         Enqueue(AppLogLevel.Information, AppLogCategories.Search, AppLogEvents.QueryComplete,
             sessionId, requestId, $"results={resultCount};elapsedMs={elapsedMs}");
+
+    /// <summary>Engine fetch finished, before the UI-thread render. Debug:
+    /// <c>query.complete</c> minus this line's timestamp is the
+    /// marshal+render+mirror cost — the split that proves whether slow
+    /// keystrokes are engine or paint. Sanitized: ms only.</summary>
+    public static void QueryFetch(long sessionId, long requestId, long fetchMs) =>
+        Enqueue(AppLogLevel.Debug, AppLogCategories.Search, AppLogEvents.QueryFetch,
+            sessionId, requestId, $"fetchMs={fetchMs}");
+
+    /// <summary>Optimistic instant paint (Debug): an extending keystroke
+    /// narrowed the last authoritative list synchronously. Sanitized:
+    /// counts only — never query text.</summary>
+    public static void ResultOptimistic(long sessionId, long requestId, int fromCount, int toCount) =>
+        Enqueue(AppLogLevel.Debug, AppLogCategories.Search, AppLogEvents.ResultOptimistic,
+            sessionId, requestId, $"from={fromCount};to={toCount}");
 
     /// <summary>Superseded request discarded without rendering. Debug: the race-diagnosis line.</summary>
     public static void ResultStale(long sessionId, long requestId, string stage) =>
