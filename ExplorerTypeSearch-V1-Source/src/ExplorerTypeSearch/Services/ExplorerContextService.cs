@@ -204,16 +204,37 @@ public sealed class ExplorerContextService
         }
     }
 
-    private static string ResolveFolder(IntPtr hwnd)
+    // FileList classification resolves through the shared folder probe
+    // below (existence-gated there; ClassifyActiveContext re-checks).
+    private static string ResolveFolder(IntPtr hwnd) => TryResolveFolder(hwnd);
+
+    /// <summary>
+    /// Resolves the filesystem folder shown by the Explorer window
+    /// <paramref name="hwnd"/> (any frame class — the Shell window match is by
+    /// HWND, never by class name). Empty when the window is not an Explorer
+    /// file window (Home, taskbar, desktop, foreign app) or anything fails.
+    /// Dialog folder-follow uses this on the foreground EVENT window itself:
+    /// classifying the current foreground instead races Win11's Alt+Tab
+    /// flapping (ForegroundStaging/XAML islands move focus before the
+    /// dispatched handler runs) and silently drops real visits. Focus state
+    /// is deliberately irrelevant here — the window's shown folder is the
+    /// window's shown folder wherever its focus sits. Never throws.
+    /// </summary>
+    public static string TryResolveFolder(IntPtr hwnd)
     {
-        // Window lookup lives in ShellWindowLocator (single owner); only the
-        // LocationURL read + file-URL mapping is local. Unlike the old inline
-        // copy here, the locator also releases its shell/windows references.
-        return ShellWindowLocator.UseSessionWindow(hwnd, window =>
+        try
         {
-            string locationUrl = Convert.ToString(window.LocationURL) ?? string.Empty;
-            return FileUrlToPath(locationUrl);
-        }, string.Empty, continueOnWindowError: true);
+            string folder = ShellWindowLocator.UseSessionWindow(hwnd, window =>
+            {
+                string locationUrl = Convert.ToString(window.LocationURL) ?? string.Empty;
+                return FileUrlToPath(locationUrl);
+            }, string.Empty, continueOnWindowError: true);
+            return Directory.Exists(folder) ? folder : string.Empty;
+        }
+        catch
+        {
+            return string.Empty;
+        }
     }
 
     private static string FileUrlToPath(string url)

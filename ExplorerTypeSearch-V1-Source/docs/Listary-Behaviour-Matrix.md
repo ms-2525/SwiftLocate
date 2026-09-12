@@ -41,7 +41,7 @@
 | 15 | Spaces / digits / punctuation in query | Query `listary` is plain lowercase; nothing else visible | FR-005, query-builder tests (TDD §11) | UNVERIFIED | Supported per TDD escaping matrix; must be tested, not assumed |
 | 16 | No-result state | Not visible (8 results shown) | E2E-004: usable, no crash, clear empty state | SPECIFIED | SPECIFIED; visual design UNVERIFIED |
 | 17 | One-result state | Not visible | Visual tests (one result) | SPECIFIED | SPECIFIED; visual UNVERIFIED |
-| 18 | Many-result state + result limit | 8 rows visible; total count unknown | TDD §10 bounded count, configurable | OBSERVED (8 visible) | Bounded limit (starter: 12); exact value validated by testing |
+| 18 | Many-result state + result limit | 8 rows visible; total count unknown | TDD §10 bounded count, configurable | OBSERVED (8 visible) | Bounded limit (50 visible; status "Showing the top 50" when more exist) |
 | 19 | File vs folder result action | Rows include files (`.log`, `.exe`, `.docx`, `.DMP`, hero-screenshot) and one folder (`Listary`); action taken not visible | FR-014; file/folder distinction INT-004 | OBSERVED (icons differ) | Both listed; Enter opens either (folders open in Explorer) |
 | 20 | Hidden items | Not visible | Listed in BRD §9 observation set | UNVERIFIED | Follow Everything default; no separate hidden-file logic in V1 |
 | 21 | Duplicate names in different paths | Rows show same-name items (`Listary.Diagnostics.exe` ×3) distinguished by path | FR-012 path/context | OBSERVED | Secondary path line disambiguates duplicates |

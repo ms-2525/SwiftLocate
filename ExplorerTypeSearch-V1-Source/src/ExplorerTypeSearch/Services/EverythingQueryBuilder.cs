@@ -33,7 +33,8 @@ namespace ExplorerTypeSearch.Services;
 /// work for OR fan-out; documented, tested).
 /// Control characters are replaced with spaces (a pasted newline must not
 /// corrupt the SDK query). Text over <see cref="MaxQueryTextLength"/> is
-/// truncated — Everything bounds results anyway and the UI shows 12.
+/// truncated — Everything bounds results anyway and the UI shows at most
+/// <see cref="SearchResultRanker.VisibleCap"/>.
 /// Fail-fast: empty folder/text or a folder containing <c>"</c> (illegal
 /// on Windows) throws <see cref="ArgumentException"/> instead of
 /// emitting a corrupt query.

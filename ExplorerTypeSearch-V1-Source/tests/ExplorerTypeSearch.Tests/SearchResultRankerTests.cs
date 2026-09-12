@@ -163,4 +163,38 @@ public sealed class SearchResultRankerTests
         Assert.Throws<ArgumentException>(() => SearchResultRanker.Shape([File("a.txt")], "", 12));
         Assert.Throws<ArgumentOutOfRangeException>(() => SearchResultRanker.Shape([File("a.txt")], "app", 0));
     }
+
+    [Fact]
+    public void Cap_SameInstance_WhenAtOrUnderLimit()
+    {
+        var ranked = Enumerable.Range(0, 50).Select(i => File($"a{i:00}.txt")).ToList();
+        var (items, truncated) = SearchResultRanker.Cap(ranked, SearchResultRanker.VisibleCap);
+        Assert.False(truncated);
+        Assert.Same(ranked, items);
+
+        var under = ranked.Take(3).ToList();
+        var (underItems, underTruncated) = SearchResultRanker.Cap(under, SearchResultRanker.VisibleCap);
+        Assert.False(underTruncated);
+        Assert.Same(under, underItems);
+    }
+
+    [Fact]
+    public void Cap_TruncatesAndFlags_WhenOverLimit()
+    {
+        var ranked = Enumerable.Range(0, 51).Select(i => File($"a{i:00}.txt")).ToList();
+        var (items, truncated) = SearchResultRanker.Cap(ranked, SearchResultRanker.VisibleCap);
+        Assert.True(truncated);
+        Assert.Equal(50, items.Count);
+        Assert.Equal("a00.txt", items[0].Name);
+        Assert.Equal("a49.txt", items[49].Name);
+        Assert.NotSame(ranked, items);
+    }
+
+    [Fact]
+    public void Cap_Guards_RejectBadInput()
+    {
+        Assert.Throws<ArgumentNullException>(() => SearchResultRanker.Cap(null!, 50));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            SearchResultRanker.Cap([File("a.txt")], 0));
+    }
 }

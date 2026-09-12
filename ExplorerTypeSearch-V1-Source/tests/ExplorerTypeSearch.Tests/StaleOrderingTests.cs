@@ -94,11 +94,13 @@ public sealed class StaleOrderingTests : IDisposable
         public bool QuerySelectionShown;
         public void SetQuerySelection(bool selected) => QuerySelectionShown = selected;
         public void SetSearching(bool searching) { }
-        public void SetResults(IReadOnlyList<SearchResult> results, string query)
+        public bool LastTruncated;
+        public void SetResults(IReadOnlyList<SearchResult> results, string query, bool truncated = false)
         {
             CurrentResults = results;
             DeliveredLists.Add(results);
             LastQuery = query;
+            LastTruncated = truncated;
             // Mirrors the real popup: first row highlighted when non-empty.
             SelectedIndex = results.Count > 0 ? 0 : -1;
         }
@@ -1087,5 +1089,46 @@ public sealed class StaleOrderingTests : IDisposable
         Assert.True(WaitForCount(sink, 5), "session log chain must drain");
         Assert.Contains(EventsFor(sink, AppLogEvents.SelectionSynced),
             e => e.Detail.Contains("ok=False"));
+    }
+
+    [Fact]
+    public async Task MoreThanVisibleCap_DeliversCap_AndFlagsTruncated()
+    {
+        var search = new GatedFakeSearch();
+        var popup = new RecordingPopup();
+        AppLogger.Configure(new MemorySink(), AppLogLevel.Information);
+        using var orch = new SearchOrchestrator(search, popup, new InlineInvoker());
+
+        var many = Enumerable.Range(0, SearchResultRanker.VisibleCap + 1)
+            .Select(i => new SearchResult($"x{i:00}.txt", FolderA + $@"\x{i:00}.txt", false))
+            .ToList();
+        Task t = orch.StartSessionAsync(HwndA, FolderA, 'x');
+        search.CompleteWithResults(0, many);
+        await t;
+
+        Assert.Equal(SearchResultRanker.VisibleCap, popup.CurrentResults.Count);
+        Assert.True(popup.LastTruncated);
+        Assert.Equal("x00.txt", popup.CurrentResults[0].Name);
+        Assert.Equal($"x{SearchResultRanker.VisibleCap - 1:00}.txt",
+            popup.CurrentResults[SearchResultRanker.VisibleCap - 1].Name);
+    }
+
+    [Fact]
+    public async Task ExactVisibleCap_KeepsListIdentity_AndDoesNotFlagTruncated()
+    {
+        var search = new GatedFakeSearch();
+        var popup = new RecordingPopup();
+        AppLogger.Configure(new MemorySink(), AppLogLevel.Information);
+        using var orch = new SearchOrchestrator(search, popup, new InlineInvoker());
+
+        var exact = Enumerable.Range(0, SearchResultRanker.VisibleCap)
+            .Select(i => new SearchResult($"y{i:00}.txt", FolderA + $@"\y{i:00}.txt", false))
+            .ToList();
+        Task t = orch.StartSessionAsync(HwndA, FolderA, 'y');
+        search.CompleteWithResults(0, exact);
+        await t;
+
+        Assert.Same(exact, popup.CurrentResults);
+        Assert.False(popup.LastTruncated);
     }
 }

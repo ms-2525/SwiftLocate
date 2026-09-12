@@ -24,6 +24,12 @@ public sealed class AppController : IDisposable
     // observations (foreground + FileList keystrokes) and executes.
     private readonly DialogFolderSyncService _dialogSync;
     private readonly IFileDialogNavigator _dialogNavigator;
+    // Last shell-owned Explorer window that showed a real folder. Read at
+    // commit time for the window's LIVE folder (active tab), so tab switches
+    // and same-window navigation — neither fires a foreground event — still
+    // steer the picker to where the user actually was. Never touches the
+    // decision state (that stays in DialogFolderSyncService).
+    private IntPtr _lastExplorerHwnd;
     private readonly NotifyIcon _tray;
     // Product icon backing the tray. Owned (disposed with the controller)
     // unless the load fell back to the shared system icon, which must never
@@ -91,8 +97,8 @@ public sealed class AppController : IDisposable
     /// Loads the product icon (embedded <c>assets/app.ico</c>) for the tray.
     /// Fail-soft to the generic system icon: a missing resource must never
     /// break startup — the tray still works, just with a plainer glyph.
-    /// Single-file publish keeps embedded resources loadable, so this never
-    /// depends on loose files next to the exe.
+    /// Embedded resource: the tray never depends on a loose file next to
+    /// the exe (folder publish is the ship form; single-file is banned).
     /// </summary>
     private static Icon LoadProductIcon(out bool owned)
     {
@@ -300,10 +306,21 @@ public sealed class AppController : IDisposable
         if (root == IntPtr.Zero)
             return;
         string rootClass = ExplorerContextService.RootClassOf(root);
-        if (ExplorerContextClassifier.IsExplorerRootClass(rootClass))
+        if (AppLogger.IsEnabled(AppLogLevel.Debug))
+            AppLogger.ForegroundMoved(root, rootClass, OwningProcessName(root));
+        // Explorer visit (folder-follow): any window owned by the Windows
+        // shell that is backed by a real folder counts — resolved from the
+        // EVENT window itself, never from the current foreground (which
+        // Win11's Alt+Tab flapping has already moved on from), and never by
+        // window class (CabinetWClass today, XAML islands tomorrow — the
+        // Shell match is by HWND, the gate is a real folder). No app names,
+        // no class names: "shell-owned + shows a folder" is the whole rule.
+        if (IsShellWindow(root))
         {
-            if (_explorer.ClassifyActiveContext(out _, out string folder) == ExplorerContextKind.FileList
-                && _dialogSync.NoteExplorerFolder(folder))
+            string folder = ExplorerContextService.TryResolveFolder(root);
+            if (folder.Length != 0)
+                _lastExplorerHwnd = root;
+            if (_dialogSync.NoteExplorerFolder(folder))
                 AppLogger.DialogExplorerNoted(AppLogger.FolderId(folder));
             return;
         }
@@ -316,9 +333,9 @@ public sealed class AppController : IDisposable
             AppLogger.DialogSyncSkipped(_dialogSync.SyncBlockReason(root));
             return;
         }
-        AppLogger.DialogCommitStarted(root, AppLogger.FolderId(target));
         IntPtr dialog = root;
-        string targetFolder = target;
+        string recordedFolder = target;
+        IntPtr explorerHwnd = _lastExplorerHwnd;
         _dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
         {
             try
@@ -328,6 +345,14 @@ public sealed class AppController : IDisposable
                     AppLogger.DialogSyncSkipped(DialogSyncReasons.MovedOn);
                     return;
                 }
+                // Live target: tab switches and same-window navigation fire no
+                // foreground event, so the snapshot may be stale. Re-read the
+                // last Explorer window's CURRENT folder (the active tab) and
+                // steer there; fall back to the recorded folder when the
+                // window is gone (closed since the visit).
+                string live = ExplorerContextService.TryResolveFolder(explorerHwnd);
+                string targetFolder = live.Length != 0 ? live : recordedFolder;
+                AppLogger.DialogCommitStarted(dialog, AppLogger.FolderId(targetFolder));
                 string before = _dialogNavigator.ReadAddressFingerprint(dialog);
                 bool ok = _dialogNavigator.TryNavigate(dialog, targetFolder);
                 _dialogSync.MarkSynced(dialog, targetFolder);
@@ -341,6 +366,23 @@ public sealed class AppController : IDisposable
             }
             catch { }
         }));
+    }
+
+    /// <summary>
+    /// True when <paramref name="hwnd"/> belongs to the Windows shell process
+    /// (Explorer frames of any class, taskbar, desktop — the folder-resolve
+    /// gate after this decides which ones show a folder). Never throws.
+    /// </summary>
+    private static bool IsShellWindow(IntPtr hwnd)
+    {
+        try
+        {
+            return string.Equals(OwningProcessName(hwnd), "explorer", StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     /// <summary>

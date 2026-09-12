@@ -432,7 +432,7 @@ V1:
 - regex off;
 - whole-word off;
 - file + folder results;
-- max result count around 12 visible candidates;
+- max result count 50 visible candidates; when more ranked hits exist, the status bar says "Showing the top 50" (not a complete folder listing);
 - name ascending unless reference testing proves another default is preferable.
 
 ## 9.3 Request flags
@@ -808,11 +808,12 @@ For development:
 dotnet build -c Debug
 ```
 
-For self-contained x64:
+For self-contained x64, ship a **folder** publish (not a single-file exe). Canonical path: `scripts/Build-Release.ps1`.
+
+Single-file publish is banned: Release crashes at startup inside WPF HwndSubclass (`DllNotFoundException` in `SetWindowLongPtrWndProc`, proven 2026-09-10). `PublishSingleFile` is `false` in the csproj; do not pass `-p:PublishSingleFile=true` and do not re-enable it without a verified startup run.
+
 ```powershell
-dotnet publish src/ExplorerTypeSearch/ExplorerTypeSearch.csproj `
-  -c Release -r win-x64 --self-contained true `
-  -p:PublishSingleFile=true
+powershell -ExecutionPolicy Bypass -File scripts\Build-Release.ps1
 ```
 
 Everything SDK DLL must be present beside the executable.

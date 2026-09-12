@@ -22,7 +22,11 @@ public interface ISearchPopup
     /// never re-read from popup state — so a superseded list can never be
     /// highlighted against the wrong query.
     /// </summary>
-    void SetResults(IReadOnlyList<SearchResult> results, string query);
+    /// <param name="truncated">True when more ranked hits existed than were
+    /// delivered: the view then says "Showing the top N" instead of
+    /// "N results". Never inferred from list length (exactly-N and
+    /// more-than-N are different).</param>
+    void SetResults(IReadOnlyList<SearchResult> results, string query, bool truncated = false);
     void SetError(string message);
     void Hide();
     void MoveSelection(int delta);

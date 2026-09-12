@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -151,7 +152,7 @@ public partial class SearchPopup : Window
         StatusText.Text = "Search error";
     }
 
-    public void SetResults(IReadOnlyList<SearchResult> results, string query)
+    public void SetResults(IReadOnlyList<SearchResult> results, string query, bool truncated = false)
     {
         // Tokenized once per render (not per row): the raw query may carry
         // leading/trailing/multi spaces, while matching and highlighting run
@@ -164,8 +165,10 @@ public partial class SearchPopup : Window
         if (ResultsList.Items.Count > 0)
         {
             ResultsList.SelectedIndex = 0;
-            int count = ResultsList.Items.Count;
-            StatusText.Text = count == 1 ? "1 result" : $"{count} results";
+            if (truncated)
+                SetTopResultsStatus(ResultsList.Items.Count);
+            else
+                SetResultCountStatus(ResultsList.Items.Count);
         }
         else
         {
@@ -174,6 +177,39 @@ public partial class SearchPopup : Window
             StatusText.Text = "No match found";
         }
     }
+
+    /// <summary>
+    /// Status-bar count: digits use <c>StatusCountFontWeight</c>, the
+    /// " result(s)" label stays regular. Same Run-in-TextBlock wiring as
+    /// <see cref="HighlightPartsBehavior"/> — mixed weight inside one
+    /// TextBlock so the AutomationId and layout slot stay unchanged.
+    /// </summary>
+    private void SetResultCountStatus(int count)
+    {
+        var weight = CountWeight();
+        StatusText.Inlines.Clear();
+        StatusText.Inlines.Add(new Run(count.ToString()) { FontWeight = weight });
+        StatusText.Inlines.Add(new Run(count == 1 ? " result" : " results"));
+    }
+
+    /// <summary>
+    /// Overflow status (more ranked hits than the visible cap): same
+    /// TextBlock and bold-digit chrome as <see cref="SetResultCountStatus"/>,
+    /// wording "Showing the top N" so the count is not mistaken for a
+    /// complete folder listing.
+    /// </summary>
+    private void SetTopResultsStatus(int count)
+    {
+        var weight = CountWeight();
+        StatusText.Inlines.Clear();
+        StatusText.Inlines.Add(new Run("Showing the top "));
+        StatusText.Inlines.Add(new Run(count.ToString()) { FontWeight = weight });
+    }
+
+    private FontWeight CountWeight() =>
+        TryFindResource("StatusCountFontWeight") is FontWeight fw
+            ? fw
+            : FontWeights.Bold;
 
     public void MoveSelection(int delta)
     {

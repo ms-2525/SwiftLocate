@@ -60,7 +60,7 @@ public sealed class AppControllerTests : IDisposable
         public void ShowEmptyQuery() { }
         public void SetQuerySelection(bool selected) { }
         public void SetSearching(bool searching) { }
-        public void SetResults(IReadOnlyList<SearchResult> results, string query) { }
+        public void SetResults(IReadOnlyList<SearchResult> results, string query, bool truncated = false) { }
         public void SetError(string message) { }
         public void Hide() => Visible = false;
         public void MoveSelection(int delta) { }

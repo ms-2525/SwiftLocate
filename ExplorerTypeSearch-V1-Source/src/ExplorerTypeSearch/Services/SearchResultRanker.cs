@@ -33,6 +33,28 @@ namespace ExplorerTypeSearch.Services;
 /// </summary>
 public static class SearchResultRanker
 {
+    /// <summary>
+    /// Popup list size. Callers fetch <see cref="VisibleCap"/>+1 so
+    /// <see cref="Cap"/> can tell "exactly N" from "more than N".
+    /// </summary>
+    public const int VisibleCap = 50;
+
+    /// <summary>
+    /// Keeps at most <paramref name="visibleCap"/> rows and reports whether
+    /// more ranked hits existed. Returns the same list instance when it
+    /// already fits (no copy) so identity-sensitive callers stay valid.
+    /// </summary>
+    public static (IReadOnlyList<SearchResult> Items, bool Truncated) Cap(
+        IReadOnlyList<SearchResult> ranked, int visibleCap)
+    {
+        if (ranked is null) throw new ArgumentNullException(nameof(ranked));
+        if (visibleCap <= 0)
+            throw new ArgumentOutOfRangeException(nameof(visibleCap), "Must be positive.");
+        if (ranked.Count <= visibleCap)
+            return (ranked, false);
+        return (ranked.Take(visibleCap).ToList(), true);
+    }
+
     public static IReadOnlyList<SearchResult> Shape(
         IEnumerable<SearchResult> candidates, string normalizedQuery, int maxResults)
     {

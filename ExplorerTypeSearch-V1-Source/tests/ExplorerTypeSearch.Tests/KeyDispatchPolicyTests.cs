@@ -38,6 +38,53 @@ public sealed class KeyDispatchPolicyTests
         Assert.Equal(KeyIntent.Ignore, d.Intent);
     }
 
+    [Theory]
+    [InlineData(false, 0x43, true, false, false)]  // idle Ctrl+C released early
+    [InlineData(true, 0x43, true, false, false)]   // active Ctrl+C released early
+    [InlineData(false, 0x58, true, false, false)]  // idle Ctrl+X released early
+    [InlineData(true, 0x56, true, false, false)]   // active Ctrl+V released early
+    [InlineData(false, 0x43, false, true, false)]  // Alt+C released early
+    [InlineData(true, 0x43, false, false, true)]   // Win+C released early
+    public void ChordReleasedBeforeDispatch_StillReadsAsModified(
+        bool active, int vk, bool ctrl, bool alt, bool win)
+    {
+        // Race: the hook snapshots Ctrl/Alt/Win at press time, but Translate
+        // samples them LIVE on the dispatcher. A chord (Ctrl+C/X/V, …) whose
+        // modifier is lifted before the queued event runs arrives as a plain
+        // printable — it must still be ignored, never start/extend a session
+        // (reported live: copy/cut/paste opened the search on C/X/V).
+        var e = KeyboardEvent.FromVirtualKey(vk, ctrl: ctrl, alt: alt, win: win);
+        var d = KeyDispatchPolicy.Decide(active, e, ((char)vk, true, false));
+
+        Assert.Equal(KeyIntent.Ignore, d.Intent);
+    }
+
+    [Theory]
+    [InlineData(true, 0x0D)] // active Ctrl+Enter released early must not activate
+    [InlineData(false, 0x1B)] // idle Ctrl+Esc released early must not cancel
+    public void SpecialKeyReleasedBeforeDispatch_StillReadsAsModified(bool active, int vk)
+    {
+        // Same race for non-printables: press-time Ctrl held, live sample
+        // already released (Translate reports plain non-printable).
+        var e = KeyboardEvent.FromVirtualKey(vk, ctrl: true);
+        var d = KeyDispatchPolicy.Decide(active, e, (null, false, false));
+
+        Assert.Equal(KeyIntent.Ignore, d.Intent);
+    }
+
+    [Fact]
+    public void Active_CtrlBackspaceReleasedBeforeDispatch_StillDeletesWord()
+    {
+        // Press-time truth cuts both ways: an owned chord (exact
+        // Ctrl+Backspace) released before dispatch must keep its owned
+        // meaning, not degrade to plain Backspace.
+        var e = KeyboardEvent.FromVirtualKey(0x08, ctrl: true);
+        var d = KeyDispatchPolicy.Decide(true, e, (null, false, false));
+
+        Assert.Equal(KeyIntent.DeleteWord, d.Intent);
+        Assert.Equal(-1, d.MoveDelta);
+    }
+
     [Fact]
     public void Idle_NonPrintable_Ignores()
     {

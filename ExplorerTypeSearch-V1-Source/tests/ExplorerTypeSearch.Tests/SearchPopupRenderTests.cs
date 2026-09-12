@@ -282,6 +282,267 @@ public sealed class SearchPopupRenderTests
         Assert.Equal(HorizontalAlignment.Left, alignment);
     }
 
+    /// <summary>
+    /// Footer chrome invariant (owner screenshot 2026-09-11): the hint
+    /// strip sits in the band between the query bar and the popup bottom
+    /// padding. <c>StatusBarMargin.Top</c> equals <c>PopupPadding</c> and
+    /// <c>StatusBarMargin.Bottom</c> is 0 so the padding below the row is
+    /// not double-counted — equal air above and below the text.
+    /// </summary>
+    [Fact]
+    public void StatusBarMargin_CentersHintStripInFooterBand()
+    {
+        Exception? error = null;
+        Thickness queryBarMargin = default;
+        Thickness statusBarMargin = default;
+        Thickness popupPadding = default;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                EnsureTestApplication();
+                var resources = System.Windows.Application.Current!.Resources;
+                queryBarMargin = (Thickness)resources["QueryBarMargin"];
+                statusBarMargin = (Thickness)resources["StatusBarMargin"];
+                popupPadding = (Thickness)resources["PopupPadding"];
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"error=[{error}]");
+        Assert.Equal(
+            queryBarMargin.Bottom + statusBarMargin.Top,
+            statusBarMargin.Bottom + popupPadding.Bottom);
+    }
+
+    /// <summary>
+    /// Live layout of the same footer band across every status-bar state
+    /// (empty / searching / results / no-match / error). Token arithmetic
+    /// above can still drift from the visual tree (query-bar border, text
+    /// metrics); this measures the realized gap from the search-box bottom
+    /// to the hint strip and from the hint strip to the popup bottom border.
+    /// Also pins left status text and right keyboard hints on one midline.
+    /// </summary>
+    [Fact]
+    public void StatusBar_IsVerticallyCentered_BetweenQueryBarAndBottomBorder()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                popup = new SearchPopup();
+                popup.ShowFor(IntPtr.Zero, "C:\\");
+                Dispatcher.CurrentDispatcher.Invoke(static () => { }, DispatcherPriority.Loaded);
+                popup.UpdateLayout();
+
+                popup.ShowEmptyQuery();
+                popup.UpdateLayout();
+                diag = MeasureFooter(popup, "empty");
+
+                popup.SetSearching(true);
+                popup.UpdateLayout();
+                diag += " | " + MeasureFooter(popup, "searching");
+
+                popup.SetSearching(false);
+                popup.SetResults(
+                    new[] { new SearchResult("apple.txt", "C:\\docs\\apple.txt", false) },
+                    "app");
+                popup.UpdateLayout();
+                diag += " | " + MeasureFooter(popup, "results");
+
+                popup.SetResults(Array.Empty<SearchResult>(), "zzz");
+                popup.UpdateLayout();
+                diag += " | " + MeasureFooter(popup, "no-match");
+
+                popup.SetError("x");
+                popup.UpdateLayout();
+                diag += " | " + MeasureFooter(popup, "error");
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+                if (diag.Length > 0)
+                    diag += " | ";
+                diag += $"threw={ex.GetType().Name}:{ex.Message}";
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+        Assert.DoesNotContain("FAIL", diag, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Returns a per-state diagnostic. Prefixes <c>FAIL</c> when the hint
+    /// strip is not vertically centered in the footer band, or when the
+    /// left status text and right keyboard hints sit on different midlines.
+    /// </summary>
+    private static string MeasureFooter(SearchPopup popup, string state)
+    {
+        var chrome = (Border)popup.Content;
+        var queryText = (TextBlock)popup.FindName("QueryText")!;
+        var queryBar = (Border)((DockPanel)queryText.Parent).Parent;
+        var statusText = (TextBlock)popup.FindName("StatusText")!;
+        var statusGrid = (Grid)statusText.Parent;
+        var hints = statusGrid.Children.OfType<StackPanel>().Single();
+
+        Point Query(FrameworkElement el, Point p) =>
+            el.TransformToVisual(chrome).Transform(p);
+
+        double queryBarBottom = Query(queryBar, new Point(0, queryBar.ActualHeight)).Y;
+        double statusTop = Query(statusText, new Point(0, 0)).Y;
+        double statusBottom = Query(statusText, new Point(0, statusText.ActualHeight)).Y;
+        double hintsTop = Query(hints, new Point(0, 0)).Y;
+        double hintsBottom = Query(hints, new Point(0, hints.ActualHeight)).Y;
+        double contentTop = Math.Min(statusTop, hintsTop);
+        double contentBottom = Math.Max(statusBottom, hintsBottom);
+        double borderInnerBottom = chrome.ActualHeight - chrome.BorderThickness.Bottom;
+        double gapAbove = contentTop - queryBarBottom;
+        double gapBelow = borderInnerBottom - contentBottom;
+        double statusMid = (statusTop + statusBottom) / 2;
+        double hintsMid = (hintsTop + hintsBottom) / 2;
+        double midDelta = Math.Abs(statusMid - hintsMid);
+        double gapDelta = Math.Abs(gapAbove - gapBelow);
+
+        bool centered = gapDelta <= 1.5;
+        bool aligned = midDelta <= 1.5;
+        string verdict = centered && aligned ? "ok" : "FAIL";
+        return $"{state}:{verdict} above={gapAbove:0.0} below={gapBelow:0.0} " +
+               $"gapDelta={gapDelta:0.0} midDelta={midDelta:0.0} " +
+               $"statusH={statusText.ActualHeight:0.0} hintsH={hints.ActualHeight:0.0}";
+    }
+
+    /// <summary>
+    /// Owner: only the result-count digits are bold; the " result(s)" label
+    /// stays regular. Other status strings (idle / searching / empty / error)
+    /// have no count, so none of their text is bold.
+    /// </summary>
+    [Fact]
+    public void StatusCount_NumberIsBold_LabelAndOtherStatesAreNot()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                var bold = (FontWeight)System.Windows.Application.Current!.Resources["StatusCountFontWeight"];
+                popup = new SearchPopup();
+
+                popup.SetResults(
+                    new[] { new SearchResult("apple.txt", "C:\\docs\\apple.txt", false) },
+                    "app");
+                diag = DescribeCount(popup, "one", bold, expectedDigits: "1", expectedLabel: " result");
+
+                popup.SetResults(
+                    new[]
+                    {
+                        new SearchResult("apple.txt", "C:\\docs\\apple.txt", false),
+                        new SearchResult("apricot.txt", "C:\\docs\\apricot.txt", false),
+                    },
+                    "ap");
+                diag += " | " + DescribeCount(popup, "many", bold, expectedDigits: "2", expectedLabel: " results");
+
+                popup.SetResults(
+                    new[]
+                    {
+                        new SearchResult("apple.txt", "C:\\docs\\apple.txt", false),
+                        new SearchResult("apricot.txt", "C:\\docs\\apricot.txt", false),
+                    },
+                    "ap", truncated: true);
+                diag += " | " + DescribeTop(popup, "truncated", bold, expectedDigits: "2");
+
+                popup.SetResults(Array.Empty<SearchResult>(), "zzz");
+                diag += " | " + DescribePlain(popup, "no-match", "No match found", bold);
+
+                popup.ShowEmptyQuery();
+                diag += " | " + DescribePlain(popup, "empty", "Type to search", bold);
+
+                popup.SetSearching(true);
+                diag += " | " + DescribePlain(popup, "searching", "Searching…", bold);
+
+                popup.SetError("x");
+                diag += " | " + DescribePlain(popup, "error", "Search error", bold);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+                if (diag.Length > 0)
+                    diag += " | ";
+                diag += $"threw={ex.GetType().Name}:{ex.Message}";
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+        Assert.DoesNotContain("FAIL", diag, StringComparison.Ordinal);
+    }
+
+    private static string DescribeTop(
+        SearchPopup popup, string state, FontWeight bold, string expectedDigits)
+    {
+        var status = (TextBlock)popup.FindName("StatusText")!;
+        var runs = status.Inlines.OfType<Run>().ToList();
+        string rendered = string.Concat(runs.Select(r => r.Text));
+        bool ok = runs.Count == 2
+                  && runs[0].Text == "Showing the top "
+                  && runs[0].FontWeight != bold
+                  && runs[1].Text == expectedDigits
+                  && runs[1].FontWeight == bold
+                  && rendered == "Showing the top " + expectedDigits;
+        return $"{state}:{(ok ? "ok" : "FAIL")} text=[{rendered}] " +
+               $"runs={runs.Count} " +
+               string.Join(",", runs.Select(r => $"{r.Text}:{r.FontWeight}"));
+    }
+
+    private static string DescribeCount(
+        SearchPopup popup, string state, FontWeight bold, string expectedDigits, string expectedLabel)
+    {
+        var status = (TextBlock)popup.FindName("StatusText")!;
+        var runs = status.Inlines.OfType<Run>().ToList();
+        string rendered = string.Concat(runs.Select(r => r.Text));
+        bool ok = runs.Count == 2
+                  && runs[0].Text == expectedDigits
+                  && runs[0].FontWeight == bold
+                  && runs[1].Text == expectedLabel
+                  && runs[1].FontWeight != bold
+                  && rendered == expectedDigits + expectedLabel;
+        return $"{state}:{(ok ? "ok" : "FAIL")} text=[{rendered}] " +
+               $"runs={runs.Count} " +
+               string.Join(",", runs.Select(r => $"{r.Text}:{r.FontWeight}"));
+    }
+
+    private static string DescribePlain(
+        SearchPopup popup, string state, string expectedText, FontWeight bold)
+    {
+        var status = (TextBlock)popup.FindName("StatusText")!;
+        var runs = status.Inlines.OfType<Run>().ToList();
+        bool anyBold = runs.Any(r => r.FontWeight == bold);
+        bool ok = status.Text == expectedText && !anyBold;
+        return $"{state}:{(ok ? "ok" : "FAIL")} text=[{status.Text}] bold={anyBold}";
+    }
+
     /// <summary>First ellipsis-trimmed TextBlock under a row container (the name line).</summary>
     private static TextBlock? FindNameTextBlock(DependencyObject? root)
     {

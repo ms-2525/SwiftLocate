@@ -488,14 +488,16 @@ public sealed class SearchOrchestrator : IDisposable
 
     /// <summary>Per-word fetch budget for OR fan-out: matches the service's
     /// internal over-fetch, so merged global ranking loses nothing the
-    /// single-call path would have kept (it then takes the usual 12).</summary>
+    /// single-call path would have kept (it then caps at
+    /// <see cref="SearchResultRanker.VisibleCap"/>).</summary>
     private const int FanOutPerWordCap = 100;
 
     private Task ExecuteAsync(
         string folder, string query, IntPtr hwnd,
         long sessionId, long requestId, Stopwatch sw, CancellationToken token) =>
         RunGuardedAsync(
-            fetchToken => _search.SearchAsync(folder, query, 12, fetchToken),
+            fetchToken => _search.SearchAsync(
+                folder, query, SearchResultRanker.VisibleCap + 1, fetchToken),
             query, hwnd, sessionId, requestId, sw, token);
 
     /// <summary>
@@ -515,7 +517,8 @@ public sealed class SearchOrchestrator : IDisposable
                         _search.SearchAsync(folder, word, FanOutPerWordCap, fetchToken)))
                     .ConfigureAwait(false);
                 return SearchResultRanker.Shape(
-                    MergeDistinct(perWord), words, SearchMatchMode.Or, 12);
+                    MergeDistinct(perWord), words, SearchMatchMode.Or,
+                    SearchResultRanker.VisibleCap + 1);
             },
             query, hwnd, sessionId, requestId, sw, token);
 
@@ -561,14 +564,17 @@ public sealed class SearchOrchestrator : IDisposable
                 return;
             }
 
-            bool rendered = await RenderResultsAsync(results, query, hwnd, sessionId, requestId)
+            var (shown, truncated) = SearchResultRanker.Cap(
+                results, SearchResultRanker.VisibleCap);
+            bool rendered = await RenderResultsAsync(
+                    shown, truncated, query, hwnd, sessionId, requestId)
                 .ConfigureAwait(false);
             if (!rendered)
             {
                 AppLogger.ResultStale(sessionId, requestId, "render-guard");
                 return;
             }
-            AppLogger.QueryComplete(sessionId, requestId, results.Count, sw.ElapsedMilliseconds);
+            AppLogger.QueryComplete(sessionId, requestId, shown.Count, sw.ElapsedMilliseconds);
         }
         catch (OperationCanceledException)
         {
@@ -602,14 +608,14 @@ public sealed class SearchOrchestrator : IDisposable
     /// and render still cannot draw. Returns whether anything rendered.
     /// </summary>
     private Task<bool> RenderResultsAsync(
-        IReadOnlyList<SearchResult> results, string query, IntPtr hwnd,
+        IReadOnlyList<SearchResult> results, bool truncated, string query, IntPtr hwnd,
         long sessionId, long requestId) =>
         _ui.InvokeAsync(() =>
         {
             if (!_popup.IsVisible || !_requests.IsCurrent(requestId) || hwnd != _hwnd || query != _query)
                 return false;
 
-            _popup.SetResults(results, query);
+            _popup.SetResults(results, query, truncated);
             _popup.SetSearching(false);
             // Mirror the freshly rendered top selection (index 0) into
             // Explorer BEFORE reporting success, so Enter immediately

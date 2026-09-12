@@ -80,6 +80,9 @@ public sealed record KeyDecision(KeyIntent Intent, char Character = '\0', int Mo
 /// moves are harmless — our selection is independent); Esc is convergent (both sides
 /// cancel, swallowing buys nothing, so idle Esc still routes to
 /// <see cref="KeyIntent.Escape"/> which is a silent no-op when idle).
+/// "Modified" is the press-time snapshot OR the live Translate sample:
+/// dispatch runs async, so a chord released before its queued event runs
+/// must still read as modified (never as a plain keystroke).
 /// </summary>
 public static class KeyDispatchPolicy
 {
@@ -88,16 +91,26 @@ public static class KeyDispatchPolicy
         KeyboardEvent key,
         (char? Character, bool IsPrintable, bool IsModified) translated)
     {
+        // Effective modifier state: press-time snapshot OR live sample.
+        // Dispatch runs async (BeginInvoke) while Translate() samples Ctrl/
+        // Alt/Win LIVE — so a Ctrl+C whose Ctrl is released before the queued
+        // event runs would misread as a plain 'c' and wrongly start/extend a
+        // session (reported live). The hook's press-time snapshot is immune
+        // to that race, so either source reporting held means held. (The
+        // exact-chord branches below already read the snapshot; this extends
+        // the same truth to every modified check.)
+        bool modified = translated.IsModified || key.Ctrl || key.Alt || key.Win;
+
         // Session consumes UNMODIFIED Esc only (convergent cancel).
         if (key.IsEscape)
-            return translated.IsModified
+            return modified
                 ? new KeyDecision(KeyIntent.Ignore)
                 : new KeyDecision(KeyIntent.Escape);
 
         // Idle: only an unmodified printable starts a session.
         if (!sessionActive)
         {
-            if (translated.IsPrintable && !translated.IsModified && translated.Character.HasValue)
+            if (translated.IsPrintable && !modified && translated.Character.HasValue)
                 return new KeyDecision(KeyIntent.StartSession, translated.Character.Value);
             return new KeyDecision(KeyIntent.Ignore);
         }
@@ -114,24 +127,24 @@ public static class KeyDispatchPolicy
         // Active session: unmodified Backspace edits (empty-query end is owned
         // by the orchestrator); modified Backspace keeps native behavior.
         if (key.IsBackspace)
-            return translated.IsModified
+            return modified
                 ? new KeyDecision(KeyIntent.Ignore)
                 : new KeyDecision(KeyIntent.Backspace);
 
         // Active session: unmodified Enter opens immediately (ENTER-001).
         if (key.IsEnter)
-            return translated.IsModified
+            return modified
                 ? new KeyDecision(KeyIntent.Ignore)
                 : new KeyDecision(KeyIntent.ActivateSelected);
 
         // Active session: unmodified Up/Down move OUR selection (native focus
         // movement passes through harmlessly alongside).
         if (key.IsUp)
-            return translated.IsModified
+            return modified
                 ? new KeyDecision(KeyIntent.Ignore)
                 : new KeyDecision(KeyIntent.MoveSelection, MoveDelta: -1);
         if (key.IsDown)
-            return translated.IsModified
+            return modified
                 ? new KeyDecision(KeyIntent.Ignore)
                 : new KeyDecision(KeyIntent.MoveSelection, MoveDelta: 1);
 
@@ -140,11 +153,11 @@ public static class KeyDispatchPolicy
         // variants (Ctrl+Home, …) and idle presses keep native behavior.
         // Empty list: the popup no-ops (SelectFirst/Last are idempotent).
         if (key.IsHome)
-            return translated.IsModified
+            return modified
                 ? new KeyDecision(KeyIntent.Ignore)
                 : new KeyDecision(KeyIntent.SelectFirst);
         if (key.IsEnd)
-            return translated.IsModified
+            return modified
                 ? new KeyDecision(KeyIntent.Ignore)
                 : new KeyDecision(KeyIntent.SelectLast);
 
@@ -165,12 +178,12 @@ public static class KeyDispatchPolicy
         // fighting the popup's (the "two selectors" bug), and so Delete can
         // never destroy the focused item mid-session.
         if (key.IsLeft || key.IsRight || key.IsDelete)
-            return translated.IsModified
+            return modified
                 ? new KeyDecision(KeyIntent.Ignore)
                 : new KeyDecision(KeyIntent.ClearQuerySelection);
 
         // Active session: unmodified printable extends the query.
-        if (translated.IsPrintable && !translated.IsModified && translated.Character.HasValue)
+        if (translated.IsPrintable && !modified && translated.Character.HasValue)
             return new KeyDecision(KeyIntent.AppendQuery, translated.Character.Value);
 
         // All other function/navigation keys (Tab/PgUp/PgDn/F-keys…):

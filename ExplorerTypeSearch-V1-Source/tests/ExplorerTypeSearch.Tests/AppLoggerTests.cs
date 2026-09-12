@@ -358,6 +358,7 @@ public sealed class AppLoggerTests : IDisposable
     public void SanitizeProcessName_FoldsHostileValues()
     {
         Assert.Equal("notepad", AppLogger.SanitizeProcessName("notepad"));
+        Assert.Equal("#32770", AppLogger.SanitizeProcessName("#32770"));
         Assert.Equal("unknown", AppLogger.SanitizeProcessName(null));
         Assert.Equal("unknown", AppLogger.SanitizeProcessName("   "));
         // Path separators and spaces never survive into the line shape.

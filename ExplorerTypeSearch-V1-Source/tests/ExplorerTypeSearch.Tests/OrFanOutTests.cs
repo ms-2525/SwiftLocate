@@ -63,7 +63,7 @@ public sealed class OrFanOutTests
         public void ShowFor(IntPtr explorerHwnd, string folder) => IsVisible = true;
         public void SetQuery(string query) { }
         public void SetSearching(bool searching) { }
-        public void SetResults(IReadOnlyList<SearchResult> results, string query)
+        public void SetResults(IReadOnlyList<SearchResult> results, string query, bool truncated = false)
         {
             _current = results;
             Renders.Add((results.Count, query, results.Select(r => r.Name).ToArray()));

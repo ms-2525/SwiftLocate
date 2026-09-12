@@ -74,8 +74,8 @@ public static class SystemFileIcons
         // Locking rule: the gate guards the DICTIONARIES only and is never
         // held across shell (SHGetFileInfo) or disk (File.Exists) I/O. Those
         // calls run on the UI thread per rendered row — holding one global
-        // lock across them serialized all 12 rows behind the slowest icon
-        // and stalled first paint. Cache probes/inserts hop in and out.
+        // lock across them serialized every visible row behind the slowest
+        // icon and stalled first paint. Cache probes/inserts hop in and out.
         try
         {
             if (isFolder)

@@ -12,13 +12,18 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <AssemblyName>ExplorerTypeSearch</AssemblyName>
     <RootNamespace>ExplorerTypeSearch</RootNamespace>
-    <PublishSingleFile>true</PublishSingleFile>
+    <!-- MUST stay false. Single-file Release crashes at startup inside
+         WPF HwndSubclass (DllNotFoundException in SetWindowLongPtrWndProc,
+         proven 2026-09-10). Ship form is a self-contained folder; see
+         scripts/Build-Release.ps1. Do not re-enable without a verified
+         startup run. -->
+    <PublishSingleFile>false</PublishSingleFile>
     <SelfContained>true</SelfContained>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- Product icon (dark tile + match-blue magnifier, drawn by
          scripts/New-AppIcon.ps1): Win32 exe icon + embedded resource for
-         the tray NotifyIcon (single-file publish keeps resources loadable,
-         so the tray never depends on loose files). -->
+         the tray NotifyIcon, so the tray never depends on a loose file
+         next to the exe. -->
     <ApplicationIcon>..\..\assets\app.ico</ApplicationIcon>
     <!-- WFO0003 is a documented false positive here: the manifest DPI block
          (PerMonitorV2) serves the WPF popup positioning (proven live on scaled

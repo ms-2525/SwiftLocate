@@ -39,6 +39,7 @@
         <sys:Double x:Key="ResultNameFontSize">14</sys:Double>
         <sys:Double x:Key="PillFontSize">11</sys:Double>
         <sys:Double x:Key="StatusFontSize">11</sys:Double>
+        <FontWeight x:Key="StatusCountFontWeight">Bold</FontWeight>
         <sys:Double x:Key="QueryFontSize">16</sys:Double>
         <sys:Double x:Key="LensFontSize">20</sys:Double>
         <!-- Spacing scale: outer padding, query bar, rows, scrollbar. -->
@@ -46,7 +47,10 @@
         <Thickness x:Key="QueryBarPadding">14,0</Thickness>
         <Thickness x:Key="QueryBarMargin">2,6,2,0</Thickness>
         <Thickness x:Key="StatusMargin">10,0,0,0</Thickness>
-        <Thickness x:Key="StatusBarMargin">14,3,14,3</Thickness>
+        <!-- Footer band: Top equals PopupPadding; Bottom is 0 because that
+             padding already sits below this row. Together they center the
+             hint strip between the query bar and the popup bottom border. -->
+        <Thickness x:Key="StatusBarMargin">14,10,14,0</Thickness>
         <Thickness x:Key="RowGridMargin">0,1</Thickness>
         <Thickness x:Key="RowContentMargin">10,3</Thickness>
         <Thickness x:Key="LensMargin">0,0,11,0</Thickness>

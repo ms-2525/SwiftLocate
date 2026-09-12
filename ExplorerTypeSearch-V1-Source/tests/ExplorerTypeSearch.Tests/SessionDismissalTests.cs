@@ -46,7 +46,7 @@ public sealed class SessionDismissalTests : IDisposable
         public bool QuerySelectionShown;
         public void SetQuerySelection(bool selected) => QuerySelectionShown = selected;
         public void SetSearching(bool searching) { }
-        public void SetResults(IReadOnlyList<SearchResult> results, string query) { }
+        public void SetResults(IReadOnlyList<SearchResult> results, string query, bool truncated = false) { }
         public void SetError(string message) { }
         public void Hide() => Visible = false;
         public void MoveSelection(int delta) { }

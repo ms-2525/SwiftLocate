@@ -67,6 +67,7 @@ public static class AppLogEvents
     public const string DialogExplorer = "dialog.explorer";
     public const string DialogCommit = "dialog.commit";
     public const string DialogVerify = "dialog.verify";
+    public const string ForegroundMoved = "foreground.moved";
     public const string Unexpected = "unexpected";
 }
 
@@ -392,6 +393,17 @@ public static class AppLogger
             null, null, $"reason={reason}");
 
     /// <summary>
+    /// Every foreground change, as seen by folder-follow (Explorer, dialog,
+    /// or anything else). Debug only: lets a "doesn't follow app X" report be
+    /// attributed to the picker's window class + process without guessing.
+    /// Class strings are fixed framework identifiers; the process name is
+    /// sanitized — never titles (may embed filenames).
+    /// </summary>
+    public static void ForegroundMoved(IntPtr hwnd, string rootClass, string processName) =>
+        Enqueue(AppLogLevel.Debug, AppLogCategories.Dialog, AppLogEvents.ForegroundMoved,
+            null, null, $"hwnd={HwndHex(hwnd)};class={SanitizeProcessName(rootClass)};proc={SanitizeProcessName(processName)}");
+
+    /// <summary>
     /// A foreground file dialog was observed (first step of folder-follow).
     /// Debug: foreground returns are rare (never per-keystroke). Detail
     /// carries only the HWND + owning process name (product names, never
@@ -470,7 +482,7 @@ public static class AppLogger
             {
                 if (sb.Length >= 48)
                     break;
-                sb.Append(char.IsLetterOrDigit(c) || c == '.' || c == '-' || c == '_' ? c : '?');
+                sb.Append(char.IsLetterOrDigit(c) || c is '.' or '-' or '_' or '#' ? c : '?');
             }
             return sb.Length == 0 ? "unknown" : sb.ToString();
         }

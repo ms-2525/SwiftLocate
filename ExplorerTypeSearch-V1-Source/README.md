@@ -34,8 +34,12 @@ dotnet run --project src/ExplorerTypeSearch
 
 ## Publish
 
+Canonical path: `scripts/Build-Release.ps1` (self-contained **folder** publish).
+
+Single-file publish is banned: Release crashes at startup inside WPF HwndSubclass (`DllNotFoundException` in `SetWindowLongPtrWndProc`, proven 2026-09-10). `PublishSingleFile` is `false` in the csproj; do not pass `-p:PublishSingleFile=true`.
+
 ```powershell
-dotnet publish src/ExplorerTypeSearch/ExplorerTypeSearch.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
+powershell -ExecutionPolicy Bypass -File scripts\Build-Release.ps1
 ```
 
 ## Important

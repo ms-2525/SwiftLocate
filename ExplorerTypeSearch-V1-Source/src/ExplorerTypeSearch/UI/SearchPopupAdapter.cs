@@ -23,7 +23,8 @@ public sealed class SearchPopupAdapter : ISearchPopup
     public void ShowEmptyQuery() => _popup.ShowEmptyQuery();
     public void SetQuerySelection(bool selected) => _popup.SetQuerySelection(selected);
     public void SetSearching(bool searching) => _popup.SetSearching(searching);
-    public void SetResults(IReadOnlyList<SearchResult> results, string query) => _popup.SetResults(results, query);
+    public void SetResults(IReadOnlyList<SearchResult> results, string query, bool truncated = false) =>
+        _popup.SetResults(results, query, truncated);
     public void SetError(string message) => _popup.SetError(message);
     public void Hide() => _popup.Hide();
     public void MoveSelection(int delta) => _popup.MoveSelection(delta);
