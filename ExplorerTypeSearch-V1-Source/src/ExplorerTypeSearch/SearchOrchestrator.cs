@@ -612,7 +612,7 @@ public sealed class SearchOrchestrator : IDisposable
 
                 bool painted = await _ui.InvokeAsync(() =>
                 {
-                    if (!_popup.IsVisible || !_requests.IsCurrent(requestId) || hwnd != _hwnd || query != _query)
+                    if (!IsCurrentRender(requestId, hwnd, query))
                         return false;
                     _popup.SetEverythingStatus(status);
                     _popup.ShowEngineUnavailable();
@@ -668,7 +668,7 @@ public sealed class SearchOrchestrator : IDisposable
             // discard it and log render-guard, exactly like stale results.
             bool painted = await _ui.InvokeAsync(() =>
             {
-                if (!_popup.IsVisible || !_requests.IsCurrent(requestId) || hwnd != _hwnd || query != _query)
+                if (!IsCurrentRender(requestId, hwnd, query))
                     return false;
                 _popup.SetError(message);
                 _popup.SetSearching(false);
@@ -678,6 +678,15 @@ public sealed class SearchOrchestrator : IDisposable
                 AppLogger.ResultStale(sessionId, requestId, "render-guard");
         }
     }
+
+    /// <summary>
+    /// Render-guard predicate (Guard 2): a request may paint only while the
+    /// popup is visible, the request is current, and the HWND/query binding
+    /// is unchanged. Single owner: every render site funnels here so no copy
+    /// can diverge and let a stale request draw.
+    /// </summary>
+    private bool IsCurrentRender(long requestId, IntPtr hwnd, string query) =>
+        _popup.IsVisible && _requests.IsCurrent(requestId) && hwnd == _hwnd && query == _query;
 
     /// <summary>
     /// Render-guard callback (Guard 2, on the UI thread): re-checks
@@ -690,7 +699,7 @@ public sealed class SearchOrchestrator : IDisposable
         long sessionId, long requestId) =>
         _ui.InvokeAsync(() =>
         {
-            if (!_popup.IsVisible || !_requests.IsCurrent(requestId) || hwnd != _hwnd || query != _query)
+            if (!IsCurrentRender(requestId, hwnd, query))
                 return false;
 
             _popup.SetResults(results, query, truncated);
