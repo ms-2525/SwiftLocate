@@ -135,6 +135,59 @@ public sealed class SearchPopupRenderTests
     }
 
     /// <summary>
+    /// Selection contract on the REAL ListBox: SetResults highlights the first
+    /// row and MoveSelection walks it (no disappearing highlight). Guards the
+    /// owner-reported "arrow makes the highlight vanish" regression.
+    /// </summary>
+    [Fact]
+    public void SetResults_SelectsFirstRow_MoveSelectionChangesIndex()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                popup = new SearchPopup();
+                popup.SetResults(
+                    new[]
+                    {
+                        new SearchResult("a.txt", "C:\\docs\\a.txt", false),
+                        new SearchResult("b.txt", "C:\\docs\\b.txt", false),
+                        new SearchResult("c.txt", "C:\\docs\\c.txt", false),
+                    },
+                    "x");
+                var list = (ListBox)popup.FindName("ResultsList")!;
+                list.Measure(new Size(500, 300));
+                list.Arrange(new Rect(0, 0, 500, 300));
+                list.UpdateLayout();
+                int afterSet = list.SelectedIndex;
+                popup.MoveSelection(1);
+                int afterDown = list.SelectedIndex;
+                popup.MoveSelection(-1);
+                int afterUp = list.SelectedIndex;
+                diag = $"set={afterSet} down={afterDown} up={afterUp} items={list.Items.Count}";
+                if (afterSet != 0 || afterDown != 1 || afterUp != 0)
+                    throw new InvalidOperationException(diag);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
+    /// <summary>
     /// Guards the rendered filename TEXT (2026-09-10: file "main" rendered
     /// as "mai n" — XAML whitespace/newlines between the three highlight
     /// Runs collapses to literal spaces, splitting the name). Fails on the

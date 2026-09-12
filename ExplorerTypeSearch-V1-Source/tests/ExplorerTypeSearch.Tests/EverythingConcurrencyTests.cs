@@ -27,8 +27,16 @@ public sealed class EverythingConcurrencyTests : IDisposable
     }
 
     [Fact]
+    [Trait("Category", "Live")]
     public async Task ConcurrentScopedSearchesStayInTheirOwnFolder()
     {
+        // Fast environment gate (TEST-PLAN §9): when Everything IPC is down,
+        // fail immediately with the ENVIRONMENT signal instead of burning
+        // the 60s index poll below. (xUnit v2 core has no Assert.Skip, so the
+        // gate keeps today's red ENVIRONMENT failure — just fast.) When IPC
+        // is up the full poll + assertions still run unchanged.
+        if (!new LiveEverythingHostEnvironment().IsIpcUp())
+            Assert.Fail("ENVIRONMENT: Everything IPC is down — start Everything x64 and rerun live tests.");
         var dirA = Path.Combine(_root, "A");
         var dirB = Path.Combine(_root, "B");
         Directory.CreateDirectory(dirA);

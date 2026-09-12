@@ -59,6 +59,7 @@ public static class NativeMethods
     public static extern uint GetDpiForWindow(IntPtr hWnd);
 
     public const uint MONITOR_DEFAULTTONEAREST = 2;
+    public const uint MONITOR_DEFAULTTOPRIMARY = 1;
 
     /// <summary>
     /// Monitor containing <paramref name="hwnd"/> (or nearest). Used by popup
@@ -71,8 +72,8 @@ public static class NativeMethods
     /// <summary>
     /// Monitor geometry (see GetMonitorInfo). <c>cbSize</c> must be set by the
     /// caller before the call. Work rect is physical pixels for a
-    /// PerMonitorV2 process — convert corner-by-corner, never by dividing an
-    /// absolute coordinate by one monitor's scale (mixed-DPI origins break).
+    /// PerMonitorV2 process; pair it with <see cref="SetWindowPos"/> so the
+    /// popup is placed in that same physical space.
     /// </summary>
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
     public struct MONITORINFO
@@ -88,28 +89,21 @@ public static class NativeMethods
     public static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
 
     /// <summary>
-    /// Integer physical-pixel point for per-monitor DPI conversion.
+    /// Win32 physical-pixel window placement (the popup's position owner).
+    /// WPF's <c>Window.Left/Top</c> live in a 1/96" logical space that WPF
+    /// re-scales by the window's CURRENT monitor DPI — feeding them
+    /// per-monitor physical pixels lands the window off-screen on mixed-DPI
+    /// desktops (dotnet/wpf#4127). Physical pixels are the only unit that is
+    /// unambiguous across monitors, so the popup is placed through this call.
+    /// Never throws past the P/Invoke (failure is the bool).
     /// </summary>
-    [StructLayout(LayoutKind.Sequential)]
-    public struct POINT
-    {
-        public int X;
-        public int Y;
-    }
-
-    /// <summary>
-    /// Physical → logical (DIP) conversion for ONE point, using the DPI of
-    /// the monitor associated with <paramref name="hwnd"/>. Unlike a manual
-    /// <c>physical / scale</c>, this handles mixed-DPI virtual-screen origins:
-    /// absolute coordinates on a secondary monitor must NOT be divided by a
-    /// single scale (that inflated the work area and pushed the popup past
-    /// the right/bottom edge on the smaller monitor). Win10 1607+; callers
-    /// must fall back when this returns false. Never throws past the
-    /// P/Invoke (failure is the bool).
-    /// </summary>
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    public static extern bool PhysicalToLogicalPointForPerMonitorDPI(IntPtr hwnd, ref POINT lpPoint);
+    public static extern bool SetWindowPos(
+        IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+    public const uint SWP_NOZORDER = 0x0004;
+    public const uint SWP_NOACTIVATE = 0x0010;
 
     public const int GWL_EXSTYLE = -20;
     public const int WS_EX_NOACTIVATE = 0x08000000;

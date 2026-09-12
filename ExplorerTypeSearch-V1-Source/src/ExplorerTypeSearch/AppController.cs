@@ -318,17 +318,32 @@ public sealed class AppController : IDisposable
 
         // One-shot Everything start (silent, no popup). Never blocks Start:
         // wait-for-IPC runs on a worker. A failed start stays fail-soft —
-        // SwiftLocate remains in the tray. Typed search may start once more.
+        // SwiftLocate remains in the tray. No further checks after this:
+        // per the owner policy the host is probed here at startup and again
+        // only on the lens menu (user looking) or after a proven query
+        // failure — never per keystroke or per foreground move.
         try
         {
             var host = _host;
+            var popup = _popup;
+            var dispatcher = _dispatcher;
             _ = Task.Run(async () =>
             {
                 try
                 {
-                    await host.EnsureRunningAsync(
+                    var status = await host.EnsureRunningAsync(
                         EverythingStartTrigger.Launch, CancellationToken.None)
                         .ConfigureAwait(false);
+                    // Paint the outcome directly (no second Probe): this is
+                    // still the startup check, not a new one.
+                    try
+                    {
+                        _ = dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            try { popup.SetEverythingStatus(status); } catch { }
+                        }));
+                    }
+                    catch { }
                 }
                 catch (Exception ex)
                 {
@@ -399,9 +414,11 @@ public sealed class AppController : IDisposable
 
     /// <summary>
     /// Cheap keep-alive: when an Explorer frame is focused and no session
-    /// is live, re-arm the off-screen popup + ping Everything IPC so the
-    /// first letter does not pay a cold D3D/IPC bill. No-op while a session,
-    /// our own chrome, or a non-Explorer window is in front. Never throws.
+    /// is live, re-arm the off-screen popup so the first letter does not pay
+    /// a cold D3D/IPC bill. No-op while a session, our own chrome, or a
+    /// non-Explorer window is in front. Never throws. Deliberately NO host
+    /// Probe here (owner policy: checked at startup + on error only) — the
+    /// one IPC ping per foreground move was pure repeated cost.
     /// </summary>
     private void WarmForExplorer(IntPtr foregroundHwnd)
     {
@@ -416,7 +433,6 @@ public sealed class AppController : IDisposable
         if (!ExplorerContextClassifier.IsExplorerRootClass(rootClass))
             return;
         try { _popup.EnsureWarm(); } catch { }
-        try { _ = _host.Probe(); } catch { }
     }
 
     /// <summary>

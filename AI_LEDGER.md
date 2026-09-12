@@ -28,4 +28,4 @@
 1. E2E classifier cases E/F/I outstanding — rerun `Verify-Classifier -Include E,F,I` in a quiet idle window (nested ledger §9)
 2. Soak/stress (4h+, 10k-file, Everything-restart) not completed — blocks production release per `TEST-STRATEGY.md`/`TEST-PLAN.md` §8
 
-## Last verified: 2026-09-12 (audit batch F3–F8 + F2-teardown follow-up + F10 measured, FlaUI wording corrected; build 0 warnings, 503/503 tests pass; app restarted)
+## Last verified: 2026-09-12 (mixed-DPI popup placement fixed in nested layer — physical-pixel SetWindowPos, live-verified on-screen; build 0 warnings, 505/505 tests pass; app restarted)

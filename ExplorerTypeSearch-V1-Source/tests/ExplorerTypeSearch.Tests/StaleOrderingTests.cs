@@ -862,6 +862,14 @@ public sealed class StaleOrderingTests : IDisposable
 
         Task t = orch.StartSessionAsync(HwndA, FolderA, 'x');
         search.At(0).Gate.TrySetException(new EverythingQueryException(5));
+        // Recovery path: the default host reports Running, so the
+        // orchestrator retries the fetch once under the same guards — fault
+        // the retry too so the error surfaces on the popup (a pending retry
+        // would hang await t forever). State-based wait, bounded 1s.
+        for (int i = 0; i < 100 && search.Count < 2; i++)
+            await Task.Delay(10);
+        Assert.Equal(2, search.Count);
+        search.At(1).Gate.TrySetException(new EverythingQueryException(5));
         await t;
 
         var error = Assert.Single(popup.Errors);

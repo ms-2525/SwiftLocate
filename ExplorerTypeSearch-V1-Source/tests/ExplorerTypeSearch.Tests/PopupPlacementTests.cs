@@ -26,12 +26,15 @@ public sealed class PopupPlacementTests
     }
 
     [Fact]
-    public void ExplorerBottomRight_AnchorsWithMargin_InsideWorkArea()
+    public void ExplorerBottomRight_AnchorsFlush_InsideWorkArea()
     {
         // FHD laptop @125%: work (0,0)-(1536,864) DIPs, Explorer at edge.
+        // Flush contract: the popup's right/bottom edge lands exactly on the
+        // Explorer corner (no gap), not merely inside the work area.
         var pos = PopupPlacement.Compute(1536, 864, PopupW, PopupH, 0, 0, 1536, 864);
-        Assert.Equal(1536 - PopupW - PopupPlacement.Margin, pos.Left);
-        Assert.Equal(864 - PopupH - PopupPlacement.Margin, pos.Top);
+        Assert.Equal(0, PopupPlacement.Margin);
+        Assert.Equal(1536, pos.Left + PopupW);
+        Assert.Equal(864, pos.Top + PopupH);
         AssertContained(pos, 0, 0, 1536, 864);
     }
 
@@ -45,6 +48,40 @@ public sealed class PopupPlacementTests
         var pos = PopupPlacement.Compute(4016, 1400, PopupW, PopupH, 1536, 0, 4096, 1440);
         Assert.Equal(4016 - PopupW - PopupPlacement.Margin, pos.Left);
         AssertContained(pos, 1536, 0, 4096, 1440);
+    }
+
+    [Fact]
+    public void PhysicalPlacement_Laptop150_UpperMonitor175_StaysOnLaptop()
+    {
+        // Owner's real setup: laptop 1920x1200 @150% (work 0,0-1920,1128),
+        // upper monitor at (-304,-1440) @175%. Explorer maximized on the
+        // laptop => physical bottom-right ~1931,1139 (DWM border). The popup
+        // is DIP-sized (640x450) and must be scaled to 150% physical and stay
+        // inside the laptop work area. The old code fed physical numbers to
+        // Window.Left/Top, which WPF re-scaled by the popup's 175% monitor DPI
+        // => off-screen (2238,1185). Regression guard for dotnet/wpf#4127.
+        var (left, top, width, height) = PopupPlacement.ComputePhysical(
+            1931, 1139, PopupW, PopupH, 0, 0, 1920, 1128, 1.5);
+
+        Assert.Equal(960d, width);
+        Assert.Equal(675d, height);
+        Assert.True(left >= 0 && left + width <= 1920, $"left={left} w={width}");
+        Assert.True(top >= 0 && top + height <= 1128, $"top={top} h={height}");
+    }
+
+    [Fact]
+    public void PhysicalPlacement_UpperMonitor175_NegativeOrigin_StaysOnMonitor()
+    {
+        // Explorer on the upper 175% monitor, whose work area has a negative
+        // origin: (-304,-1440)-(2256,-84). Physical inputs must clamp inside
+        // that rect, not past it.
+        var (left, top, width, height) = PopupPlacement.ComputePhysical(
+            2256, -84, PopupW, PopupH, -304, -1440, 2256, -84, 1.75);
+
+        Assert.Equal(1120d, width);
+        Assert.Equal(788d, height);
+        Assert.True(left >= -304 && left + width <= 2256, $"left={left} w={width}");
+        Assert.True(top >= -1440 && top + height <= -84, $"top={top} h={height}");
     }
 
     [Fact]

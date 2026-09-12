@@ -5,9 +5,10 @@ using Xunit;
 namespace ExplorerTypeSearch.Tests;
 
 /// <summary>
-/// Orchestrator + host: typed search starts at most via the host, and a
-/// missing/failed engine paints the need-x64 sentence instead of
-/// "Search error". Existing stale-ordering tests keep AlwaysReady.
+/// Orchestrator + host (owner policy: checked at app startup + on proven
+/// query failure only — never per keystroke while healthy). A missing/failed
+/// engine paints the need-x64 sentence instead of "Search error". Existing
+/// stale-ordering tests keep AlwaysReady.
 /// </summary>
 [Collection("LoggerSerial")]
 public sealed class EverythingHostOrchestratorTests : IDisposable
@@ -25,6 +26,23 @@ public sealed class EverythingHostOrchestratorTests : IDisposable
             Calls++;
             return Task.FromResult<IReadOnlyList<SearchResult>>(
                 new[] { new SearchResult("hit.txt", Folder + "\\hit.txt", false) });
+        }
+    }
+
+    /// <summary>
+    /// Simulates a dead engine: the SDK query fails with the IPC error, which
+    /// is the ONLY signal that makes the orchestrator check the host (owner
+    /// policy: checked at startup + on proven failure, never per keystroke).
+    /// </summary>
+    private sealed class ThrowingSearch : ISearchService
+    {
+        public int Calls;
+
+        public Task<IReadOnlyList<SearchResult>> SearchAsync(
+            string folder, string text, int maxResults, CancellationToken cancellationToken)
+        {
+            Calls++;
+            throw new EverythingQueryException(2);
         }
     }
 
@@ -89,7 +107,10 @@ public sealed class EverythingHostOrchestratorTests : IDisposable
     [Fact]
     public async Task NotInstalled_PaintsNeedX64_AndDoesNotSearch()
     {
-        var search = new CountingSearch();
+        // Proven-failure path: the fetch throws IPC-down, the single recovery
+        // Ensure confirms NotInstalled, the need-x64 card paints (never
+        // "Search error"). The host is checked only because the fetch failed.
+        var search = new ThrowingSearch();
         var popup = new RecordingPopup();
         var host = new FakeHost { Status = EverythingHostStatus.NotInstalled };
         using var orch = new SearchOrchestrator(
@@ -97,7 +118,7 @@ public sealed class EverythingHostOrchestratorTests : IDisposable
 
         await orch.StartSessionAsync(Hwnd, Folder, 'a');
 
-        Assert.Equal(0, search.Calls);
+        Assert.Equal(1, search.Calls);
         Assert.True(popup.EngineUnavailable);
         Assert.Empty(popup.Errors);
         Assert.Equal(EverythingHostStatus.NotInstalled, popup.LastStatus);
@@ -107,7 +128,7 @@ public sealed class EverythingHostOrchestratorTests : IDisposable
     [Fact]
     public async Task StartFailure_PaintsNeedX64_NotSearchError()
     {
-        var search = new CountingSearch();
+        var search = new ThrowingSearch();
         var popup = new RecordingPopup();
         var host = new FakeHost { Status = EverythingHostStatus.InstalledStopped };
         using var orch = new SearchOrchestrator(
@@ -115,7 +136,7 @@ public sealed class EverythingHostOrchestratorTests : IDisposable
 
         await orch.StartSessionAsync(Hwnd, Folder, 'z');
 
-        Assert.Equal(0, search.Calls);
+        Assert.Equal(1, search.Calls);
         Assert.True(popup.EngineUnavailable);
         Assert.Empty(popup.Errors);
         Assert.Equal(EverythingHostStatus.InstalledStopped, popup.LastStatus);
@@ -139,9 +160,31 @@ public sealed class EverythingHostOrchestratorTests : IDisposable
     }
 
     [Fact]
-    public async Task KeystrokeBurst_CallsEnsureRunningEachDispatch_HostOwnsStartOnce()
+    public async Task HealthySearch_NeverTouchesHost_NoPerKeystrokeCheck()
     {
+        // Owner policy pin: while the engine answers, no Probe/Ensure runs —
+        // not on session start, not per keystroke, not on refresh.
         var search = new CountingSearch();
+        var popup = new RecordingPopup();
+        var host = new FakeHost { Status = EverythingHostStatus.Running };
+        using var orch = new SearchOrchestrator(
+            search, popup, new InlineInvoker(), host: host);
+
+        await orch.StartSessionAsync(Hwnd, Folder, 'a');
+        await orch.AppendQueryAsync('b');
+        await orch.RefreshAsync();
+
+        Assert.Equal(3, search.Calls);
+        Assert.Equal(0, host.EnsureCalls);
+        Assert.NotEmpty(popup.Results);
+    }
+
+    [Fact]
+    public async Task KeystrokeBurst_WhileDown_RetriesEnsureWithoutSearchingBlind()
+    {
+        // Down latch: the first dispatch proves the failure (one fetch + one
+        // Ensure); later keystrokes retry Ensure only — no blind searches.
+        var search = new ThrowingSearch();
         var popup = new RecordingPopup();
         var host = new FakeHost { Status = EverythingHostStatus.NotInstalled };
         using var orch = new SearchOrchestrator(
@@ -152,7 +195,7 @@ public sealed class EverythingHostOrchestratorTests : IDisposable
         await orch.AppendQueryAsync('c');
 
         Assert.Equal(3, host.EnsureCalls);
-        Assert.Equal(0, search.Calls);
+        Assert.Equal(1, search.Calls);
         Assert.True(popup.EngineUnavailable);
     }
 }

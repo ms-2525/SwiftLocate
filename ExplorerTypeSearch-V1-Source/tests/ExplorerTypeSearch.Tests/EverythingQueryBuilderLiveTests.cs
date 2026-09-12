@@ -21,8 +21,15 @@ public sealed class EverythingQueryBuilderLiveTests : IDisposable
     }
 
     [Fact]
+    [Trait("Category", "Live")]
     public async Task EscapedQueries_MatchLive()
     {
+        // Fast environment gate (TEST-PLAN §9): fail immediately with the
+        // ENVIRONMENT signal when IPC is down instead of burning the 60s
+        // index poll below. (xUnit v2 core has no Assert.Skip, so the gate
+        // keeps today's red ENVIRONMENT failure — just fast.)
+        if (!new LiveEverythingHostEnvironment().IsIpcUp())
+            Assert.Fail("ENVIRONMENT: Everything IPC is down — start Everything x64 and rerun live tests.");
         Directory.CreateDirectory(_root);
         await File.WriteAllTextAsync(Path.Combine(_root, "etsqb annual report.txt"), "a");
         await File.WriteAllTextAsync(Path.Combine(_root, "etsqb[file].txt"), "b");
@@ -42,8 +49,15 @@ public sealed class EverythingQueryBuilderLiveTests : IDisposable
     }
 
     [Fact]
+    [Trait("Category", "Live")]
     public async Task ParentScope_ExcludesSubfolders_UsersReportedBug()
     {
+        // Fast environment gate (TEST-PLAN §9): fail immediately with the
+        // ENVIRONMENT signal when IPC is down instead of burning the 60s
+        // index poll below. (xUnit v2 core has no Assert.Skip, so the gate
+        // keeps today's red ENVIRONMENT failure — just fast.)
+        if (!new LiveEverythingHostEnvironment().IsIpcUp())
+            Assert.Fail("ENVIRONMENT: Everything IPC is down — start Everything x64 and rerun live tests.");
         // Regression: the old bare "folder\" scope was recursive — a file in
         // a SUBFOLDER with the same token leaked into results. parent: must
         // return direct children only.

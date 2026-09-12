@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -110,11 +111,24 @@ public partial class SearchPopup : Window
     // the tick paints only its own generation while a session is visible, so
     // a superseded render or a session end can never paint stale icons.
     // Same trailing-merge shape as ShellSelectionSync's mirror timer.
+    // Perf: icons resolve in small batches (IconBatchSize) with a yield
+    // between them, so one 50-row render never blocks the dispatcher behind
+    // Esc — Esc interleaves after at most one batch.
     private readonly DispatcherTimer _iconTimer;
     private IReadOnlyList<SearchResultViewModel> _iconRows =
         Array.Empty<SearchResultViewModel>();
     private int _iconGeneration;
     private int _iconScheduledGeneration;
+    private int _iconIndex;
+
+    /// <summary>
+    /// Rows resolved per icon tick. Bounds each UI-thread block so Esc can
+    /// interleave between batches instead of waiting behind 50 shell calls.
+    /// </summary>
+    private const int IconBatchSize = 8;
+
+    /// <summary>Gap between icon batches (the first wait stays IconRevealDelayMs).</summary>
+    private static readonly TimeSpan IconBatchGap = TimeSpan.FromMilliseconds(30);
 
     public SearchPopup()
     {
@@ -382,12 +396,30 @@ public partial class SearchPopup : Window
     /// (opacity 0, click-through, no AutomationId) so the next
     /// <see cref="ShowFor"/> is a move + fade, not a 500ms D3D rebuild.
     /// Hides the session from UIA / E2E Find-Popup. Idempotent.
+    /// Perf: Esc does only the cheap visual teardown here (no Show, no
+    /// UpdateLayout — those were the slow-close bills); the full re-warm
+    /// compose tick is deferred to ApplicationIdle so Esc returns now.
     /// </summary>
     public new void Hide()
     {
         _sessionVisible = false;
         InvalidateIconReveal();
-        EnsureWarm();
+        try
+        {
+            IsHitTestVisible = false;
+            System.Windows.Automation.AutomationProperties.SetAutomationId(this, string.Empty);
+            Opacity = 0;
+            ApplyClickThrough(true);
+            Left = SystemParameters.VirtualScreenLeft - Math.Max(Width, 64) - 64;
+            Top = SystemParameters.VirtualScreenTop - Math.Max(Height, 64) - 64;
+        }
+        catch { }
+        try
+        {
+            Dispatcher.BeginInvoke(
+                DispatcherPriority.ApplicationIdle, new Action(EnsureWarm));
+        }
+        catch { }
     }
 
     /// <summary>
@@ -544,10 +576,14 @@ public partial class SearchPopup : Window
         {
             _iconGeneration++;
             _iconRows = rows;
+            _iconIndex = 0;
             _iconScheduledGeneration = _iconGeneration;
             _iconTimer.Stop();
             if (rows.Count != 0)
+            {
+                _iconTimer.Interval = TimeSpan.FromMilliseconds(IconRevealDelayMs);
                 _iconTimer.Start();
+            }
         }
         catch { }
     }
@@ -563,16 +599,18 @@ public partial class SearchPopup : Window
         {
             _iconGeneration++;
             _iconRows = Array.Empty<SearchResultViewModel>();
+            _iconIndex = 0;
             _iconTimer.Stop();
         }
         catch { }
     }
 
     /// <summary>
-    /// Trailing icon tick: bulk-fills the CURRENT rows' icons once, after the
-    /// typing pause. Stale ticks (superseded render, hidden session) no-op —
-    /// the same stale-guard idiom as the search pipeline. Fail-soft like the
-    /// lookup itself: icons must never break search. Never throws.
+    /// Trailing icon tick: bulk-fills the CURRENT rows' icons in batches,
+    /// after the typing pause. Stale ticks (superseded render, hidden
+    /// session) no-op — the same stale-guard idiom as the search pipeline.
+    /// Fail-soft like the lookup itself: icons must never break search.
+    /// Never throws.
     /// </summary>
     private void OnIconTimerTick(object? sender, EventArgs e)
     {
@@ -583,8 +621,20 @@ public partial class SearchPopup : Window
                 return;
             if (_iconScheduledGeneration != _iconGeneration)
                 return;
-            foreach (var vm in _iconRows)
-                vm.EnsureIcon();
+            int i = _iconIndex;
+            int end = Math.Min(i + IconBatchSize, _iconRows.Count);
+            for (; i < end; i++)
+            {
+                try { _iconRows[i].EnsureIcon(); } catch { }
+            }
+            _iconIndex = i;
+            if (_iconIndex < _iconRows.Count)
+            {
+                if (_iconScheduledGeneration != _iconGeneration || !_sessionVisible)
+                    return;
+                _iconTimer.Interval = IconBatchGap;
+                _iconTimer.Start();
+            }
         }
         catch { }
     }
@@ -765,125 +815,81 @@ public partial class SearchPopup : Window
     private void ResultsList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
         => ActivateSelected();
 
+    /// <summary>
+    /// Places the popup at Explorer's bottom-right, clamped into Explorer's
+    /// monitor work area — all in PHYSICAL pixels via <see cref="MovePhysical"/>.
+    /// Physical is the only unambiguous unit across monitors: WPF's
+    /// <c>Window.Left/Top</c> are 1/96" logical and get re-scaled by the
+    /// window's current monitor DPI, which put the popup off-screen once the
+    /// mixed-DPI second monitor was in play (dotnet/wpf#4127).
+    /// Never throws: a positioning failure must fall back, never break search.
+    /// </summary>
     private void PositionNearExplorer(IntPtr explorerHwnd)
     {
-        // Fixed-size window (ResizeMode=NoResize, 640x450 tokens): Width and
-        // Height are the source of truth. ActualHeight may still hold the
-        // previous monitor's layout value on the first ShowFor after a
-        // monitor switch — using it mis-sized the clamp by that stale value.
-        double popupWidth = Width;
-        double popupHeight = Height;
-
-        // Position in WPF DIPs, resolved from the Explorer window's own monitor.
-        // Never throws: a positioning failure must fall back, never break search.
         try
         {
-            if (NativeMethods.GetWindowRect(explorerHwnd, out var rect))
-            {
-                // Per-point physical→DIP conversion (Win10 1607+). A manual
-                // absolute-coordinate / scale divide breaks on mixed-DPI
-                // multi-monitor: the secondary monitor's origin offset needs
-                // the OTHER monitors' scales, so the work area inflated by
-                // hundreds of DIPs and the popup landed past the right/bottom
-                // edge on the smaller monitor. Converting each corner point
-                // lets the OS apply the correct per-monitor origin.
-                if (TryToDip(explorerHwnd, rect.Right, rect.Bottom, out double expRight, out double expBottom)
-                    && TryMonitorWorkAreaDip(explorerHwnd, out double waLeft, out double waTop, out double waRight, out double waBottom))
-                {
-                    var (left, top) = PopupPlacement.Compute(
-                        expRight, expBottom, popupWidth, popupHeight,
-                        waLeft, waTop, waRight, waBottom);
-                    Left = left;
-                    Top = top;
-                    return;
-                }
+            IntPtr monitor = NativeMethods.MonitorFromWindow(explorerHwnd, NativeMethods.MONITOR_DEFAULTTONEAREST);
+            if (monitor == IntPtr.Zero)
+                monitor = NativeMethods.MonitorFromWindow(IntPtr.Zero, NativeMethods.MONITOR_DEFAULTTOPRIMARY);
+            if (monitor == IntPtr.Zero || !TryMonitorInfo(monitor, out var info))
+                return; // no geometry: stay warm off-screen, never mis-place
 
-                // Legacy single-scale fallback (exact on single-monitor, close
-                // otherwise): kept so pre-1607 Win10 or an unresolvable
-                // monitor still positions instead of jumping to primary.
-                uint dpi = 96;
-                try { dpi = NativeMethods.GetDpiForWindow(explorerHwnd); } catch { }
-                if (dpi == 0) dpi = 96;
-                double scale = dpi / 96.0;
+            // Anchor to Explorer's bottom-right; when its rect is unavailable
+            // fall back to the monitor rect so the popup still lands on-screen.
+            if (!NativeMethods.GetWindowRect(explorerHwnd, out var anchor))
+                anchor = info.rcMonitor;
 
-                // Device pixels; handles negative-coordinate monitors natively.
-                var workPx = System.Windows.Forms.Screen.FromHandle(explorerHwnd).WorkingArea;
-
-                double expRightLegacy = rect.Right / scale;
-                double expBottomLegacy = rect.Bottom / scale;
-                double waLeftLegacy = workPx.Left / scale;
-                double waTopLegacy = workPx.Top / scale;
-                double waRightLegacy = workPx.Right / scale;
-                double waBottomLegacy = workPx.Bottom / scale;
-
-                var (fallbackLeft, fallbackTop) = PopupPlacement.Compute(
-                    expRightLegacy, expBottomLegacy, popupWidth, popupHeight,
-                    waLeftLegacy, waTopLegacy, waRightLegacy, waBottomLegacy);
-                Left = fallbackLeft;
-                Top = fallbackTop;
-                return;
-            }
+            var (left, top, width, height) = PopupPlacement.ComputePhysical(
+                anchor.Right, anchor.Bottom, Width, Height,
+                info.rcWork.Left, info.rcWork.Top, info.rcWork.Right, info.rcWork.Bottom,
+                TargetScale(explorerHwnd));
+            MovePhysical((int)left, (int)top, (int)width, (int)height);
         }
         catch { }
-
-        var primary = SystemParameters.WorkArea;
-        var (primaryLeft, primaryTop) = PopupPlacement.Compute(
-            primary.Right, primary.Bottom, popupWidth, popupHeight,
-            primary.Left, primary.Top, primary.Right, primary.Bottom);
-        Left = primaryLeft;
-        Top = primaryTop;
     }
 
     /// <summary>
-    /// One physical-pixel point → DIPs via the OS per-monitor conversion.
-    /// False when the API is unavailable or the point is unresolvable (the
-    /// caller falls back to the legacy single-scale path).
+    /// Explorer monitor's DPI scale (physical px per 1/96" DIP). Falls back to
+    /// 1.0 (96 DPI) when the window is gone; never throws.
     /// </summary>
-    private static bool TryToDip(IntPtr hwnd, int physX, int physY, out double dipX, out double dipY)
+    private static double TargetScale(IntPtr explorerHwnd)
     {
-        dipX = 0;
-        dipY = 0;
         try
         {
-            var pt = new NativeMethods.POINT { X = physX, Y = physY };
-            if (!NativeMethods.PhysicalToLogicalPointForPerMonitorDPI(hwnd, ref pt))
-                return false;
-            dipX = pt.X;
-            dipY = pt.Y;
-            return true;
+            uint dpi = NativeMethods.GetDpiForWindow(explorerHwnd);
+            if (dpi >= 48)
+                return dpi / 96.0;
         }
-        catch
+        catch { }
+        return 1.0;
+    }
+
+    private static bool TryMonitorInfo(IntPtr monitor, out NativeMethods.MONITORINFO info)
+    {
+        info = new NativeMethods.MONITORINFO
         {
-            return false;
-        }
+            cbSize = Marshal.SizeOf<NativeMethods.MONITORINFO>(),
+        };
+        try { return NativeMethods.GetMonitorInfo(monitor, ref info); }
+        catch { return false; }
     }
 
     /// <summary>
-    /// Explorer monitor's work area in DIPs, converted corner-by-corner so
-    /// mixed-DPI origins stay exact. False when unresolvable (caller falls
-    /// back). Never throws.
+    /// Moves the popup to a physical screen rect. The first move lands it on
+    /// the target monitor (raising WM_DPICHANGED so WPF adopts that monitor's
+    /// DPI); the second applies the final rect with the adopted scale — the
+    /// WPF-team workaround for mixed-DPI positioning (dotnet/wpf#4127). Uses
+    /// <c>SWP_NOACTIVATE | SWP_NOZORDER</c> so the NOACTIVATE/topmost contract
+    /// is preserved.
     /// </summary>
-    private static bool TryMonitorWorkAreaDip(IntPtr hwnd, out double left, out double top, out double right, out double bottom)
+    private void MovePhysical(int left, int top, int width, int height)
     {
-        left = top = right = bottom = 0;
-        try
-        {
-            IntPtr monitor = NativeMethods.MonitorFromWindow(hwnd, NativeMethods.MONITOR_DEFAULTTONEAREST);
-            if (monitor == IntPtr.Zero)
-                return false;
-            var info = new NativeMethods.MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.MONITORINFO>() };
-            if (!NativeMethods.GetMonitorInfo(monitor, ref info))
-                return false;
-            if (!TryToDip(hwnd, info.rcWork.Left, info.rcWork.Top, out left, out top))
-                return false;
-            if (!TryToDip(hwnd, info.rcWork.Right, info.rcWork.Bottom, out right, out bottom))
-                return false;
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
+        IntPtr hwnd = new WindowInteropHelper(this).EnsureHandle();
+        if (hwnd == IntPtr.Zero)
+            return;
+        const uint flags = NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE;
+        NativeMethods.SetWindowPos(hwnd, IntPtr.Zero, left + 1, top, width, height, flags);
+        NativeMethods.SetWindowPos(hwnd, IntPtr.Zero, left, top, width, height, flags);
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -926,9 +932,29 @@ public partial class SearchPopup : Window
         catch { }
     }
 
-    private sealed record SearchResultViewModel(SearchResult Result, int Number, IReadOnlyList<string> Words)
-        : INotifyPropertyChanged
+    /// <summary>
+    /// One result row. A CLASS with reference equality, not a record: WPF's
+    /// <c>ListBox</c>/<c>Selector</c> selection is identity-based, and
+    /// value-equal records desynced it — setting <c>SelectedIndex</c> left the
+    /// container selected while the property stayed put, so Up/Down could not
+    /// walk the list (owner-reported). Mutable INPC view models want identity.
+    /// </summary>
+    private sealed class SearchResultViewModel : INotifyPropertyChanged
     {
+        public SearchResultViewModel(SearchResult result, int number, IReadOnlyList<string> words)
+        {
+            Result = result;
+            Number = number;
+            Words = words;
+            Parts = MatchHighlighter.MultiSplit(Result.Name, Words);
+        }
+
+        public SearchResult Result { get; }
+
+        public int Number { get; }
+
+        public IReadOnlyList<string> Words { get; }
+
         public event PropertyChangedEventHandler? PropertyChanged;
 
         public string Name => Result.Name;
@@ -950,8 +976,7 @@ public partial class SearchPopup : Window
         // Words arrive tokenized per render (not per row) from SetResults;
         // the decision lives in the service, the Runs wiring in
         // HighlightPartsBehavior — this is data only.
-        public IReadOnlyList<MatchHighlighter.NamePart> Parts { get; } =
-            MatchHighlighter.MultiSplit(Result.Name, Words);
+        public IReadOnlyList<MatchHighlighter.NamePart> Parts { get; }
 
         /// <summary>
         /// The icon Explorer itself shows for this row (registered type

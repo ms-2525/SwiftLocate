@@ -32,7 +32,7 @@
         <sys:Double x:Key="PopupHeight">450</sys:Double>
         <sys:Double x:Key="PopupMinHeight">110</sys:Double>
         <sys:Double x:Key="PopupMaxHeight">560</sys:Double>
-        <CornerRadius x:Key="PopupCornerRadius">14</CornerRadius>
+        <CornerRadius x:Key="PopupCornerRadius">7</CornerRadius>
         <CornerRadius x:Key="QueryBarCornerRadius">11</CornerRadius>
         <CornerRadius x:Key="SmallCornerRadius">9</CornerRadius>
         <!-- Typography scale: result rows, meta line, query line, lens. -->

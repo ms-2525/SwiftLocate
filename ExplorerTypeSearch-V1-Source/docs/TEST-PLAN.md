@@ -303,7 +303,17 @@ E/F/I) need a quiet idle window + a fully indexed fixture; in-suite they flake
 
 - Run live tests ISOLATED first (`--filter`), then the full suite; an isolated
   pass + in-suite fail = indexer timing, not an app defect — rerun in a quiet
-  window before touching code.
+  window before touching code. Live tests carry `[Trait("Category", "Live")]`:
+  fast loop excludes them, full gate still runs everything per AGENTS.md.
+  Fast unit loop (no rebuild, no live/index/dialog waits):
+  `dotnet test tests\ExplorerTypeSearch.Tests\ExplorerTypeSearch.Tests.csproj -p:Platform=x64 --no-build --filter "Category!=Live"`
+  Live only, isolated:
+  `dotnet test tests\ExplorerTypeSearch.Tests\ExplorerTypeSearch.Tests.csproj -p:Platform=x64 --no-build --filter "Category=Live"`
+  Full gate (unchanged, still required):
+  `dotnet test -p:Platform=x64`
+  Live Everything tests fast-fail (red ENVIRONMENT Fail, not a 60s hang) when
+  Everything x64 IPC is down at test start, so a stopped engine no longer
+  burns 3x60s index polls; start Everything x64 and rerun live tests.
 - Before E2E: reset the fixture, wait for Everything indexing, verify the
   `ENV-*` gate; `ENVIRONMENT-*` failures are environment failures (record
   machine/index state), never app failures.

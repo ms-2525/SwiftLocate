@@ -68,6 +68,12 @@ public sealed class SearchOrchestrator : IDisposable
     private long _sessionSeq;
     private long _activeSessionId;
     private bool _disposed;
+    // Engine-down latch (perf: the host is checked ONLY at app start by the
+    // controller and here on this latch — never per keystroke while healthy).
+    // Set when a fetch proves the engine is down (IPC failure + Ensure still
+    // not Running); cleared on any success. While set, the next dispatch
+    // retries Ensure once ("when I see the error") instead of searching blind.
+    private bool _engineDown;
 
     public SearchOrchestrator(
         ISearchService search, ISearchPopup popup, IUiInvoker ui,
@@ -146,15 +152,9 @@ public sealed class SearchOrchestrator : IDisposable
         _activeSessionId = Interlocked.Increment(ref _sessionSeq);
         AppLogger.SessionStart(_activeSessionId, nameof(ExplorerContextKind.FileList), hwnd);
         _popup.ShowFor(hwnd, folder);
-        try
-        {
-            _popup.SetEverythingStatus(_host.Probe());
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Unexpected("everything-host", AppLogger.ErrorCategory(ex));
-            _popup.SetEverythingStatus(EverythingHostStatus.NotInstalled);
-        }
+        // No host Probe here (perf): the controller checks once at startup
+        // and the error path below re-checks only after a proven failure.
+        // The lens keeps its startup paint until a render updates it.
         AppLogger.PopupShow(_activeSessionId, hwnd);
         return DispatchAsync();
     }
@@ -459,6 +459,9 @@ public sealed class SearchOrchestrator : IDisposable
         _searchCts?.Dispose();
         _searchCts = null;
         _requests.Next(); // Invalidate any in-flight request so it cannot render.
+        // Drop a queued selection mirror first: Esc must not wait behind a
+        // slow Shell-COM round trip for a highlight nobody will see.
+        try { _sync?.CancelPending(); } catch { }
         bool wasActive = _sessionActive;
         long sessionId = _activeSessionId;
         _sessionActive = false;
@@ -587,8 +590,13 @@ public sealed class SearchOrchestrator : IDisposable
 
     /// <summary>
     /// Shared fetch→stale-guard→render→log pipeline for both search paths.
-    /// Statement-identical to the pre-fan-out ExecuteAsync body, so the
-    /// single-call path keeps its proven ordering behavior verbatim.
+    /// Host policy (perf): while healthy the engine is NEVER checked — the
+    /// fetch goes straight out. <see cref="IEverythingHost.EnsureRunningAsync"/>
+    /// runs only on the down latch (a previous proven failure, i.e. "when I
+    /// see the error") or after a fetch throws <see
+    /// cref="EverythingQueryException"/> (possible IPC death). Statement order
+    /// otherwise matches the pre-policy body, so the single-call path keeps
+    /// its proven ordering behavior verbatim.
     /// </summary>
     private async Task RunGuardedAsync(
         Func<CancellationToken, Task<IReadOnlyList<SearchResult>>> fetch,
@@ -597,10 +605,12 @@ public sealed class SearchOrchestrator : IDisposable
     {
         try
         {
-            var status = await _host.EnsureRunningAsync(
-                EverythingStartTrigger.Search, token).ConfigureAwait(false);
-            if (status != EverythingHostStatus.Running)
+            // Retry path: the engine already proved down once. One Ensure —
+            // if still down, paint unavailable without searching blind.
+            if (_engineDown)
             {
+                var retry = await _host.EnsureRunningAsync(
+                    EverythingStartTrigger.Search, token).ConfigureAwait(false);
                 if (token.IsCancellationRequested || !_requests.IsCurrent(requestId))
                 {
                     if (token.IsCancellationRequested)
@@ -609,22 +619,66 @@ public sealed class SearchOrchestrator : IDisposable
                         AppLogger.ResultStale(sessionId, requestId, "superseded");
                     return;
                 }
-
-                bool painted = await _ui.InvokeAsync(() =>
+                if (retry != EverythingHostStatus.Running)
                 {
-                    if (!IsCurrentRender(requestId, hwnd, query))
-                        return false;
-                    _popup.SetEverythingStatus(status);
-                    _popup.ShowEngineUnavailable();
-                    _popup.SetSearching(false);
-                    return true;
-                }).ConfigureAwait(false);
-                if (!painted)
-                    AppLogger.ResultStale(sessionId, requestId, "render-guard");
-                return;
+                    bool painted = await _ui.InvokeAsync(() =>
+                    {
+                        if (!IsCurrentRender(requestId, hwnd, query))
+                            return false;
+                        _popup.SetEverythingStatus(retry);
+                        _popup.ShowEngineUnavailable();
+                        _popup.SetSearching(false);
+                        return true;
+                    }).ConfigureAwait(false);
+                    if (!painted)
+                        AppLogger.ResultStale(sessionId, requestId, "render-guard");
+                    return;
+                }
+                _engineDown = false;
             }
 
-            var results = await fetch(token).ConfigureAwait(false);
+            IReadOnlyList<SearchResult> results;
+            try
+            {
+                results = await fetch(token).ConfigureAwait(false);
+            }
+            catch (EverythingQueryException)
+            {
+                // Stale-error rule (same 4-condition currency guard as every
+                // other popup mutation): a superseded request that FAILS late
+                // must be discarded here — no host recovery for a stale
+                // failure, and the render-guard line (not cancelled) just
+                // like before.
+                bool current = await _ui.InvokeAsync(() =>
+                    IsCurrentRender(requestId, hwnd, query)).ConfigureAwait(false);
+                if (!current)
+                {
+                    AppLogger.ResultStale(sessionId, requestId, "render-guard");
+                    return;
+                }
+                var recovered = await _host.EnsureRunningAsync(
+                    EverythingStartTrigger.Search, token).ConfigureAwait(false);
+                if (recovered != EverythingHostStatus.Running)
+                {
+                    _engineDown = true;
+                    bool painted = await _ui.InvokeAsync(() =>
+                    {
+                        if (!IsCurrentRender(requestId, hwnd, query))
+                            return false;
+                        _popup.SetEverythingStatus(recovered);
+                        _popup.ShowEngineUnavailable();
+                        _popup.SetSearching(false);
+                        return true;
+                    }).ConfigureAwait(false);
+                    if (!painted)
+                        AppLogger.ResultStale(sessionId, requestId, "render-guard");
+                    return;
+                }
+                _engineDown = false;
+                // Engine is back: retry the fetch once under the same guards.
+                results = await fetch(token).ConfigureAwait(false);
+            }
+
             if (token.IsCancellationRequested || !_requests.IsCurrent(requestId))
             {
                 if (token.IsCancellationRequested)
@@ -644,6 +698,7 @@ public sealed class SearchOrchestrator : IDisposable
                 AppLogger.ResultStale(sessionId, requestId, "render-guard");
                 return;
             }
+            _engineDown = false;
             AppLogger.QueryComplete(sessionId, requestId, shown.Count, sw.ElapsedMilliseconds);
         }
         catch (OperationCanceledException)

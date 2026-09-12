@@ -120,6 +120,13 @@ public interface ISelectionSync
 {
     /// <summary>Selects <paramref name="fullPath"/> in <paramref name="hwnd"/>. Never throws.</summary>
     bool TrySelect(IntPtr hwnd, string fullPath);
+
+    /// <summary>
+    /// Drops a pending trailing mirror (if any) so session end never waits
+    /// behind a queued Shell-COM round trip. Default no-op so test fakes
+    /// keep compiling untouched.
+    /// </summary>
+    void CancelPending() { }
 }
 
 /// <summary>Production <see cref="ISelectionSync"/> over <see cref="ExplorerSelectionService"/>.
@@ -223,6 +230,28 @@ public sealed class ShellSelectionSync : ISelectionSync, IDisposable
         if (_disposed || hwnd == IntPtr.Zero || path.Length == 0)
             return;
         try { ExplorerSelectionService.TrySyncSelection(hwnd, path); } catch { }
+    }
+
+    /// <summary>
+    /// Drops the pending trailing mirror (see <see
+    /// cref="ISelectionSync.CancelPending"/>): called on session end so Esc
+    /// never queues behind a slow Shell-COM round trip. Never throws.
+    /// </summary>
+    public void CancelPending()
+    {
+        try
+        {
+            lock (_gate)
+            {
+                _hwnd = IntPtr.Zero;
+                _path = string.Empty;
+            }
+            if (_dispatcher.CheckAccess())
+                _timer.Stop();
+            else
+                _dispatcher.BeginInvoke(new Action(() => _timer.Stop()));
+        }
+        catch { }
     }
 
     public void Dispose()

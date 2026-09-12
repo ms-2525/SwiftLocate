@@ -90,6 +90,7 @@ public sealed class FileDialogNavigatorTests
     /// Needs an interactive desktop like the render tests.
     /// </summary>
     [Fact]
+    [Trait("Category", "Live")]
     public void TryNavigate_SteersLiveOpenDialog_ToFolder()
     {
         string target = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
@@ -150,6 +151,7 @@ public sealed class FileDialogNavigatorTests
     /// navigates, and the original name is still in the box afterwards.
     /// </summary>
     [Fact]
+    [Trait("Category", "Live")]
     public void TryNavigate_SteersLiveSaveDialog_WithTypedFilename()
     {
         string target = Environment.GetFolderPath(Environment.SpecialFolder.Windows);

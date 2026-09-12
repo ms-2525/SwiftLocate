@@ -4,6 +4,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
+    <!-- Match the app's x64-only contract (AGENTS.md ONE EXE RULE): without
+         this, -p:Platform=x64 sets an undeclared platform on the test
+         project, forcing needless rebuilds and platform-mismatch warnings. -->
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="coverlet.collector" Version="6.0.4">
