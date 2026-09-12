@@ -137,5 +137,50 @@
         <SolidColorBrush x:Key="PillFontForeground" Color="#C4C9D1"/>
         <SolidColorBrush x:Key="PillOtherBackground" Color="#249CA3AF"/>
         <SolidColorBrush x:Key="PillOtherForeground" Color="#B9BEC7"/>
+        <!-- Hover popups (ToolTips on lens-menu rows/buttons): same dark
+             chrome as the lens menu itself (QueryBarBackground/Border +
+             SmallCornerRadius + PrimaryText at StatusFontSize), never the
+             default beige 90s box. Implicit (no x:Key) so every string
+             ToolTip in the popup and menu picks it up with zero code
+             changes. MaxWidth wraps the long Explorer-tabs sentence to
+             ~3 lines instead of one screen-wide strip. -->
+        <Style TargetType="{x:Type ToolTip}">
+            <Setter Property="Background" Value="{StaticResource QueryBarBackground}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource QueryBarBorder}"/>
+            <Setter Property="Foreground" Value="{StaticResource PrimaryText}"/>
+            <Setter Property="FontSize" Value="{StaticResource StatusFontSize}"/>
+            <Setter Property="Padding" Value="10,8"/>
+            <Setter Property="MaxWidth" Value="300"/>
+            <Setter Property="HasDropShadow" Value="False"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="UseLayoutRounding" Value="True"/>
+            <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
+            <Setter Property="TextOptions.TextRenderingMode" Value="ClearType"/>
+            <Setter Property="TextOptions.TextHintingMode" Value="Fixed"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type ToolTip}">
+                        <ControlTemplate.Resources>
+                            <!-- String content auto-generates a TextBlock with
+                                 NoWrap by default: force wrap so the long
+                                 Explorer-tabs sentence becomes ~3 lines. -->
+                            <Style TargetType="{x:Type TextBlock}">
+                                <Setter Property="TextWrapping" Value="Wrap"/>
+                            </Style>
+                        </ControlTemplate.Resources>
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="{StaticResource SmallCornerRadius}"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}"
+                                              MaxWidth="{TemplateBinding MaxWidth}"
+                                              RecognizesAccessKey="True"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Application.Resources>
 </Application>

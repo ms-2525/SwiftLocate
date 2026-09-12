@@ -395,6 +395,11 @@ public partial class SearchPopup : Window
         SetSearching(false);
 
         PositionNearExplorer(explorerHwnd);
+        // Cold detector (200ms-budget accounting): a warm HWND stays shown
+        // off-screen, so IsVisible false here means this show pays HWND
+        // creation + D3D rebuild + template inflation (500-800ms). Logged so
+        // a blown budget points at the right segment instead of ShowFor.
+        bool cold = !IsVisible;
         // Arm BEFORE Show: the first Rendering tick after this is the
         // closest timestamp to real pixels (see fields). Re-arms every
         // session; Hide disarms so a cancelled show never logs late.
@@ -402,6 +407,8 @@ public partial class SearchPopup : Window
         _showSessionId = sessionId;
         ArmFirstFrame();
         Show();
+        if (cold && sessionId > 0)
+            AppLogger.PopupColdShow(sessionId);
         ApplyClickThrough(false);
         // Do not activate/focus this window. Explorer remains the owner.
     }

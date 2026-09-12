@@ -58,6 +58,8 @@ public static class AppLogEvents
     public const string PopupShow = "popup.show";
     public const string PopupHide = "popup.hide";
     public const string PopupFirstFrame = "popup.firstframe";
+    public const string PopupCold = "popup.cold";
+    public const string AppWarmup = "app.warmup";
     public const string SelectionSynced = "selection.synced";
     public const string ActivationDecision = "activation.decision";
     public const string ActivationSuccess = "activation.success";
@@ -400,6 +402,27 @@ public static class AppLogger
     public static void PopupFirstFrame(long sessionId, long keyToFrameMs) =>
         Enqueue(AppLogLevel.Information, AppLogCategories.Popup, AppLogEvents.PopupFirstFrame,
             sessionId, null, $"keyMs={keyToFrameMs}");
+
+    /// <summary>
+    /// Startup GPU warmup outcome (ONE line per process, Information): how
+    /// long the idle warmup took and whether the HWND stayed warm. A failed
+    /// or skipped warmup means the first keystroke pays the 500-800ms cold
+    /// D3D rebuild inside ShowFor — the prime suspect when keypress→pixels
+    /// exceeds the 200ms budget.
+    /// </summary>
+    public static void WarmupDone(long elapsedMs, bool ok) =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.App, AppLogEvents.AppWarmup,
+            null, null, $"elapsedMs={elapsedMs};ok={ok}");
+
+    /// <summary>
+    /// A ShowFor that found the window NOT already visible (warm HWNDs stay
+    /// shown off-screen): this show pays HWND creation + D3D rebuild +
+    /// template inflation, the 500-800ms cold bill. Debug (per-session, like
+    /// query.dispatch): present only when the budget is already blown.
+    /// </summary>
+    public static void PopupColdShow(long sessionId) =>
+        Enqueue(AppLogLevel.Debug, AppLogCategories.Popup, AppLogEvents.PopupCold,
+            sessionId, null, "cold=true");
 
     /// <summary>
     /// Milliseconds elapsed since a hook-thread <c>Stopwatch</c> timestamp

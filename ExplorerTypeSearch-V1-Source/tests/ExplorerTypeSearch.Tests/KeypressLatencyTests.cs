@@ -81,6 +81,49 @@ public sealed class KeypressLatencyTests : IDisposable
     }
 
     [Fact]
+    public void WarmupDone_LogsElapsedAndOk()
+    {
+        var sink = new MemorySink();
+        AppLogger.Configure(sink, AppLogLevel.Debug);
+
+        AppLogger.WarmupDone(12, ok: true);
+
+        Assert.True(WaitForCount(sink, 1));
+        string? detail = DetailFor(sink, AppLogEvents.AppWarmup);
+        Assert.NotNull(detail);
+        Assert.Contains("elapsedMs=12", detail);
+        Assert.Contains("ok=True", detail);
+    }
+
+    [Fact]
+    public void PopupColdShow_LogsColdMarker()
+    {
+        var sink = new MemorySink();
+        AppLogger.Configure(sink, AppLogLevel.Debug);
+
+        AppLogger.PopupColdShow(9);
+
+        Assert.True(WaitForCount(sink, 1));
+        var line = sink.Snapshot().Find(e => e.Event == AppLogEvents.PopupCold);
+        Assert.NotNull(line);
+        Assert.Equal(9, line.SessionId);
+    }
+
+    [Fact]
+    public void PopupFirstFrame_LogsKeyMs()
+    {
+        var sink = new MemorySink();
+        AppLogger.Configure(sink, AppLogLevel.Debug);
+
+        AppLogger.PopupFirstFrame(3, 87);
+
+        Assert.True(WaitForCount(sink, 1));
+        string? detail = DetailFor(sink, AppLogEvents.PopupFirstFrame);
+        Assert.NotNull(detail);
+        Assert.Contains("keyMs=87", detail);
+    }
+
+    [Fact]
     public void FromVirtualKey_DefaultHookTimestamp_IsZero()
     {
         Assert.Equal(0, KeyboardEvent.FromVirtualKey(0x41).HookTimestamp);

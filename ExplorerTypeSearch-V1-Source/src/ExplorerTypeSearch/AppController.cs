@@ -365,10 +365,27 @@ public sealed class AppController : IDisposable
     /// </summary>
     private void Warmup()
     {
-        try { _popup.EnsureWarm(); } catch { }
-        try { _ = System.Windows.Forms.Screen.AllScreens.Length; } catch { }
-        try { ShellWindowLocator.Warmup(); } catch { }
-        try { SystemFileIcons.Warmup(); } catch { }
+        // Timed (one app.warmup line per process): a failed/skipped warmup
+        // leaves the first keystroke paying the 500-800ms cold D3D rebuild,
+        // which alone blows the 200ms keypress→pixels budget.
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        bool ok = true;
+        try
+        {
+            try { _popup.EnsureWarm(); } catch { ok = false; }
+            try { _ = System.Windows.Forms.Screen.AllScreens.Length; } catch { }
+            try { ShellWindowLocator.Warmup(); } catch { }
+            try { SystemFileIcons.Warmup(); } catch { }
+        }
+        finally
+        {
+            try
+            {
+                sw.Stop();
+                AppLogger.WarmupDone(sw.ElapsedMilliseconds, ok);
+            }
+            catch { }
+        }
     }
 
     /// <summary>
