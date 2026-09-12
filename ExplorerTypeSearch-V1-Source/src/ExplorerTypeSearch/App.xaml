@@ -57,6 +57,12 @@
         <Thickness x:Key="ScrollThumbMargin">1,2</Thickness>
         <Thickness x:Key="PillPadding">9,0</Thickness>
         <Thickness x:Key="PillMargin">14,0,0,0</Thickness>
+        <!-- Lens-menu two-line rows: every row (mode, max-results, size,
+             login, Everything, tabs) shares this width, subtitle gap, and
+             pill gap. One owner: change here, all six rows follow. -->
+        <sys:Double x:Key="MenuRowMinWidth">230</sys:Double>
+        <Thickness x:Key="MenuRowSubtitleMargin">0,2,0,0</Thickness>
+        <Thickness x:Key="MenuRowPillMargin">12,0,0,0</Thickness>
         <sys:Double x:Key="ScrollBarWidth">8</sys:Double>
         <sys:Double x:Key="ResultIconSize">24</sys:Double>
         <Thickness x:Key="ResultIconMargin">0,0,12,0</Thickness>

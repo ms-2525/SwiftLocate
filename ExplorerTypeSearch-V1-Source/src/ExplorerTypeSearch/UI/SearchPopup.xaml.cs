@@ -71,9 +71,6 @@ public partial class SearchPopup : Window
     private double _basePopupHeight = 450;
     private double _basePopupMinHeight = 110;
     private double _basePopupMaxHeight = 560;
-    // Click cycle order (not ascending): each pick steps DOWN one size and
-    // wraps back to full — 100 → 75 → 50 → 100.
-    private static readonly double[] PopupScaleCycle = { 1.0, 0.75, 0.5 };
     // Session vs GPU-warm: Window.IsVisible stays true while off-screen so
     // the next ShowFor skips the 500ms D3D rebuild. ISearchPopup.IsVisible
     // is this flag (adapter), so a warm HWND cannot pass the render guard
@@ -211,18 +208,14 @@ public partial class SearchPopup : Window
         {
             double normalized = SearchSettings.NormalizePopupScale(scale);
             _popupScale = normalized;
-            string pill = normalized >= 1.0 ? "100%"
-                : normalized >= 0.75 ? "75%" : "50%";
-            string label = normalized >= 1.0 ? "Regular"
-                : normalized >= 0.75 ? "Medium" : "Compact";
-            string next = NextPopupScale(normalized) >= 1.0 ? "100%"
-                : NextPopupScale(normalized) >= 0.75 ? "75%" : "50%";
-            PopupSizePillText.Text = pill;
-            PopupSizeSubtitle.Text = label + " · Click for " + next;
+            double next = SearchSettings.NextPopupScale(normalized);
+            PopupSizePillText.Text = SearchSettings.PopupScalePercent(normalized);
+            PopupSizeSubtitle.Text = SearchSettings.PopupScaleName(normalized)
+                + " · Click for " + SearchSettings.PopupScalePercent(next);
             Transform transform = Math.Abs(normalized - 1.0) < 0.0001
                 ? Transform.Identity
                 : new ScaleTransform(normalized, normalized);
-            try { transform.Freeze(); } catch { }
+            try { transform.Freeze(); } catch { } // Unfrozen still renders; freeze is only a perf hint.
             RootScaleHost.LayoutTransform = transform;
             if (ModeButton.ContextMenu is not null)
                 ModeButton.ContextMenu.LayoutTransform = transform;
@@ -234,27 +227,6 @@ public partial class SearchPopup : Window
         catch { }
     }
 
-    /// <summary>
-    /// Next scale in the click cycle after <paramref name="scale"/>
-    /// (100 → 75 → 50 → 100). Snaps first so any stored value resolves.
-    /// </summary>
-    private static double NextPopupScale(double scale)
-    {
-        double current = SearchSettings.NormalizePopupScale(scale);
-        int index = 0;
-        double bestGap = double.MaxValue;
-        for (int i = 0; i < PopupScaleCycle.Length; i++)
-        {
-            double gap = Math.Abs(PopupScaleCycle[i] - current);
-            if (gap < bestGap)
-            {
-                bestGap = gap;
-                index = i;
-            }
-        }
-        return PopupScaleCycle[(index + 1) % PopupScaleCycle.Length];
-    }
-
     private double FindDoubleResource(string key, double fallback)
     {
         try
@@ -262,7 +234,7 @@ public partial class SearchPopup : Window
             if (TryFindResource(key) is double value && value > 0)
                 return value;
         }
-        catch { }
+        catch { } // Missing/mistyped theme token: geometry falls back, search never breaks.
         return fallback;
     }
 
@@ -336,7 +308,7 @@ public partial class SearchPopup : Window
     private void PopupSizeItem_Click(object sender, RoutedEventArgs e)
     {
         ModeButton.ContextMenu.IsOpen = false;
-        double next = NextPopupScale(_popupScale);
+        double next = SearchSettings.NextPopupScale(_popupScale);
         if (Math.Abs(next - _popupScale) < 0.0001)
             return;
         SetPopupScale(next);
@@ -527,7 +499,7 @@ public partial class SearchPopup : Window
     {
         // Tokenized once per render (not per row): the raw query may carry
         // leading/trailing/multi spaces, while matching and highlighting run
-        // on words — so "mai " still highlights "mai" red (Q5).
+        // on words — so "mai " still highlights "mai" (Q5).
         var words = EverythingQueryBuilder.Tokenize(query);
         var rows = results
             .Select((r, i) => new SearchResultViewModel(r, i + 1, words))

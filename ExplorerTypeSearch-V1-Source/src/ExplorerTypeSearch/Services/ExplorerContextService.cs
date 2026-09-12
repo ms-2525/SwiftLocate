@@ -118,6 +118,8 @@ public sealed class ExplorerContextService
 
     private static FocusNode ReadNode(AutomationElement element)
     {
+        // Per-property cross-process COM reads: one dead property must not
+        // poison the other three — empty means "no evidence" (downgrades).
         string type = string.Empty, cls = string.Empty, aid = string.Empty, name = string.Empty;
         try { type = element.Current.ControlType.ProgrammaticName ?? string.Empty; } catch { }
         try { cls = element.Current.ClassName ?? string.Empty; } catch { }
@@ -235,6 +237,7 @@ public sealed class ExplorerContextService
         try
         {
             // Single property read — deliberately NOT the ancestor walk.
+            // Unreadable focus reads as empty (fail closed: no false session).
             return AutomationElement.FocusedElement?.Current.ClassName ?? string.Empty;
         }
         catch
@@ -248,6 +251,7 @@ public sealed class ExplorerContextService
         // Lightweight ancestor read: ClassName + AutomationId only. The
         // classifier never consults an ancestor's ControlType or Name, so
         // those COM reads are pure latency (see CaptureSnapshot call site).
+        // Same per-property rule as ReadNode: unreadable reads as empty.
         string cls = string.Empty, aid = string.Empty;
         try { cls = element.Current.ClassName ?? string.Empty; } catch { }
         try { aid = element.Current.AutomationId ?? string.Empty; } catch { }
@@ -259,6 +263,7 @@ public sealed class ExplorerContextService
         try
         {
             var cls = new StringBuilder(256);
+            // Zero/empty means "unknown window" downstream (fail closed).
             return NativeMethods.GetClassName(hwnd, cls, cls.Capacity) > 0 ? cls.ToString() : string.Empty;
         }
         catch

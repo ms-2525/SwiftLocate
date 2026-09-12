@@ -45,7 +45,7 @@ public static class HighlightPartsBehavior
         var normal = text.TryFindResource("PrimaryText") as System.Windows.Media.Brush
             ?? System.Windows.SystemColors.ControlTextBrush;
         var match = text.TryFindResource("MatchHighlight") as System.Windows.Media.Brush
-            ?? System.Windows.Media.Brushes.Red;
+            ?? System.Windows.SystemColors.HighlightBrush;
         foreach (var part in parts)
         {
             if (part.Text.Length == 0)

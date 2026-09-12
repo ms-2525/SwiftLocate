@@ -121,6 +121,54 @@ public sealed class SearchSettings
         return best;
     }
 
+    /// <summary>
+    /// Next scale in the lens-menu click cycle after <paramref name="value"/>
+    /// (100 → 75 → 50 → 100). Snaps first via
+    /// <see cref="NormalizePopupScale"/> so any stored value resolves, then
+    /// steps one entry DOWN through <see cref="AllowedPopupScales"/>
+    /// (ascending list traversed backwards) and wraps. Single cycle owner:
+    /// the popup's click handler funnels here so no second order can
+    /// diverge — keep this beside <see cref="AllowedPopupScales"/>.
+    /// </summary>
+    public static double NextPopupScale(double value)
+    {
+        double current = NormalizePopupScale(value);
+        int index = 0;
+        double bestGap = double.MaxValue;
+        for (int i = 0; i < AllowedPopupScales.Count; i++)
+        {
+            double gap = Math.Abs(AllowedPopupScales[i] - current);
+            if (gap < bestGap)
+            {
+                bestGap = gap;
+                index = i;
+            }
+        }
+        return AllowedPopupScales[(index - 1 + AllowedPopupScales.Count) % AllowedPopupScales.Count];
+    }
+
+    /// <summary>
+    /// Pill text for a scale (e.g. <c>1.0 → "100%"</c>). Computed from the
+    /// snapped value, never a threshold range, so it cannot disagree with
+    /// <see cref="AllowedPopupScales"/>.
+    /// </summary>
+    public static string PopupScalePercent(double value) =>
+        ((int)Math.Round(NormalizePopupScale(value) * 100)).ToString() + "%";
+
+    /// <summary>
+    /// Subtitle name for a scale (100% → Regular, 75% → Medium,
+    /// 50% → Compact). Exact match on the snapped value — reachable cases
+    /// only (<see cref="NormalizePopupScale"/> guarantees membership);
+    /// keep beside <see cref="AllowedPopupScales"/>.
+    /// </summary>
+    public static string PopupScaleName(double value) =>
+        NormalizePopupScale(value) switch
+        {
+            1.0 => "Regular",
+            0.75 => "Medium",
+            _ => "Compact",
+        };
+
     /// <summary>Production settings path. Never throws (falls back to temp).</summary>
     public static string DefaultPath()
     {
@@ -193,11 +241,10 @@ public sealed class SearchSettings
             if (!string.IsNullOrEmpty(directory))
                 Directory.CreateDirectory(directory);
             string mode = MatchMode == SearchMatchMode.Or ? "or" : "and";
-            string scale = PopupScale.ToString(
-                System.Globalization.CultureInfo.InvariantCulture);
-            File.WriteAllText(file,
-                "{\"matchMode\":\"" + mode + "\",\"maxResults\":" + MaxResults.ToString()
-                + ",\"popupScale\":" + scale + "}");
+            // Serializer-built (never string-concatenated): same flat shape
+            // {"matchMode","maxResults","popupScale"} the Load path parses.
+            File.WriteAllText(file, JsonSerializer.Serialize(
+                new { matchMode = mode, maxResults = MaxResults, popupScale = PopupScale }));
         }
         catch { }
     }

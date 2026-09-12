@@ -3,7 +3,7 @@
 > AI must read this before changing code. Snapshot of current truth — not a change log. Implementation lives in `ExplorerTypeSearch-V1-Source/`; its nested `AI_LEDGER.md` owns all code detail. This root file stays high-level only — never duplicate nested facts here.
 
 ## Stack
-- C#, .NET 10 LTS, WPF, Win32 + Shell COM, Everything SDK (`Everything64.dll`, mandatory search engine); xUnit + FlaUI UIA3 (tests)
+- C#, .NET 10 LTS, WPF, Win32 + Shell COM, Everything SDK (`Everything64.dll`, mandatory search engine); xUnit (tests; UIA via inbox `System.Windows.Automation`, no FlaUI package)
 - Product: Listary-style type-to-search inside Windows File Explorer; current-folder DIRECT CHILDREN ONLY (`parent:` scope — owner decision 2026-09-10)
 - Standing constraints: Everything is mandatory, no custom index/launcher/content search (owner decision per BRD/TDD v2.0); Augment-only agent setup, no MCP wiring (owner decision 2026-09-10)
 
@@ -28,4 +28,4 @@
 1. E2E classifier cases E/F/I outstanding — rerun `Verify-Classifier -Include E,F,I` in a quiet idle window (nested ledger §9)
 2. Soak/stress (4h+, 10k-file, Everything-restart) not completed — blocks production release per `TEST-STRATEGY.md`/`TEST-PLAN.md` §8
 
-## Last verified: 2026-09-12 (audit fixes F-NEW-01/02 docs + F-NEW-03 proof run: build 0 warnings, 493/493 tests pass; app restarted)
+## Last verified: 2026-09-12 (audit batch F3–F8 + F2-teardown follow-up + F10 measured, FlaUI wording corrected; build 0 warnings, 503/503 tests pass; app restarted)

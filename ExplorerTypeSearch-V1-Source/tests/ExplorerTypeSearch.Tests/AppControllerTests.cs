@@ -63,15 +63,7 @@ public sealed class AppControllerTests : IDisposable
 
     public void Dispose()
     {
-        try
-        {
-            AppLogger.Configure(null, AppLogLevel.Information);
-            var deadline = DateTime.UtcNow.AddSeconds(10);
-            while (AppLogger.PendingCount > 0 && DateTime.UtcNow < deadline)
-                Thread.Sleep(20);
-            AppLogger.ResetCounters();
-        }
-        catch { }
+        TestTeardown.DrainLogger();
     }
 
     private static void EnsureTestApplication() => TestApplication.Ensure();

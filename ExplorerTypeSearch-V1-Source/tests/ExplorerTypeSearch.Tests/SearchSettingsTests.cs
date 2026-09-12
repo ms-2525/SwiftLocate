@@ -59,6 +59,24 @@ public sealed class SearchSettingsTests : IDisposable
     }
 
     [Fact]
+    public void Save_WritesFlatShape_AndRoundTrips()
+    {
+        // The writer contract: serializer-built flat JSON in key order
+        // matchMode/maxResults/popupScale (never string-concatenated).
+        string file = FilePath("shape.json");
+
+        new SearchSettings().Save(file);
+        Assert.Equal(
+            "{\"matchMode\":\"and\",\"maxResults\":20,\"popupScale\":1}",
+            File.ReadAllText(file));
+
+        new SearchSettings { MatchMode = SearchMatchMode.Or, MaxResults = 33, PopupScale = 0.75 }.Save(file);
+        Assert.Equal(
+            "{\"matchMode\":\"or\",\"maxResults\":33,\"popupScale\":0.75}",
+            File.ReadAllText(file));
+    }
+
+    [Fact]
     public void RoundTrip_PreservesBothKeys()
     {
         string file = FilePath("both-keys.json");
@@ -180,6 +198,27 @@ public sealed class SearchSettingsTests : IDisposable
         File.WriteAllText(unknown, "{\"matchMode\":\"xor\"}");
 
         Assert.Equal(SearchMatchMode.And, SearchSettings.Load(unknown).MatchMode);
+    }
+
+    [Theory]
+    [InlineData(1.0, 0.75)]
+    [InlineData(0.75, 0.5)]
+    [InlineData(0.5, 1.0)]
+    [InlineData(0.6, 1.0)] // snaps to 0.5 first, then steps down-with-wrap to 100%
+    public void NextPopupScale_StepsDownAndWraps(double current, double expected)
+    {
+        Assert.Equal(expected, SearchSettings.NextPopupScale(current));
+    }
+
+    [Theory]
+    [InlineData(1.0, "100%", "Regular")]
+    [InlineData(0.75, "75%", "Medium")]
+    [InlineData(0.5, "50%", "Compact")]
+    [InlineData(0.6, "50%", "Compact")] // snapped before labelling
+    public void PopupScaleLabels_MatchSnappedValue(double scale, string percent, string name)
+    {
+        Assert.Equal(percent, SearchSettings.PopupScalePercent(scale));
+        Assert.Equal(name, SearchSettings.PopupScaleName(scale));
     }
 
     [Fact]
