@@ -1647,6 +1647,65 @@ public sealed class SearchPopupRenderTests
         return null;
     }
 
+    /// <summary>Explorer-tabs info lens row (owner request 2026-09-12):
+    /// same two-line + pill chrome as its siblings, status-only (no Click,
+    /// not a toggle, stays open), and the hover tooltip states the
+    /// first-tab rule verbatim.</summary>
+    [Fact]
+    public void TabInfoRow_ExplainsFirstTabRule()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                popup = new SearchPopup();
+
+                var item = (MenuItem)popup.FindName("TabInfoItem")!;
+                var subtitle = (TextBlock)popup.FindName("TabInfoSubtitle")!;
+                var pill = (TextBlock)popup.FindName("TabInfoPillText")!;
+                string id = AutomationProperties.GetAutomationId(item);
+                string name = AutomationProperties.GetName(item);
+                string tip = item.ToolTip as string ?? string.Empty;
+                diag = $"id={id};sub={subtitle.Text};pill={pill.Text};tip={tip}";
+                if (id != "ExplorerTypeSearch.TabInfo")
+                    throw new InvalidOperationException(diag);
+                if (item.IsCheckable)
+                    throw new InvalidOperationException("Tab info row must not be a toggle");
+                if (subtitle.Text != "Search uses the first tab")
+                    throw new InvalidOperationException(diag);
+                if (pill.Text != "i")
+                    throw new InvalidOperationException(diag);
+                if (!tip.Contains("first tab", StringComparison.Ordinal))
+                    throw new InvalidOperationException(diag);
+                if (!tip.Contains("own Explorer window", StringComparison.Ordinal))
+                    throw new InvalidOperationException(diag);
+
+                // Status-only like the Everything row: a click must change nothing.
+                string before = subtitle.Text;
+                item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                if (subtitle.Text != before)
+                    throw new InvalidOperationException("Tab info row click must change nothing");
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+                diag += $" threw={ex.GetType().Name}:{ex.Message}";
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
     /// <summary>First ellipsis-trimmed TextBlock under a row container (the name line).</summary>
     private static TextBlock? FindNameTextBlock(DependencyObject? root)
     {

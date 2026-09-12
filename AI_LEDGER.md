@@ -4,12 +4,12 @@
 
 ## Stack
 - C#, .NET 10 LTS, WPF, Win32 + Shell COM, Everything SDK (`Everything64.dll`, mandatory search engine); xUnit + FlaUI UIA3 (tests)
-- Product: Listary-style type-to-search inside Windows File Explorer; current-folder recursive filename search only
+- Product: Listary-style type-to-search inside Windows File Explorer; current-folder DIRECT CHILDREN ONLY (`parent:` scope — owner decision 2026-09-10)
 - Standing constraints: Everything is mandatory, no custom index/launcher/content search (owner decision per BRD/TDD v2.0); Augment-only agent setup, no MCP wiring (owner decision 2026-09-10)
 
 ## Architecture (1 line per module)
 - Implementation: `ExplorerTypeSearch-V1-Source/` is the only folder agents edit; `ExplorerTypeSearch-V1-Source.zip` is a frozen snapshot — never edit
-- Product contracts: `BRD.md` / `TDD.md` / `TEST-STRATEGY.md` (v2.0 supersede all earlier docs)
+- Product contracts: `ExplorerTypeSearch-V1-Source/docs/BRD.md` (+ 2026-09-10 owner deltas) / `docs/TDD.md` / `docs/TEST-PLAN.md` (authority; root v2.0 docs are superseded context)
 - Lifecycle owner + flow: `AppController` coordinates KeyboardHook → ExplorerContext → SearchOrchestrator → EverythingSearch → SearchPopup → ExplorerSelection (detail: nested ledger §3)
 - Detailed code map: `ExplorerTypeSearch-V1-Source/AI_LEDGER.md` (read before touching that folder)
 
@@ -22,10 +22,10 @@
 ## Known conventions (naming, styling, folder structure)
 - Smallest valid change; reuse gold-standard sibling; never delete/weaken a test; never swallow errors (detail: nested ledger §7 + subfolder `AGENTS.md`)
 - Build/test bar: `dotnet build -warnaserror` + `dotnet test` must pass (x64; output under `bin\x64\`)
-- Safety: rollback before Medium/High-risk work; no destructive commands without explicit approval; no git repo at this root — back up before structural changes
+- Safety: rollback before Medium/High-risk work; no destructive commands without explicit approval; git repo present at this root (verified 2026-09-12: `log`/`status`/`diff` all work) — commit or stash before structural changes
 
 ## Active tech debt (numbered, max 10)
 1. E2E classifier cases E/F/I outstanding — rerun `Verify-Classifier -Include E,F,I` in a quiet idle window (nested ledger §9)
 2. Soak/stress (4h+, 10k-file, Everything-restart) not completed — blocks production release per `TEST-STRATEGY.md`/`TEST-PLAN.md` §8
 
-## Last verified: 2026-09-12 (audit fixes F-001/002/003/006/007/008 + plan doc; build 0 warnings, 457/460 tests — 3 live-index env-gated)
+## Last verified: 2026-09-12 (audit fixes F-NEW-01/02 docs + F-NEW-03 proof run: build 0 warnings, 493/493 tests pass; app restarted)

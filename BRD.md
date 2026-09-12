@@ -8,6 +8,8 @@
 **Primary reference product:** Listary Type-to-Search UX  
 **Mandatory search engine:** Everything
 
+> **Authority note (2026-09-12):** the implementation contracts are `ExplorerTypeSearch-V1-Source/docs/BRD.md` (+ 2026-09-10 owner deltas), `docs/TDD.md`, and `docs/TEST-PLAN.md`. This v2.0 file is background context; where it differs, shipped behaviour wins — e.g. search scope is current-folder direct-children-only via `parent:` (owner decision 2026-09-10), not recursive.
+
 ---
 
 ## 1. Executive Summary

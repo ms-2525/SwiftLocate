@@ -1,0 +1,29 @@
+# SwiftLocate code style (single owner for formatting).
+# Matches the tree as of 2026-09-12: 4-space indent, Allman braces,
+# UTF-8 without BOM, final newline, no trailing whitespace.
+# Deliberately NO end_of_line: the tree mixes CRLF and LF today
+# (core.autocrlf normalizes on commit), so pinning either value would
+# rewrite unrelated files on the next format run. Normalize endings
+# only as a separate, owner-approved change.
+# WARNING (proven 2026-09-12, SDK 10.0.301): `dotnet format
+# --verify-no-changes` REWRITES files despite its name. Never run
+# `dotnet format` to "check" — apply it only when a formatting change
+# is intended, then review `git diff` before keeping it.
+
+root = true
+
+[*]
+charset = utf-8
+indent_style = space
+indent_size = 4
+tab_width = 4
+trim_trailing_whitespace = true
+insert_final_newline = true
+
+[*.cs]
+csharp_new_line_before_open_brace = all
+csharp_new_line_before_else = true
+csharp_new_line_before_catch = true
+csharp_new_line_before_finally = true
+csharp_indent_case_contents = true
+csharp_space_after_keywords_in_control_flow_statements = true
