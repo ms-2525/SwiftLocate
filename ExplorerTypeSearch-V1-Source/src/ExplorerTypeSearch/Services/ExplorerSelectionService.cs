@@ -76,11 +76,20 @@ public static class ExplorerSelectionService
         }, false);
     }
 
+    /// <summary>
+    /// Last-resort fallback: asks a NEW Explorer window to reveal the target
+    /// (<c>explorer.exe /select</c>). Used only when both in-place paths fail
+    /// (gone window / COM navigation error): the primary path
+    /// (<see cref="TryNavigateExistingWindow"/>) preserves the session
+    /// window, so a new window here means in-place was impossible — opening
+    /// one is correct, not a context break. <paramref name="explorerHwnd"/>
+    /// is the session window the primaries tried (kept for correlation and
+    /// any future HWND-scoped fallback); it is intentionally not passed to
+    /// the new process. Must run off the hook thread like all activation.
+    /// </summary>
     public static void SelectInExplorer(IntPtr explorerHwnd, string fullPath)
     {
-        // Reliable first implementation. It asks Explorer to select the target.
-        // The production TDD requires a later refinement to preserve the exact
-        // original Explorer window/tab where possible.
+        _ = explorerHwnd; // Session window the primaries tried; intentionally unused here (see contract).
         string args = "/select,\"" + fullPath + "\"";
         Process.Start(new ProcessStartInfo
         {

@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 using ExplorerTypeSearch;
 using ExplorerTypeSearch.Services;
@@ -829,6 +830,231 @@ public sealed class SearchPopupRenderTests
         Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
         Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
     }
+
+    [Fact]
+    public void EmptyStateBox_NeedX64_MirrorsFooter_IdleAndNoMatchUnchanged()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                var resources = System.Windows.Application.Current!.Resources;
+                popup = new SearchPopup();
+
+                popup.ShowEmptyQuery();
+                LayoutPopup(popup, resources);
+                diag = DescribeEmpty(popup, "idle",
+                    expectVisible: true, expectText: "Type to search",
+                    expectStatus: "Type to search");
+
+                popup.ShowEngineUnavailable();
+                LayoutPopup(popup, resources);
+                diag += " | " + DescribeEmpty(popup, "need-x64",
+                    expectVisible: true,
+                    expectText: EverythingHostService.UnavailableSentence,
+                    expectStatus: EverythingHostService.UnavailableSentence);
+
+                popup.SetResults(Array.Empty<SearchResult>(), "zzz");
+                LayoutPopup(popup, resources);
+                diag += " | " + DescribeEmpty(popup, "no-match",
+                    expectVisible: true, expectText: "No match found",
+                    expectStatus: "No match found");
+
+                popup.ShowEmptyQuery();
+                LayoutPopup(popup, resources);
+                diag += " | " + DescribeEmpty(popup, "idle-again",
+                    expectVisible: true, expectText: "Type to search",
+                    expectStatus: "Type to search");
+
+                popup.ShowEngineUnavailable();
+                popup.SetError("x");
+                LayoutPopup(popup, resources);
+                diag += " | " + DescribeEmpty(popup, "error",
+                    expectVisible: false, expectText: "",
+                    expectStatus: "Search error");
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+                if (diag.Length > 0)
+                    diag += " | ";
+                diag += $"threw={ex.GetType().Name}:{ex.Message}";
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+        Assert.True(
+            !diag.Contains("FAIL", StringComparison.Ordinal),
+            diag);
+    }
+
+    [Fact]
+    public void EverythingStatus_LensAndRow_FollowHost_ExistingRowsUnchanged()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                var resources = System.Windows.Application.Current!.Resources;
+                popup = new SearchPopup();
+
+                var modeId = AutomationProperties.GetAutomationId(
+                    (MenuItem)popup.FindName("ModeToggleItem")!);
+                var loginId = AutomationProperties.GetAutomationId(
+                    (MenuItem)popup.FindName("StartOnLoginItem")!);
+                var item = (MenuItem)popup.FindName("EverythingStatusItem")!;
+                var subtitle = (TextBlock)popup.FindName("EverythingStatusSubtitle")!;
+                var dot = (Ellipse)popup.FindName("EverythingStatusDot")!;
+                var ring = (Ellipse)popup.FindName("LensRing")!;
+                string id = AutomationProperties.GetAutomationId(item);
+                string dotId = AutomationProperties.GetAutomationId(dot);
+                diag = $"ids={modeId},{loginId},{id},{dotId};defaultSub={subtitle.Text}";
+                if (modeId != "ExplorerTypeSearch.ModeToggle"
+                    || loginId != "ExplorerTypeSearch.StartOnLogin"
+                    || id != "ExplorerTypeSearch.EverythingStatus"
+                    || dotId != "ExplorerTypeSearch.EverythingStatusDot")
+                    throw new InvalidOperationException(diag);
+                if (item.IsCheckable)
+                    throw new InvalidOperationException("Everything row must not be a toggle");
+                if (subtitle.Text != "Not installed · Need x64")
+                    throw new InvalidOperationException(diag);
+
+                var stopped = (SolidColorBrush)resources["EngineStatusStopped"];
+                var running = (SolidColorBrush)resources["EngineStatusRunning"];
+                if (!BrushIs(ring.Stroke, stopped) || !BrushIs(dot.Fill, stopped))
+                    throw new InvalidOperationException($"default color {ring.Stroke}/{dot.Fill}");
+
+                popup.SetEverythingStatus(EverythingHostStatus.Running);
+                diag = $"run={subtitle.Text}";
+                if (subtitle.Text != "Running"
+                    || !BrushIs(ring.Stroke, running)
+                    || !BrushIs(dot.Fill, running))
+                    throw new InvalidOperationException(diag);
+
+                popup.SetEverythingStatus(EverythingHostStatus.InstalledStopped);
+                diag = $"stop={subtitle.Text}";
+                if (subtitle.Text != "Not running"
+                    || !BrushIs(ring.Stroke, stopped)
+                    || !BrushIs(dot.Fill, stopped))
+                    throw new InvalidOperationException(diag);
+
+                popup.SetEverythingStatus(EverythingHostStatus.NotInstalled);
+                diag = $"miss={subtitle.Text}";
+                if (subtitle.Text != "Not installed · Need x64"
+                    || !BrushIs(ring.Stroke, stopped))
+                    throw new InvalidOperationException(diag);
+
+                string before = subtitle.Text;
+                item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                diag = $"click sub={subtitle.Text}";
+                if (subtitle.Text != before)
+                    throw new InvalidOperationException("Everything row click must not change status");
+
+                var andPill = (TextBlock)popup.FindName("ModeTogglePillText")!;
+                var loginPill = (TextBlock)popup.FindName("StartOnLoginPillText")!;
+                diag = $"pills={andPill.Text},{loginPill.Text}";
+                if (andPill.Text != "AND" || loginPill.Text != "OFF")
+                    throw new InvalidOperationException(diag);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+                diag += $" threw={ex.GetType().Name}:{ex.Message}";
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
+    /// <summary>
+    /// GPU-warm HWND (Explorer-focus / idle startup): not a session, not
+    /// UIA-findable, not a click target. ShowFor promotes it to a session;
+    /// Hide returns to warm without a session so E2E Find-Popup stays dark.
+    /// </summary>
+    [Fact]
+    public void EnsureWarm_NotASession_ShowForPromotes_HideReturnsToWarm()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                popup = new SearchPopup();
+                ISearchPopup adapter = new SearchPopupAdapter(popup);
+
+                popup.EnsureWarm();
+                Dispatcher.CurrentDispatcher.Invoke(static () => { }, DispatcherPriority.Loaded);
+                Dispatcher.CurrentDispatcher.Invoke(static () => { }, DispatcherPriority.ApplicationIdle);
+                string warmId = AutomationProperties.GetAutomationId(popup);
+                diag = $"warm session={popup.IsSessionVisible} adapter={adapter.IsVisible} " +
+                       $"id=[{warmId}] hit={popup.ContainsPhysicalPoint(0, 0)}";
+                if (popup.IsSessionVisible || adapter.IsVisible
+                    || !string.IsNullOrEmpty(warmId)
+                    || popup.ContainsPhysicalPoint(0, 0)
+                    || popup.ContainsPhysicalPoint(10, 10))
+                    throw new InvalidOperationException(diag);
+
+                popup.EnsureWarm();
+                popup.EnsureWarm();
+
+                popup.ShowFor(IntPtr.Zero, "C:\\");
+                Dispatcher.CurrentDispatcher.Invoke(static () => { }, DispatcherPriority.Loaded);
+                string liveId = AutomationProperties.GetAutomationId(popup);
+                diag = $"live session={popup.IsSessionVisible} adapter={adapter.IsVisible} id=[{liveId}]";
+                if (!popup.IsSessionVisible || !adapter.IsVisible
+                    || liveId != "ExplorerTypeSearch.Popup")
+                    throw new InvalidOperationException(diag);
+
+                adapter.Hide();
+                Dispatcher.CurrentDispatcher.Invoke(static () => { }, DispatcherPriority.Loaded);
+                string hiddenId = AutomationProperties.GetAutomationId(popup);
+                diag = $"hide session={popup.IsSessionVisible} adapter={adapter.IsVisible} " +
+                       $"id=[{hiddenId}] hit={popup.ContainsPhysicalPoint(0, 0)}";
+                if (popup.IsSessionVisible || adapter.IsVisible
+                    || !string.IsNullOrEmpty(hiddenId)
+                    || popup.ContainsPhysicalPoint(0, 0))
+                    throw new InvalidOperationException(diag);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
+    private static bool BrushIs(System.Windows.Media.Brush? actual, SolidColorBrush expected) =>
+        actual is SolidColorBrush solid && solid.Color == expected.Color;
 
     private static string DescribeEmpty(
         SearchPopup popup,

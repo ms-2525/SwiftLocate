@@ -17,10 +17,12 @@ public sealed class SearchPopupAdapter : ISearchPopup
         _popup = popup ?? throw new ArgumentNullException(nameof(popup));
     }
 
-    public bool IsVisible => _popup.IsVisible;
+    public bool IsVisible => _popup.IsSessionVisible;
     public void ShowFor(IntPtr explorerHwnd, string folder) => _popup.ShowFor(explorerHwnd, folder);
     public void SetQuery(string query) => _popup.SetQuery(query);
     public void ShowEmptyQuery() => _popup.ShowEmptyQuery();
+    public void ShowEngineUnavailable() => _popup.ShowEngineUnavailable();
+    public void SetEverythingStatus(EverythingHostStatus status) => _popup.SetEverythingStatus(status);
     public void SetQuerySelection(bool selected) => _popup.SetQuerySelection(selected);
     public void SetSearching(bool searching) => _popup.SetSearching(searching);
     public void SetResults(IReadOnlyList<SearchResult> results, string query, bool truncated = false) =>

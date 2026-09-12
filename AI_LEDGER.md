@@ -28,4 +28,4 @@
 1. E2E classifier cases E/F/I outstanding — rerun `Verify-Classifier -Include E,F,I` in a quiet idle window (nested ledger §9)
 2. Soak/stress (4h+, 10k-file, Everything-restart) not completed — blocks production release per `TEST-STRATEGY.md`/`TEST-PLAN.md` §8
 
-## Last verified: 2026-09-10
+## Last verified: 2026-09-12 (audit fixes F-001/002/003/006/007/008 + plan doc; build 0 warnings, 457/460 tests — 3 live-index env-gated)

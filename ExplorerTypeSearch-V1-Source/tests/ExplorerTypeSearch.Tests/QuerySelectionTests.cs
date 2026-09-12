@@ -7,8 +7,8 @@ namespace ExplorerTypeSearch.Tests;
 /// <summary>
 /// Query-text selection contract (BRD FR-021): exact Ctrl+A while a session
 /// is active selects the typed query (hook-swallowed, so Explorer never
-/// mass-selects files); typing then REPLACES it, Backspace clears it (empty
-/// query ends the session, P1-01). Idle Ctrl+A is NOT owned anywhere here —
+/// mass-selects files); typing then REPLACES it, Backspace clears it into
+/// the parked empty state (session stays parked, P1-01). Idle Ctrl+A is NOT owned anywhere here —
 /// routing/ownership suites pin that it passes through natively.
 /// Uses the same instant-search + inline-invoker + visibility-popup fixture
 /// shape as the dismissal suite (self-contained per xUnit practice).
@@ -49,6 +49,8 @@ public sealed class QuerySelectionTests : IDisposable
         public void SetQuery(string query) => CurrentQuery = query;
         public bool EmptyQueryShown;
         public void ShowEmptyQuery() => EmptyQueryShown = true;
+        public void ShowEngineUnavailable() { }
+        public void SetEverythingStatus(EverythingHostStatus status) { }
         public void SetQuerySelection(bool selected) => QuerySelectionShown = selected;
         public void SetSearching(bool searching) { }
         public void SetResults(IReadOnlyList<SearchResult> results, string query, bool truncated = false) { }

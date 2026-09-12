@@ -560,22 +560,65 @@
                                         </Grid>
                                     </MenuItem.Header>
                                 </MenuItem>
+                                <!-- Same two-line layout as the siblings. Right
+                                     side is a green/red DOT (owner-confirmed
+                                     exception to the AND/ON pill). Status only:
+                                     no Click, not a toggle, StaysOpenOnClick. -->
+                                <MenuItem x:Name="EverythingStatusItem"
+                                          AutomationProperties.AutomationId="ExplorerTypeSearch.EverythingStatus"
+                                          AutomationProperties.Name="Everything status"
+                                          StaysOpenOnClick="True"
+                                          IsCheckable="False">
+                                    <MenuItem.Header>
+                                        <Grid MinWidth="230">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0"
+                                                        VerticalAlignment="Center">
+                                                <TextBlock x:Name="EverythingStatusTitle"
+                                                           Text="Everything"
+                                                           FontSize="{StaticResource ResultNameFontSize}"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{StaticResource PrimaryText}"/>
+                                                <TextBlock x:Name="EverythingStatusSubtitle"
+                                                           Text="Not installed · Need x64"
+                                                           FontSize="{StaticResource StatusFontSize}"
+                                                           Foreground="{StaticResource HintText}"
+                                                           Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                            <Ellipse x:Name="EverythingStatusDot"
+                                                     AutomationProperties.AutomationId="ExplorerTypeSearch.EverythingStatusDot"
+                                                     Grid.Column="1"
+                                                     Width="{StaticResource EngineStatusDotSize}"
+                                                     Height="{StaticResource EngineStatusDotSize}"
+                                                     Margin="12,0,0,0"
+                                                     Fill="{StaticResource EngineStatusStopped}"
+                                                     VerticalAlignment="Center"
+                                                     SnapsToDevicePixels="True"/>
+                                        </Grid>
+                                    </MenuItem.Header>
+                                </MenuItem>
                             </ContextMenu>
                         </Button.ContextMenu>
-                        <!-- Sharp vector lens (replaces the blurry ⌕ font
-                             glyph): 10px ring + round-cap handle, strokes
-                             follow the button Foreground so hover turns it
-                             white with the rounded hover tile above. -->
+                        <!-- Sharp vector lens: 10px ring + round-cap handle.
+                             Stroke is the Everything host status (green =
+                             Running, red otherwise) — not the button
+                             Foreground, so hover/pressed still paint the
+                             rounded tile without wiping the status colour. -->
                         <Grid Width="16" Height="16"
                               SnapsToDevicePixels="True">
-                            <Ellipse Width="10" Height="10"
+                            <Ellipse x:Name="LensRing"
+                                     Width="10" Height="10"
                                      HorizontalAlignment="Left"
                                      VerticalAlignment="Top"
-                                     Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                     Stroke="{StaticResource EngineStatusStopped}"
                                      StrokeThickness="2"
                                      SnapsToDevicePixels="True"/>
-                            <Line X1="9.5" Y1="9.5" X2="14.5" Y2="14.5"
-                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                            <Line x:Name="LensHandle"
+                                  X1="9.5" Y1="9.5" X2="14.5" Y2="14.5"
+                                  Stroke="{StaticResource EngineStatusStopped}"
                                   StrokeThickness="2"
                                   StrokeStartLineCap="Round"
                                   StrokeEndLineCap="Round"

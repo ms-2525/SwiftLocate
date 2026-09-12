@@ -27,7 +27,9 @@ A compilation success is not a functional pass.
 - Open test folder.
 - Click inside file view.
 - Type `invoice`.
-- Expected: popup appears and shows invoice matches from current folder/subfolders.
+- Expected: popup appears and shows invoice matches from the current folder's
+  direct children only (owner decision 2026-09-10: `parent:` scope, subfolders
+  excluded — see P0-08).
 
 ### P0-02 Incremental typing
 Type `i`, `in`, `inv`, `invo`, `invoi`, `invoice`.
@@ -64,9 +66,11 @@ A matching file exists in:
 `C:\Test\B`
 Expected: B result is absent.
 
-### P0-08 Nested scope
+### P0-08 Nested scope (direct-children-only)
 Matching file exists in `A\Nested`.
-Expected: nested result is present because V1 search is recursive.
+Expected: nested result is ABSENT — V1 search covers direct children of the
+current folder only (owner decision 2026-09-10, `parent:` scope, verified
+live: subfolder items excluded). SUPERSEDES the pre-2026-09-10 recursive rule.
 
 ### P0-09 Non-Explorer safety
 Type in Notepad/Word/Chrome/Visual Studio.
@@ -93,8 +97,14 @@ Start search then close Explorer.
 Expected: popup closes, no crash.
 
 ### P0-15 Everything unavailable
-Stop Everything.
-Expected: no Explorer hang; utility reports recoverable error.
+Stop Everything, then type in Explorer.
+Expected: no Explorer hang; SwiftLocate stays in the tray; if 64-bit
+Everything is installed it is started once (`-startup`) and search works;
+if start fails or only 32-bit / missing, the popup card and footer show
+**Everything x64 is not installed. Need x64.** (not "Search error").
+Lens is red when not running, green when running. Lens menu Everything
+row is status-only (Running / Not running / Not installed · Need x64)
+with a green/red dot. Tray icon is unchanged. Esc still closes.
 
 ### P0-16 Foreground loss dismisses
 Start search, then Alt+Tab away (also: taskbar switch, Win key).
@@ -284,6 +294,22 @@ After every fix:
 ## 8. Release Gate
 
 Release is blocked by any open P0 or P1 issue.
+
+## 9. Live-suite protocol (F-013/F-014 — Everything/indexer-dependent tests)
+
+Live tests (`Everything*Live*`, `EverythingConcurrency*`, dialog-steer, classifier
+E/F/I) need a quiet idle window + a fully indexed fixture; in-suite they flake
+(~10%, live-indexer timing — ledger debt #5). Rules:
+
+- Run live tests ISOLATED first (`--filter`), then the full suite; an isolated
+  pass + in-suite fail = indexer timing, not an app defect — rerun in a quiet
+  window before touching code.
+- Before E2E: reset the fixture, wait for Everything indexing, verify the
+  `ENV-*` gate; `ENVIRONMENT-*` failures are environment failures (record
+  machine/index state), never app failures.
+- Outstanding before production release: classifier E/F/I rerun, DPI/pixel
+  matrix (100/125/150/200%), 10k-file stress, 4h+ soak, Everything-restart
+  recovery, hook-latency + log-growth numbers.
 
 Release requires:
 - all P0 tests pass;

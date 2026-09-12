@@ -166,6 +166,12 @@ Do not:
 - enumerate the filesystem synchronously;
 - search file contents.
 
+One-shot start of the official-installer 64-bit Everything.exe with
+`-startup` is the documented exception: at most once when SwiftLocate
+starts (silent), and at most once more if IPC is down when a typed
+search begins. Never per keystroke. Never start 32-bit Everything.
+Never quit Everything when SwiftLocate exits.
+
 Keep Everything P/Invoke isolated.
 
 Use bounded result counts.
@@ -178,7 +184,8 @@ Use asynchronous/background execution.
 
 V1 search:
 - current Explorer folder;
-- recursive descendants;
+- direct children only — subfolders excluded (owner decision 2026-09-10,
+  `parent:` scope; SUPERSEDES the pre-2026-09-10 recursive rule);
 - files + folders;
 - case-insensitive;
 - partial filename;

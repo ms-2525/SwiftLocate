@@ -112,11 +112,12 @@ public sealed class AppLoggerTests : IDisposable
         AppLogger.QueryDispatch(7, 42, evilQuery.Length, AppLogger.FolderId(evilPath));
         AppLogger.QueryComplete(7, 42, 4, 9);
         AppLogger.EverythingError(7, 42, 3, AppLogger.ErrorCategory(evilError));
+        AppLogger.EverythingHost("InstalledStopped", "start", 1);
         AppLogger.ActivationDecision(7, "OpenWithShell", isFolder: false, exists: true);
         AppLogger.ActivationSuccess(7, "OpenWithShell", 11);
         AppLogger.SessionEnd(7, SessionEndReasons.Activated);
 
-        Assert.True(WaitForCount(sink, 7), "all 7 events must arrive");
+        Assert.True(WaitForCount(sink, 8), "all 8 events must arrive");
         string log = string.Join("\n", sink.Snapshot().ConvertAll(e => e.ToJsonLine()));
 
         Assert.DoesNotContain("secret-user", log);
@@ -129,6 +130,8 @@ public sealed class AppLoggerTests : IDisposable
         Assert.Contains($"qLen={evilQuery.Length}", log);
         Assert.Contains("results=4;elapsedMs=9", log);
         Assert.Contains("code=3;cat=io", log);
+        Assert.Contains("status=InstalledStopped;action=start;starts=1", log);
+        Assert.Contains("\"ev\":\"everything.host\"", log);
         Assert.Contains("action=OpenWithShell;isFolder=False;exists=True", log);
     }
 

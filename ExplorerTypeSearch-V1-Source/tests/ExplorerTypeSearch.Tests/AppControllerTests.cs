@@ -59,6 +59,8 @@ public sealed class AppControllerTests : IDisposable
         public void ShowFor(IntPtr explorerHwnd, string folder) => Visible = true;
         public void SetQuery(string query) { }
         public void ShowEmptyQuery() { }
+        public void ShowEngineUnavailable() { }
+        public void SetEverythingStatus(EverythingHostStatus status) { }
         public void SetQuerySelection(bool selected) { }
         public void SetSearching(bool searching) { }
         public void SetResults(IReadOnlyList<SearchResult> results, string query, bool truncated = false) { }
@@ -318,6 +320,37 @@ public sealed class AppControllerTests : IDisposable
     }
 
     [Fact]
+    public void Warmup_EnsureWarm_IsNotASession()
+    {
+        // Idle startup must GPU-warm the HWND without opening a search
+        // session (adapter IsVisible stays false; UIA id stays empty).
+        bool sessionHidden = false;
+        bool adapterHidden = false;
+        string id = "unset";
+        RunOnSta(() =>
+        {
+            var sessionPopup = new VisibilityPopup();
+            using var orch = new SearchOrchestrator(
+                new InstantSearch(), sessionPopup, new InlineInvoker());
+            var popup = new SearchPopup();
+            using var controller = BuildController(orch, popup);
+            typeof(AppController).GetMethod(
+                    "Warmup", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(controller, null);
+            Dispatcher.CurrentDispatcher.Invoke(static () => { }, DispatcherPriority.Loaded);
+            Dispatcher.CurrentDispatcher.Invoke(static () => { }, DispatcherPriority.ApplicationIdle);
+            sessionHidden = !popup.IsSessionVisible && !orch.IsSessionActive;
+            adapterHidden = !new SearchPopupAdapter(popup).IsVisible;
+            id = AutomationProperties.GetAutomationId(popup);
+        }, out var error);
+
+        Assert.True(error is null, $"error=[{error}]");
+        Assert.True(sessionHidden);
+        Assert.True(adapterHidden);
+        Assert.True(string.IsNullOrEmpty(id), $"id=[{id}]");
+    }
+
+    [Fact]
     public void TrayAndLens_StartOnLogin_MatchShortcutFile()
     {
         // Read-only: both menus paint from the Startup-folder file. This
@@ -384,7 +417,10 @@ public sealed class AppControllerTests : IDisposable
         RunOnSta(() =>
         {
             using var controller = AppController.CreateDefault(Dispatcher.CurrentDispatcher);
-            wired = controller is not null;
+            var host = typeof(AppController)
+                .GetField("_host", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .GetValue(controller);
+            wired = controller is not null && host is EverythingHostService;
         }, out var error);
 
         Assert.True(error is null, $"error=[{error}]");

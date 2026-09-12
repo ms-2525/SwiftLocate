@@ -43,6 +43,8 @@ public sealed class SessionDismissalTests : IDisposable
         public void ShowFor(IntPtr explorerHwnd, string folder) => Visible = true;
         public void SetQuery(string query) { }
         public void ShowEmptyQuery() { }
+        public void ShowEngineUnavailable() { }
+        public void SetEverythingStatus(EverythingHostStatus status) { }
         public bool QuerySelectionShown;
         public void SetQuerySelection(bool selected) => QuerySelectionShown = selected;
         public void SetSearching(bool searching) { }

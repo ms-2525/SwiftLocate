@@ -234,4 +234,14 @@ public sealed class ExplorerContextClassifierTests
 
         Assert.Equal(ExplorerContextKind.Unknown, ExplorerContextClassifier.Classify(s));
     }
+
+    [Fact]
+    public void IsExplorerRootClass_CabinetAndExploreOnly()
+    {
+        Assert.True(ExplorerContextClassifier.IsExplorerRootClass("CabinetWClass"));
+        Assert.True(ExplorerContextClassifier.IsExplorerRootClass("ExploreWClass"));
+        Assert.False(ExplorerContextClassifier.IsExplorerRootClass("Shell_TrayWnd"));
+        Assert.False(ExplorerContextClassifier.IsExplorerRootClass("#32770"));
+        Assert.False(ExplorerContextClassifier.IsExplorerRootClass(""));
+    }
 }

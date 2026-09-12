@@ -9,6 +9,11 @@ namespace ExplorerTypeSearch.Services;
 /// </summary>
 public interface ISearchPopup
 {
+    /// <summary>
+    /// User-visible session (ShowFor until Hide). A GPU-warm off-screen
+    /// HWND is not visible here — the adapter maps this to
+    /// <c>SearchPopup.IsSessionVisible</c>, never <c>Window.IsVisible</c>.
+    /// </summary>
     bool IsVisible { get; }
     void ShowFor(IntPtr explorerHwnd, string folder);
     void SetQuery(string query);
@@ -81,4 +86,18 @@ public interface ISearchPopup
     /// searched, so "no match" would be a lie.
     /// </summary>
     void ShowEmptyQuery();
+
+    /// <summary>
+    /// Engine-missing / failed-start card + footer. Distinct from
+    /// <see cref="SetError"/> ("Search error") and
+    /// <see cref="ShowEmptyQuery"/> ("Type to search"). The sentence is
+    /// owned by <c>EverythingHostService.UnavailableSentence</c>.
+    /// </summary>
+    void ShowEngineUnavailable();
+
+    /// <summary>
+    /// Paints the lens colour and the status-only Everything menu row.
+    /// The popup does not locate, start, or call IPC — the host owns status.
+    /// </summary>
+    void SetEverythingStatus(EverythingHostStatus status);
 }

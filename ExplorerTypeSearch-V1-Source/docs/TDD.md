@@ -161,7 +161,10 @@ Start
  +-- initialize logging
  +-- initialize tray icon
  +-- verify Everything DLL availability
- +-- verify Everything IPC availability on first query
+ +-- one-shot start of official-installer Everything x64 (`-startup`) if
+ |   installed but IPC is down (background, timeout, fail-soft)
+ +-- verify Everything IPC availability on first query (start once more
+ |   if IPC went down after launch; never per keystroke)
  +-- install keyboard hook
  |
  v
@@ -265,9 +268,11 @@ Do not start a search for keys modified by:
 
 Shift is allowed for producing uppercase/symbol characters (it is
 transparent: Shift+arrows/Delete arrive as the plain key and take the
-plain-key path). Ctrl+Backspace/Delete/arrows and Ctrl+Shift+arrows pass
-through natively while a session is active and the session ignores them —
-none dismisses, none edits the query.
+plain-key path). All OTHER Ctrl/Alt/Win chords pass through natively while
+a session is active and the session ignores them — none dismisses, none
+edits the query. EXCEPTION (FR-011a/FR-021, exact chords, Ctrl only, no
+Alt/Win): Ctrl+Backspace / Ctrl+Delete (word-wise deletion, session-owned
+AND consumed) and Ctrl+A (query-text select, session-owned AND consumed).
 
 Special keys:
 - Esc (convergent cancel — passes through natively);
@@ -372,6 +377,12 @@ Use Shell windows enumeration and match the Shell window HWND with the foregroun
 Read its current location and convert a `file:///` URL to a Windows path.
 
 Do not use the Explorer window title to infer the folder.
+
+Win11 Explorer tabs that share one frame HWND: V1 uses the first
+`Shell.Windows` row for that HWND. Extra tabs are a known unresolved
+limitation — see `docs/Win11-Explorer-Tabs-Known-Issue.md`. Do not
+reintroduce title-based row picking without a proven live
+`Shell.Windows` row for the visible tab.
 
 ## 8.4 Non-filesystem locations
 
@@ -501,9 +512,23 @@ The popup should not become the foreground application.
 
 The Explorer window should remain the user's logical work surface.
 
-## 11.1 Popup contents
+## 11.1 Popup contents (SUPERSEDED layout — shipped: query at BOTTOM)
 
-Recommended order:
+Shipped V1 layout (owner 2026-09-10, Listary parity per behaviour matrix rows
+4–5; query-bottom + results-above WINS over the starter sketch below):
+
+```text
+[file/folder icon] filename            [pill]
+
+[file/folder icon] filename            [pill]
+
+...
+
+[search icon] query                     status + hints + brand
+```
+
+Name-only rows (no path line — UX-005, owner 2026-09-10); matched text red;
+first row pre-selected. Starter sketch retained for history only:
 
 ```text
 [search icon] query                         status
@@ -546,9 +571,15 @@ A dedicated `PopupPlacementService` should eventually own this logic.
 
 ---
 
-# 13. Result Activation
+# 13. Result Activation (SHIPPED — starter section below retained for history)
 
-V1 starter uses:
+Shipped V1 (owner 2026-09-09/10): Enter OPENS the selected item immediately —
+files via `ShellExecute` (`ExplorerSelectionService.OpenPath`), folders by
+navigating the EXISTING session window (`TryNavigateExistingWindow`,
+`ActivationPolicy.Primary`); `explorer.exe /select` is strictly the
+last-resort fallback when both in-place paths fail. Popup selection is
+mirrored into Explorer native selection via Shell `SelectItem`
+(`TrySyncSelection`, best-effort silent). V1 starter sketch:
 
 ```text
 explorer.exe /select,"C:\path\file.ext"
@@ -561,7 +592,7 @@ Production requirement:
 - avoid creating a duplicate Explorer window where possible;
 - preserve the user's current Explorer context.
 
-The agent must investigate Shell COM selection mechanisms before declaring this area complete.
+The agent must investigate Shell COM selection mechanisms before declaring this area complete. (Done for V1: `SelectItem` parity verified live 2026-09-10.)
 
 ---
 
@@ -579,9 +610,20 @@ Production target:
 # 15. Error Handling
 
 ### Everything unavailable
-Show a non-blocking error in the popup or tray notification.
+If 64-bit official-installer Everything is missing (or only 32-bit) or a
+one-shot start fails, paint the existing empty-state card and footer with
+**Everything x64 is not installed. Need x64.** Do not use the generic
+"Search error" string for this case. Do not open a download page or
+installer. Do not freeze Explorer. SwiftLocate stays in the tray.
 
-Never freeze Explorer.
+Locate order: IPC already up → Windows install record (any folder) →
+`C:\Program Files\Everything\Everything.exe`. Ignore
+`C:\Program Files (x86)`. Portable unzip with no installer is out of
+scope unless IPC is already up.
+
+The lens stroke is green when IPC is up, red otherwise. The lens menu
+Everything row is status-only (green/red dot, not a toggle). The tray
+icon is not recoloured.
 
 ### Everything query failure
 Cancel the current query and present a recoverable error.

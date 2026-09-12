@@ -39,6 +39,18 @@ public partial class SearchPopup : Window
     private SearchMatchMode _mode = SearchMatchMode.And;
     private bool _startOnLogin;
     private bool _menuOpen;
+    // Session vs GPU-warm: Window.IsVisible stays true while off-screen so
+    // the next ShowFor skips the 500ms D3D rebuild. ISearchPopup.IsVisible
+    // is this flag (adapter), so a warm HWND cannot pass the render guard
+    // or eat clicks. Distinct from ShowEmptyQuery's idle "park".
+    private bool _sessionVisible;
+    private bool _warm;
+
+    /// <summary>
+    /// True between <see cref="ShowFor"/> and <see cref="Hide"/> — the
+    /// user-visible session. A GPU-warm off-screen window is NOT this.
+    /// </summary>
+    public bool IsSessionVisible => _sessionVisible;
 
     /// <summary>
     /// True while the lens settings menu is open. The controller consults
@@ -50,6 +62,7 @@ public partial class SearchPopup : Window
 
     private const string IdleStatus = "Type to search";
     private const string NoMatchStatus = "No match found";
+    private const string PopupAutomationId = "ExplorerTypeSearch.Popup";
 
     public SearchPopup()
     {
@@ -89,6 +102,38 @@ public partial class SearchPopup : Window
         StartOnLoginPillText.Text = _startOnLogin ? "ON" : "OFF";
     }
 
+    /// <summary>
+    /// Paints the lens stroke and the status-only Everything row from the
+    /// host enum. No IPC, locate, or process start here.
+    /// </summary>
+    public void SetEverythingStatus(EverythingHostStatus status)
+    {
+        bool running = EverythingHostService.IsRunning(status);
+        var brush = TryFindResource(running ? "EngineStatusRunning" : "EngineStatusStopped")
+            as System.Windows.Media.Brush
+            ?? TryFindResource("MutedText") as System.Windows.Media.Brush;
+        if (brush is not null)
+        {
+            LensRing.Stroke = brush;
+            LensHandle.Stroke = brush;
+            EverythingStatusDot.Fill = brush;
+        }
+
+        EverythingStatusSubtitle.Text = EverythingHostService.MenuSubtitle(status);
+    }
+
+    /// <summary>
+    /// Need-x64 empty-state card + footer. Same chrome as idle / no-match;
+    /// only the sentence changes. Never "Search error".
+    /// </summary>
+    public void ShowEngineUnavailable()
+    {
+        ResultsList.ItemsSource = Array.Empty<SearchResultViewModel>();
+        ResultsList.SelectedIndex = -1;
+        StatusText.Text = EverythingHostService.UnavailableSentence;
+        ShowEmptyState(EverythingHostService.UnavailableSentence);
+    }
+
     private void ModeButton_Click(object sender, RoutedEventArgs e)
     {
         var menu = ModeButton.ContextMenu;
@@ -124,6 +169,13 @@ public partial class SearchPopup : Window
 
     public void ShowFor(IntPtr explorerHwnd, string folder)
     {
+        _warm = false;
+        _sessionVisible = true;
+        IsHitTestVisible = true;
+        if (Opacity < 1)
+            Opacity = 1;
+        System.Windows.Automation.AutomationProperties.SetAutomationId(this, PopupAutomationId);
+
         SetQuery(string.Empty);
         SetQuerySelection(false);
         SetResults(Array.Empty<SearchResult>(), string.Empty);
@@ -132,7 +184,58 @@ public partial class SearchPopup : Window
 
         PositionNearExplorer(explorerHwnd);
         Show();
+        ApplyClickThrough(false);
         // Do not activate/focus this window. Explorer remains the owner.
+    }
+
+    /// <summary>
+    /// Ends the user-visible session and keeps the HWND GPU-warm off-screen
+    /// (opacity 0, click-through, no AutomationId) so the next
+    /// <see cref="ShowFor"/> is a move + fade, not a 500ms D3D rebuild.
+    /// Hides the session from UIA / E2E Find-Popup. Idempotent.
+    /// </summary>
+    public new void Hide()
+    {
+        _sessionVisible = false;
+        EnsureWarm();
+    }
+
+    /// <summary>
+    /// Cheap keep-alive: HWND shown off-screen at opacity 0, click-through,
+    /// no session AutomationId. No-op while a session is visible or when
+    /// already warm. Invoked from idle startup and whenever Explorer is
+    /// focused, so the first letter after a pause does not rebuild D3D.
+    /// </summary>
+    public void EnsureWarm()
+    {
+        if (_sessionVisible)
+            return;
+        if (_warm && IsVisible)
+        {
+            // Explorer-focus re-arm: a cheap compose tick so Windows
+            // working-set trim does not leave D3D dead until the first letter.
+            try { InvalidateVisual(); } catch { }
+            return;
+        }
+        try
+        {
+            IsHitTestVisible = false;
+            System.Windows.Automation.AutomationProperties.SetAutomationId(this, string.Empty);
+            Left = SystemParameters.VirtualScreenLeft - Math.Max(Width, 64) - 64;
+            Top = SystemParameters.VirtualScreenTop - Math.Max(Height, 64) - 64;
+            // HWND first (no paint), then Show. A first Show at opacity 0
+            // without a source can leave IsVisible false in some STA hosts.
+            _ = new WindowInteropHelper(this).EnsureHandle();
+            ApplyClickThrough(true);
+            Show();
+            try { UpdateLayout(); } catch { }
+            Opacity = 0;
+            _warm = true;
+        }
+        catch
+        {
+            _warm = false;
+        }
     }
 
     public void SetQuery(string query) => QueryText.Text = query;
@@ -387,7 +490,7 @@ public partial class SearchPopup : Window
     /// </summary>
     public bool ContainsPhysicalPoint(int x, int y)
     {
-        if (!IsVisible)
+        if (!_sessionVisible)
             return false;
         try
         {
@@ -455,10 +558,31 @@ public partial class SearchPopup : Window
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        var hwnd = new WindowInteropHelper(this).Handle;
-        int exStyle = NativeMethods.GetWindowLong(hwnd, NativeMethods.GWL_EXSTYLE);
-        NativeMethods.SetWindowLong(hwnd, NativeMethods.GWL_EXSTYLE,
-            exStyle | NativeMethods.WS_EX_NOACTIVATE | NativeMethods.WS_EX_TOOLWINDOW);
+        ApplyClickThrough(!_sessionVisible);
+    }
+
+    /// <summary>
+    /// Layered click-through while GPU-warm (not a session). Always keeps
+    /// NOACTIVATE + TOOLWINDOW. Never throws: a style miss only means the
+    /// off-screen window might still hit-test, and ContainsPhysicalPoint
+    /// already reports outside while not session-visible.
+    /// </summary>
+    private void ApplyClickThrough(bool enable)
+    {
+        try
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero)
+                return;
+            int exStyle = NativeMethods.GetWindowLong(hwnd, NativeMethods.GWL_EXSTYLE);
+            exStyle |= NativeMethods.WS_EX_NOACTIVATE | NativeMethods.WS_EX_TOOLWINDOW;
+            if (enable)
+                exStyle |= NativeMethods.WS_EX_TRANSPARENT;
+            else
+                exStyle &= ~NativeMethods.WS_EX_TRANSPARENT;
+            NativeMethods.SetWindowLong(hwnd, NativeMethods.GWL_EXSTYLE, exStyle);
+        }
+        catch { }
     }
 
     private sealed record SearchResultViewModel(SearchResult Result, int Number, IReadOnlyList<string> Words)
@@ -467,18 +591,16 @@ public partial class SearchPopup : Window
 
         /// <summary>
         /// Pill category + captions (see <c>FileExtensionCategory</c>): the
-        /// XAML row template binds <c>Category</c> (brush triggers),
-        /// <c>PillText</c> ("PDF"/"FOLDER") and <c>MetaText</c> (second
-        /// line) — data only, colors live in App.xaml tokens.
+        /// XAML row template binds <c>Category</c> (brush triggers) and
+        /// <c>PillText</c> ("PDF"/"FOLDER") — name-only rows carry no second
+        /// line (UX-005, owner 2026-09-10). Data only, colors live in
+        /// App.xaml tokens.
         /// </summary>
         public FileCategory Category =>
             FileExtensionCategory.Classify(Result.Name, Result.IsFolder);
 
         public string PillText =>
             FileExtensionCategory.PillText(Result.Name, Result.IsFolder);
-
-        public string MetaText =>
-            FileExtensionCategory.TypeLabel(Result.Name, Result.IsFolder);
 
         // Matched-text parts (see MatchHighlighter): computed ONCE per row.
         // Words arrive tokenized per render (not per row) from SetResults;

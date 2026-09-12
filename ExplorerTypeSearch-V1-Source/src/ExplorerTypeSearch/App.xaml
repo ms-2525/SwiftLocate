@@ -83,6 +83,12 @@
         <Thickness x:Key="NoMargin">0</Thickness>
         <sys:String x:Key="ProductDisplayName">SwiftLocate</sys:String>
         <SolidColorBrush x:Key="BrandPillBackground" Color="#2972B4FF"/>
+        <!-- Everything host status (lens stroke + menu dot). Same greens/reds
+             as the file-type pills so the palette stays one family; named
+             tokens so the popup never uses local hex. -->
+        <SolidColorBrush x:Key="EngineStatusRunning" Color="#5EE58B"/>
+        <SolidColorBrush x:Key="EngineStatusStopped" Color="#FF7777"/>
+        <sys:Double x:Key="EngineStatusDotSize">8</sys:Double>
         <!-- GridLength, NOT Double: ColumnDefinition.Width only accepts
              GridLength (a Double token crashes row-template instantiation
              with "'34' is not a valid value for property 'Width'"). -->

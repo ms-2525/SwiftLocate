@@ -156,7 +156,9 @@ The application shall identify Explorer windows using robust Windows APIs and sh
 The application shall resolve the active Explorer window's current filesystem folder.
 
 ### FR-005 — Current folder search
-The search query shall be constrained to the current Explorer folder recursively.
+The search query shall be constrained to the current Explorer folder's direct
+children only (owner decision 2026-09-10, `parent:` scope — see §9; SUPERSEDES
+the pre-2026-09-10 recursive rule).
 
 Example:
 
@@ -171,7 +173,27 @@ Conceptual Everything query:
 `"C:\Projects\MyApp\" invoice`
 
 ### FR-006 — Everything dependency
-The application shall use the official Everything SDK/IPC. Everything must be running in the background.
+The application shall use the official Everything SDK/IPC. Search requires
+**64-bit Everything from the official installer** running in the background.
+SwiftLocate does not index the PC and does not download or install Everything.
+
+If 64-bit Everything is installed but not running, SwiftLocate starts that
+copy once at launch (tray only, `-startup`) and at most once more if the
+user types after Everything was closed. It never starts a new process per
+keystroke, never starts 32-bit Everything, and never quits Everything on
+exit. SwiftLocate stays in the tray even when Everything is missing.
+
+If 64-bit Everything is missing (not installed, or only 32-bit) or a start
+attempt fails, the popup empty-state card and footer show:
+**Everything x64 is not installed. Need x64.** Idle ("Type to search") and
+real no-match ("No match found") wording stay unchanged. No download page,
+installer, portable-folder picker, or Windows message box.
+
+The search-bar lens is green when Everything is running and red otherwise.
+The lens menu has a third status-only Everything row (not a click/toggle)
+with subtitle Running / Not running / Not installed · Need x64 and a
+green/red dot. The tray NotifyIcon stays the normal SwiftLocate product
+icon.
 
 ### FR-007 — Incremental search
 Every meaningful query change shall initiate an asynchronous Everything search.
@@ -468,7 +490,7 @@ V1 is not complete until all critical criteria pass on a real Windows machine:
 
 1. Everything running → app starts successfully.
 2. Explorer open → typing a character shows popup.
-3. Results are limited to current folder recursively.
+3. Results are limited to the current folder's direct children only (`parent:` scope).
 4. Results update while typing.
 5. Backspace works.
 6. Esc closes.

@@ -61,6 +61,9 @@ public static class NativeMethods
     public const int GWL_EXSTYLE = -20;
     public const int WS_EX_NOACTIVATE = 0x08000000;
     public const int WS_EX_TOOLWINDOW = 0x00000080;
+    // Click-through while the popup is GPU-warm but not a session
+    // (opacity 0, off-screen). Removed on ShowFor so lens/list clicks work.
+    public const int WS_EX_TRANSPARENT = 0x00000020;
 
     // Dialog folder-follow steering (see FileDialogNavigator): address-bar
     // click + Enter, or filename-box SETTEXT + CBN_EDITCHANGE + IDOK — all

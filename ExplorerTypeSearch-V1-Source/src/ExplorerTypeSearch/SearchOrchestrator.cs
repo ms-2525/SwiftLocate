@@ -37,14 +37,18 @@ public sealed class SearchOrchestrator : IDisposable
     // a menu toggle applies immediately; defaults to AND when the caller
     // passes none (all existing tests construct without it).
     private readonly SearchSettings _settings;
+    // Everything x64 host (status + one-shot start). Default AlwaysReady so
+    // existing tests keep the pre-host search path; production wires the
+    // real EverythingHostService from CreateDefault.
+    private readonly IEverythingHost _host;
 
     private string _query = string.Empty;
     private string? _folder;
     private IntPtr _hwnd;
     // Query-text selection (Ctrl+A, BRD FR-021): while set, the popup
     // highlights the query and the next printable REPLACES it (standard
-    // textbox behavior); Backspace clears it (empty query ends the session,
-    // same as P1-01). Independent of result selection — moving through
+    // textbox behavior); Backspace clears it into the parked empty state
+    // (the session stays parked, P1-01). Independent of result selection — moving through
     // results never disturbs it. Reset on start/cancel/replace.
     private bool _querySelected;
     // Window-identity triple for the per-keystroke fast path (see
@@ -67,13 +71,15 @@ public sealed class SearchOrchestrator : IDisposable
 
     public SearchOrchestrator(
         ISearchService search, ISearchPopup popup, IUiInvoker ui,
-        ISelectionSync? sync = null, SearchSettings? settings = null)
+        ISelectionSync? sync = null, SearchSettings? settings = null,
+        IEverythingHost? host = null)
     {
         _search = search ?? throw new ArgumentNullException(nameof(search));
         _popup = popup ?? throw new ArgumentNullException(nameof(popup));
         _ui = ui ?? throw new ArgumentNullException(nameof(ui));
         _sync = sync;
         _settings = settings ?? new SearchSettings();
+        _host = host ?? EverythingHostService.AlwaysReady;
     }
 
     /// <summary>True exactly while a session is active. Hook-thread safe.</summary>
@@ -129,6 +135,15 @@ public sealed class SearchOrchestrator : IDisposable
         _activeSessionId = Interlocked.Increment(ref _sessionSeq);
         AppLogger.SessionStart(_activeSessionId, nameof(ExplorerContextKind.FileList), hwnd);
         _popup.ShowFor(hwnd, folder);
+        try
+        {
+            _popup.SetEverythingStatus(_host.Probe());
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("everything-host", AppLogger.ErrorCategory(ex));
+            _popup.SetEverythingStatus(EverythingHostStatus.NotInstalled);
+        }
         AppLogger.PopupShow(_activeSessionId, hwnd);
         return DispatchAsync();
     }
@@ -171,8 +186,9 @@ public sealed class SearchOrchestrator : IDisposable
     /// from Backspace — not even at empty: an emptied query parks the popup
     /// in its "Type to search" idle state and the next printable resumes
     /// searching). Logs the swallowed key for ownership auditing.
-    /// In-flight requests from the longer query cannot render afterwards:
-    /// the render guard rejects them on query mismatch.
+    /// In-flight requests from the longer query are cancelled/invalidated
+    /// by the park; any late completion is further rejected by the render
+    /// guard on query mismatch.
     /// </summary>
     public Task BackspaceAsync()
     {
@@ -218,8 +234,9 @@ public sealed class SearchOrchestrator : IDisposable
     /// opposite ends; a fully-selected or single-word query clears entirely.
     /// Like Backspace, NEVER ends the session: an emptied query parks in
     /// "Type to search" and typing resumes. Logs the swallowed chord for
-    /// ownership auditing. In-flight requests from the longer query cannot
-    /// render afterwards: the render guard rejects them on query mismatch.
+    /// ownership auditing. In-flight requests from the longer query are
+    /// cancelled/invalidated by the park; any late completion is further
+    /// rejected by the render guard on query mismatch.
     /// </summary>
     public Task DeleteWordAsync(int direction)
     {
@@ -281,12 +298,18 @@ public sealed class SearchOrchestrator : IDisposable
     /// Parks an emptied query in the "Type to search" idle state without
     /// ending the session (BRD FR-011). Single owner for the six
     /// empty-query sites (Backspace/DeleteWord × selected/empty/emptied):
-    /// clears a dangling query selection only when one is set (so idle park
+    /// first invalidates in-flight requests (cancel + tracker bump, same
+    /// rule as <see cref="CancelSession"/> — the orphaned fetch must not
+    /// hold the SDK gate, and its staleness is explicit even before the
+    /// render-guard query check rejects any late completion), then clears
+    /// a dangling query selection only when one is set (so idle park
     /// calls never touch selection state), then resets the query and parks
     /// the popup. Callers guarantee a session is active.
     /// </summary>
     private void ParkEmptyQuery()
     {
+        _searchCts?.Cancel();
+        _requests.Next(); // Invalidate any in-flight request so it cannot render.
         if (_querySelected)
         {
             _querySelected = false;
@@ -345,22 +368,28 @@ public sealed class SearchOrchestrator : IDisposable
 
     /// <summary>
     /// Home key (BRD FR-013): jump to the first result and mirror it into
-    /// Explorer's native selection, exactly like a move. Silent when idle
-    /// (the popup no-ops and there is nothing to mirror — TrySyncSelected
-    /// guards the rest).
+    /// Explorer's native selection, exactly like a move. Idle is a silent
+    /// no-op that never touches the hidden popup (same guard as
+    /// <see cref="MoveSelection"/> — a stale highlight must not linger for
+    /// the next session).
     /// </summary>
     public void SelectFirst()
     {
+        if (!_sessionActive)
+            return;
         _popup.SelectFirst();
         TrySyncSelected(_hwnd, _activeSessionId, _popup.SelectedResult);
     }
 
     /// <summary>
     /// End key (BRD FR-013): jump to the last result and mirror it, exactly
-    /// like a move. Silent when idle.
+    /// like a move. Idle is a silent no-op (same guard as
+    /// <see cref="MoveSelection"/>).
     /// </summary>
     public void SelectLast()
     {
+        if (!_sessionActive)
+            return;
         _popup.SelectLast();
         TrySyncSelected(_hwnd, _activeSessionId, _popup.SelectedResult);
     }
@@ -416,6 +445,8 @@ public sealed class SearchOrchestrator : IDisposable
     public void CancelSession(string reason)
     {
         _searchCts?.Cancel();
+        _searchCts?.Dispose();
+        _searchCts = null;
         _requests.Next(); // Invalidate any in-flight request so it cannot render.
         bool wasActive = _sessionActive;
         long sessionId = _activeSessionId;
@@ -554,6 +585,33 @@ public sealed class SearchOrchestrator : IDisposable
     {
         try
         {
+            var status = await _host.EnsureRunningAsync(
+                EverythingStartTrigger.Search, token).ConfigureAwait(false);
+            if (status != EverythingHostStatus.Running)
+            {
+                if (token.IsCancellationRequested || !_requests.IsCurrent(requestId))
+                {
+                    if (token.IsCancellationRequested)
+                        AppLogger.QueryCancelled(sessionId, requestId);
+                    else
+                        AppLogger.ResultStale(sessionId, requestId, "superseded");
+                    return;
+                }
+
+                bool painted = await _ui.InvokeAsync(() =>
+                {
+                    if (!_popup.IsVisible || !_requests.IsCurrent(requestId) || hwnd != _hwnd || query != _query)
+                        return false;
+                    _popup.SetEverythingStatus(status);
+                    _popup.ShowEngineUnavailable();
+                    _popup.SetSearching(false);
+                    return true;
+                }).ConfigureAwait(false);
+                if (!painted)
+                    AppLogger.ResultStale(sessionId, requestId, "render-guard");
+                return;
+            }
+
             var results = await fetch(token).ConfigureAwait(false);
             if (token.IsCancellationRequested || !_requests.IsCurrent(requestId))
             {
@@ -592,12 +650,20 @@ public sealed class SearchOrchestrator : IDisposable
             else
                 AppLogger.Unexpected("search", AppLogger.ErrorCategory(ex));
             string message = ex.Message;
-            await _ui.InvokeAsync(() =>
+            // Stale-error rule (same 4-condition currency guard as every
+            // other popup mutation): a superseded request that FAILS late
+            // must not overwrite the current list with "Search error" —
+            // discard it and log render-guard, exactly like stale results.
+            bool painted = await _ui.InvokeAsync(() =>
             {
+                if (!_popup.IsVisible || !_requests.IsCurrent(requestId) || hwnd != _hwnd || query != _query)
+                    return false;
                 _popup.SetError(message);
                 _popup.SetSearching(false);
                 return true;
             }).ConfigureAwait(false);
+            if (!painted)
+                AppLogger.ResultStale(sessionId, requestId, "render-guard");
         }
     }
 
@@ -617,6 +683,7 @@ public sealed class SearchOrchestrator : IDisposable
 
             _popup.SetResults(results, query, truncated);
             _popup.SetSearching(false);
+            _popup.SetEverythingStatus(EverythingHostStatus.Running);
             // Mirror the freshly rendered top selection (index 0) into
             // Explorer BEFORE reporting success, so Enter immediately
             // after render opens the same item both sides show.

@@ -44,6 +44,8 @@ public sealed class WordDeletionTests : IDisposable
         public void ShowFor(IntPtr explorerHwnd, string folder) => Visible = true;
         public void SetQuery(string query) => CurrentQuery = query;
         public void ShowEmptyQuery() => EmptyQueryShown = true;
+        public void ShowEngineUnavailable() { }
+        public void SetEverythingStatus(EverythingHostStatus status) { }
         public void SetQuerySelection(bool selected) { }
         public void SetSearching(bool searching) { }
         public void SetResults(IReadOnlyList<SearchResult> results, string query, bool truncated = false) { }

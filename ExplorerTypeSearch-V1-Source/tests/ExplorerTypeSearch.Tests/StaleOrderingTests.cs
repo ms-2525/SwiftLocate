@@ -62,6 +62,14 @@ public sealed class StaleOrderingTests : IDisposable
         public void CompleteWithCancel(int index) => At(index).Gate.TrySetCanceled();
 
         /// <summary>
+        /// Fails the gated fetch — mimics a late Everything IPC/query error
+        /// on a superseded request. The orchestrator's error path must apply
+        /// the same currency guard as the success path.
+        /// </summary>
+        public void CompleteWithError(int index, Exception error) =>
+            At(index).Gate.TrySetException(error);
+
+        /// <summary>
         /// Delivers results even if the token was cancelled — mimics the real
         /// in-flight native query completing after cancellation. The
         /// orchestrator's post-await token check must still reject it.
@@ -91,6 +99,8 @@ public sealed class StaleOrderingTests : IDisposable
         public void SetQuery(string query) => CurrentQuery = query;
         public bool EmptyQueryShown;
         public void ShowEmptyQuery() => EmptyQueryShown = true;
+        public void ShowEngineUnavailable() { }
+        public void SetEverythingStatus(EverythingHostStatus status) { }
         public bool QuerySelectionShown;
         public void SetQuerySelection(bool selected) => QuerySelectionShown = selected;
         public void SetSearching(bool searching) { }
@@ -293,6 +303,100 @@ public sealed class StaleOrderingTests : IDisposable
         Assert.Equal(reqA, stale.RequestId);
 
         Assert.Empty(EventsFor(sink, AppLogEvents.ResultStale));
+    }
+
+    /// <summary>
+    /// Stale-ERROR contract (F-001): request A is superseded by B; B renders;
+    /// A then FAILS late. The failure must be discarded at the same currency
+    /// guard — the popup keeps B's list and shows no "Search error".
+    /// </summary>
+    [Fact]
+    public async Task SupersededFailingRequest_NeverPaintsError_NewerRenders()
+    {
+        var search = new GatedFakeSearch();
+        var popup = new RecordingPopup();
+        var sink = new MemorySink();
+        AppLogger.Configure(sink, AppLogLevel.Debug);
+        using var orch = new SearchOrchestrator(search, popup, new InlineInvoker());
+
+        Task tA = orch.StartSessionAsync(HwndA, FolderA, 'x');
+        Task tB = orch.AppendQueryAsync('y');
+        Assert.Equal(2, search.Count);
+
+        // Newer request completes first and renders.
+        var resultsB = Results(("fresh-y-1.txt", FolderA + @"\fresh-y-1.txt"));
+        search.CompleteWithResults(1, resultsB);
+        await tB;
+        Assert.Same(resultsB, popup.CurrentResults);
+
+        // Superseded request fails late: no error may reach the popup.
+        search.CompleteWithError(0, new EverythingQueryException(1));
+        await tA;
+
+        Assert.Same(resultsB, popup.CurrentResults);
+        Assert.Single(popup.DeliveredLists);
+        Assert.Empty(popup.Errors);
+
+        var dispatches = EventsFor(sink, AppLogEvents.QueryDispatch);
+        Assert.Equal(2, dispatches.Count);
+        var stale = Assert.Single(EventsFor(sink, AppLogEvents.ResultStale));
+        Assert.Equal(dispatches[0].RequestId, stale.RequestId);
+        Assert.Contains("stage=render-guard", stale.Detail);
+        Assert.Single(EventsFor(sink, AppLogEvents.QueryComplete));
+    }
+
+    /// <summary>
+    /// Park contract (F-002): Backspace-to-empty cancels/invalidates the
+    /// in-flight request; its late completion never renders and the popup
+    /// stays parked in "Type to search".
+    /// </summary>
+    [Fact]
+    public async Task ParkEmptyQuery_CancelsInFlight_LateCompletionNeverRenders()
+    {
+        var search = new GatedFakeSearch();
+        var popup = new RecordingPopup();
+        var sink = new MemorySink();
+        AppLogger.Configure(sink, AppLogLevel.Debug);
+        using var orch = new SearchOrchestrator(search, popup, new InlineInvoker());
+
+        Task tA = orch.StartSessionAsync(HwndA, FolderA, 'x');
+        Assert.Equal(1, search.Count);
+
+        // Backspace empties the query: parks (never dispatches, never ends).
+        await orch.BackspaceAsync();
+        Assert.True(popup.EmptyQueryShown);
+        Assert.True(orch.IsSessionActive);
+        Assert.True(search.At(0).Token.IsCancellationRequested);
+
+        // The orphaned fetch finishes late: rejected, popup stays parked.
+        search.CompleteWithResults(0, Results(("late.txt", FolderA + @"\late.txt")));
+        await tA;
+        Assert.Empty(popup.DeliveredLists);
+        Assert.Empty(popup.Errors);
+        Assert.Empty(popup.CurrentResults);
+
+        var dispatches = EventsFor(sink, AppLogEvents.QueryDispatch);
+        Assert.Single(dispatches);
+        var cancelled = Assert.Single(EventsFor(sink, AppLogEvents.QueryCancelled));
+        Assert.Equal(dispatches[0].RequestId, cancelled.RequestId);
+    }
+
+    /// <summary>
+    /// Idle-guard contract (F-003): Home/End with no session never touch the
+    /// hidden popup — same boundary rule as <c>MoveSelection</c>.
+    /// </summary>
+    [Fact]
+    public void SelectFirst_SelectLast_Idle_NeverTouchPopup()
+    {
+        var popup = new RecordingPopup();
+        using var orch = new SearchOrchestrator(new GatedFakeSearch(), popup, new InlineInvoker());
+
+        orch.SelectFirst();
+        orch.SelectLast();
+
+        Assert.Equal(0, popup.EdgeCalls);
+        Assert.Equal(-1, popup.SelectedIndex);
+        Assert.Empty(popup.DeliveredLists);
     }
 
     [Fact]

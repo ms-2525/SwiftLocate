@@ -54,6 +54,7 @@ public static class AppLogEvents
     public const string ResultStale = "result.stale";
     public const string QueryCancelled = "query.cancelled";
     public const string EverythingError = "everything.error";
+    public const string EverythingHost = "everything.host";
     public const string PopupShow = "popup.show";
     public const string PopupHide = "popup.hide";
     public const string SelectionSynced = "selection.synced";
@@ -363,6 +364,22 @@ public static class AppLogger
     public static void EverythingError(long sessionId, long requestId, int errorCode, string errorCategory) =>
         Enqueue(AppLogLevel.Error, AppLogCategories.Search, AppLogEvents.EverythingError,
             sessionId, requestId, $"code={errorCode};cat={errorCategory}");
+
+    /// <summary>
+    /// Host status/start line. <paramref name="status"/> and
+    /// <paramref name="action"/> are closed-vocab enum names (never paths).
+    /// Skip is Debug so a keystroke burst cannot flood production logs.
+    /// </summary>
+    public static void EverythingHost(string status, string action, int startCount)
+    {
+        var level = string.Equals(action, "skip", StringComparison.Ordinal)
+            ? AppLogLevel.Debug
+            : string.Equals(action, "start", StringComparison.Ordinal)
+                ? AppLogLevel.Information
+                : AppLogLevel.Warning;
+        Enqueue(level, AppLogCategories.Search, AppLogEvents.EverythingHost,
+            null, null, $"status={status};action={action};starts={startCount}");
+    }
 
     public static void PopupShow(long sessionId, IntPtr hwnd) =>
         Enqueue(AppLogLevel.Information, AppLogCategories.Popup, AppLogEvents.PopupShow,

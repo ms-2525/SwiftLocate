@@ -77,6 +77,8 @@ public sealed class OrFanOutTests
         public bool ContainsScreenPoint(int x, int y) => false;
         public void SetQuerySelection(bool selected) { }
         public void ShowEmptyQuery() { }
+        public void ShowEngineUnavailable() { }
+        public void SetEverythingStatus(EverythingHostStatus status) { }
     }
 
     private sealed class InlineInvoker : IUiInvoker

@@ -44,6 +44,7 @@ public sealed class AppController : IDisposable
     // own Opened/Closed events — never via foreground heuristics.
     private bool _trayMenuOpen;
     private readonly ToolStripMenuItem _startOnLoginItem;
+    private readonly IEverythingHost _host;
 
     public AppController(
         Dispatcher dispatcher,
@@ -55,7 +56,8 @@ public sealed class AppController : IDisposable
         SearchPopup popup,
         SearchSettings? settings = null,
         DialogFolderSyncService? dialogSync = null,
-        IFileDialogNavigator? dialogNavigator = null)
+        IFileDialogNavigator? dialogNavigator = null,
+        IEverythingHost? host = null)
     {
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _keyboard = keyboard ?? throw new ArgumentNullException(nameof(keyboard));
@@ -67,6 +69,7 @@ public sealed class AppController : IDisposable
         _settings = settings ?? new SearchSettings();
         _dialogSync = dialogSync ?? new DialogFolderSyncService();
         _dialogNavigator = dialogNavigator ?? new FileDialogNavigator();
+        _host = host ?? EverythingHostService.AlwaysReady;
 
         _trayIcon = LoadProductIcon(out _ownsTrayIcon);
         _tray = new NotifyIcon
@@ -107,9 +110,14 @@ public sealed class AppController : IDisposable
         };
         // Start-on-login is NOT a settings.json key: the Startup-folder
         // shortcut is the source of truth (same rule as the tray tick).
-        _popup.StartOnLoginMenuOpening += (_, _) => SyncStartOnLoginUi();
+        _popup.StartOnLoginMenuOpening += (_, _) =>
+        {
+            SyncStartOnLoginUi();
+            SyncEverythingStatusUi();
+        };
         _popup.StartOnLoginClicked += (_, _) => ToggleStartOnLogin();
         SyncStartOnLoginUi();
+        SyncEverythingStatusUi();
     }
 
     /// <summary>
@@ -128,6 +136,23 @@ public sealed class AppController : IDisposable
         bool on = StartupShortcutService.IsEnabled;
         _startOnLoginItem.Checked = on;
         _popup.SetStartOnLogin(on);
+    }
+
+    /// <summary>
+    /// Paint lens + Everything row from the host. Probe only — never starts
+    /// a process (start is EnsureRunning on launch / typed search).
+    /// </summary>
+    private void SyncEverythingStatusUi()
+    {
+        try
+        {
+            _popup.SetEverythingStatus(_host.Probe());
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("everything-host", AppLogger.ErrorCategory(ex));
+            _popup.SetEverythingStatus(EverythingHostStatus.NotInstalled);
+        }
     }
 
     /// <summary>
@@ -165,6 +190,7 @@ public sealed class AppController : IDisposable
     {
         var popup = new SearchPopup();
         var settings = SearchSettings.Load();
+        var host = new EverythingHostService();
         return new AppController(
             dispatcher,
             new KeyboardHookService(),
@@ -176,9 +202,11 @@ public sealed class AppController : IDisposable
                 new SearchPopupAdapter(popup),
                 new DispatcherUiInvoker(dispatcher),
                 new ShellSelectionSync(dispatcher),
-                settings),
+                settings,
+                host),
             popup,
-            settings);
+            settings,
+            host: host);
     }
 
     public void Start()
@@ -238,50 +266,54 @@ public sealed class AppController : IDisposable
             throw;
         }
 
-        // One-time idle warmup (best-effort, never throws): the first session
-        // pays every cold bill at once — first WPF Show (500-800ms log-proven:
-        // session.start→popup.show on a fresh process vs ~15ms later),
-        // Shell-COM server spin-up, WinForms screen cache, and cold icon
-        // extraction — which is why the first typed character feels like it
-        // takes seconds. Pay it here at ApplicationIdle, when nobody waits,
-        // so the first keystroke only pays classification + search.
+        // Idle warmup (best-effort, never throws): first WPF Show is
+        // 500-800ms log-proven (session.start→popup.show on a fresh process
+        // vs ~4ms when the HWND stays composited). EnsureWarm keeps that
+        // HWND off-screen instead of Hide-and-rebuild. Shell COM, screens,
+        // and common icons pay here too. Explorer-focus re-arms the same
+        // path so a pause in a live Explorer window does not go cold.
         try
         {
             _dispatcher.BeginInvoke(
                 DispatcherPriority.ApplicationIdle, new Action(Warmup));
         }
         catch { }
+
+        // One-shot Everything start (silent, no popup). Never blocks Start:
+        // wait-for-IPC runs on a worker. A failed start stays fail-soft —
+        // SwiftLocate remains in the tray. Typed search may start once more.
+        try
+        {
+            var host = _host;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await host.EnsureRunningAsync(
+                        EverythingStartTrigger.Launch, CancellationToken.None)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Unexpected("everything-host", AppLogger.ErrorCategory(ex));
+                }
+            });
+        }
+        catch { }
     }
 
     /// <summary>
-    /// Pays the first-session cold bills at idle (see <c>Start</c>). Shows
-    /// and hides the popup transparently (no taskbar, no focus steal — the
-    /// window is ShowActivated=False + NOACTIVATE + fully transparent) with a
-    /// forced layout so the first real ShowFor skips HWND creation,
-    /// OnSourceInitialized, and template inflation. Then spins up Shell COM,
-    /// the WinForms screen cache, and the common icon set. Every step is
-    /// individually guarded: a failed warmup must never break startup, it
-    /// only means the first keystroke stays as slow as before.
+    /// Pays the first-session cold bills at idle (see <c>Start</c>). Leaves
+    /// the popup GPU-warm off-screen (no taskbar, no focus steal, no UIA
+    /// id) so the first real ShowFor skips HWND creation, D3D rebuild, and
+    /// template inflation. Then spins up Shell COM, the WinForms screen
+    /// cache, and the common icon set. Every step is individually guarded:
+    /// a failed warmup must never break startup, it only means the first
+    /// keystroke stays as slow as before.
     /// </summary>
     private void Warmup()
     {
-        try
-        {
-            if (!_popup.IsVisible)
-            {
-                double opacity = _popup.Opacity;
-                try
-                {
-                    _popup.Opacity = 0;
-                    _popup.Show();
-                    try { _popup.UpdateLayout(); } catch { }
-                }
-                catch { }
-                try { _popup.Hide(); } catch { }
-                try { _popup.Opacity = opacity; } catch { }
-            }
-        }
-        catch { }
+        try { _popup.EnsureWarm(); } catch { }
         try { _ = System.Windows.Forms.Screen.AllScreens.Length; } catch { }
         try { ShellWindowLocator.Warmup(); } catch { }
         try { SystemFileIcons.Warmup(); } catch { }
@@ -304,6 +336,7 @@ public sealed class AppController : IDisposable
         // search session at all. Observe-only here; navigation is deferred to
         // ApplicationIdle and re-verified there. Never affects dismissal below.
         try { TrackDialogFollow(foregroundHwnd); } catch { }
+        try { WarmForExplorer(foregroundHwnd); } catch { }
         if (!_sessions.IsSessionActive)
             return;
         // Tray menu open: its window takes foreground while the user reads
@@ -325,6 +358,28 @@ public sealed class AppController : IDisposable
         if (SessionDismissalPolicy.ShouldDismissOnForeground(
                 true, _sessions.SessionHwnd, root))
             _sessions.ForegroundLost();
+    }
+
+    /// <summary>
+    /// Cheap keep-alive: when an Explorer frame is focused and no session
+    /// is live, re-arm the off-screen popup + ping Everything IPC so the
+    /// first letter does not pay a cold D3D/IPC bill. No-op while a session,
+    /// our own chrome, or a non-Explorer window is in front. Never throws.
+    /// </summary>
+    private void WarmForExplorer(IntPtr foregroundHwnd)
+    {
+        if (_sessions.IsSessionActive)
+            return;
+        if (_trayMenuOpen || _popup.IsMenuOpen)
+            return;
+        IntPtr root = ExplorerContextService.GetForegroundRoot(foregroundHwnd);
+        if (root == IntPtr.Zero || _popup.IsOwnWindow(root))
+            return;
+        string rootClass = ExplorerContextService.RootClassOf(root);
+        if (!ExplorerContextClassifier.IsExplorerRootClass(rootClass))
+            return;
+        try { _popup.EnsureWarm(); } catch { }
+        try { _ = _host.Probe(); } catch { }
     }
 
     /// <summary>

@@ -34,7 +34,7 @@
 | 8 | Top result visually selected | First row (`listary_log.log`) highlighted light blue/grey | UX-005 selection visibility | OBSERVED | First result pre-selected and obviously highlighted |
 | 9 | Repeated/fast typing | Not visible (single frame) | FR-007/FR-008, PR-003 stale-result rejection | UNVERIFIED | Newest query always wins; stale results discarded (Step 8) |
 | 10 | Slow typing / per-key updates | Not visible | FR-007 every query change updates results | SPECIFIED | SPECIFIED; timing targets per PR acceptance list |
-| 11 | Backspace edits query | Not visible | FR-005, TEST-PLAN P0-03 | SPECIFIED | Backspace removes last char, refreshes; empty query closes session |
+| 11 | Backspace edits query | Not visible | FR-005, TEST-PLAN P0-03 | SPECIFIED | Backspace removes last char, refreshes; empty query PARKS in "Type to search", session stays (FR-011 airtight rule, owner 2026-09-10 — SUPERSEDES the pre-2026-09-10 closes-session rule) |
 | 12 | Escape cancels/closes | Not visible | FR-006 | SPECIFIED | Esc ends session, hides popup, Explorer untouched |
 | 13 | Enter activates | Not visible | FR-014 | IMPLEMENTATION DECISION (owner 2026-09-09) | Enter OPENS the selected item immediately; `/select` fallback only |
 | 14 | Up/Down navigation (+wrap) | Not visible | FR-013, TEST-PLAN P0-06 | SPECIFIED | Down/Up moves selection, wraps; Home/End UNVERIFIED |
@@ -44,7 +44,7 @@
 | 18 | Many-result state + result limit | 8 rows visible; total count unknown | TDD §10 bounded count, configurable | OBSERVED (8 visible) | Bounded limit (50 visible; status "Showing the top 50" when more exist) |
 | 19 | File vs folder result action | Rows include files (`.log`, `.exe`, `.docx`, `.DMP`, hero-screenshot) and one folder (`Listary`); action taken not visible | FR-014; file/folder distinction INT-004 | OBSERVED (icons differ) | Both listed; Enter opens either (folders open in Explorer) |
 | 20 | Hidden items | Not visible | Listed in BRD §9 observation set | UNVERIFIED | Follow Everything default; no separate hidden-file logic in V1 |
-| 21 | Duplicate names in different paths | Rows show same-name items (`Listary.Diagnostics.exe` ×3) distinguished by path | FR-012 path/context | OBSERVED | Secondary path line disambiguates duplicates |
+| 21 | Duplicate names in different paths | Rows show same-name items (`Listary.Diagnostics.exe` ×3) distinguished by path | FR-012 path/context | OBSERVED (screenshot) | OWNER OVERRIDE 2026-09-10: name-only rows, no path line — duplicates distinguished by icon/pill only; same-name file+folder collision picks first match (known limitation, ledger debt #6) |
 | 22 | Long names/paths | One row heavily truncated (`655f6daa…-p-108…`, `D:\output\…`) with ellipsis | P1-09/P1-10 | OBSERVED | Ellipsis truncation, no layout break |
 | 23 | Multiple Explorer windows | One Explorer window visible | FR-019, E2E-007 | UNVERIFIED | Context always follows foreground Explorer; stale-window use is a defect |
 | 24 | Explorer tabs | Not visible | TDD §6.3 tabs where supported | UNVERIFIED | Resolve visible tab's folder; tab-edge cases tested in hardening |
