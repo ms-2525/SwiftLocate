@@ -12,27 +12,14 @@ namespace ExplorerTypeSearch.Tests;
 /// NEVER ends the session — an emptied query parks in "Type to search" and
 /// typing resumes. Idle chords are NOT owned anywhere here —
 /// routing/ownership suites pin that they pass through natively.
-/// Uses the same instant-search + inline-invoker + visibility-popup fixture
-/// shape as the query-selection suite (self-contained per xUnit practice).
+/// Uses the shared instant-search + inline-invoker + memory-sink fakes (see
+/// TestFakes) plus a local visibility-popup fake.
 /// </summary>
 [Collection("LoggerSerial")]
 public sealed class WordDeletionTests : IDisposable
 {
     private static readonly IntPtr Hwnd = new(0xD31);
     private const string Folder = @"C:\WordDelete";
-
-    private sealed class InstantSearch : ISearchService
-    {
-        public Task<IReadOnlyList<SearchResult>> SearchAsync(
-            string folder, string text, int maxResults, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<SearchResult>>(
-                new[] { new SearchResult("annual report.docx", Folder + "\\annual report.docx", false) });
-    }
-
-    private sealed class InlineInvoker : IUiInvoker
-    {
-        public Task<bool> InvokeAsync(Func<bool> render) => Task.FromResult(render());
-    }
 
     private sealed class WordPopup : ISearchPopup
     {
@@ -59,14 +46,6 @@ public sealed class WordDeletionTests : IDisposable
         public bool ContainsScreenPoint(int x, int y) => false;
     }
 
-    private sealed class MemorySink : IAppLogSink
-    {
-        private readonly object _gate = new();
-        private readonly List<AppLogEvent> _events = new();
-        public void Emit(AppLogEvent e) { lock (_gate) { _events.Add(e); } }
-        public List<AppLogEvent> Snapshot() { lock (_gate) { return new List<AppLogEvent>(_events); } }
-    }
-
     public void Dispose()
     {
         try
@@ -82,7 +61,7 @@ public sealed class WordDeletionTests : IDisposable
 
     private static SearchOrchestrator StartMultiWordSession(WordPopup popup)
     {
-        var orch = new SearchOrchestrator(new InstantSearch(), popup, new InlineInvoker());
+        var orch = new SearchOrchestrator(new InstantSearch(Folder, "annual report.docx"), popup, new InlineInvoker());
         // Instant search + inline invoker render synchronously: the session
         // is populated before this returns — no awaits, no races.
         orch.StartSessionAsync(Hwnd, Folder, 'a');
@@ -209,7 +188,7 @@ public sealed class WordDeletionTests : IDisposable
     public async Task Idle_WordChord_Silent(int direction)
     {
         var popup = new WordPopup();
-        using var orch = new SearchOrchestrator(new InstantSearch(), popup, new InlineInvoker());
+        using var orch = new SearchOrchestrator(new InstantSearch(Folder, "annual report.docx"), popup, new InlineInvoker());
 
         await orch.DeleteWordAsync(direction);
 

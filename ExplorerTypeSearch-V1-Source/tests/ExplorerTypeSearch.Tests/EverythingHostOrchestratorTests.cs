@@ -28,11 +28,6 @@ public sealed class EverythingHostOrchestratorTests : IDisposable
         }
     }
 
-    private sealed class InlineInvoker : IUiInvoker
-    {
-        public Task<bool> InvokeAsync(Func<bool> render) => Task.FromResult(render());
-    }
-
     private sealed class RecordingPopup : ISearchPopup
     {
         public bool Visible;

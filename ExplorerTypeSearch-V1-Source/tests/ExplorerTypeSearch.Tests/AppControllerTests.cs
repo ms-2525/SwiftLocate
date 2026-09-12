@@ -20,8 +20,8 @@ namespace ExplorerTypeSearch.Tests;
 /// only production caller is the global mouse hook, which can never run in a
 /// test), so these tests invoke it via reflection; the menu-open case drives
 /// the REAL popup menu so the guard is pinned end to end, not assumed.
-/// Fixture shape mirrors the dismissal/query suites (instant search + inline
-/// invoker + fake popup + LoggerSerial); the real <c>SearchPopup</c> lives on
+/// Fixture shape mirrors the dismissal/query suites (shared fakes from
+/// TestFakes plus a local visibility popup + LoggerSerial); the real <c>SearchPopup</c> lives on
 /// a dedicated STA thread per the render-test precedent (it stays hidden, so
 /// every point hit-tests as outside — exactly the outside-click case).
 /// </summary>
@@ -38,19 +38,6 @@ public sealed class AppControllerTests : IDisposable
     private static readonly MethodInfo ForegroundMethod =
         typeof(AppController).GetMethod(
             "HandleForeground", BindingFlags.NonPublic | BindingFlags.Instance)!;
-
-    private sealed class InstantSearch : ISearchService
-    {
-        public Task<IReadOnlyList<SearchResult>> SearchAsync(
-            string folder, string text, int maxResults, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<SearchResult>>(
-                new[] { new SearchResult("alpha.txt", Folder + "\\alpha.txt", false) });
-    }
-
-    private sealed class InlineInvoker : IUiInvoker
-    {
-        public Task<bool> InvokeAsync(Func<bool> render) => Task.FromResult(render());
-    }
 
     private sealed class VisibilityPopup : ISearchPopup
     {
@@ -72,14 +59,6 @@ public sealed class AppControllerTests : IDisposable
         public void ActivateSelected() { }
         public SearchResult? SelectedResult => null;
         public bool ContainsScreenPoint(int x, int y) => false;
-    }
-
-    private sealed class MemorySink : IAppLogSink
-    {
-        private readonly object _gate = new();
-        private readonly List<AppLogEvent> _events = new();
-        public void Emit(AppLogEvent e) { lock (_gate) { _events.Add(e); } }
-        public List<AppLogEvent> Snapshot() { lock (_gate) { return new List<AppLogEvent>(_events); } }
     }
 
     public void Dispose()
@@ -133,7 +112,7 @@ public sealed class AppControllerTests : IDisposable
 
     private static SearchOrchestrator StartSession(VisibilityPopup popup)
     {
-        var orch = new SearchOrchestrator(new InstantSearch(), popup, new InlineInvoker());
+        var orch = new SearchOrchestrator(new InstantSearch(Folder, "alpha.txt"), popup, new InlineInvoker());
         // Instant search + inline invoker render synchronously: the session
         // is active before this returns — no awaits, no races.
         orch.StartSessionAsync(Hwnd, Folder, 'a');
@@ -157,7 +136,7 @@ public sealed class AppControllerTests : IDisposable
         {
             var sessionPopup = new VisibilityPopup();
             using var orch = new SearchOrchestrator(
-                new InstantSearch(), sessionPopup, new InlineInvoker());
+                new InstantSearch(Folder, "alpha.txt"), sessionPopup, new InlineInvoker());
             using var controller = BuildController(orch, new SearchPopup());
             Click(controller, 10, 10);
             stillIdle = !orch.IsSessionActive && !sessionPopup.Visible;
@@ -309,7 +288,7 @@ public sealed class AppControllerTests : IDisposable
         {
             var sessionPopup = new VisibilityPopup();
             using var orch = new SearchOrchestrator(
-                new InstantSearch(), sessionPopup, new InlineInvoker());
+                new InstantSearch(Folder, "alpha.txt"), sessionPopup, new InlineInvoker());
             using var controller = BuildController(orch, new SearchPopup());
             Foreground(controller, new IntPtr(0x7A11));
             stillIdle = !orch.IsSessionActive && !sessionPopup.Visible;
@@ -331,7 +310,7 @@ public sealed class AppControllerTests : IDisposable
         {
             var sessionPopup = new VisibilityPopup();
             using var orch = new SearchOrchestrator(
-                new InstantSearch(), sessionPopup, new InlineInvoker());
+                new InstantSearch(Folder, "alpha.txt"), sessionPopup, new InlineInvoker());
             var popup = new SearchPopup();
             using var controller = BuildController(orch, popup);
             typeof(AppController).GetMethod(
@@ -362,7 +341,7 @@ public sealed class AppControllerTests : IDisposable
         {
             var sessionPopup = new VisibilityPopup();
             using var orch = new SearchOrchestrator(
-                new InstantSearch(), sessionPopup, new InlineInvoker());
+                new InstantSearch(Folder, "alpha.txt"), sessionPopup, new InlineInvoker());
             var popup = new SearchPopup();
             using var controller = BuildController(orch, popup);
             var tray = (System.Windows.Forms.NotifyIcon)typeof(AppController)
@@ -393,7 +372,7 @@ public sealed class AppControllerTests : IDisposable
         {
             var sessionPopup = new VisibilityPopup();
             using var orch = new SearchOrchestrator(
-                new InstantSearch(), sessionPopup, new InlineInvoker());
+                new InstantSearch(Folder, "alpha.txt"), sessionPopup, new InlineInvoker());
             Assert.Throws<ArgumentNullException>(() => new AppController(
                 null!,
                 new KeyboardHookService(),

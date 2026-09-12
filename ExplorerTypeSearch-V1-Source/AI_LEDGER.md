@@ -38,6 +38,7 @@
 - SessionWindowBinding — HWND+title+focus-class triple, per-keystroke fast path (Win32 HWND pre-check gates the capture, focus-class UIA read TTL-cached 250ms per HWND; any mismatch → slow verified path) — `Services/ExplorerContext.cs`
 - DialogFolderSyncService — Listary Quick Switch parity: last-Explorer-folder + per-dialog return/synced state (sequence-versioned, capped at 64); same-folder Explorer clicks still count as a visit (the foreground click is the return); loop guard is already-synced, not a same-folder skip. `RefreshExplorerFolder` applies a live re-read (in-window nav / tab switch fire no visit): same path is a no-op, a new path re-arms. Controller remembers Explorer-frame HWND even when the first COM folder publish is empty, refreshes live on dialog return, and still defers already-synced to idle for a second live check. Pure decisions in `DialogFolderSyncPolicy`. Navigation via `IFileDialogNavigator`/`FileDialogNavigator` (pure Win32: Edit-1148 SETTEXT + CBN_EDITCHANGE + IDOK with original filename restored, then address-bar SETTEXT + posted Enter when 1148 is missing — ThioJoe modern/HasEditControl; UIA proven blind to the dialog bottom pane — never use it here) — `Services/DialogFolderSyncService.cs`
 - AppLogger / AppLogFileSink — closed vocab, no free-text PII slots (counts/timings/hashes only); JSONL in `log.md` next to the exe (Debug builds default Debug level so an agent can read that file); hook stays log-free — `Services/AppLogger.cs`, `Services/AppLogFileSink.cs`
+- TestFakes — sole shared test doubles (`InlineInvoker`, parameterized `InstantSearch(folder, fileName)`, plain `MemorySink`); scenario fakes stay local (per-popup contracts, gated/capturing invokers, AppLoggerTests' simulating sink) — `tests/ExplorerTypeSearch.Tests/TestFakes.cs`
 
 ## State ownership (what lives where)
   - `SearchOrchestrator`: session binding, `_query`/`_querySelected`, request tracker, per-request CTS (volatile active flag read by hook thread; render-guard re-checks on UI thread). `CancelSession` is the sole popup-hide path, silent when idle.
@@ -68,4 +69,4 @@
 8. Live-pixel confirmation outstanding for row states / match highlight / geometry tokens (owner walkthrough P1-10).
 9. Win11 Explorer tabs with no `Shell.Windows` row (Mode B) still resolve to tab 1; needs a live UIA/COM spike, not a locator guess.
 
-## Last verified: 2026-09-12 (lens-menu Explorer-tabs info row + first-tab tooltip; build 0 warnings, 494/494 tests incl. new TabInfo pin)
+## Last verified: 2026-09-12 (lens-menu Explorer-tabs info row + first-tab tooltip; F1 .editorconfig + F2 shared TestFakes; build 0 warnings, 494/494 tests)

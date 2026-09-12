@@ -10,27 +10,14 @@ namespace ExplorerTypeSearch.Tests;
 /// mass-selects files); typing then REPLACES it, Backspace clears it into
 /// the parked empty state (session stays parked, P1-01). Idle Ctrl+A is NOT owned anywhere here —
 /// routing/ownership suites pin that it passes through natively.
-/// Uses the same instant-search + inline-invoker + visibility-popup fixture
-/// shape as the dismissal suite (self-contained per xUnit practice).
+/// Uses the shared instant-search + inline-invoker fakes (see TestFakes)
+/// plus a local visibility-popup fake.
 /// </summary>
 [Collection("LoggerSerial")]
 public sealed class QuerySelectionTests : IDisposable
 {
     private static readonly IntPtr Hwnd = new(0x51E1);
     private const string Folder = @"C:\QuerySelect";
-
-    private sealed class InstantSearch : ISearchService
-    {
-        public Task<IReadOnlyList<SearchResult>> SearchAsync(
-            string folder, string text, int maxResults, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<SearchResult>>(
-                new[] { new SearchResult("alpha.txt", Folder + "\\alpha.txt", false) });
-    }
-
-    private sealed class InlineInvoker : IUiInvoker
-    {
-        public Task<bool> InvokeAsync(Func<bool> render) => Task.FromResult(render());
-    }
 
     private sealed class SelectionPopup : ISearchPopup
     {
@@ -79,7 +66,7 @@ public sealed class QuerySelectionTests : IDisposable
 
     private static SearchOrchestrator StartSession(SelectionPopup popup)
     {
-        var orch = new SearchOrchestrator(new InstantSearch(), popup, new InlineInvoker());
+        var orch = new SearchOrchestrator(new InstantSearch(Folder, "alpha.txt"), popup, new InlineInvoker());
         // Instant search + inline invoker render synchronously: the session
         // is populated before this returns — no awaits, no races.
         orch.StartSessionAsync(Hwnd, Folder, 'a');
@@ -103,7 +90,7 @@ public sealed class QuerySelectionTests : IDisposable
     public void SelectQuery_WhenIdle_Silent()
     {
         var popup = new SelectionPopup();
-        using var orch = new SearchOrchestrator(new InstantSearch(), popup, new InlineInvoker());
+        using var orch = new SearchOrchestrator(new InstantSearch(Folder, "alpha.txt"), popup, new InlineInvoker());
 
         orch.SelectQuery();
 
@@ -213,7 +200,7 @@ public sealed class QuerySelectionTests : IDisposable
         Assert.True(orch.IsSessionActive);
         Assert.Equal("a", popup.CurrentQuery);
 
-        using var idle = new SearchOrchestrator(new InstantSearch(), popup, new InlineInvoker());
+        using var idle = new SearchOrchestrator(new InstantSearch(Folder, "alpha.txt"), popup, new InlineInvoker());
         idle.ClearQuerySelection(); // idle: never throws, touches nothing
         Assert.False(idle.IsSessionActive);
     }
@@ -230,13 +217,5 @@ public sealed class QuerySelectionTests : IDisposable
 
         Assert.False(popup.QuerySelectionShown);
         Assert.Equal("q", popup.CurrentQuery);
-    }
-
-    private sealed class MemorySink : IAppLogSink
-    {
-        private readonly object _gate = new();
-        private readonly List<AppLogEvent> _events = new();
-        public void Emit(AppLogEvent e) { lock (_gate) { _events.Add(e); } }
-        public List<AppLogEvent> Snapshot() { lock (_gate) { return new List<AppLogEvent>(_events); } }
     }
 }

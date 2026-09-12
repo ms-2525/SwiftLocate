@@ -11,28 +11,15 @@ namespace ExplorerTypeSearch.Tests;
 /// (<c>OutsideClick</c>) end the session, hide the popup, and log the
 /// distinguishing reason — and stay silent when idle (both watchers fire
 /// into these on every system event, so idle noise would spam the log).
-/// Fakes are minimal and local (self-contained fixture per xUnit practice):
-/// an instantly-completing search (so sessions render synchronously),
-/// an inline invoker, a visibility-tracking popup, and the memory sink.
+/// Fakes: shared instant search, inline invoker, and memory sink (see
+/// TestFakes) plus a local visibility-tracking popup; sessions render
+/// synchronously.
 /// </summary>
 [Collection("LoggerSerial")]
 public sealed class SessionDismissalTests : IDisposable
 {
     private static readonly IntPtr HwndSession = new(0x5E55);
     private const string Folder = @"C:\Dismissal";
-
-    private sealed class InstantSearch : ISearchService
-    {
-        public Task<IReadOnlyList<SearchResult>> SearchAsync(
-            string folder, string text, int maxResults, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<SearchResult>>(
-                new[] { new SearchResult("alpha.txt", Folder + "\\alpha.txt", false) });
-    }
-
-    private sealed class InlineInvoker : IUiInvoker
-    {
-        public Task<bool> InvokeAsync(Func<bool> render) => Task.FromResult(render());
-    }
 
     private sealed class DismissalPopup : ISearchPopup
     {
@@ -57,15 +44,6 @@ public sealed class SessionDismissalTests : IDisposable
         public void ActivateSelected() { }
         public SearchResult? SelectedResult => null;
         public bool ContainsScreenPoint(int x, int y) => Visible && InsideNextHitTest;
-    }
-
-    private sealed class MemorySink : IAppLogSink
-    {
-        private readonly object _gate = new();
-        private readonly List<AppLogEvent> _events = new();
-        public void Emit(AppLogEvent e) { lock (_gate) { _events.Add(e); } }
-        public List<AppLogEvent> Snapshot() { lock (_gate) { return new List<AppLogEvent>(_events); } }
-        public int Count { get { lock (_gate) { return _events.Count; } } }
     }
 
     public void Dispose()
@@ -94,7 +72,7 @@ public sealed class SessionDismissalTests : IDisposable
 
     private static SearchOrchestrator StartSession(DismissalPopup popup)
     {
-        var orch = new SearchOrchestrator(new InstantSearch(), popup, new InlineInvoker());
+        var orch = new SearchOrchestrator(new InstantSearch(Folder, "alpha.txt"), popup, new InlineInvoker());
         // Instant search + inline invoker render synchronously, so the
         // session is populated before this returns — no awaits, no races.
         orch.StartSessionAsync(HwndSession, Folder, 'a');
@@ -128,7 +106,7 @@ public sealed class SessionDismissalTests : IDisposable
         var sink = new MemorySink();
         AppLogger.Configure(sink, AppLogLevel.Debug);
         var popup = new DismissalPopup();
-        using var orch = new SearchOrchestrator(new InstantSearch(), popup, new InlineInvoker());
+        using var orch = new SearchOrchestrator(new InstantSearch(Folder, "alpha.txt"), popup, new InlineInvoker());
 
         orch.ForegroundLost();
 
@@ -158,7 +136,7 @@ public sealed class SessionDismissalTests : IDisposable
         var sink = new MemorySink();
         AppLogger.Configure(sink, AppLogLevel.Debug);
         var popup = new DismissalPopup();
-        using var orch = new SearchOrchestrator(new InstantSearch(), popup, new InlineInvoker());
+        using var orch = new SearchOrchestrator(new InstantSearch(Folder, "alpha.txt"), popup, new InlineInvoker());
 
         orch.OutsideClick();
 

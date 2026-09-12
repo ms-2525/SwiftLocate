@@ -8,8 +8,9 @@ namespace ExplorerTypeSearch.Tests;
 /// call each (no OR-query syntax is ever emitted), merged distinct by path
 /// and ranked globally — under the SAME stale/render guards as the
 /// single-call path. AND multi-word stays on one call with the full text.
-/// Fakes are local and minimal; timing-sensitive scenarios use manually
-/// completed tasks so no test depends on thread scheduling.
+/// Shared fakes (see TestFakes) cover instant search + inline dispatch;
+/// scenario fakes stay local and minimal; timing-sensitive scenarios use
+/// manually completed tasks so no test depends on thread scheduling.
 /// </summary>
 public sealed class OrFanOutTests
 {
@@ -79,11 +80,6 @@ public sealed class OrFanOutTests
         public void ShowEmptyQuery() { }
         public void ShowEngineUnavailable() { }
         public void SetEverythingStatus(EverythingHostStatus status) { }
-    }
-
-    private sealed class InlineInvoker : IUiInvoker
-    {
-        public Task<bool> InvokeAsync(Func<bool> render) => Task.FromResult(render());
     }
 
     private static async Task TypeWordAsync(SearchOrchestrator sessions, string text)

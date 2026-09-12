@@ -155,11 +155,6 @@ public sealed class StaleOrderingTests : IDisposable
         public void ActivateSelected() => ActivatePressed = true;
     }
 
-    private sealed class InlineInvoker : IUiInvoker
-    {
-        public Task<bool> InvokeAsync(Func<bool> render) => Task.FromResult(render());
-    }
-
     /// <summary>
     /// Holds render callbacks until the test releases them, so session state
     /// can be advanced BETWEEN search completion and render — the only
@@ -188,15 +183,6 @@ public sealed class StaleOrderingTests : IDisposable
             next.Done.TrySetResult(rendered);
             return rendered;
         }
-    }
-
-    private sealed class MemorySink : IAppLogSink
-    {
-        private readonly object _gate = new();
-        private readonly List<AppLogEvent> _events = new();
-        public void Emit(AppLogEvent e) { lock (_gate) { _events.Add(e); } }
-        public List<AppLogEvent> Snapshot() { lock (_gate) { return new List<AppLogEvent>(_events); } }
-        public int Count { get { lock (_gate) { return _events.Count; } } }
     }
 
     public void Dispose()
