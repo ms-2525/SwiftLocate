@@ -18,7 +18,8 @@ public sealed class SearchPopupAdapter : ISearchPopup
     }
 
     public bool IsVisible => _popup.IsSessionVisible;
-    public void ShowFor(IntPtr explorerHwnd, string folder) => _popup.ShowFor(explorerHwnd, folder);
+    public void ShowFor(IntPtr explorerHwnd, string folder, long hookTimestamp = 0, long sessionId = 0) =>
+        _popup.ShowFor(explorerHwnd, folder, hookTimestamp, sessionId);
     public void SetQuery(string query) => _popup.SetQuery(query);
     public void ShowEmptyQuery() => _popup.ShowEmptyQuery();
     public void ShowEngineUnavailable() => _popup.ShowEngineUnavailable();

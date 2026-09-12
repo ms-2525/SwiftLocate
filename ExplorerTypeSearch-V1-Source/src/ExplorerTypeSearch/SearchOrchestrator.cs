@@ -141,7 +141,7 @@ public sealed class SearchOrchestrator : IDisposable
     /// </summary>
     public Task StartSessionAsync(
         IntPtr hwnd, string folder, char firstChar,
-        SessionWindowBinding binding = default)
+        SessionWindowBinding binding = default, long hookTimestamp = 0)
     {
         _hwnd = hwnd;
         _folder = folder;
@@ -150,12 +150,18 @@ public sealed class SearchOrchestrator : IDisposable
         _querySelected = false;
         _sessionActive = true;
         _activeSessionId = Interlocked.Increment(ref _sessionSeq);
-        AppLogger.SessionStart(_activeSessionId, nameof(ExplorerContextKind.FileList), hwnd);
-        _popup.ShowFor(hwnd, folder);
+        // keyMs here = hook→dispatcher→classification: the unlogged head of
+        // perceived show latency (the slow verified path costs 100s of ms).
+        long keyToStartMs = AppLogger.KeyMs(hookTimestamp);
+        AppLogger.SessionStart(_activeSessionId, nameof(ExplorerContextKind.FileList), hwnd, keyToStartMs);
+        _popup.ShowFor(hwnd, folder, hookTimestamp, _activeSessionId);
         // No host Probe here (perf): the controller checks once at startup
         // and the error path below re-checks only after a proven failure.
         // The lens keeps its startup paint until a render updates it.
-        AppLogger.PopupShow(_activeSessionId, hwnd);
+        // keyMs here = keypress→Show()-returned (dispatch cost). The FIRST
+        // presented frame lands later (async WPF render, cold D3D) and is
+        // logged separately as popup.firstframe — THAT is the perceived show.
+        AppLogger.PopupShow(_activeSessionId, hwnd, AppLogger.KeyMs(hookTimestamp));
         return DispatchAsync();
     }
 
@@ -345,7 +351,7 @@ public sealed class SearchOrchestrator : IDisposable
     }
 
     /// <summary>Session Esc: ends the session. Silent when idle.</summary>
-    public void Escape() => CancelSession(SessionEndReasons.Esc);
+    public void Escape(long hookTimestamp = 0) => CancelSession(SessionEndReasons.Esc, hookTimestamp);
 
     /// <summary>Non-FileList classification: ends the session. Silent when idle.</summary>
     public void ContextLost() => CancelSession(SessionEndReasons.ContextLost);
@@ -452,8 +458,12 @@ public sealed class SearchOrchestrator : IDisposable
     /// + CTS cancel) so none can render afterwards. The SOLE popup-hide
     /// path, and silent when idle (the context gate calls this on every
     /// non-FileList keystroke).
+    /// <paramref name="hookTimestamp"/> is the dismissing keystroke's
+    /// hook-thread stamp (0 = not a keystroke: foreground/click/context
+    /// paths): keyMs on popup.hide then measures Esc→hidden-call, exposing
+    /// dispatcher-queue waits that session.end→popup.hide alone hides.
     /// </summary>
-    public void CancelSession(string reason)
+    public void CancelSession(string reason, long hookTimestamp = 0)
     {
         _searchCts?.Cancel();
         _searchCts?.Dispose();
@@ -477,7 +487,7 @@ public sealed class SearchOrchestrator : IDisposable
         if (wasActive)
         {
             AppLogger.SessionEnd(sessionId, reason);
-            AppLogger.PopupHide(sessionId, reason);
+            AppLogger.PopupHide(sessionId, reason, AppLogger.KeyMs(hookTimestamp));
         }
     }
 

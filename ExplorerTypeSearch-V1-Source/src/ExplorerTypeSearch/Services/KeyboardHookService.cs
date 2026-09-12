@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using ExplorerTypeSearch.Interop;
@@ -66,7 +67,13 @@ public sealed class KeyboardHookService : GlobalHook
                 // The dispatch event carries the same press-time modifier
                 // snapshot (for exact-chord decisions like Ctrl+A); the
                 // ownership predicate keeps its own KeyPress copy.
-                _dispatch?.Invoke(KeyboardEvent.FromVirtualKey(vk, press.Ctrl, press.Alt, press.Win));
+                // Stopwatch ticks are O(1) and allocation-free: stamping the
+                // press time here (never logging — forbidden on this thread)
+                // is what lets the dispatcher report true keypress→pixels
+                // latency instead of the session.start→popup.show middle
+                // slice that understates perceived show/hide time.
+                long hookTimestamp = Stopwatch.GetTimestamp();
+                _dispatch?.Invoke(KeyboardEvent.FromVirtualKey(vk, press.Ctrl, press.Alt, press.Win, hookTimestamp));
                 if (_sessionOwnsKey?.Invoke(press) == true)
                     return (IntPtr)1;
             }
@@ -135,10 +142,17 @@ public sealed record KeyboardEvent(
     bool IsRight = false,
     bool IsDelete = false,
     bool IsHome = false,
-    bool IsEnd = false)
+    bool IsEnd = false,
+    // Stopwatch ticks captured on the hook thread AT PRESS TIME (see
+    // HookCallback). 0 = unknown (synthetic/test events). Lets the
+    // dispatcher compute true keypress→action latency: hook→dispatch wait,
+    // classification, ShowFor, and first presented frame are otherwise all
+    // unlogged, so session.start→popup.show alone understates the
+    // user-perceived show/hide time. Ticks only — never wall-clock or keys.
+    long HookTimestamp = 0)
 {
     public static KeyboardEvent FromVirtualKey(
-        int vk, bool ctrl = false, bool alt = false, bool win = false) => new(
+        int vk, bool ctrl = false, bool alt = false, bool win = false, long hookTimestamp = 0) => new(
         vk,
         vk == 0x1B,
         vk == 0x08,
@@ -152,7 +166,8 @@ public sealed record KeyboardEvent(
         vk == 0x27,
         vk == 0x2E,
         vk == 0x24,
-        vk == 0x23);
+        vk == 0x23,
+        hookTimestamp);
 
     public (char? Character, bool IsPrintable, bool IsModified) Translate()
     {

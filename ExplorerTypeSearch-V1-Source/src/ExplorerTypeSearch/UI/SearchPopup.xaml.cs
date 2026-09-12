@@ -78,6 +78,15 @@ public partial class SearchPopup : Window
     // or eat clicks. Distinct from ShowEmptyQuery's idle "park".
     private bool _sessionVisible;
     private bool _warm;
+    // First-frame timing (log.md end-to-end show cost): ShowFor stores the
+    // starting keystroke's hook-thread Stopwatch stamp + session id and arms
+    // a one-shot CompositionTarget.Rendering tick. popup.show fires when
+    // Show() RETURNS, but WPF presents the first frame asynchronously
+    // afterwards (cold D3D = 100s of ms there), so without this the log
+    // understates perceived show time. No session id / no stamp = no line.
+    private long _showKeyTs;
+    private long _showSessionId;
+    private bool _firstFrameArmed;
 
     /// <summary>
     /// True between <see cref="ShowFor"/> and <see cref="Hide"/> — the
@@ -370,7 +379,7 @@ public partial class SearchPopup : Window
         MaxResultsChanged?.Invoke(this, _maxResults);
     }
 
-    public void ShowFor(IntPtr explorerHwnd, string folder)
+    public void ShowFor(IntPtr explorerHwnd, string folder, long hookTimestamp = 0, long sessionId = 0)
     {
         _warm = false;
         _sessionVisible = true;
@@ -386,9 +395,65 @@ public partial class SearchPopup : Window
         SetSearching(false);
 
         PositionNearExplorer(explorerHwnd);
+        // Arm BEFORE Show: the first Rendering tick after this is the
+        // closest timestamp to real pixels (see fields). Re-arms every
+        // session; Hide disarms so a cancelled show never logs late.
+        _showKeyTs = hookTimestamp;
+        _showSessionId = sessionId;
+        ArmFirstFrame();
         Show();
         ApplyClickThrough(false);
         // Do not activate/focus this window. Explorer remains the owner.
+    }
+
+    /// <summary>
+    /// One-shot first-frame tick (see <c>_showKeyTs</c>): logs
+    /// <c>popup.firstframe</c> with keypress→pixels ms, then disarms.
+    /// Rendering fires per frame, so this must unsubscribe on first fire —
+    /// and <see cref="Hide"/> unsubscribes too, so a show cancelled before
+    /// any frame never logs a stale line into the next session.
+    /// </summary>
+    private void ArmFirstFrame()
+    {
+        try
+        {
+            DisarmFirstFrame();
+            if (_showKeyTs > 0 && _showSessionId > 0)
+            {
+                _firstFrameArmed = true;
+                CompositionTarget.Rendering += OnFirstFrameAfterShow;
+            }
+        }
+        catch { }
+    }
+
+    private void DisarmFirstFrame()
+    {
+        try
+        {
+            if (_firstFrameArmed)
+            {
+                _firstFrameArmed = false;
+                CompositionTarget.Rendering -= OnFirstFrameAfterShow;
+            }
+        }
+        catch { }
+    }
+
+    private void OnFirstFrameAfterShow(object? sender, EventArgs e)
+    {
+        try
+        {
+            DisarmFirstFrame();
+            if (_sessionVisible && _showKeyTs > 0 && _showSessionId > 0)
+                AppLogger.PopupFirstFrame(_showSessionId, AppLogger.KeyMs(_showKeyTs));
+        }
+        catch { }
+        finally
+        {
+            _showKeyTs = 0;
+            _showSessionId = 0;
+        }
     }
 
     /// <summary>
@@ -403,6 +468,7 @@ public partial class SearchPopup : Window
     public new void Hide()
     {
         _sessionVisible = false;
+        DisarmFirstFrame();
         InvalidateIconReveal();
         try
         {

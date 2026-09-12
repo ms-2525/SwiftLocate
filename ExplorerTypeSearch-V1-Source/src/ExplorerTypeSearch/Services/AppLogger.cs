@@ -57,6 +57,7 @@ public static class AppLogEvents
     public const string EverythingHost = "everything.host";
     public const string PopupShow = "popup.show";
     public const string PopupHide = "popup.hide";
+    public const string PopupFirstFrame = "popup.firstframe";
     public const string SelectionSynced = "selection.synced";
     public const string ActivationDecision = "activation.decision";
     public const string ActivationSuccess = "activation.success";
@@ -330,9 +331,9 @@ public static class AppLogger
         Enqueue(AppLogLevel.Debug, AppLogCategories.Hook, AppLogEvents.KeyOwned,
             sessionId, null, $"vk=0x{virtualKey:x}");
 
-    public static void SessionStart(long sessionId, string contextKind, IntPtr hwnd) =>
+    public static void SessionStart(long sessionId, string contextKind, IntPtr hwnd, long keyToStartMs = -1) =>
         Enqueue(AppLogLevel.Information, AppLogCategories.Context, AppLogEvents.SessionStart,
-            sessionId, null, $"kind={contextKind};hwnd={HwndHex(hwnd)}");
+            sessionId, null, keyToStartMs >= 0 ? $"kind={contextKind};hwnd={HwndHex(hwnd)};keyMs={keyToStartMs}" : $"kind={contextKind};hwnd={HwndHex(hwnd)}");
 
     public static void SessionEnd(long sessionId, string reason) =>
         Enqueue(AppLogLevel.Information, AppLogCategories.Context, AppLogEvents.SessionEnd,
@@ -381,13 +382,47 @@ public static class AppLogger
             null, null, $"status={status};action={action};starts={startCount}");
     }
 
-    public static void PopupShow(long sessionId, IntPtr hwnd) =>
+    public static void PopupShow(long sessionId, IntPtr hwnd, long keyToShowMs = -1) =>
         Enqueue(AppLogLevel.Information, AppLogCategories.Popup, AppLogEvents.PopupShow,
-            sessionId, null, $"hwnd={HwndHex(hwnd)}");
+            sessionId, null, keyToShowMs >= 0 ? $"hwnd={HwndHex(hwnd)};keyMs={keyToShowMs}" : $"hwnd={HwndHex(hwnd)}");
 
-    public static void PopupHide(long sessionId, string reason) =>
+    public static void PopupHide(long sessionId, string reason, long keyToHideMs = -1) =>
         Enqueue(AppLogLevel.Information, AppLogCategories.Popup, AppLogEvents.PopupHide,
-            sessionId, null, $"reason={reason}");
+            sessionId, null, keyToHideMs >= 0 ? $"reason={reason};keyMs={keyToHideMs}" : $"reason={reason}");
+
+    /// <summary>
+    /// First presented frame after <c>ShowFor</c> (one-shot <c>CompositionTarget.Rendering</c>
+    /// tick): the closest log timestamp to "pixels on screen". <c>popup.show</c> fires when
+    /// <c>Show()</c> RETURNS, but WPF renders asynchronously afterwards — and a cold D3D path
+    /// costs 100s of ms there — so show-call latency alone understates perceived show time.
+    /// <paramref name="keyToFrameMs"/> is keypress→first-frame (the true user-facing show cost).
+    /// </summary>
+    public static void PopupFirstFrame(long sessionId, long keyToFrameMs) =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.Popup, AppLogEvents.PopupFirstFrame,
+            sessionId, null, $"keyMs={keyToFrameMs}");
+
+    /// <summary>
+    /// Milliseconds elapsed since a hook-thread <c>Stopwatch</c> timestamp
+    /// (see <c>KeyboardEvent.HookTimestamp</c>). -1 when unknown (0/non-positive:
+    /// synthetic or test events). Pure arithmetic on ticks — never wall-clock,
+    /// never key content.
+    /// </summary>
+    public static long KeyMs(long hookTimestamp)
+    {
+        try
+        {
+            if (hookTimestamp <= 0)
+                return -1;
+            long elapsed = System.Diagnostics.Stopwatch.GetTimestamp() - hookTimestamp;
+            if (elapsed < 0)
+                return -1;
+            return elapsed * 1000 / System.Diagnostics.Stopwatch.Frequency;
+        }
+        catch
+        {
+            return -1;
+        }
+    }
 
     /// <summary>
     /// Popup selection mirrored into Explorer's native selection (single

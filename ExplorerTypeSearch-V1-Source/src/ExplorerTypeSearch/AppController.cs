@@ -632,6 +632,12 @@ public sealed class AppController : IDisposable
 
     private void HandleKey(KeyboardEvent e)
     {
+        // Hook-thread press stamp (0 = unknown/synthetic): threaded into
+        // session start/end below so log.md carries keypress→pixels latency.
+        // session.start→popup.show alone understates perceived show/hide by
+        // omitting hook→dispatch wait, classification, ShowFor, and the async
+        // first frame — the user-measured ~1s lives in those gaps.
+        long hookTimestamp = e.HookTimestamp;
         // Fast path: active session + handled (non-Ignore) key + window
         // triple still bound → reuse the folder snapshot, skipping the
         // UIA ancestor-walk + Shell-COM folder resolution that costs 100s
@@ -660,7 +666,7 @@ public sealed class AppController : IDisposable
                 _sessions.IsBoundToWindow(_explorer.CaptureWindowBinding()) &&
                 _sessions.FolderBinding is string boundFolder)
             {
-                ExecuteDecision(fast, _sessions.SessionHwnd, boundFolder);
+                ExecuteDecision(fast, _sessions.SessionHwnd, boundFolder, hookTimestamp);
                 return;
             }
         }
@@ -700,7 +706,7 @@ public sealed class AppController : IDisposable
         // keystroke, not the session.
         var decision = KeyDispatchPolicy.Decide(
             _sessions.IsSessionActive, e, translated ?? e.Translate());
-        ExecuteDecision(decision, hwnd, folder);
+        ExecuteDecision(decision, hwnd, folder, hookTimestamp);
     }
 
     /// <summary>
@@ -708,8 +714,10 @@ public sealed class AppController : IDisposable
     /// folder snapshot, no reclassification) and the slow path (freshly
     /// classified HWND + folder). Session start additionally captures the
     /// window triple that later fast paths must match.
+    /// <paramref name="hookTimestamp"/> is the press-time hook stamp, passed
+    /// to session start/end for keypress→pixels log timing (0 = unknown).
     /// </summary>
-    private void ExecuteDecision(KeyDecision decision, IntPtr hwnd, string folder)
+    private void ExecuteDecision(KeyDecision decision, IntPtr hwnd, string folder, long hookTimestamp = 0)
     {
         switch (decision.Intent)
         {
@@ -718,7 +726,7 @@ public sealed class AppController : IDisposable
             // ignores it (the context gate ends the session on the next key).
             // Escape() is a silent no-op when idle, so idle Esc routes here too.
             case KeyIntent.Escape:
-                _sessions.Escape();
+                _sessions.Escape(hookTimestamp);
                 return;
 
             // IsSessionActive exactly tracks popup visibility (sole show path =
@@ -728,7 +736,7 @@ public sealed class AppController : IDisposable
                 // Captures the window triple so later fast paths can verify
                 // the session is still in the same window/folder/focus.
                 _ = _sessions.StartSessionAsync(
-                    hwnd, folder, decision.Character, _explorer.CaptureWindowBinding());
+                    hwnd, folder, decision.Character, _explorer.CaptureWindowBinding(), hookTimestamp);
                 return;
 
             // Session consumes UNMODIFIED Backspace only (BRD FR-011: edit the

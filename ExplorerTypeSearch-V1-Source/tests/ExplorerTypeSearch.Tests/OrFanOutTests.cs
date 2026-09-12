@@ -61,7 +61,7 @@ public sealed class OrFanOutTests
         public bool IsVisible { get; private set; }
         public SearchResult? SelectedResult => _current.Count > 0 ? _current[0] : null;
 
-        public void ShowFor(IntPtr explorerHwnd, string folder) => IsVisible = true;
+        public void ShowFor(IntPtr explorerHwnd, string folder, long hookTimestamp = 0, long sessionId = 0) => IsVisible = true;
         public void SetQuery(string query) { }
         public void SetSearching(bool searching) { }
         public void SetResults(IReadOnlyList<SearchResult> results, string query, bool truncated = false)

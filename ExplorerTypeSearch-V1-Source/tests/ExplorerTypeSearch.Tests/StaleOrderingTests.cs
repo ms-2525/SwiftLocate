@@ -89,7 +89,7 @@ public sealed class StaleOrderingTests : IDisposable
         public bool ActivatePressed;
 
         bool ISearchPopup.IsVisible => Visible;
-        public void ShowFor(IntPtr explorerHwnd, string folder)
+        public void ShowFor(IntPtr explorerHwnd, string folder, long hookTimestamp = 0, long sessionId = 0)
         {
             Visible = true;
             CurrentQuery = string.Empty;

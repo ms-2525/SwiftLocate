@@ -55,7 +55,7 @@ public sealed class EverythingHostOrchestratorTests : IDisposable
         public IReadOnlyList<SearchResult> Results = Array.Empty<SearchResult>();
 
         bool ISearchPopup.IsVisible => Visible;
-        public void ShowFor(IntPtr explorerHwnd, string folder) => Visible = true;
+        public void ShowFor(IntPtr explorerHwnd, string folder, long hookTimestamp = 0, long sessionId = 0) => Visible = true;
         public void SetQuery(string query) { }
         public void ShowEmptyQuery() { }
         public void ShowEngineUnavailable() => EngineUnavailable = true;

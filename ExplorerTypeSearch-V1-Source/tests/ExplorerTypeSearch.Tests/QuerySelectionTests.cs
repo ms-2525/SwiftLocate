@@ -28,7 +28,7 @@ public sealed class QuerySelectionTests : IDisposable
         bool ISearchPopup.IsVisible => Visible;
         // Mirrors the real popup: ShowFor starts every session visually
         // clean (selection highlight cleared).
-        public void ShowFor(IntPtr explorerHwnd, string folder)
+        public void ShowFor(IntPtr explorerHwnd, string folder, long hookTimestamp = 0, long sessionId = 0)
         {
             Visible = true;
             QuerySelectionShown = false;

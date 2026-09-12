@@ -15,7 +15,14 @@ public interface ISearchPopup
     /// <c>SearchPopup.IsSessionVisible</c>, never <c>Window.IsVisible</c>.
     /// </summary>
     bool IsVisible { get; }
-    void ShowFor(IntPtr explorerHwnd, string folder);
+    /// <summary>
+    /// Shows the popup for a session. <paramref name="hookTimestamp"/> is the
+    /// hook-thread <c>Stopwatch</c> stamp of the starting keystroke (0 = unknown):
+    /// the real popup arms a one-shot first-frame tick so <c>log.md</c> records
+    /// keypress→pixels, not just keypress→<c>Show()</c>-returned. Fakes ignore it.
+    /// <paramref name="sessionId"/> correlates that first-frame line (0 = none).
+    /// </summary>
+    void ShowFor(IntPtr explorerHwnd, string folder, long hookTimestamp = 0, long sessionId = 0);
     void SetQuery(string query);
     void SetSearching(bool searching);
 

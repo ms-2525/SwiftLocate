@@ -28,7 +28,7 @@ public sealed class WordDeletionTests : IDisposable
         public bool EmptyQueryShown;
 
         bool ISearchPopup.IsVisible => Visible;
-        public void ShowFor(IntPtr explorerHwnd, string folder) => Visible = true;
+        public void ShowFor(IntPtr explorerHwnd, string folder, long hookTimestamp = 0, long sessionId = 0) => Visible = true;
         public void SetQuery(string query) => CurrentQuery = query;
         public void ShowEmptyQuery() => EmptyQueryShown = true;
         public void ShowEngineUnavailable() { }
