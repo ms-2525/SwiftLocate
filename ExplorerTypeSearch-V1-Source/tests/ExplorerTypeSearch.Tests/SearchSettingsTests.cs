@@ -27,6 +27,8 @@ public sealed class SearchSettingsTests : IDisposable
         var settings = SearchSettings.Load(FilePath("does-not-exist.json"));
 
         Assert.Equal(SearchMatchMode.And, settings.MatchMode);
+        Assert.Equal(SearchSettings.DefaultMaxResults, settings.MaxResults);
+        Assert.Equal(SearchSettings.DefaultPopupScale, settings.PopupScale);
     }
 
     [Fact]
@@ -39,6 +41,130 @@ public sealed class SearchSettingsTests : IDisposable
 
         new SearchSettings { MatchMode = SearchMatchMode.And }.Save(file);
         Assert.Equal(SearchMatchMode.And, SearchSettings.Load(file).MatchMode);
+    }
+
+    [Fact]
+    public void RoundTrip_PreservesMaxResults()
+    {
+        string file = FilePath("max-results.json");
+
+        new SearchSettings { MaxResults = 7 }.Save(file);
+        Assert.Equal(7, SearchSettings.Load(file).MaxResults);
+
+        new SearchSettings { MaxResults = SearchSettings.MinMaxResults }.Save(file);
+        Assert.Equal(SearchSettings.MinMaxResults, SearchSettings.Load(file).MaxResults);
+
+        new SearchSettings { MaxResults = SearchSettings.MaxMaxResults }.Save(file);
+        Assert.Equal(SearchSettings.MaxMaxResults, SearchSettings.Load(file).MaxResults);
+    }
+
+    [Fact]
+    public void RoundTrip_PreservesBothKeys()
+    {
+        string file = FilePath("both-keys.json");
+
+        new SearchSettings { MatchMode = SearchMatchMode.Or, MaxResults = 33 }.Save(file);
+        var reloaded = SearchSettings.Load(file);
+        Assert.Equal(SearchMatchMode.Or, reloaded.MatchMode);
+        Assert.Equal(33, reloaded.MaxResults);
+    }
+
+    [Fact]
+    public void RoundTrip_PreservesPopupScale()
+    {
+        string file = FilePath("popup-scale.json");
+
+        new SearchSettings { PopupScale = 0.5 }.Save(file);
+        Assert.Equal(0.5, SearchSettings.Load(file).PopupScale);
+
+        new SearchSettings { PopupScale = 0.75 }.Save(file);
+        Assert.Equal(0.75, SearchSettings.Load(file).PopupScale);
+
+        new SearchSettings { PopupScale = 1.0 }.Save(file);
+        Assert.Equal(1.0, SearchSettings.Load(file).PopupScale);
+    }
+
+    [Fact]
+    public void LegacyFile_WithoutPopupScale_KeepsKeys_AndDefaultsTo100()
+    {
+        // Pre-size files carry only matchMode/maxResults: both must survive
+        // and the popup must render today's exact tree (100%).
+        string file = FilePath("legacy-scale.json");
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(file, "{\"matchMode\":\"or\",\"maxResults\":33}");
+
+        var settings = SearchSettings.Load(file);
+        Assert.Equal(SearchMatchMode.Or, settings.MatchMode);
+        Assert.Equal(33, settings.MaxResults);
+        Assert.Equal(SearchSettings.DefaultPopupScale, settings.PopupScale);
+    }
+
+    [Fact]
+    public void UnknownPopupScale_SnapsToNearest_NeverThrows()
+    {
+        // Setter snaps (fail-soft, like the rest of this class).
+        Assert.Equal(0.5, new SearchSettings { PopupScale = 0.6 }.PopupScale);
+        Assert.Equal(0.75, new SearchSettings { PopupScale = 0.7 }.PopupScale);
+        Assert.Equal(1.0, new SearchSettings { PopupScale = 7 }.PopupScale);
+        Assert.Equal(
+            SearchSettings.DefaultPopupScale,
+            SearchSettings.NormalizePopupScale(double.NaN));
+
+        // Hand-edited files snap too; garbage types fall to 100%.
+        string file = FilePath("scale-snap.json");
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(file, "{\"matchMode\":\"and\",\"maxResults\":20,\"popupScale\":0.6}");
+        Assert.Equal(0.5, SearchSettings.Load(file).PopupScale);
+        File.WriteAllText(file, "{\"matchMode\":\"and\",\"maxResults\":20,\"popupScale\":\"huge\"}");
+        Assert.Equal(SearchSettings.DefaultPopupScale, SearchSettings.Load(file).PopupScale);
+    }
+
+    [Fact]
+    public void LegacyFile_WithoutMaxResults_KeepsMode_AndDefaultsLimit()
+    {
+        // Pre-limit files carry only matchMode: the mode must survive and
+        // the limit must fall back to the default (never 0/throw).
+        string file = FilePath("legacy.json");
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(file, "{\"matchMode\":\"or\"}");
+
+        var settings = SearchSettings.Load(file);
+        Assert.Equal(SearchMatchMode.Or, settings.MatchMode);
+        Assert.Equal(SearchSettings.DefaultMaxResults, settings.MaxResults);
+    }
+
+    [Fact]
+    public void OutOfRange_Clamps_NeverThrows()
+    {
+        // Setter clamps (fail-soft, like the rest of this class).
+        Assert.Equal(SearchSettings.MaxMaxResults, new SearchSettings { MaxResults = 200 }.MaxResults);
+        Assert.Equal(SearchSettings.MinMaxResults, new SearchSettings { MaxResults = 2 }.MaxResults);
+        Assert.Equal(
+            SearchSettings.MinMaxResults,
+            SearchSettings.ClampMaxResults(0));
+        Assert.Equal(
+            SearchSettings.MaxMaxResults,
+            SearchSettings.ClampMaxResults(int.MaxValue));
+
+        // Hand-edited files clamp too (200 still means "max", 2 means "min").
+        string file = FilePath("clamp.json");
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(file, "{\"matchMode\":\"and\",\"maxResults\":200}");
+        Assert.Equal(SearchSettings.MaxMaxResults, SearchSettings.Load(file).MaxResults);
+        File.WriteAllText(file, "{\"matchMode\":\"and\",\"maxResults\":2}");
+        Assert.Equal(SearchSettings.MinMaxResults, SearchSettings.Load(file).MaxResults);
+    }
+
+    [Fact]
+    public void InvalidMaxResultsType_LoadsDefault_NeverThrows()
+    {
+        string file = FilePath("bad-type.json");
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(file, "{\"matchMode\":\"or\",\"maxResults\":\"many\"}");
+
+        var settings = SearchSettings.Load(file);
+        Assert.Equal(SearchMatchMode.Or, settings.MatchMode);
+        Assert.Equal(SearchSettings.DefaultMaxResults, settings.MaxResults);
     }
 
     [Fact]

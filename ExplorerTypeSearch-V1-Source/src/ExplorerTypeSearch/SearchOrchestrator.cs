@@ -92,6 +92,17 @@ public sealed class SearchOrchestrator : IDisposable
     public long ActiveSessionId => _activeSessionId;
 
     /// <summary>
+    /// Effective visible result limit, read live from <see cref="SearchSettings"/>
+    /// (never cached) so a lens-menu change applies on the next dispatch —
+    /// the same live-read rule as the match mode. Always inside
+    /// [<see cref="SearchSettings.MinMaxResults"/>,
+    /// <see cref="SearchSettings.MaxMaxResults"/>] (clamped here as well as
+    /// in the setting, so a hand-constructed out-of-range value can never
+    /// widen or collapse the list).
+    /// </summary>
+    public int EffectiveMaxResults => SearchSettings.ClampMaxResults(_settings.MaxResults);
+
+    /// <summary>
     /// True when a session is active AND bound to this HWND + folder (TDD §6
     /// invariant: a session is always bound to one HWND and one folder
     /// snapshot). The controller ends + rebinds the session when this is
@@ -468,10 +479,11 @@ public sealed class SearchOrchestrator : IDisposable
     }
 
     /// <summary>
-    /// Re-runs the current query with current settings (match-mode toggle).
-    /// Silent unless a searchable session is live — <see cref="DispatchAsync"/>
-    /// already no-ops parked/empty queries. Fire-and-forget like the other
-    /// session entry points (failures surface on the popup inside).
+    /// Re-runs the current query with current settings (match-mode toggle,
+    /// result-limit change). Silent unless a searchable session is live —
+    /// <see cref="DispatchAsync"/> already no-ops parked/empty queries.
+    /// Fire-and-forget like the other session entry points (failures surface
+    /// on the popup inside).
     /// </summary>
     public Task RefreshAsync()
     {
@@ -519,8 +531,8 @@ public sealed class SearchOrchestrator : IDisposable
 
     /// <summary>Per-word fetch budget for OR fan-out: matches the service's
     /// internal over-fetch, so merged global ranking loses nothing the
-    /// single-call path would have kept (it then caps at
-    /// <see cref="SearchResultRanker.VisibleCap"/>).</summary>
+    /// single-call path would have kept (it then caps at the effective
+    /// <see cref="EffectiveMaxResults"/>).</summary>
     private const int FanOutPerWordCap = 100;
 
     private Task ExecuteAsync(
@@ -528,7 +540,7 @@ public sealed class SearchOrchestrator : IDisposable
         long sessionId, long requestId, Stopwatch sw, CancellationToken token) =>
         RunGuardedAsync(
             fetchToken => _search.SearchAsync(
-                folder, query, SearchResultRanker.VisibleCap + 1, fetchToken),
+                folder, query, EffectiveMaxResults + 1, fetchToken),
             query, hwnd, sessionId, requestId, sw, token);
 
     /// <summary>
@@ -549,7 +561,7 @@ public sealed class SearchOrchestrator : IDisposable
                     .ConfigureAwait(false);
                 return SearchResultRanker.Shape(
                     MergeDistinct(perWord), words, SearchMatchMode.Or,
-                    SearchResultRanker.VisibleCap + 1);
+                    EffectiveMaxResults + 1);
             },
             query, hwnd, sessionId, requestId, sw, token);
 
@@ -623,7 +635,7 @@ public sealed class SearchOrchestrator : IDisposable
             }
 
             var (shown, truncated) = SearchResultRanker.Cap(
-                results, SearchResultRanker.VisibleCap);
+                results, EffectiveMaxResults);
             bool rendered = await RenderResultsAsync(
                     shown, truncated, query, hwnd, sessionId, requestId)
                 .ConfigureAwait(false);

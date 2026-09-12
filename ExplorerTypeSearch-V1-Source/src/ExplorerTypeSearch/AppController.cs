@@ -108,6 +108,43 @@ public sealed class AppController : IDisposable
             _settings.Save();
             _ = _sessions.RefreshAsync();
         };
+        // Result-limit menu (same concrete-popup rule as the match mode:
+        // the ISearchPopup seam stays untouched). Paint the persisted limit,
+        // then persist + re-search on every change. The popup repaints from
+        // the clamped setting afterwards so the pill can never lie.
+        _popup.SetMaxResults(_settings.MaxResults);
+        _popup.MaxResultsChanged += (_, value) =>
+        {
+            int clamped = SearchSettings.ClampMaxResults(value);
+            if (clamped == _settings.MaxResults)
+            {
+                _popup.SetMaxResults(clamped);
+                return;
+            }
+            _settings.MaxResults = clamped;
+            _settings.Save();
+            _popup.SetMaxResults(_settings.MaxResults);
+            _ = _sessions.RefreshAsync();
+        };
+        // Popup-size menu (same concrete-popup rule as the match mode:
+        // the ISearchPopup seam stays untouched). Paint the persisted scale,
+        // then persist + apply live on every change. Pure view: no re-search
+        // (there is nothing to re-query — only pixels moved). The popup
+        // repaints from the normalized setting afterwards so the pill can
+        // never lie. 100% is today's exact tree.
+        _popup.SetPopupScale(_settings.PopupScale);
+        _popup.PopupSizeChanged += (_, scale) =>
+        {
+            double normalized = SearchSettings.NormalizePopupScale(scale);
+            if (normalized == _settings.PopupScale)
+            {
+                _popup.SetPopupScale(normalized);
+                return;
+            }
+            _settings.PopupScale = normalized;
+            _settings.Save();
+            _popup.SetPopupScale(_settings.PopupScale);
+        };
         // Start-on-login is NOT a settings.json key: the Startup-folder
         // shortcut is the source of truth (same rule as the tray tick).
         _popup.StartOnLoginMenuOpening += (_, _) =>
@@ -596,7 +633,14 @@ public sealed class AppController : IDisposable
         {
             translated = e.Translate();
             var fast = KeyDispatchPolicy.Decide(true, e, translated.Value);
+            // HWND pre-check first (hang guard 2026-09-12): two Win32 reads.
+            // A window switch skips CaptureWindowBinding's UIA read entirely
+            // and falls to the slow verified path below; same-window bursts
+            // reuse the focus-class read inside the capture (250ms TTL).
             if (fast.Intent != KeyIntent.Ignore &&
+                ExplorerContextService.IsSameWindow(
+                    _sessions.SessionHwnd,
+                    ExplorerContextService.GetForegroundRoot(NativeMethods.GetForegroundWindow())) &&
                 _sessions.IsBoundToWindow(_explorer.CaptureWindowBinding()) &&
                 _sessions.FolderBinding is string boundFolder)
             {

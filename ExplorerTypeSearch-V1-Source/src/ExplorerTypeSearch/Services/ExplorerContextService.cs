@@ -9,6 +9,23 @@ public sealed class ExplorerContextService
     private const int MaxAncestors = 12;
 
     /// <summary>
+    /// Same-HWND focus-class reuse window (hang guard 2026-09-12: rapid
+    /// cross-monitor typing blocked the dispatcher in per-keystroke UIA +
+    /// Shell COM until Windows ghosted the popup as "not responding" — the
+    /// log stopped mid-session with no crash line because nothing crashed).
+    /// HWND + title are still verified fresh on EVERY keystroke (cheap Win32,
+    /// hang-safe), so window switches and tab navigations never go stale —
+    /// only a focus move that keeps HWND + title can lag by at most this
+    /// bound. Fail direction is always "stale → slow verified path".
+    /// </summary>
+    public const int FocusClassCacheTtlMs = 250;
+
+    private readonly object _focusCacheGate = new();
+    private IntPtr _focusCacheHwnd;
+    private string _focusCacheClass = string.Empty;
+    private long _focusCacheTick;
+
+    /// <summary>
     /// Classifies the active keyboard context. Never throws: any failure
     /// resolves to <see cref="ExplorerContextKind.Unknown"/> (fail closed).
     /// Shell COM folder resolution runs only for FileList candidates.
@@ -129,6 +146,30 @@ public sealed class ExplorerContextService
     public static string RootClassOf(IntPtr hwnd) => ClassOf(hwnd);
 
     /// <summary>
+    /// Cheap Win32-only gate for the per-keystroke fast path: true when the
+    /// current foreground root IS the session window. Lets the controller
+    /// skip the UIA focus-class read (and the full capture) entirely on a
+    /// window switch — the slow verified path takes it from there. Zero on
+    /// either side never matches (fail closed). Never throws.
+    /// </summary>
+    public static bool IsSameWindow(IntPtr sessionHwnd, IntPtr foregroundRoot) =>
+        sessionHwnd != IntPtr.Zero && foregroundRoot == sessionHwnd;
+
+    /// <summary>
+    /// Pure reuse decision behind the focus-class TTL (see <see
+    /// cref="FocusClassCacheTtlMs"/>): same HWND and fresher than the TTL.
+    /// Empty caches never reuse (a failed capture must force a fresh UIA
+    /// read, and must not poison the window). Never throws.
+    /// </summary>
+    public static bool ShouldReuseFocusClass(
+        IntPtr cachedHwnd, long cachedTick, IntPtr currentHwnd, long nowTick)
+    {
+        if (cachedHwnd == IntPtr.Zero || cachedHwnd != currentHwnd)
+            return false;
+        return unchecked((ulong)(nowTick - cachedTick)) < (ulong)FocusClassCacheTtlMs;
+    }
+
+    /// <summary>
     /// Captures the cheap session-continuity triple for the CURRENT
     /// foreground window: GA_ROOT HWND + window title + focused element's
     /// UIA class name. No ancestor walk, no Shell COM, no disk — tens of ms
@@ -146,7 +187,7 @@ public sealed class ExplorerContextService
             IntPtr root = NativeMethods.GetRootWindow(fg);
             if (root == IntPtr.Zero)
                 root = fg;
-            return new SessionWindowBinding(root, WindowTitleOf(root), FocusedClassOf());
+            return new SessionWindowBinding(root, WindowTitleOf(root), FocusClassOf(root));
         }
         catch
         {
@@ -167,7 +208,29 @@ public sealed class ExplorerContextService
         }
     }
 
-    private static string FocusedClassOf()
+    private string FocusClassOf(IntPtr root)
+    {
+        long now = Environment.TickCount64;
+        lock (_focusCacheGate)
+        {
+            if (_focusCacheClass.Length != 0
+                && ShouldReuseFocusClass(_focusCacheHwnd, _focusCacheTick, root, now))
+                return _focusCacheClass;
+        }
+        string fresh = ReadFocusedClass();
+        if (fresh.Length != 0)
+        {
+            lock (_focusCacheGate)
+            {
+                _focusCacheHwnd = root;
+                _focusCacheClass = fresh;
+                _focusCacheTick = now;
+            }
+        }
+        return fresh;
+    }
+
+    private static string ReadFocusedClass()
     {
         try
         {

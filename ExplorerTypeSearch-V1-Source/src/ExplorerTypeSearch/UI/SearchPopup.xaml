@@ -144,7 +144,8 @@
             <Setter Property="Margin" Value="{StaticResource HintGroupMargin}"/>
         </Style>
     </Window.Resources>
-    <Border Background="{StaticResource PopupBackground}"
+    <Border x:Name="RootScaleHost"
+            Background="{StaticResource PopupBackground}"
             BorderBrush="{StaticResource PopupBorder}"
             BorderThickness="1"
             CornerRadius="{StaticResource PopupCornerRadius}"
@@ -551,6 +552,217 @@
                                                     VerticalAlignment="Center">
                                                 <TextBlock x:Name="StartOnLoginPillText"
                                                            Text="OFF"
+                                                           FontSize="{StaticResource PillFontSize}"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{StaticResource PrimaryText}"
+                                                           HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center"/>
+                                            </Border>
+                                        </Grid>
+                                    </MenuItem.Header>
+                                </MenuItem>
+                                <!-- Same two-line + pill chrome as the siblings above:
+                                      title + subtitle on the left, value pill on
+                                      the right. The slider below (with −/+ steppers)
+                                      picks ANY limit 5–50 (mouse-only by necessity:
+                                      this window never takes keyboard focus).
+                                      StaysOpenOnClick so dragging never closes
+                                      the menu mid-adjust. The slider range is
+                                      applied in code-behind from SearchSettings
+                                      (XAML cannot take an int x:Static for the
+                                      double-typed range) — one constant still
+                                      owns the range, pinned by render tests. -->
+                                <MenuItem x:Name="MaxResultsItem"
+                                          AutomationProperties.AutomationId="ExplorerTypeSearch.MaxResults"
+                                          AutomationProperties.Name="Maximum results"
+                                          StaysOpenOnClick="True"
+                                          IsCheckable="False">
+                                    <MenuItem.Header>
+                                        <StackPanel MinWidth="230">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0"
+                                                            VerticalAlignment="Center">
+                                                    <TextBlock x:Name="MaxResultsTitle"
+                                                               Text="Max results"
+                                                               FontSize="{StaticResource ResultNameFontSize}"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{StaticResource PrimaryText}"/>
+                                                    <TextBlock x:Name="MaxResultsSubtitle"
+                                                               Text="20 shown · 5 to 50"
+                                                               FontSize="{StaticResource StatusFontSize}"
+                                                               Foreground="{StaticResource HintText}"
+                                                               Margin="0,2,0,0"/>
+                                                </StackPanel>
+                                                <Border Grid.Column="1"
+                                                        MinWidth="{StaticResource PillMinWidth}"
+                                                        Height="{StaticResource PillHeight}"
+                                                        Padding="{StaticResource PillPadding}"
+                                                        Margin="12,0,0,0"
+                                                        Background="{StaticResource SelectedBackground}"
+                                                        BorderBrush="{StaticResource QueryBarBorder}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="{StaticResource SmallCornerRadius}"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock x:Name="MaxResultsPillText"
+                                                               Text="20"
+                                                               FontSize="{StaticResource PillFontSize}"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{StaticResource PrimaryText}"
+                                                               HorizontalAlignment="Center"
+                                                               VerticalAlignment="Center"/>
+                                                </Border>
+                                            </Grid>
+                                            <Grid Margin="0,8,0,2">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Button x:Name="MaxResultsDecrease"
+                                                        AutomationProperties.AutomationId="ExplorerTypeSearch.MaxResultsDecrease"
+                                                        AutomationProperties.Name="Fewer results"
+                                                        Grid.Column="0"
+                                                        Content="−"
+                                                        ToolTip="Show fewer results"
+                                                        Click="MaxResultsDecrease_Click">
+                                                    <Button.Style>
+                                                        <Style TargetType="{x:Type Button}">
+                                                            <Setter Property="Background" Value="Transparent"/>
+                                                            <Setter Property="BorderThickness" Value="0"/>
+                                                            <Setter Property="Padding" Value="8,2"/>
+                                                            <Setter Property="FontSize" Value="{StaticResource ResultNameFontSize}"/>
+                                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                                            <Setter Property="Foreground" Value="{StaticResource PrimaryText}"/>
+                                                            <Setter Property="Cursor" Value="Hand"/>
+                                                            <Setter Property="Focusable" Value="False"/>
+                                                            <Setter Property="Template">
+                                                                <Setter.Value>
+                                                                    <ControlTemplate TargetType="{x:Type Button}">
+                                                                        <Border Background="{TemplateBinding Background}"
+                                                                                CornerRadius="{StaticResource SmallCornerRadius}"
+                                                                                Padding="{TemplateBinding Padding}"
+                                                                                SnapsToDevicePixels="True">
+                                                                            <ContentPresenter HorizontalAlignment="Center"
+                                                                                              VerticalAlignment="Center"/>
+                                                                        </Border>
+                                                                        <ControlTemplate.Triggers>
+                                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                                <Setter Property="Background" Value="{StaticResource HoverBackground}"/>
+                                                                            </Trigger>
+                                                                            <Trigger Property="IsPressed" Value="True">
+                                                                                <Setter Property="Background" Value="{StaticResource SelectedBackground}"/>
+                                                                            </Trigger>
+                                                                        </ControlTemplate.Triggers>
+                                                                    </ControlTemplate>
+                                                                </Setter.Value>
+                                                            </Setter>
+                                                        </Style>
+                                                    </Button.Style>
+                                                </Button>
+                                                <Slider x:Name="MaxResultsSlider"
+                                                        AutomationProperties.AutomationId="ExplorerTypeSearch.MaxResultsSlider"
+                                                        AutomationProperties.Name="Maximum results slider"
+                                                        Grid.Column="1"
+                                                        TickFrequency="1"
+                                                        IsSnapToTickEnabled="True"
+                                                        SmallChange="1"
+                                                        LargeChange="5"
+                                                        VerticalAlignment="Center"
+                                                        Margin="8,0"
+                                                        Focusable="False"
+                                                        ValueChanged="MaxResultsSlider_ValueChanged"/>
+                                                <Button x:Name="MaxResultsIncrease"
+                                                        AutomationProperties.AutomationId="ExplorerTypeSearch.MaxResultsIncrease"
+                                                        AutomationProperties.Name="More results"
+                                                        Grid.Column="2"
+                                                        Content="+"
+                                                        ToolTip="Show more results"
+                                                        Click="MaxResultsIncrease_Click">
+                                                    <Button.Style>
+                                                        <Style TargetType="{x:Type Button}">
+                                                            <Setter Property="Background" Value="Transparent"/>
+                                                            <Setter Property="BorderThickness" Value="0"/>
+                                                            <Setter Property="Padding" Value="8,2"/>
+                                                            <Setter Property="FontSize" Value="{StaticResource ResultNameFontSize}"/>
+                                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                                            <Setter Property="Foreground" Value="{StaticResource PrimaryText}"/>
+                                                            <Setter Property="Cursor" Value="Hand"/>
+                                                            <Setter Property="Focusable" Value="False"/>
+                                                            <Setter Property="Template">
+                                                                <Setter.Value>
+                                                                    <ControlTemplate TargetType="{x:Type Button}">
+                                                                        <Border Background="{TemplateBinding Background}"
+                                                                                CornerRadius="{StaticResource SmallCornerRadius}"
+                                                                                Padding="{TemplateBinding Padding}"
+                                                                                SnapsToDevicePixels="True">
+                                                                            <ContentPresenter HorizontalAlignment="Center"
+                                                                                              VerticalAlignment="Center"/>
+                                                                        </Border>
+                                                                        <ControlTemplate.Triggers>
+                                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                                <Setter Property="Background" Value="{StaticResource HoverBackground}"/>
+                                                                            </Trigger>
+                                                                            <Trigger Property="IsPressed" Value="True">
+                                                                                <Setter Property="Background" Value="{StaticResource SelectedBackground}"/>
+                                                                            </Trigger>
+                                                                        </ControlTemplate.Triggers>
+                                                                    </ControlTemplate>
+                                                                </Setter.Value>
+                                                            </Setter>
+                                                        </Style>
+                                                    </Button.Style>
+                                                </Button>
+                                            </Grid>
+                                        </StackPanel>
+                                    </MenuItem.Header>
+                                </MenuItem>
+                                <!-- Popup size (owner request): same two-line +
+                                     pill chrome as the match-mode row. One row
+                                     cycles 100% → 75% → 50% → 100% per click
+                                     (the MenuItem template has no radio glyph,
+                                     so the pill is the visible state). The
+                                     whole popup AND this menu scale uniformly
+                                     via LayoutTransform (see SetPopupScale in
+                                     code-behind) — 100% is today's exact tree. -->
+                                <MenuItem x:Name="PopupSizeItem"
+                                          AutomationProperties.AutomationId="ExplorerTypeSearch.PopupSize"
+                                          AutomationProperties.Name="Popup size"
+                                          Click="PopupSizeItem_Click">
+                                    <MenuItem.Header>
+                                        <Grid MinWidth="230">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0"
+                                                        VerticalAlignment="Center">
+                                                <TextBlock x:Name="PopupSizeTitle"
+                                                           Text="Popup size"
+                                                           FontSize="{StaticResource ResultNameFontSize}"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{StaticResource PrimaryText}"/>
+                                                <TextBlock x:Name="PopupSizeSubtitle"
+                                                           Text="Regular · Click for 75%"
+                                                           FontSize="{StaticResource StatusFontSize}"
+                                                           Foreground="{StaticResource HintText}"
+                                                           Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                            <Border Grid.Column="1"
+                                                    MinWidth="{StaticResource PillMinWidth}"
+                                                    Height="{StaticResource PillHeight}"
+                                                    Padding="{StaticResource PillPadding}"
+                                                    Margin="12,0,0,0"
+                                                    Background="{StaticResource SelectedBackground}"
+                                                    BorderBrush="{StaticResource QueryBarBorder}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="{StaticResource SmallCornerRadius}"
+                                                    VerticalAlignment="Center">
+                                                <TextBlock x:Name="PopupSizePillText"
+                                                           Text="100%"
                                                            FontSize="{StaticResource PillFontSize}"
                                                            FontWeight="SemiBold"
                                                            Foreground="{StaticResource PrimaryText}"

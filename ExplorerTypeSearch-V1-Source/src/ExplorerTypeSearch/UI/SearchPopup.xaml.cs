@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
@@ -7,6 +8,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 using ExplorerTypeSearch.Interop;
 using ExplorerTypeSearch.Services;
 
@@ -23,6 +25,22 @@ public partial class SearchPopup : Window
     public event EventHandler<SearchMatchMode>? MatchModeChanged;
 
     /// <summary>
+    /// Raised when the user picks a visible result limit in the lens
+    /// settings menu. The controller persists it and re-runs the live
+    /// session, if any. Carries the clamped limit (always inside the
+    /// <see cref="SearchSettings"/> range).
+    /// </summary>
+    public event EventHandler<int>? MaxResultsChanged;
+
+    /// <summary>
+    /// Raised when the user picks a popup size in the lens settings menu.
+    /// The controller persists it; the popup already painted it. Carries the
+    /// normalized scale (always inside <see cref="SearchSettings"/>).
+    /// Pure view change — no re-search, unlike mode/limit picks.
+    /// </summary>
+    public event EventHandler<double>? PopupSizeChanged;
+
+    /// <summary>
     /// Raised when the lens menu is about to show. The controller re-reads
     /// the Startup-folder shortcut (the file is the source of truth) so a
     /// hand-deleted <c>SwiftLocate.lnk</c> cannot leave the ON pill lying.
@@ -37,8 +55,25 @@ public partial class SearchPopup : Window
     public event EventHandler? StartOnLoginClicked;
 
     private SearchMatchMode _mode = SearchMatchMode.And;
+    private int _maxResults = SearchSettings.DefaultMaxResults;
+    // True while SetMaxResults moves the slider programmatically: the
+    // slider's ValueChanged must not echo back as a user pick (same guard
+    // shape as the mode toggle's same-value early return).
+    private bool _suppressMaxResultsEcho;
     private bool _startOnLogin;
     private bool _menuOpen;
+    // Popup size (owner request: 50/75/100% uniform scale of the whole popup
+    // AND the lens menu, picked from the lens menu row). Base geometry is
+    // captured once from the App.xaml tokens so 100% is today's exact tree —
+    // no second size rule can diverge from the theme.
+    private double _popupScale = SearchSettings.DefaultPopupScale;
+    private double _basePopupWidth = 640;
+    private double _basePopupHeight = 450;
+    private double _basePopupMinHeight = 110;
+    private double _basePopupMaxHeight = 560;
+    // Click cycle order (not ascending): each pick steps DOWN one size and
+    // wraps back to full — 100 → 75 → 50 → 100.
+    private static readonly double[] PopupScaleCycle = { 1.0, 0.75, 0.5 };
     // Session vs GPU-warm: Window.IsVisible stays true while off-screen so
     // the next ShowFor skips the 500ms D3D rebuild. ISearchPopup.IsVisible
     // is this flag (adapter), so a warm HWND cannot pass the render guard
@@ -64,6 +99,26 @@ public partial class SearchPopup : Window
     private const string NoMatchStatus = "No match found";
     private const string PopupAutomationId = "ExplorerTypeSearch.Popup";
 
+    /// <summary>
+    /// Trailing icon-reveal pause (hang guard 2026-09-12): result TEXT renders
+    /// instantly per keystroke, but shell icon extraction (<see
+    /// cref="Services.SystemFileIcons"/>) waits until typing pauses this long
+    /// and then resolves once for the current rows — rapid typing pays zero
+    /// shell calls. ONE owner: every schedule site reads this, never a
+    /// literal delay elsewhere. Change this one line to retune the pause.
+    /// </summary>
+    public const int IconRevealDelayMs = 500;
+
+    // Trailing icon reveal (see IconRevealDelayMs): restarted on every render;
+    // the tick paints only its own generation while a session is visible, so
+    // a superseded render or a session end can never paint stale icons.
+    // Same trailing-merge shape as ShellSelectionSync's mirror timer.
+    private readonly DispatcherTimer _iconTimer;
+    private IReadOnlyList<SearchResultViewModel> _iconRows =
+        Array.Empty<SearchResultViewModel>();
+    private int _iconGeneration;
+    private int _iconScheduledGeneration;
+
     public SearchPopup()
     {
         InitializeComponent();
@@ -75,6 +130,34 @@ public partial class SearchPopup : Window
         ModeButton.ContextMenu.Closed += (_, _) => _menuOpen = false;
         ApplyKeyCapLabel(HintKeyEnterIcon, "Enter");
         ApplyKeyCapLabel(HintKeyEscIcon, "Esc");
+        // Slider range from the single settings-owned range (XAML cannot take
+        // an int x:Static for the double-typed range — it throws at first
+        // render). Suppressed: raising Minimum coerces Value and would
+        // otherwise echo back as a user pick before the paint below.
+        _suppressMaxResultsEcho = true;
+        try
+        {
+            MaxResultsSlider.Minimum = SearchSettings.MinMaxResults;
+            MaxResultsSlider.Maximum = SearchSettings.MaxMaxResults;
+        }
+        finally
+        {
+            _suppressMaxResultsEcho = false;
+        }
+        SetMaxResults(_maxResults);
+        // Base geometry from the theme tokens (fallbacks mirror App.xaml so
+        // a missing token still sizes today's window, never zero). Paints
+        // the default 100% — an identity transform, today's exact tree.
+        _basePopupWidth = FindDoubleResource("PopupWidth", 640);
+        _basePopupHeight = FindDoubleResource("PopupHeight", 450);
+        _basePopupMinHeight = FindDoubleResource("PopupMinHeight", 110);
+        _basePopupMaxHeight = FindDoubleResource("PopupMaxHeight", 560);
+        SetPopupScale(_popupScale);
+        _iconTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(IconRevealDelayMs),
+        };
+        _iconTimer.Tick += OnIconTimerTick;
     }
 
     /// <summary>Reflects the persisted/active mode in the toggle row.</summary>
@@ -90,6 +173,97 @@ public partial class SearchPopup : Window
         ModeButton.ToolTip = isAnd
             ? "Match all words (AND) — click to change"
             : "Match any word (OR) — click to change";
+    }
+
+    /// <summary>Reflects the persisted/effective limit in the max-results row.</summary>
+    public void SetMaxResults(int value)
+    {
+        int clamped = SearchSettings.ClampMaxResults(value);
+        _maxResults = clamped;
+        MaxResultsPillText.Text = clamped.ToString();
+        MaxResultsSubtitle.Text = clamped.ToString() + " shown · 5 to 50";
+        if ((int)Math.Round(MaxResultsSlider.Value) != clamped)
+        {
+            _suppressMaxResultsEcho = true;
+            try { MaxResultsSlider.Value = clamped; }
+            finally { _suppressMaxResultsEcho = false; }
+        }
+    }
+
+    /// <summary>Currently applied popup scale (1.0 = today's exact tree).</summary>
+    public double PopupScale => _popupScale;
+
+    /// <summary>
+    /// Applies a uniform popup scale (see <see cref="SearchSettings"/>): the
+    /// whole popup content scales via <c>LayoutTransform</c> (fonts, icons,
+    /// paddings, pills — everything inside <c>RootScaleHost</c>), the window
+    /// size follows from the theme base geometry, and the lens
+    /// <c>ContextMenu</c> (a separate window outside that tree) takes the
+    /// same transform so the menu matches. At 100% both transforms are the
+    /// shared identity — literally today's tree. Never raises
+    /// <see cref="PopupSizeChanged"/> (controller-driven paint, same rule as
+    /// <see cref="SetMaxResults"/>). Never throws: a transform miss only
+    /// leaves the new size unpainted, never breaks search.
+    /// </summary>
+    public void SetPopupScale(double scale)
+    {
+        try
+        {
+            double normalized = SearchSettings.NormalizePopupScale(scale);
+            _popupScale = normalized;
+            string pill = normalized >= 1.0 ? "100%"
+                : normalized >= 0.75 ? "75%" : "50%";
+            string label = normalized >= 1.0 ? "Regular"
+                : normalized >= 0.75 ? "Medium" : "Compact";
+            string next = NextPopupScale(normalized) >= 1.0 ? "100%"
+                : NextPopupScale(normalized) >= 0.75 ? "75%" : "50%";
+            PopupSizePillText.Text = pill;
+            PopupSizeSubtitle.Text = label + " · Click for " + next;
+            Transform transform = Math.Abs(normalized - 1.0) < 0.0001
+                ? Transform.Identity
+                : new ScaleTransform(normalized, normalized);
+            try { transform.Freeze(); } catch { }
+            RootScaleHost.LayoutTransform = transform;
+            if (ModeButton.ContextMenu is not null)
+                ModeButton.ContextMenu.LayoutTransform = transform;
+            Width = _basePopupWidth * normalized;
+            Height = _basePopupHeight * normalized;
+            MinHeight = _basePopupMinHeight * normalized;
+            MaxHeight = _basePopupMaxHeight * normalized;
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Next scale in the click cycle after <paramref name="scale"/>
+    /// (100 → 75 → 50 → 100). Snaps first so any stored value resolves.
+    /// </summary>
+    private static double NextPopupScale(double scale)
+    {
+        double current = SearchSettings.NormalizePopupScale(scale);
+        int index = 0;
+        double bestGap = double.MaxValue;
+        for (int i = 0; i < PopupScaleCycle.Length; i++)
+        {
+            double gap = Math.Abs(PopupScaleCycle[i] - current);
+            if (gap < bestGap)
+            {
+                bestGap = gap;
+                index = i;
+            }
+        }
+        return PopupScaleCycle[(index + 1) % PopupScaleCycle.Length];
+    }
+
+    private double FindDoubleResource(string key, double fallback)
+    {
+        try
+        {
+            if (TryFindResource(key) is double value && value > 0)
+                return value;
+        }
+        catch { }
+        return fallback;
     }
 
     /// <summary>Reflects whether the Startup-folder shortcut exists.</summary>
@@ -132,6 +306,7 @@ public partial class SearchPopup : Window
         ResultsList.SelectedIndex = -1;
         StatusText.Text = EverythingHostService.UnavailableSentence;
         ShowEmptyState(EverythingHostService.UnavailableSentence);
+        InvalidateIconReveal();
     }
 
     private void ModeButton_Click(object sender, RoutedEventArgs e)
@@ -152,6 +327,22 @@ public partial class SearchPopup : Window
     private void ModeToggleItem_Click(object sender, RoutedEventArgs e) =>
         RaiseModeSelected(_mode == SearchMatchMode.And ? SearchMatchMode.Or : SearchMatchMode.And);
 
+    /// <summary>
+    /// Popup-size row (same dispatch shape as the mode toggle): close the
+    /// menu, step one size down the cycle, paint, and raise exactly one
+    /// change. Same-value is impossible (the cycle always moves), but the
+    /// guard mirrors <see cref="RaiseModeSelected"/> anyway.
+    /// </summary>
+    private void PopupSizeItem_Click(object sender, RoutedEventArgs e)
+    {
+        ModeButton.ContextMenu.IsOpen = false;
+        double next = NextPopupScale(_popupScale);
+        if (Math.Abs(next - _popupScale) < 0.0001)
+            return;
+        SetPopupScale(next);
+        PopupSizeChanged?.Invoke(this, _popupScale);
+    }
+
     private void StartOnLoginItem_Click(object sender, RoutedEventArgs e)
     {
         ModeButton.ContextMenu.IsOpen = false;
@@ -165,6 +356,32 @@ public partial class SearchPopup : Window
             return;
         SetMatchMode(mode);
         MatchModeChanged?.Invoke(this, mode);
+    }
+
+    private void MaxResultsSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_suppressMaxResultsEcho)
+            return;
+        int picked = SearchSettings.ClampMaxResults((int)Math.Round(e.NewValue));
+        if (picked == _maxResults)
+            return;
+        SetMaxResults(picked);
+        MaxResultsChanged?.Invoke(this, _maxResults);
+    }
+
+    private void MaxResultsDecrease_Click(object sender, RoutedEventArgs e) =>
+        StepMaxResults(-1);
+
+    private void MaxResultsIncrease_Click(object sender, RoutedEventArgs e) =>
+        StepMaxResults(1);
+
+    private void StepMaxResults(int delta)
+    {
+        int picked = SearchSettings.ClampMaxResults(_maxResults + delta);
+        if (picked == _maxResults)
+            return;
+        SetMaxResults(picked);
+        MaxResultsChanged?.Invoke(this, _maxResults);
     }
 
     public void ShowFor(IntPtr explorerHwnd, string folder)
@@ -197,6 +414,7 @@ public partial class SearchPopup : Window
     public new void Hide()
     {
         _sessionVisible = false;
+        InvalidateIconReveal();
         EnsureWarm();
     }
 
@@ -251,6 +469,7 @@ public partial class SearchPopup : Window
         ResultsList.SelectedIndex = -1;
         StatusText.Text = IdleStatus;
         ShowEmptyState(IdleStatus);
+        InvalidateIconReveal();
     }
 
     /// <summary>
@@ -310,9 +529,13 @@ public partial class SearchPopup : Window
         // leading/trailing/multi spaces, while matching and highlighting run
         // on words — so "mai " still highlights "mai" red (Q5).
         var words = EverythingQueryBuilder.Tokenize(query);
-        ResultsList.ItemsSource = results
+        var rows = results
             .Select((r, i) => new SearchResultViewModel(r, i + 1, words))
             .ToList();
+        ResultsList.ItemsSource = rows;
+        // Text paints NOW (instant); icons wait for the typing pause —
+        // rows render iconless until the trailing tick fills them.
+        ArmIconReveal(rows);
 
         if (ResultsList.Items.Count > 0)
         {
@@ -335,6 +558,63 @@ public partial class SearchPopup : Window
             else
                 ShowEmptyState(NoMatchStatus);
         }
+    }
+
+    /// <summary>
+    /// (Re)starts the trailing icon reveal for <paramref name="rows"/>: text
+    /// is already painted, icons land <see cref="IconRevealDelayMs"/> after
+    /// the last render. Empty rows stop the timer (nothing to reveal).
+    /// Runs on the UI thread like every caller. Never throws.
+    /// </summary>
+    private void ArmIconReveal(IReadOnlyList<SearchResultViewModel> rows)
+    {
+        try
+        {
+            _iconGeneration++;
+            _iconRows = rows;
+            _iconScheduledGeneration = _iconGeneration;
+            _iconTimer.Stop();
+            if (rows.Count != 0)
+                _iconTimer.Start();
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Cancels any pending icon reveal (empty states, session end, teardown):
+    /// a tick that can no longer match its generation paints nothing.
+    /// Runs on the UI thread like every caller. Never throws.
+    /// </summary>
+    private void InvalidateIconReveal()
+    {
+        try
+        {
+            _iconGeneration++;
+            _iconRows = Array.Empty<SearchResultViewModel>();
+            _iconTimer.Stop();
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Trailing icon tick: bulk-fills the CURRENT rows' icons once, after the
+    /// typing pause. Stale ticks (superseded render, hidden session) no-op —
+    /// the same stale-guard idiom as the search pipeline. Fail-soft like the
+    /// lookup itself: icons must never break search. Never throws.
+    /// </summary>
+    private void OnIconTimerTick(object? sender, EventArgs e)
+    {
+        try
+        {
+            _iconTimer.Stop();
+            if (!_sessionVisible)
+                return;
+            if (_iconScheduledGeneration != _iconGeneration)
+                return;
+            foreach (var vm in _iconRows)
+                vm.EnsureIcon();
+        }
+        catch { }
     }
 
     /// <summary>
@@ -515,9 +795,12 @@ public partial class SearchPopup : Window
 
     private void PositionNearExplorer(IntPtr explorerHwnd)
     {
-        const double Margin = 12;
+        // Fixed-size window (ResizeMode=NoResize, 640x450 tokens): Width and
+        // Height are the source of truth. ActualHeight may still hold the
+        // previous monitor's layout value on the first ShowFor after a
+        // monitor switch — using it mis-sized the clamp by that stale value.
         double popupWidth = Width;
-        double popupHeight = ActualHeight > 0 ? ActualHeight : Height;
+        double popupHeight = Height;
 
         // Position in WPF DIPs, resolved from the Explorer window's own monitor.
         // Never throws: a positioning failure must fall back, never break search.
@@ -525,6 +808,27 @@ public partial class SearchPopup : Window
         {
             if (NativeMethods.GetWindowRect(explorerHwnd, out var rect))
             {
+                // Per-point physical→DIP conversion (Win10 1607+). A manual
+                // absolute-coordinate / scale divide breaks on mixed-DPI
+                // multi-monitor: the secondary monitor's origin offset needs
+                // the OTHER monitors' scales, so the work area inflated by
+                // hundreds of DIPs and the popup landed past the right/bottom
+                // edge on the smaller monitor. Converting each corner point
+                // lets the OS apply the correct per-monitor origin.
+                if (TryToDip(explorerHwnd, rect.Right, rect.Bottom, out double expRight, out double expBottom)
+                    && TryMonitorWorkAreaDip(explorerHwnd, out double waLeft, out double waTop, out double waRight, out double waBottom))
+                {
+                    var (left, top) = PopupPlacement.Compute(
+                        expRight, expBottom, popupWidth, popupHeight,
+                        waLeft, waTop, waRight, waBottom);
+                    Left = left;
+                    Top = top;
+                    return;
+                }
+
+                // Legacy single-scale fallback (exact on single-monitor, close
+                // otherwise): kept so pre-1607 Win10 or an unresolvable
+                // monitor still positions instead of jumping to primary.
                 uint dpi = 96;
                 try { dpi = NativeMethods.GetDpiForWindow(explorerHwnd); } catch { }
                 if (dpi == 0) dpi = 96;
@@ -533,32 +837,97 @@ public partial class SearchPopup : Window
                 // Device pixels; handles negative-coordinate monitors natively.
                 var workPx = System.Windows.Forms.Screen.FromHandle(explorerHwnd).WorkingArea;
 
-                double expRight = rect.Right / scale;
-                double expBottom = rect.Bottom / scale;
-                double waLeft = workPx.Left / scale;
-                double waTop = workPx.Top / scale;
-                double waRight = workPx.Right / scale;
-                double waBottom = workPx.Bottom / scale;
+                double expRightLegacy = rect.Right / scale;
+                double expBottomLegacy = rect.Bottom / scale;
+                double waLeftLegacy = workPx.Left / scale;
+                double waTopLegacy = workPx.Top / scale;
+                double waRightLegacy = workPx.Right / scale;
+                double waBottomLegacy = workPx.Bottom / scale;
 
-                double left = Math.Max(waLeft, Math.Min(expRight - popupWidth - Margin, waRight - popupWidth));
-                double top = Math.Max(waTop, Math.Min(expBottom - popupHeight - Margin, waBottom - popupHeight));
-
-                Left = left;
-                Top = top;
+                var (fallbackLeft, fallbackTop) = PopupPlacement.Compute(
+                    expRightLegacy, expBottomLegacy, popupWidth, popupHeight,
+                    waLeftLegacy, waTopLegacy, waRightLegacy, waBottomLegacy);
+                Left = fallbackLeft;
+                Top = fallbackTop;
                 return;
             }
         }
         catch { }
 
         var primary = SystemParameters.WorkArea;
-        Left = primary.Right - popupWidth - Margin;
-        Top = primary.Bottom - popupHeight - Margin;
+        var (primaryLeft, primaryTop) = PopupPlacement.Compute(
+            primary.Right, primary.Bottom, popupWidth, popupHeight,
+            primary.Left, primary.Top, primary.Right, primary.Bottom);
+        Left = primaryLeft;
+        Top = primaryTop;
+    }
+
+    /// <summary>
+    /// One physical-pixel point → DIPs via the OS per-monitor conversion.
+    /// False when the API is unavailable or the point is unresolvable (the
+    /// caller falls back to the legacy single-scale path).
+    /// </summary>
+    private static bool TryToDip(IntPtr hwnd, int physX, int physY, out double dipX, out double dipY)
+    {
+        dipX = 0;
+        dipY = 0;
+        try
+        {
+            var pt = new NativeMethods.POINT { X = physX, Y = physY };
+            if (!NativeMethods.PhysicalToLogicalPointForPerMonitorDPI(hwnd, ref pt))
+                return false;
+            dipX = pt.X;
+            dipY = pt.Y;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Explorer monitor's work area in DIPs, converted corner-by-corner so
+    /// mixed-DPI origins stay exact. False when unresolvable (caller falls
+    /// back). Never throws.
+    /// </summary>
+    private static bool TryMonitorWorkAreaDip(IntPtr hwnd, out double left, out double top, out double right, out double bottom)
+    {
+        left = top = right = bottom = 0;
+        try
+        {
+            IntPtr monitor = NativeMethods.MonitorFromWindow(hwnd, NativeMethods.MONITOR_DEFAULTTONEAREST);
+            if (monitor == IntPtr.Zero)
+                return false;
+            var info = new NativeMethods.MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.MONITORINFO>() };
+            if (!NativeMethods.GetMonitorInfo(monitor, ref info))
+                return false;
+            if (!TryToDip(hwnd, info.rcWork.Left, info.rcWork.Top, out left, out top))
+                return false;
+            if (!TryToDip(hwnd, info.rcWork.Right, info.rcWork.Bottom, out right, out bottom))
+                return false;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
         ApplyClickThrough(!_sessionVisible);
+    }
+
+    /// <summary>
+    /// Teardown: a pending icon tick must never fire into a closed window.
+    /// The generation bump makes any in-flight tick a no-op first.
+    /// </summary>
+    protected override void OnClosed(EventArgs e)
+    {
+        try { InvalidateIconReveal(); } catch { }
+        base.OnClosed(e);
     }
 
     /// <summary>
@@ -586,7 +955,10 @@ public partial class SearchPopup : Window
     }
 
     private sealed record SearchResultViewModel(SearchResult Result, int Number, IReadOnlyList<string> Words)
+        : INotifyPropertyChanged
     {
+        public event PropertyChangedEventHandler? PropertyChanged;
+
         public string Name => Result.Name;
 
         /// <summary>
@@ -611,11 +983,39 @@ public partial class SearchPopup : Window
 
         /// <summary>
         /// The icon Explorer itself shows for this row (registered type
-        /// icon, or the file's own icon for real .exe/.lnk/… paths). Null
-        /// degrades to a blank slot — the lookup never throws, so search
-        /// can never break over an icon.
+        /// icon, or the file's own icon for real .exe/.lnk/… paths). Starts
+        /// null so rows paint TEXT instantly; the trailing reveal tick fills
+        /// it via <see cref="EnsureIcon"/> after the typing pause. Null
+        /// renders a layout-stable blank slot (the XAML Image is fixed-size),
+        /// never a broken search: the lookup never throws.
         /// </summary>
-        public ImageSource? Icon =>
-            SystemFileIcons.Lookup(Result.Name, Result.FullPath, Result.IsFolder);
+        public ImageSource? Icon
+        {
+            get => _icon;
+            private set
+            {
+                if (ReferenceEquals(_icon, value))
+                    return;
+                _icon = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Icon)));
+            }
+        }
+
+        private ImageSource? _icon;
+
+        /// <summary>
+        /// Resolves this row's icon once (idempotent: cache hits make repeats
+        /// free). Called ONLY by the trailing reveal tick for current rows —
+        /// never per keystroke, never for superseded renders. Never throws.
+        /// </summary>
+        public void EnsureIcon()
+        {
+            try
+            {
+                if (_icon is null)
+                    Icon = SystemFileIcons.Lookup(Result.Name, Result.FullPath, Result.IsFolder);
+            }
+            catch { }
+        }
     }
 }

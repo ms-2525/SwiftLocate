@@ -58,6 +58,59 @@ public static class NativeMethods
     [DllImport("user32.dll")]
     public static extern uint GetDpiForWindow(IntPtr hWnd);
 
+    public const uint MONITOR_DEFAULTTONEAREST = 2;
+
+    /// <summary>
+    /// Monitor containing <paramref name="hwnd"/> (or nearest). Used by popup
+    /// placement to read the Explorer monitor's work area. Never throws past
+    /// the P/Invoke (failure surfaces as Zero).
+    /// </summary>
+    [DllImport("user32.dll")]
+    public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
+
+    /// <summary>
+    /// Monitor geometry (see GetMonitorInfo). <c>cbSize</c> must be set by the
+    /// caller before the call. Work rect is physical pixels for a
+    /// PerMonitorV2 process — convert corner-by-corner, never by dividing an
+    /// absolute coordinate by one monitor's scale (mixed-DPI origins break).
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+    public struct MONITORINFO
+    {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
+
+    /// <summary>
+    /// Integer physical-pixel point for per-monitor DPI conversion.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINT
+    {
+        public int X;
+        public int Y;
+    }
+
+    /// <summary>
+    /// Physical → logical (DIP) conversion for ONE point, using the DPI of
+    /// the monitor associated with <paramref name="hwnd"/>. Unlike a manual
+    /// <c>physical / scale</c>, this handles mixed-DPI virtual-screen origins:
+    /// absolute coordinates on a secondary monitor must NOT be divided by a
+    /// single scale (that inflated the work area and pushed the popup past
+    /// the right/bottom edge on the smaller monitor). Win10 1607+; callers
+    /// must fall back when this returns false. Never throws past the
+    /// P/Invoke (failure is the bool).
+    /// </summary>
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool PhysicalToLogicalPointForPerMonitorDPI(IntPtr hwnd, ref POINT lpPoint);
+
     public const int GWL_EXSTYLE = -20;
     public const int WS_EX_NOACTIVATE = 0x08000000;
     public const int WS_EX_TOOLWINDOW = 0x00000080;

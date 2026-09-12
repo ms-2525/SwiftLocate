@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -987,6 +988,114 @@ public sealed class SearchPopupRenderTests
     }
 
     /// <summary>
+    /// Max-results lens row: same two-line + pill chrome as its siblings,
+    /// slider range bound to the single settings-owned range, paint clamps,
+    /// and −/+/slider all raise exactly one change (no echo, no event when
+    /// already at the floor/ceiling).
+    /// </summary>
+    [Fact]
+    public void MaxResults_Row_PaintsLimits_AndRaisesChanges()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                popup = new SearchPopup();
+
+                var row = (MenuItem)popup.FindName("MaxResultsItem")!;
+                var slider = (Slider)popup.FindName("MaxResultsSlider")!;
+                var pill = (TextBlock)popup.FindName("MaxResultsPillText")!;
+                var subtitle = (TextBlock)popup.FindName("MaxResultsSubtitle")!;
+                var decrease = (Button)popup.FindName("MaxResultsDecrease")!;
+                var increase = (Button)popup.FindName("MaxResultsIncrease")!;
+                string rowId = AutomationProperties.GetAutomationId(row);
+                string sliderId = AutomationProperties.GetAutomationId(slider);
+                string decId = AutomationProperties.GetAutomationId(decrease);
+                string incId = AutomationProperties.GetAutomationId(increase);
+                diag = $"ids={rowId},{sliderId},{decId},{incId}";
+                if (rowId != "ExplorerTypeSearch.MaxResults"
+                    || sliderId != "ExplorerTypeSearch.MaxResultsSlider"
+                    || decId != "ExplorerTypeSearch.MaxResultsDecrease"
+                    || incId != "ExplorerTypeSearch.MaxResultsIncrease")
+                    throw new InvalidOperationException(diag);
+                if (row.IsCheckable)
+                    throw new InvalidOperationException("Max-results row must not be a toggle");
+                if (!row.StaysOpenOnClick)
+                    throw new InvalidOperationException("Max-results row must stay open while dragging");
+
+                diag = $"default pill={pill.Text} sub={subtitle.Text} slider={slider.Value}";
+                if (pill.Text != "20" || !subtitle.Text.Contains("20"))
+                    throw new InvalidOperationException(diag);
+                if (slider.Minimum != SearchSettings.MinMaxResults
+                    || slider.Maximum != SearchSettings.MaxMaxResults
+                    || slider.Value != SearchSettings.DefaultMaxResults)
+                    throw new InvalidOperationException(diag);
+
+                // Paint path (controller-driven, never raises).
+                int raises = 0;
+                popup.MaxResultsChanged += (_, _) => raises++;
+                popup.SetMaxResults(7);
+                diag = $"paint pill={pill.Text} sub={subtitle.Text} slider={slider.Value} raises={raises}";
+                if (pill.Text != "7" || !subtitle.Text.Contains("7") || slider.Value != 7)
+                    throw new InvalidOperationException(diag);
+                if (raises != 0)
+                    throw new InvalidOperationException("SetMaxResults must not raise");
+
+                // Clamp path: 200 means max, 2 means min.
+                popup.SetMaxResults(200);
+                popup.SetMaxResults(2);
+                diag = $"clamp pill={pill.Text} slider={slider.Value}";
+                if (pill.Text != "5" || slider.Value != 5)
+                    throw new InvalidOperationException(diag);
+                popup.SetMaxResults(200);
+                if (pill.Text != "50" || slider.Value != 50)
+                    throw new InvalidOperationException(diag);
+
+                // Stepper path: one raise per real change.
+                popup.SetMaxResults(20);
+                var seen = new List<int>();
+                popup.MaxResultsChanged += (_, v) => seen.Add(v);
+                increase.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                decrease.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                diag = $"steps pill={pill.Text} seen=[{string.Join(",", seen)}]";
+                if (pill.Text != "20" || seen.Count != 2 || seen[0] != 21 || seen[1] != 20)
+                    throw new InvalidOperationException(diag);
+
+                // Floor: stepping down at 5 changes nothing and raises nothing.
+                popup.SetMaxResults(5);
+                seen.Clear();
+                decrease.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                diag = $"floor pill={pill.Text} seen={seen.Count}";
+                if (pill.Text != "5" || seen.Count != 0)
+                    throw new InvalidOperationException(diag);
+
+                // Slider path (user drag moves Value, same as setting it).
+                slider.Value = 30;
+                diag = $"slider pill={pill.Text} seen=[{string.Join(",", seen)}]";
+                if (pill.Text != "30" || seen.Count != 1 || seen[0] != 30)
+                    throw new InvalidOperationException(diag);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+                diag += $" threw={ex.GetType().Name}:{ex.Message}";
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
+    /// <summary>
     /// GPU-warm HWND (Explorer-focus / idle startup): not a session, not
     /// UIA-findable, not a click target. ShowFor promotes it to a session;
     /// Hide returns to warm without a session so E2E Find-Popup stays dark.
@@ -1158,6 +1267,384 @@ public sealed class SearchPopupRenderTests
         return $"{name}:{verdict} dx={dx:0.00} dy={dy:0.00} " +
                $"box={box.ActualWidth:0.0}x{box.ActualHeight:0.0} " +
                $"glyph={glyph.ActualWidth:0.0}x{glyph.ActualHeight:0.0}";
+    }
+
+    /// <summary>
+    /// Icon deferral (hang guard 2026-09-12): rows paint TEXT instantly with
+    /// blank icon slots — no shell lookup runs per render. Fails if any
+    /// realized row already carries an icon synchronously after SetResults.
+    /// </summary>
+    [Fact]
+    public void Icons_DeferUntilPause_RowsRenderIconlessFirst()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                popup = new SearchPopup();
+                popup.SetResults(
+                    new[]
+                    {
+                        new SearchResult("notes.txt", "C:\\docs\\notes.txt", false),
+                        new SearchResult("report.pdf", "C:\\docs\\report.pdf", false),
+                    },
+                    "re");
+                var list = (ListBox)popup.FindName("ResultsList")!;
+                list.Measure(new Size(500, 300));
+                list.Arrange(new Rect(0, 0, 500, 300));
+                list.UpdateLayout();
+                int realized = 0;
+                int iconless = 0;
+                for (int i = 0; i < list.Items.Count; i++)
+                {
+                    var container = list.ItemContainerGenerator.ContainerFromIndex(i)
+                        as DependencyObject;
+                    var image = FindRowImage(container);
+                    if (image is null)
+                        throw new InvalidOperationException($"row {i}: no Image slot");
+                    realized++;
+                    if (image.Source is null)
+                        iconless++;
+                }
+                diag = $"realized={realized}, iconless={iconless}";
+                if (realized == 0 || iconless != realized)
+                    throw new InvalidOperationException(diag);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
+    /// <summary>
+    /// Icon reveal: after the typing pause the trailing tick fills the
+    /// current rows' icons with no further render. State-based pump (never a
+    /// bare sleep — the STA thread must keep pumping for the timer to fire).
+    /// </summary>
+    [Fact]
+    public void Icons_AppearAfterPause_WithoutNewRender()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                popup = new SearchPopup();
+                // Live session (never activates headless): the reveal tick only
+                // paints while a session is visible, exactly like production.
+                popup.ShowFor(IntPtr.Zero, "C:\\");
+                popup.SetResults(
+                    new[]
+                    {
+                        new SearchResult("notes.txt", "C:\\docs\\notes.txt", false),
+                        new SearchResult("report.pdf", "C:\\docs\\report.pdf", false),
+                    },
+                    "re");
+                var list = (ListBox)popup.FindName("ResultsList")!;
+                // Headless-safe containers: Show() is order/load-dependent
+                // in-suite (a shown window can stay invisible with zero size),
+                // so measure a fixed viewport like the deferral test — the
+                // session (for the tick) still comes from ShowFor above.
+                list.Measure(new Size(500, 300));
+                list.Arrange(new Rect(0, 0, 500, 300));
+                list.UpdateLayout();
+                bool revealed = PumpUntil(() =>
+                {
+                    list.UpdateLayout();
+                    for (int i = 0; i < list.Items.Count; i++)
+                    {
+                        var container = list.ItemContainerGenerator.ContainerFromIndex(i)
+                            as DependencyObject;
+                        if (FindRowImage(container)?.Source is not null)
+                            return true;
+                    }
+                    return false;
+                }, TimeSpan.FromSeconds(10));
+                diag = $"revealed={revealed}";
+                if (!revealed)
+                    throw new InvalidOperationException(diag);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(20)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
+    /// <summary>
+    /// Stale icon tick: a render superseded before the pause must never paint
+    /// — only the current rows get icons, and the list still shows the latest
+    /// render exactly.
+    /// </summary>
+    [Fact]
+    public void Icons_SupersededRender_DoesNotPaintOldRows()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                popup = new SearchPopup();
+                // Live session (never activates headless): the reveal tick only
+                // paints while a session is visible, exactly like production.
+                popup.ShowFor(IntPtr.Zero, "C:\\");
+                popup.SetResults(
+                    new[] { new SearchResult("old.txt", "C:\\docs\\old.txt", false) },
+                    "o");
+                popup.SetResults(
+                    new[] { new SearchResult("new.pdf", "C:\\docs\\new.pdf", false) },
+                    "n");
+                var list = (ListBox)popup.FindName("ResultsList")!;
+                // Headless-safe containers: Show() is order/load-dependent
+                // in-suite (a shown window can stay invisible with zero size),
+                // so measure a fixed viewport like the deferral test — the
+                // session (for the tick) still comes from ShowFor above.
+                list.Measure(new Size(500, 300));
+                list.Arrange(new Rect(0, 0, 500, 300));
+                list.UpdateLayout();
+                bool revealed = PumpUntil(() =>
+                {
+                    list.UpdateLayout();
+                    var container = list.ItemContainerGenerator.ContainerFromIndex(0)
+                        as DependencyObject;
+                    return FindRowImage(container)?.Source is not null;
+                }, TimeSpan.FromSeconds(10));
+                diag = $"revealed={revealed}, items={list.Items.Count}, " +
+                       $"selected={popup.SelectedResult?.Name}";
+                if (!revealed)
+                    throw new InvalidOperationException(diag);
+                if (list.Items.Count != 1 || popup.SelectedResult?.Name != "new.pdf")
+                    throw new InvalidOperationException(diag);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(20)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
+    /// <summary>
+    /// Session end before the pause: Hide invalidates the pending reveal —
+    /// the tick must no-op instead of touching a hidden session.
+    /// </summary>
+    [Fact]
+    public void Icons_HideBeforeTick_NeverThrows()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                popup = new SearchPopup();
+                popup.SetResults(
+                    new[] { new SearchResult("notes.txt", "C:\\docs\\notes.txt", false) },
+                    "n");
+                popup.Hide();
+                PumpFor(TimeSpan.FromMilliseconds(900));
+                diag = "survived";
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
+    /// <summary>
+    /// Popup-size lens row: same two-line + pill chrome as its siblings.
+    /// Default is 100% (today's exact tree: 640x450, identity transforms);
+    /// paint scales window + content + menu; clicks cycle 100 → 75 → 50 →
+    /// 100 raising exactly one change each; paint never raises. Stable
+    /// AutomationId.
+    /// </summary>
+    [Fact]
+    public void PopupSize_Row_PaintsScale_AndCyclesChanges()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                popup = new SearchPopup();
+
+                var row = (MenuItem)popup.FindName("PopupSizeItem")!;
+                var pill = (TextBlock)popup.FindName("PopupSizePillText")!;
+                var subtitle = (TextBlock)popup.FindName("PopupSizeSubtitle")!;
+                var chrome = (Border)popup.FindName("RootScaleHost")!;
+                var button = (Button)popup.FindName("ModeButton")!;
+                string rowId = AutomationProperties.GetAutomationId(row);
+                diag = $"ids={rowId}";
+                if (rowId != "ExplorerTypeSearch.PopupSize")
+                    throw new InvalidOperationException(diag);
+
+                // Default 100%: today's exact tree.
+                diag = $"default pill={pill.Text} scale={popup.PopupScale} " +
+                       $"w={popup.Width} h={popup.Height}";
+                if (pill.Text != "100%" || popup.PopupScale != 1.0
+                    || popup.Width != 640 || popup.Height != 450)
+                    throw new InvalidOperationException(diag);
+                if (!chrome.LayoutTransform.Value.IsIdentity
+                    || !button.ContextMenu.LayoutTransform.Value.IsIdentity)
+                    throw new InvalidOperationException("default must be identity: " + diag);
+
+                // Paint path (controller-driven, never raises).
+                int raises = 0;
+                popup.PopupSizeChanged += (_, _) => raises++;
+                popup.SetPopupScale(0.5);
+                diag = $"paint pill={pill.Text} sub={subtitle.Text} w={popup.Width} " +
+                       $"h={popup.Height} raises={raises}";
+                if (pill.Text != "50%" || popup.Width != 320 || popup.Height != 225
+                    || popup.MinHeight != 55 || popup.MaxHeight != 280)
+                    throw new InvalidOperationException(diag);
+                if (raises != 0)
+                    throw new InvalidOperationException("SetPopupScale must not raise");
+                var contentScale = chrome.LayoutTransform as ScaleTransform;
+                var menuScale = button.ContextMenu.LayoutTransform as ScaleTransform;
+                if (contentScale is null || contentScale.ScaleX != 0.5 || contentScale.ScaleY != 0.5
+                    || menuScale is null || menuScale.ScaleX != 0.5 || menuScale.ScaleY != 0.5)
+                    throw new InvalidOperationException("content AND menu must scale: " + diag);
+
+                // Snap path: unknown values resolve to the nearest allowed.
+                popup.SetPopupScale(0.6);
+                diag = $"snap pill={pill.Text} scale={popup.PopupScale}";
+                if (pill.Text != "50%" || popup.PopupScale != 0.5)
+                    throw new InvalidOperationException(diag);
+
+                // Click cycle from 50%: 50 → 100 → 75 → 50, one raise each.
+                var seen = new List<double>();
+                popup.PopupSizeChanged += (_, v) => seen.Add(v);
+                row.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                row.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                row.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                diag = $"cycle pill={pill.Text} seen=[{string.Join(",", seen)}]";
+                if (seen.Count != 3 || seen[0] != 1.0 || seen[1] != 0.75 || seen[2] != 0.5)
+                    throw new InvalidOperationException(diag);
+                if (pill.Text != "50%" || popup.Width != 320)
+                    throw new InvalidOperationException(diag);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
+    /// <summary>State-based dispatcher pump: nested frames until ready() or timeout.</summary>
+    private static bool PumpUntil(Func<bool> ready, TimeSpan timeout)
+    {
+        var sw = Stopwatch.StartNew();
+        while (true)
+        {
+            bool done;
+            try
+            {
+                done = ready();
+            }
+            catch
+            {
+                return false;
+            }
+            if (done)
+                return true;
+            if (sw.Elapsed >= timeout)
+                return false;
+            PumpOneSlice();
+        }
+    }
+
+    /// <summary>Lets dispatcher time pass via frames (never Thread.Sleep — the
+    /// STA thread must keep pumping for timers to fire).</summary>
+    private static void PumpFor(TimeSpan duration)
+    {
+        var sw = Stopwatch.StartNew();
+        while (sw.Elapsed < duration)
+            PumpOneSlice();
+    }
+
+    private static void PumpOneSlice()
+    {
+        var frame = new DispatcherFrame();
+        var wake = new DispatcherTimer(DispatcherPriority.Background, Dispatcher.CurrentDispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(50),
+        };
+        wake.Tick += (_, _) => { wake.Stop(); frame.Continue = false; };
+        wake.Start();
+        Dispatcher.PushFrame(frame);
+    }
+
+    /// <summary>First Image under a row container (the icon slot).</summary>
+    private static Image? FindRowImage(DependencyObject? root)
+    {
+        if (root is null)
+            return null;
+        if (root is Image image)
+            return image;
+        int children = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < children; i++)
+        {
+            var found = FindRowImage(VisualTreeHelper.GetChild(root, i));
+            if (found is not null)
+                return found;
+        }
+        return null;
     }
 
     /// <summary>First ellipsis-trimmed TextBlock under a row container (the name line).</summary>

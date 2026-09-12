@@ -1201,7 +1201,11 @@ public sealed class StaleOrderingTests : IDisposable
         var search = new GatedFakeSearch();
         var popup = new RecordingPopup();
         AppLogger.Configure(new MemorySink(), AppLogLevel.Information);
-        using var orch = new SearchOrchestrator(search, popup, new InlineInvoker());
+        // Ceiling intent: pin the setting AT the ceiling so this test proves
+        // the absolute cap, whatever the factory default is.
+        using var orch = new SearchOrchestrator(
+            search, popup, new InlineInvoker(),
+            settings: new SearchSettings { MaxResults = SearchResultRanker.VisibleCap });
 
         var many = Enumerable.Range(0, SearchResultRanker.VisibleCap + 1)
             .Select(i => new SearchResult($"x{i:00}.txt", FolderA + $@"\x{i:00}.txt", false))
@@ -1223,7 +1227,9 @@ public sealed class StaleOrderingTests : IDisposable
         var search = new GatedFakeSearch();
         var popup = new RecordingPopup();
         AppLogger.Configure(new MemorySink(), AppLogLevel.Information);
-        using var orch = new SearchOrchestrator(search, popup, new InlineInvoker());
+        using var orch = new SearchOrchestrator(
+            search, popup, new InlineInvoker(),
+            settings: new SearchSettings { MaxResults = SearchResultRanker.VisibleCap });
 
         var exact = Enumerable.Range(0, SearchResultRanker.VisibleCap)
             .Select(i => new SearchResult($"y{i:00}.txt", FolderA + $@"\y{i:00}.txt", false))
@@ -1234,5 +1240,73 @@ public sealed class StaleOrderingTests : IDisposable
 
         Assert.Same(exact, popup.CurrentResults);
         Assert.False(popup.LastTruncated);
+    }
+
+    [Fact]
+    public async Task CustomMaxResults_DeliversLimit_AndFlagsTruncated()
+    {
+        var search = new GatedFakeSearch();
+        var popup = new RecordingPopup();
+        AppLogger.Configure(new MemorySink(), AppLogLevel.Information);
+        using var orch = new SearchOrchestrator(
+            search, popup, new InlineInvoker(),
+            settings: new SearchSettings { MaxResults = 7 });
+
+        Assert.Equal(7, orch.EffectiveMaxResults);
+        var many = Enumerable.Range(0, 8)
+            .Select(i => new SearchResult($"x{i:00}.txt", FolderA + $@"\x{i:00}.txt", false))
+            .ToList();
+        Task t = orch.StartSessionAsync(HwndA, FolderA, 'x');
+        search.CompleteWithResults(0, many);
+        await t;
+
+        Assert.Equal(7, popup.CurrentResults.Count);
+        Assert.True(popup.LastTruncated);
+        Assert.Equal("x00.txt", popup.CurrentResults[0].Name);
+        Assert.Equal("x06.txt", popup.CurrentResults[6].Name);
+    }
+
+    [Fact]
+    public async Task ExactCustomMaxResults_KeepsListIdentity_AndDoesNotFlagTruncated()
+    {
+        var search = new GatedFakeSearch();
+        var popup = new RecordingPopup();
+        AppLogger.Configure(new MemorySink(), AppLogLevel.Information);
+        using var orch = new SearchOrchestrator(
+            search, popup, new InlineInvoker(),
+            settings: new SearchSettings { MaxResults = 7 });
+
+        var exact = Enumerable.Range(0, 7)
+            .Select(i => new SearchResult($"y{i:00}.txt", FolderA + $@"\y{i:00}.txt", false))
+            .ToList();
+        Task t = orch.StartSessionAsync(HwndA, FolderA, 'y');
+        search.CompleteWithResults(0, exact);
+        await t;
+
+        Assert.Same(exact, popup.CurrentResults);
+        Assert.False(popup.LastTruncated);
+    }
+
+    [Fact]
+    public async Task OutOfRangeMaxResults_ClampsToCeiling_EndToEnd()
+    {
+        var search = new GatedFakeSearch();
+        var popup = new RecordingPopup();
+        AppLogger.Configure(new MemorySink(), AppLogLevel.Information);
+        // The setter already clamps, so even a 500 behaves as the ceiling.
+        using var orch = new SearchOrchestrator(
+            search, popup, new InlineInvoker(),
+            settings: new SearchSettings { MaxResults = 500 });
+
+        Assert.Equal(SearchResultRanker.VisibleCap, orch.EffectiveMaxResults);
+        var many = Enumerable.Range(0, SearchResultRanker.VisibleCap + 1)
+            .Select(i => new SearchResult($"z{i:00}.txt", FolderA + $@"\z{i:00}.txt", false))
+            .ToList();
+        Task t = orch.StartSessionAsync(HwndA, FolderA, 'z');
+        search.CompleteWithResults(0, many);
+        await t;
+
+        Assert.Equal(SearchResultRanker.VisibleCap, popup.CurrentResults.Count);
+        Assert.True(popup.LastTruncated);
     }
 }

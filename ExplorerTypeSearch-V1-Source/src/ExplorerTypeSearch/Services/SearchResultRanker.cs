@@ -34,8 +34,10 @@ namespace ExplorerTypeSearch.Services;
 public static class SearchResultRanker
 {
     /// <summary>
-    /// Popup list size. Callers fetch <see cref="VisibleCap"/>+1 so
-    /// <see cref="Cap"/> can tell "exactly N" from "more than N".
+    /// Absolute ceiling for the popup list size. The user's live limit lives
+    /// in <see cref="SearchSettings.MaxResults"/> (5–50, default 20); callers
+    /// fetch <c>effectiveLimit</c>+1 so <see cref="Cap"/> can tell "exactly N"
+    /// from "more than N".
     /// </summary>
     public const int VisibleCap = 50;
 
