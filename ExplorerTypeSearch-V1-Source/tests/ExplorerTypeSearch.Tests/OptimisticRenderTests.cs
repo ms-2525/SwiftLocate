@@ -251,6 +251,47 @@ public sealed class OptimisticRenderTests : IDisposable
         Assert.Equal(new[] { "beta.txt", "alpha.txt" }, Names(popup.CurrentResults));
     }
 
+    /// <summary>
+    /// Non-extension guard: when the new query is longer than the last
+    /// authoritative query but does NOT extend it (user backspaced then typed
+    /// a different letter), no optimistic paint may happen — the old rows
+    /// stay until the engine answers. Editing keys must never paint guesses.
+    /// </summary>
+    [Fact]
+    public async Task NonExtendingEdit_SkipsOptimisticPaint_KeepsOldRows()
+    {
+        var search = new GatedSearch();
+        var popup = new RecordingPopup();
+        using var orch = new SearchOrchestrator(search, popup, new InlineInvoker());
+
+        Task first = orch.StartSessionAsync(Hwnd, Folder, 'a');
+        search.Complete(0, Rows(("apple.txt", Folder + "\\apple.txt"), ("apricot.txt", Folder + "\\apricot.txt")));
+        await first;
+        Task base2 = orch.AppendQueryAsync('b');
+        search.Complete(1, Rows(("abacus.txt", Folder + "\\abacus.txt")));
+        await base2;
+        Assert.Equal("ab", popup.LastQuery);
+
+        // Backspace ("ab" -> "a"), then a DIFFERENT letter ("ax") and one
+        // more ("axy"): "axy" is longer than the "ab" base but extends
+        // nothing — the "ab" rows must stay, synchronously.
+        Task tBack = orch.BackspaceAsync();
+        Task tX = orch.AppendQueryAsync('x');
+        Task tY = orch.AppendQueryAsync('y');
+        Assert.Equal(5, search.Count);
+        Assert.Equal("ab", popup.LastQuery);
+        Assert.Equal(new[] { "abacus.txt" }, Names(popup.CurrentResults));
+
+        // Late completions converge on the latest query only.
+        search.Complete(2, Rows(("apple.txt", Folder + "\\apple.txt")));
+        await tBack;
+        search.Complete(3, Array.Empty<SearchResult>());
+        await tX;
+        search.Complete(4, Rows(("axolotl.txt", Folder + "\\axolotl.txt")));
+        await tY;
+        Assert.Equal(new[] { "axolotl.txt" }, Names(popup.CurrentResults));
+    }
+
     [Fact]
     public async Task Render_MirrorRunsAfterRenderCallbackCompletes()
     {

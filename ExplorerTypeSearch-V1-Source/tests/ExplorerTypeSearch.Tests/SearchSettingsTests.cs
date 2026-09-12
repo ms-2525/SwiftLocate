@@ -70,9 +70,9 @@ public sealed class SearchSettingsTests : IDisposable
             "{\"matchMode\":\"and\",\"maxResults\":20,\"popupScale\":1}",
             File.ReadAllText(file));
 
-        new SearchSettings { MatchMode = SearchMatchMode.Or, MaxResults = 33, PopupScale = 0.75 }.Save(file);
+        new SearchSettings { MatchMode = SearchMatchMode.Or, MaxResults = 33, PopupScale = 0.9 }.Save(file);
         Assert.Equal(
-            "{\"matchMode\":\"or\",\"maxResults\":33,\"popupScale\":0.75}",
+            "{\"matchMode\":\"or\",\"maxResults\":33,\"popupScale\":0.9}",
             File.ReadAllText(file));
     }
 
@@ -92,11 +92,11 @@ public sealed class SearchSettingsTests : IDisposable
     {
         string file = FilePath("popup-scale.json");
 
-        new SearchSettings { PopupScale = 0.5 }.Save(file);
-        Assert.Equal(0.5, SearchSettings.Load(file).PopupScale);
+        new SearchSettings { PopupScale = 0.8 }.Save(file);
+        Assert.Equal(0.8, SearchSettings.Load(file).PopupScale);
 
-        new SearchSettings { PopupScale = 0.75 }.Save(file);
-        Assert.Equal(0.75, SearchSettings.Load(file).PopupScale);
+        new SearchSettings { PopupScale = 0.9 }.Save(file);
+        Assert.Equal(0.9, SearchSettings.Load(file).PopupScale);
 
         new SearchSettings { PopupScale = 1.0 }.Save(file);
         Assert.Equal(1.0, SearchSettings.Load(file).PopupScale);
@@ -121,8 +121,8 @@ public sealed class SearchSettingsTests : IDisposable
     public void UnknownPopupScale_SnapsToNearest_NeverThrows()
     {
         // Setter snaps (fail-soft, like the rest of this class).
-        Assert.Equal(0.5, new SearchSettings { PopupScale = 0.6 }.PopupScale);
-        Assert.Equal(0.75, new SearchSettings { PopupScale = 0.7 }.PopupScale);
+        Assert.Equal(0.8, new SearchSettings { PopupScale = 0.6 }.PopupScale);
+        Assert.Equal(0.8, new SearchSettings { PopupScale = 0.7 }.PopupScale);
         Assert.Equal(1.0, new SearchSettings { PopupScale = 7 }.PopupScale);
         Assert.Equal(
             SearchSettings.DefaultPopupScale,
@@ -132,7 +132,7 @@ public sealed class SearchSettingsTests : IDisposable
         string file = FilePath("scale-snap.json");
         Directory.CreateDirectory(_directory);
         File.WriteAllText(file, "{\"matchMode\":\"and\",\"maxResults\":20,\"popupScale\":0.6}");
-        Assert.Equal(0.5, SearchSettings.Load(file).PopupScale);
+        Assert.Equal(0.8, SearchSettings.Load(file).PopupScale);
         File.WriteAllText(file, "{\"matchMode\":\"and\",\"maxResults\":20,\"popupScale\":\"huge\"}");
         Assert.Equal(SearchSettings.DefaultPopupScale, SearchSettings.Load(file).PopupScale);
     }
@@ -201,10 +201,10 @@ public sealed class SearchSettingsTests : IDisposable
     }
 
     [Theory]
-    [InlineData(1.0, 0.75)]
-    [InlineData(0.75, 0.5)]
-    [InlineData(0.5, 1.0)]
-    [InlineData(0.6, 1.0)] // snaps to 0.5 first, then steps down-with-wrap to 100%
+    [InlineData(1.0, 0.9)]
+    [InlineData(0.9, 0.8)]
+    [InlineData(0.8, 1.0)]
+    [InlineData(0.6, 1.0)] // snaps to 0.8 first, then steps down-with-wrap to 100%
     public void NextPopupScale_StepsDownAndWraps(double current, double expected)
     {
         Assert.Equal(expected, SearchSettings.NextPopupScale(current));
@@ -212,9 +212,9 @@ public sealed class SearchSettingsTests : IDisposable
 
     [Theory]
     [InlineData(1.0, "100%", "Regular")]
-    [InlineData(0.75, "75%", "Medium")]
-    [InlineData(0.5, "50%", "Compact")]
-    [InlineData(0.6, "50%", "Compact")] // snapped before labelling
+    [InlineData(0.9, "90%", "Medium")]
+    [InlineData(0.8, "80%", "Compact")]
+    [InlineData(0.6, "80%", "Compact")] // snapped before labelling
     public void PopupScaleLabels_MatchSnappedValue(double scale, string percent, string name)
     {
         Assert.Equal(percent, SearchSettings.PopupScalePercent(scale));

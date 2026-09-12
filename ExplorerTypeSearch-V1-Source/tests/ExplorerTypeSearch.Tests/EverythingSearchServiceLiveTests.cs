@@ -1,0 +1,92 @@
+using ExplorerTypeSearch.Services;
+using Xunit;
+
+namespace ExplorerTypeSearch.Tests;
+
+/// <summary>
+/// Live Everything search-service paths that need the real engine:
+/// fail-fast on empty queries and over-long (>1023 char) result paths.
+/// External-system carve-out: voidtools indexing internals are not tested —
+/// only OUR handling (throw contract, truncation-safe row reads). Requires a
+/// running Everything x64 with a live index; fails ENVIRONMENT-fast
+/// otherwise (same convention as the other Live classes).
+/// </summary>
+[Collection("EverythingLive")]
+public sealed class EverythingSearchServiceLiveTests : IDisposable
+{
+    private readonly string _root = Path.Combine(
+        Path.GetTempPath(), "ets-deep-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_root, recursive: true); } catch { }
+    }
+
+    [Fact]
+    [Trait("Category", "Live")]
+    public async Task EmptyQuery_ThrowsArgumentException()
+    {
+        if (!new LiveEverythingHostEnvironment().IsIpcUp())
+            Assert.Fail("ENVIRONMENT: Everything IPC is down — start Everything x64 and rerun live tests.");
+
+        var service = new EverythingSearchService();
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            service.SearchAsync(_root, string.Empty, 10, CancellationToken.None));
+    }
+
+    [Fact]
+    [Trait("Category", "Live")]
+    public async Task DeepPath_ResultSurvivesUntruncated()
+    {
+        if (!new LiveEverythingHostEnvironment().IsIpcUp())
+            Assert.Fail("ENVIRONMENT: Everything IPC is down — start Everything x64 and rerun live tests.");
+
+        // One directory deeper than the 1023-char native buffer: forces the
+        // regrow-and-reread path so very deep results stay exact.
+        string deep = _root;
+        try
+        {
+            for (int i = 0; i < 25; i++)
+                deep = Path.Combine(deep, "ets-deep-folder-" + i.ToString("00").PadRight(34, 'x'));
+            Directory.CreateDirectory(deep);
+        }
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is PathTooLongException)
+        {
+            Assert.Fail("ENVIRONMENT: OS refused the >1023-char fixture path: " + ex.GetType().Name);
+            return;
+        }
+
+        const string file = "ets-deep-target.txt";
+        await File.WriteAllTextAsync(Path.Combine(deep, file), "deep");
+        Assert.True(deep.Length + 1 + file.Length > 1023, "Fixture must exceed the native buffer.");
+
+        var service = new EverythingSearchService();
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        bool indexed = await WaitForIndexAsync(service, deep, "ets-deep-target", cts.Token);
+        Assert.True(indexed, "ENVIRONMENT: Everything did not index the deep fixture within 60s.");
+
+        var results = await service.SearchAsync(deep, "ets-deep-target", 10, cts.Token);
+        var hit = Assert.Single(results, r => r.Name.Equals(file, StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(Path.Combine(deep, file), hit.FullPath);
+    }
+
+    private static async Task<bool> WaitForIndexAsync(
+        EverythingSearchService service, string folder, string sentinel, CancellationToken token)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(60);
+        while (DateTime.UtcNow < deadline)
+        {
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                var results = await service.SearchAsync(folder, sentinel, 5, token);
+                if (results.Any(r => r.FullPath.EndsWith(sentinel + ".txt",
+                    StringComparison.OrdinalIgnoreCase)))
+                    return true;
+            }
+            catch { }
+            await Task.Delay(1000, token);
+        }
+        return false;
+    }
+}

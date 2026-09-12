@@ -336,6 +336,48 @@ public sealed class StaleOrderingTests : IDisposable
     }
 
     /// <summary>
+    /// Generic-error twin of <see
+    /// cref="SupersededFailingRequest_NeverPaintsError_NewerRenders"/>: a
+    /// superseded request that fails with an UNEXPECTED (non-SDK) exception
+    /// must be discarded by the same currency guard — the popup keeps B's
+    /// list and shows no error. Covers the generic-catch stale-error rule.
+    /// </summary>
+    [Fact]
+    public async Task SupersededUnexpectedFailure_NeverPaintsError_NewerRenders()
+    {
+        var search = new GatedFakeSearch();
+        var popup = new RecordingPopup();
+        var sink = new MemorySink();
+        AppLogger.Configure(sink, AppLogLevel.Debug);
+        using var orch = new SearchOrchestrator(search, popup, new InlineInvoker());
+
+        Task tA = orch.StartSessionAsync(HwndA, FolderA, 'x');
+        Task tB = orch.AppendQueryAsync('y');
+        Assert.Equal(2, search.Count);
+
+        // Newer request completes first and renders.
+        var resultsB = Results(("fresh-y-1.txt", FolderA + @"\fresh-y-1.txt"));
+        search.CompleteWithResults(1, resultsB);
+        await tB;
+        Assert.Same(resultsB, popup.CurrentResults);
+
+        // Superseded request fails late with a non-SDK error: discarded.
+        search.CompleteWithError(0, new InvalidOperationException("boom"));
+        await tA;
+
+        Assert.Same(resultsB, popup.CurrentResults);
+        Assert.Single(popup.DeliveredLists);
+        Assert.Empty(popup.Errors);
+
+        var dispatches = EventsFor(sink, AppLogEvents.QueryDispatch);
+        Assert.Equal(2, dispatches.Count);
+        var stale = Assert.Single(EventsFor(sink, AppLogEvents.ResultStale));
+        Assert.Equal(dispatches[0].RequestId, stale.RequestId);
+        Assert.Contains("stage=render-guard", stale.Detail);
+        Assert.Single(EventsFor(sink, AppLogEvents.QueryComplete));
+    }
+
+    /// <summary>
     /// Park contract (F-002): Backspace-to-empty cancels/invalidates the
     /// in-flight request; its late completion never renders and the popup
     /// stays parked in "Type to search".

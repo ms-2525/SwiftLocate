@@ -188,6 +188,176 @@ public sealed class SearchPopupRenderTests
     }
 
     /// <summary>
+    /// Empty-list guards: Home/End/Enter on no rows are silent no-ops —
+    /// pressing Enter with zero results must never crash or fire activation.
+    /// </summary>
+    [Fact]
+    public void SelectFirst_SelectLast_ActivateSelected_OnEmptyList_SilentNoOp()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                popup = new SearchPopup();
+                popup.ShowFor(IntPtr.Zero, "C:\\");
+                int activations = 0;
+                popup.ResultActivated += (_, _) => activations++;
+                popup.SelectFirst();
+                popup.SelectLast();
+                popup.ActivateSelected();
+                var list = (ListBox)popup.FindName("ResultsList")!;
+                diag = $"items={list.Items.Count}, selected={list.SelectedIndex}, activations={activations}, resultNull={popup.SelectedResult is null}";
+                if (list.Items.Count != 0 || list.SelectedIndex != -1 || activations != 0 || popup.SelectedResult is not null)
+                    throw new InvalidOperationException(diag);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
+    /// <summary>
+    /// Enter/double-click wiring: activating with rows fires exactly one
+    /// activation carrying the highlighted (top) row.
+    /// </summary>
+    [Fact]
+    public void ActivateSelected_WithResults_FiresOnceWithTopRow()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                popup = new SearchPopup();
+                popup.ShowFor(IntPtr.Zero, "C:\\");
+                popup.SetResults(
+                    new[]
+                    {
+                        new SearchResult("a.txt", "C:\\docs\\a.txt", false),
+                        new SearchResult("b.txt", "C:\\docs\\b.txt", false),
+                    },
+                    "x");
+                SearchResult? activated = null;
+                int calls = 0;
+                popup.ResultActivated += (_, r) => { calls++; activated = r; };
+                popup.ActivateSelected();
+                diag = $"calls={calls}, name={activated?.Name}";
+                if (calls != 1 || activated?.Name != "a.txt")
+                    throw new InvalidOperationException(diag);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
+    /// <summary>
+    /// Outside-click geometry: a hidden popup contains nothing (so clicks
+    /// dismiss), and the zero handle is never "our own window".
+    /// </summary>
+    [Fact]
+    public void HiddenPopup_ContainsNothing_ZeroIsNotOwnWindow()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                popup = new SearchPopup();
+                bool contains = popup.ContainsPhysicalPoint(100, 100);
+                bool own = popup.IsOwnWindow(IntPtr.Zero);
+                diag = $"contains={contains}, own={own}";
+                if (contains || own)
+                    throw new InvalidOperationException(diag);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
+    /// <summary>
+    /// Highlight wiring: parts become Runs (empty parts skipped), null clears,
+    /// non-text elements are ignored, and the value round-trips. A row must
+    /// never crash or mis-render from a degenerate part list.
+    /// </summary>
+    [Fact]
+    public void HighlightParts_PartsBecomeRuns_NullClears_NonTextIgnored()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                EnsureTestApplication();
+                var text = new TextBlock();
+                var parts = new[]
+                {
+                    new MatchHighlighter.NamePart("app", true),
+                    new MatchHighlighter.NamePart(string.Empty, false),
+                    new MatchHighlighter.NamePart("le.txt", false),
+                };
+                HighlightPartsBehavior.SetParts(text, parts);
+                int runs = text.Inlines.Count;
+                var roundTrip = HighlightPartsBehavior.GetParts(text);
+                HighlightPartsBehavior.SetParts(text, null);
+                int afterClear = text.Inlines.Count;
+                var button = new System.Windows.Controls.Button();
+                HighlightPartsBehavior.SetParts(button, parts);
+                diag = $"runs={runs}, roundTrip={roundTrip?.Count}, afterClear={afterClear}";
+                if (runs != 2 || roundTrip?.Count != 3 || afterClear != 0)
+                    throw new InvalidOperationException(diag);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
+    /// <summary>
     /// Guards the rendered filename TEXT (2026-09-10: file "main" rendered
     /// as "mai n" — XAML whitespace/newlines between the three highlight
     /// Runs collapses to literal spaces, splitting the name). Fails on the
@@ -1719,7 +1889,7 @@ public sealed class SearchPopupRenderTests
     /// <summary>
     /// Popup-size lens row: same two-line + pill chrome as its siblings.
     /// Default is 100% (today's exact tree: 640x450, identity transforms);
-    /// paint scales window + content + menu; clicks cycle 100 → 75 → 50 →
+    /// paint scales window + content + menu; clicks cycle 100 → 90 → 80 →
     /// 100 raising exactly one change each; paint never raises. Stable
     /// AutomationId.
     /// </summary>
@@ -1759,37 +1929,96 @@ public sealed class SearchPopupRenderTests
                 // Paint path (controller-driven, never raises).
                 int raises = 0;
                 popup.PopupSizeChanged += (_, _) => raises++;
-                popup.SetPopupScale(0.5);
+                popup.SetPopupScale(0.8);
                 diag = $"paint pill={pill.Text} sub={subtitle.Text} w={popup.Width} " +
                        $"h={popup.Height} raises={raises}";
-                if (pill.Text != "50%" || popup.Width != 320 || popup.Height != 225
-                    || popup.MinHeight != 55 || popup.MaxHeight != 280)
+                if (pill.Text != "80%" || popup.Width != 512 || popup.Height != 360
+                    || popup.MinHeight != 88 || popup.MaxHeight != 448)
                     throw new InvalidOperationException(diag);
                 if (raises != 0)
                     throw new InvalidOperationException("SetPopupScale must not raise");
                 var contentScale = chrome.LayoutTransform as ScaleTransform;
                 var menuScale = button.ContextMenu.LayoutTransform as ScaleTransform;
-                if (contentScale is null || contentScale.ScaleX != 0.5 || contentScale.ScaleY != 0.5
-                    || menuScale is null || menuScale.ScaleX != 0.5 || menuScale.ScaleY != 0.5)
+                if (contentScale is null || contentScale.ScaleX != 0.8 || contentScale.ScaleY != 0.8
+                    || menuScale is null || menuScale.ScaleX != 0.8 || menuScale.ScaleY != 0.8)
                     throw new InvalidOperationException("content AND menu must scale: " + diag);
 
                 // Snap path: unknown values resolve to the nearest allowed.
                 popup.SetPopupScale(0.6);
                 diag = $"snap pill={pill.Text} scale={popup.PopupScale}";
-                if (pill.Text != "50%" || popup.PopupScale != 0.5)
+                if (pill.Text != "80%" || popup.PopupScale != 0.8)
                     throw new InvalidOperationException(diag);
 
-                // Click cycle from 50%: 50 → 100 → 75 → 50, one raise each.
+                // Click cycle from 80%: 80 → 100 → 90 → 80, one raise each.
                 var seen = new List<double>();
                 popup.PopupSizeChanged += (_, v) => seen.Add(v);
                 row.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                 row.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                 row.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                 diag = $"cycle pill={pill.Text} seen=[{string.Join(",", seen)}]";
-                if (seen.Count != 3 || seen[0] != 1.0 || seen[1] != 0.75 || seen[2] != 0.5)
+                if (seen.Count != 3 || seen[0] != 1.0 || seen[1] != 0.9 || seen[2] != 0.8)
                     throw new InvalidOperationException(diag);
-                if (pill.Text != "50%" || popup.Width != 320)
+                if (pill.Text != "80%" || popup.Width != 512)
                     throw new InvalidOperationException(diag);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
+    /// <summary>
+    /// Mid-session scale change keeps the Explorer-anchored right/bottom
+    /// edges fixed: only the top-left absorbs the resize (owner request).
+    /// Outside a session SetPopupScale is paint-only and moves nothing.
+    /// </summary>
+    [Fact]
+    public void PopupSize_MidSessionChange_KeepsAnchoredEdges()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                popup = new SearchPopup();
+
+                // No session: paint-only, applies scale without anchoring.
+                popup.SetPopupScale(0.8);
+                if (popup.PopupScale != 0.8)
+                    throw new InvalidOperationException("paint must apply");
+
+                popup.ShowFor(IntPtr.Zero, "C:\\");
+                IntPtr hwnd = new System.Windows.Interop.WindowInteropHelper(popup).EnsureHandle();
+                if (hwnd == IntPtr.Zero)
+                    throw new InvalidOperationException("no HWND");
+                if (!ExplorerTypeSearch.Interop.NativeMethods.GetWindowRect(hwnd, out var before))
+                    throw new InvalidOperationException("GetWindowRect failed");
+
+                popup.SetPopupScale(1.0);
+                if (!ExplorerTypeSearch.Interop.NativeMethods.GetWindowRect(hwnd, out var afterGrow))
+                    throw new InvalidOperationException("GetWindowRect failed");
+                diag = $"before=({before.Right},{before.Bottom}) after=({afterGrow.Right},{afterGrow.Bottom})";
+                if (before.Right != afterGrow.Right || before.Bottom != afterGrow.Bottom)
+                    throw new InvalidOperationException("anchored edges moved: " + diag);
+
+                popup.SetPopupScale(0.9);
+                if (!ExplorerTypeSearch.Interop.NativeMethods.GetWindowRect(hwnd, out var afterShrink))
+                    throw new InvalidOperationException("GetWindowRect failed");
+                diag = $"grow=({afterGrow.Right},{afterGrow.Bottom}) shrink=({afterShrink.Right},{afterShrink.Bottom})";
+                if (afterGrow.Right != afterShrink.Right || afterGrow.Bottom != afterShrink.Bottom)
+                    throw new InvalidOperationException("anchored edges moved: " + diag);
             }
             catch (Exception ex)
             {

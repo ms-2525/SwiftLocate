@@ -41,6 +41,22 @@ public sealed class DialogFolderSyncServiceTests
     }
 
     [Fact]
+    public void ManyDialogs_EvictionBounded_ServiceKeepsWorking()
+    {
+        // Past the 64-dialog cap the tracker evicts instead of growing
+        // forever — and a fresh dialog still syncs normally afterwards.
+        var sync = new DialogFolderSyncService();
+        for (int i = 0; i < 70; i++)
+            sync.NoteDialogSeen(new IntPtr(0xD000 + i));
+
+        sync.NoteDialogSeen(Dialog);
+        sync.NoteExplorerFolder(ExistingFolder());
+
+        Assert.True(sync.ShouldSyncDialog(Dialog, out string target));
+        Assert.Equal(ExistingFolder(), target);
+    }
+
+    [Fact]
     public void ExplorerFirst_DialogAfter_NotAReturn_NoSync()
     {
         var sync = new DialogFolderSyncService();

@@ -94,6 +94,60 @@ public sealed class EverythingHostOrchestratorTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// Gated host: holds each Ensure call open until the test releases it,
+    /// so a newer keystroke can supersede a request mid-recovery.
+    /// </summary>
+    private sealed class GatedHost : IEverythingHost
+    {
+        private readonly object _gate = new();
+        private readonly List<TaskCompletionSource<EverythingHostStatus>> _gates = new();
+        public int EnsureCalls { get { lock (_gate) { return _gates.Count; } } }
+
+        public EverythingHostStatus Probe() => EverythingHostStatus.InstalledStopped;
+
+        public Task<EverythingHostStatus> EnsureRunningAsync(
+            EverythingStartTrigger trigger, CancellationToken cancellationToken)
+        {
+            var gate = new TaskCompletionSource<EverythingHostStatus>(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (_gate) { _gates.Add(gate); }
+            return gate.Task;
+        }
+
+        public void Complete(int index, EverythingHostStatus status)
+        {
+            TaskCompletionSource<EverythingHostStatus> gate;
+            lock (_gate) { gate = _gates[index]; }
+            gate.TrySetResult(status);
+        }
+    }
+
+    /// <summary>
+    /// Fails the first <c>failures</c> fetches with the IPC error, then
+    /// answers — mimics Everything coming back after a restart.
+    /// </summary>
+    private sealed class FlakySearch : ISearchService
+    {
+        private int _failures;
+        public int Calls;
+
+        public FlakySearch(int failures) => _failures = failures;
+
+        public Task<IReadOnlyList<SearchResult>> SearchAsync(
+            string folder, string text, int maxResults, CancellationToken cancellationToken)
+        {
+            Calls++;
+            if (_failures > 0)
+            {
+                _failures--;
+                throw new EverythingQueryException(2);
+            }
+            return Task.FromResult<IReadOnlyList<SearchResult>>(
+                new[] { new SearchResult("hit.txt", Folder + "\\hit.txt", false) });
+        }
+    }
+
     public void Dispose()
     {
         try
@@ -197,5 +251,97 @@ public sealed class EverythingHostOrchestratorTests : IDisposable
         Assert.Equal(3, host.EnsureCalls);
         Assert.Equal(1, search.Calls);
         Assert.True(popup.EngineUnavailable);
+    }
+
+    [Fact]
+    public async Task RetryEnsure_SupersededMidRetry_DiscardsWithoutPaint()
+    {
+        // Down latch is set by the first failure; the second request enters
+        // the retry-Ensure path and is superseded while the Ensure is still
+        // open — its late completion must vanish (cancelled), never paint.
+        var search = new ThrowingSearch();
+        var popup = new RecordingPopup();
+        var host = new GatedHost();
+        using var orch = new SearchOrchestrator(
+            search, popup, new InlineInvoker(), host: host);
+
+        Task first = orch.StartSessionAsync(Hwnd, Folder, 'a');
+        Assert.Equal(1, host.EnsureCalls);
+        host.Complete(0, EverythingHostStatus.NotInstalled);
+        await first;
+        // Give the first request a tick to latch down + paint unavailable.
+        for (int i = 0; i < 100 && !popup.EngineUnavailable; i++)
+            await Task.Delay(10);
+        Assert.True(popup.EngineUnavailable);
+
+        Task second = orch.AppendQueryAsync('b');
+        Task third = orch.AppendQueryAsync('c');
+        Assert.Equal(3, host.EnsureCalls);
+
+        // The superseded retry completes first: discarded, no paint, no error.
+        host.Complete(1, EverythingHostStatus.Running);
+        await second;
+        Assert.True(popup.EngineUnavailable);
+        Assert.Empty(popup.Errors);
+
+        // The current request paints the need-x64 card as usual.
+        host.Complete(2, EverythingHostStatus.NotInstalled);
+        await third;
+        Assert.True(popup.EngineUnavailable);
+        Assert.Empty(popup.Errors);
+        Assert.Equal(EverythingHostStatus.NotInstalled, popup.LastStatus);
+    }
+
+    [Fact]
+    public async Task RetryEnsure_RecoveredEngine_RetriesFetchAndRenders()
+    {
+        // Down latch set by the first failure; by the next keystroke the
+        // engine is back — the orchestrator retries the fetch once and the
+        // authoritative rows render (no stuck "unavailable" card).
+        var search = new FlakySearch(failures: 1);
+        var popup = new RecordingPopup();
+        var host = new FakeHost { Status = EverythingHostStatus.NotInstalled };
+        using var orch = new SearchOrchestrator(
+            search, popup, new InlineInvoker(), host: host);
+
+        await orch.StartSessionAsync(Hwnd, Folder, 'a');
+        Assert.True(popup.EngineUnavailable);
+
+        host.Status = EverythingHostStatus.Running;
+        await orch.AppendQueryAsync('b');
+
+        Assert.Equal(2, search.Calls);
+        Assert.Equal(2, host.EnsureCalls);
+        Assert.False(popup.EngineUnavailable);
+        Assert.NotEmpty(popup.Results);
+        Assert.Empty(popup.Errors);
+    }
+
+    [Fact]
+    public async Task RecoveryEnsure_SupersededBeforeCompletion_DiscardsUnavailableCard()
+    {
+        // Both requests fail their fetch and wait on recovery; the OLDER
+        // recovery completes after supersede — its "unavailable" card must be
+        // discarded, and only the current request paints.
+        var search = new ThrowingSearch();
+        var popup = new RecordingPopup();
+        var host = new GatedHost();
+        using var orch = new SearchOrchestrator(
+            search, popup, new InlineInvoker(), host: host);
+
+        Task first = orch.StartSessionAsync(Hwnd, Folder, 'a');
+        Task second = orch.AppendQueryAsync('b');
+        Assert.Equal(2, host.EnsureCalls);
+
+        host.Complete(0, EverythingHostStatus.InstalledStopped);
+        await first;
+        Assert.False(popup.EngineUnavailable);
+        Assert.Empty(popup.Errors);
+
+        host.Complete(1, EverythingHostStatus.InstalledStopped);
+        await second;
+        Assert.True(popup.EngineUnavailable);
+        Assert.Empty(popup.Errors);
+        Assert.Equal(EverythingHostStatus.InstalledStopped, popup.LastStatus);
     }
 }

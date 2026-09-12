@@ -479,4 +479,20 @@ public sealed class AppLoggerTests : IDisposable
             DateTimeOffset.UtcNow, AppLogLevel.Information,
             AppLogCategories.App, AppLogEvents.AppStartup, null, null, "v=1"));
     }
+
+    [Fact]
+    public void FileSink_UnwritableDirectory_DropsWithoutThrowing()
+    {
+        // A broken disk path must never take down the app: the open fails,
+        // every Emit is dropped, Dispose stays safe.
+        using var sink = new AppLogFileSink("C:\\ets-unwritable-\0-dir");
+        var exception = Record.Exception(() =>
+        {
+            sink.Emit(new AppLogEvent(
+                DateTimeOffset.UtcNow, AppLogLevel.Information,
+                AppLogCategories.App, AppLogEvents.AppStartup, null, null, "v=1"));
+            sink.Dispose();
+        });
+        Assert.Null(exception);
+    }
 }

@@ -84,6 +84,17 @@ public sealed class FileExtensionCategoryTests
     [InlineData("readme.txt", false, "Text Document")]
     [InlineData("docs", true, "File folder")]
     [InlineData("mystery.xyz", false, "File")]
+    [InlineData("app.cs", false, "Code File")]
+    [InlineData("photo.jpg", false, "Image")]
+    [InlineData("song.mp3", false, "Audio File")]
+    [InlineData("clip.mp4", false, "Video File")]
+    [InlineData("backup.zip", false, "Compressed Archive")]
+    [InlineData("setup.exe", false, "Application")]
+    [InlineData("link.lnk", false, "Shortcut")]
+    [InlineData("data.db", false, "Database File")]
+    [InlineData("page.html", false, "Web Document")]
+    [InlineData("lib.dll", false, "System File")]
+    [InlineData("font.woff2", false, "Font File")]
     public void TypeLabel_DerivesMetaLine(string? name, bool isFolder, string expected)
     {
         Assert.Equal(expected, FileExtensionCategory.TypeLabel(name, isFolder));

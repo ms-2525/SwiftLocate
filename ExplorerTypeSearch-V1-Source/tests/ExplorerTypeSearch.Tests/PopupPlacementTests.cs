@@ -84,6 +84,23 @@ public sealed class PopupPlacementTests
         Assert.True(top >= -1440 && top + height <= -84, $"top={top} h={height}");
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(double.NaN)]
+    public void PhysicalPlacement_NonPositiveScale_FallsBackToFullSize(double scale)
+    {
+        // A broken DPI readout must never zero-size or misplace the popup:
+        // non-positive/NaN scale falls back to 100% (identity).
+        var (left, top, width, height) = PopupPlacement.ComputePhysical(
+            1931, 1139, PopupW, PopupH, 0, 0, 1920, 1128, scale);
+
+        Assert.Equal(640d, width);
+        Assert.Equal(450d, height);
+        Assert.True(left >= 0 && left + width <= 1920, $"left={left} w={width}");
+        Assert.True(top >= 0 && top + height <= 1128, $"top={top} h={height}");
+    }
+
     [Fact]
     public void ExplorerPastEdge_ClampsToWorkAreaEdge()
     {

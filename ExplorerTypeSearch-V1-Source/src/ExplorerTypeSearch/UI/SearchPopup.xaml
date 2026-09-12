@@ -843,7 +843,7 @@
                                 </MenuItem>
                                 <!-- Popup size (owner request): same two-line +
                                      pill chrome as the match-mode row. One row
-                                     cycles 100% → 75% → 50% → 100% per click
+                                     cycles 100% → 90% → 80% → 100% per click
                                      (the MenuItem template has no radio glyph,
                                      so the pill is the visible state). The
                                      whole popup AND this menu scale uniformly
@@ -867,7 +867,7 @@
                                                            FontWeight="SemiBold"
                                                            Foreground="{StaticResource PrimaryText}"/>
                                                 <TextBlock x:Name="PopupSizeSubtitle"
-                                                           Text="Regular · Click for 75%"
+                                                            Text="Regular · Click for 90%"
                                                            FontSize="{StaticResource StatusFontSize}"
                                                            Foreground="{StaticResource HintText}"
                                                            Margin="{StaticResource MenuRowSubtitleMargin}"/>

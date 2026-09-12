@@ -42,12 +42,43 @@ public sealed class EverythingHostTests : IDisposable
         public Action? OnStart;
         public Exception? StartThrows;
 
-        public bool IsIpcUp() => IpcUp;
-        public bool IsDatabaseLoaded() => DbLoaded;
-        public IReadOnlyList<string> InstallRecordPaths() => Records;
+        /// <summary>Next N IsIpcUp calls throw (stale-index / IPC failure).</summary>
+        public int FailIpcCalls;
+        /// <summary>IsDatabaseLoaded always throws (DB-health failure).</summary>
+        public Exception? DbThrows;
+        /// <summary>InstallRecordPaths throws after this many good calls.</summary>
+        public int SucceedRecordCalls = int.MaxValue;
+        private int _recordCalls;
+        /// <summary>FileExists answers true this many times, then false.</summary>
+        public int SucceedFileExistsCalls = int.MaxValue;
+        private int _fileExistsCalls;
+        /// <summary>FileExists always throws (unreadable FS layer).</summary>
+        public bool FileExistsThrows;
+
+        public bool IsIpcUp()
+        {
+            if (FailIpcCalls > 0)
+            {
+                FailIpcCalls--;
+                throw new IOException("ipc down");
+            }
+            return IpcUp;
+        }
+        public bool IsDatabaseLoaded() => DbThrows is not null ? throw DbThrows : DbLoaded;
+        public IReadOnlyList<string> InstallRecordPaths()
+        {
+            if (++_recordCalls > SucceedRecordCalls)
+                throw new IOException("records unreadable");
+            return Records;
+        }
         public string ProgramFilesFallbackPath => Fallback;
         public string ProgramFilesX86Path => X86Root;
-        public bool FileExists(string path) => Files.Contains(path);
+        public bool FileExists(string path)
+        {
+            if (FileExistsThrows)
+                throw new IOException("fs unreadable");
+            return ++_fileExistsCalls <= SucceedFileExistsCalls && Files.Contains(path);
+        }
         public bool Is64BitImage(string path) => X64.Contains(path);
 
         public bool TryStartHidden(string exePath)
@@ -343,6 +374,247 @@ public sealed class EverythingHostTests : IDisposable
             EverythingStartTrigger.Search, CancellationToken.None);
         Assert.Equal(EverythingHostStatus.Running, second);
         Assert.Equal(1, env.StartCalls);
+    }
+
+    [Fact]
+    public void Probe_BlankRecord_Skipped_FallsBackToValid()
+    {
+        // A blank install-record line is skipped, never probed as a path.
+        var env = new FakeEnv();
+        string exe = @"C:\Program Files\Everything\Everything.exe";
+        env.AddX64(exe);
+        env.Records.Add(string.Empty);
+        env.Records.Add(exe);
+
+        Assert.Equal(EverythingHostStatus.InstalledStopped, Host(env).Probe());
+    }
+
+    [Fact]
+    public void Probe_RecordedButMissingFile_Skipped()
+    {
+        // A recorded path whose file is gone counts as nothing — without a
+        // fallback the engine is NotInstalled, not "stopped".
+        var env = new FakeEnv();
+        env.Records.Add(@"D:\Old\Everything\Everything.exe");
+
+        Assert.Equal(EverythingHostStatus.NotInstalled, Host(env).Probe());
+    }
+
+    [Fact]
+    public void Probe_EnvThrowsOnce_FailSoft_ThenRecovers()
+    {
+        // A throwing IPC probe fails soft (NotInstalled, never a crash) and
+        // the next probe works normally once the environment recovers.
+        var env = new FakeEnv { FailIpcCalls = 1 };
+        string exe = @"C:\Program Files\Everything\Everything.exe";
+        env.AddX64(exe);
+        env.Fallback = exe;
+        var host = Host(env);
+
+        Assert.Equal(EverythingHostStatus.NotInstalled, host.Probe());
+        Assert.Equal(EverythingHostStatus.InstalledStopped, host.Probe());
+    }
+
+    [Fact]
+    public async Task EnsureRunning_EnvThrowsOnce_ReturnsProbeVerdictWithoutStart()
+    {
+        // A throwing environment inside Ensure is contained by Probe's own
+        // fail-soft: no launch is attempted, the probe verdict is returned,
+        // nothing propagates to the caller.
+        var env = new FakeEnv { FailIpcCalls = 1 };
+        string exe = @"C:\Program Files\Everything\Everything.exe";
+        env.AddX64(exe);
+        env.Fallback = exe;
+
+        var status = await Host(env).EnsureRunningAsync(
+            EverythingStartTrigger.Search, CancellationToken.None);
+        Assert.Equal(EverythingHostStatus.NotInstalled, status);
+        Assert.Equal(0, env.StartCalls);
+    }
+
+    [Fact]
+    public async Task EnsureRunning_LocateThrowsMidStart_FailSoftWithoutStart()
+    {
+        // Install records become unreadable between Probe and start (the
+        // cached path fails revalidation, re-enumeration throws): no launch
+        // is attempted, verdict is NotInstalled.
+        var env = new FakeEnv { SucceedRecordCalls = 1, SucceedFileExistsCalls = 2 };
+        string exe = @"C:\Program Files\Everything\Everything.exe";
+        env.AddX64(exe);
+        env.Fallback = exe;
+        var host = Host(env, timeoutMs: 50);
+
+        Assert.Equal(EverythingHostStatus.InstalledStopped, host.Probe());
+        var status = await host.EnsureRunningAsync(
+            EverythingStartTrigger.Search, CancellationToken.None);
+        Assert.Equal(EverythingHostStatus.NotInstalled, status);
+        Assert.Equal(0, env.StartCalls);
+    }
+
+    [Fact]
+    public async Task EnsureRunning_DbPollThrows_StaysStopped()
+    {
+        // The database-health read dies while waiting for IPC: the start is
+        // abandoned as InstalledStopped, never reported Running.
+        var env = new FakeEnv { DbThrows = new IOException("db unreadable") };
+        string exe = @"C:\Program Files\Everything\Everything.exe";
+        env.AddX64(exe);
+        env.Fallback = exe;
+        var host = Host(env, timeoutMs: 50);
+
+        var status = await host.EnsureRunningAsync(
+            EverythingStartTrigger.Search, CancellationToken.None);
+        Assert.Equal(EverythingHostStatus.InstalledStopped, status);
+        Assert.Equal(1, env.StartCalls);
+    }
+
+    [Fact]
+    public async Task EnsureRunning_FileVanishesMidStart_RefusesWithoutStart()
+    {
+        // The exe disappears between Probe and start (uninstall racing the
+        // app): refuse to launch, verdict NotInstalled.
+        var env = new FakeEnv { SucceedFileExistsCalls = 2 };
+        string exe = @"C:\Program Files\Everything\Everything.exe";
+        env.AddX64(exe);
+        env.Fallback = exe;
+        var host = Host(env, timeoutMs: 50);
+
+        Assert.Equal(EverythingHostStatus.InstalledStopped, host.Probe());
+        var status = await host.EnsureRunningAsync(
+            EverythingStartTrigger.Search, CancellationToken.None);
+        Assert.Equal(EverythingHostStatus.NotInstalled, status);
+        Assert.Equal(0, env.StartCalls);
+    }
+
+    [Fact]
+    public async Task EnsureRunning_SearchJoinsFailedLaunch_RetriesOnceAndRecovers()
+    {
+        // A Search request arriving while a Launch start is still polling
+        // joins it (no second process); when the launch times out, the
+        // Search retries exactly once — and recovers when the engine answers.
+        var env = new FakeEnv();
+        string exe = @"C:\Program Files\Everything\Everything.exe";
+        env.AddX64(exe);
+        env.Fallback = exe;
+        env.OnStart = () =>
+        {
+            if (env.StartCalls >= 2)
+            {
+                env.IpcUp = true;
+                env.DbLoaded = true;
+            }
+        };
+        var host = Host(env, timeoutMs: 500);
+
+        var launch = host.EnsureRunningAsync(
+            EverythingStartTrigger.Launch, CancellationToken.None);
+        var search = host.EnsureRunningAsync(
+            EverythingStartTrigger.Search, CancellationToken.None);
+
+        Assert.Equal(EverythingHostStatus.InstalledStopped, await launch);
+        Assert.Equal(EverythingHostStatus.Running, await search);
+        Assert.Equal(2, env.StartCalls);
+    }
+
+    [Fact]
+    public void Probe_EmptyX86Root_SkipsX86Check()
+    {
+        // No x86 program-files known: nothing is excluded, the x64 record wins.
+        var env = new FakeEnv { X86Root = string.Empty };
+        string exe = @"D:\Tools\Everything\Everything.exe";
+        env.AddX64(exe);
+        env.Records.Add(exe);
+
+        Assert.Equal(EverythingHostStatus.InstalledStopped, Host(env).Probe());
+    }
+
+    [Fact]
+    public void Probe_UnparseableRecordPath_Skipped()
+    {
+        // A record with illegal characters never matches anything and never
+        // throws out of Probe — the valid record still wins.
+        var env = new FakeEnv();
+        string exe = @"C:\Program Files\Everything\Everything.exe";
+        env.AddX64(exe);
+        env.Records.Add("C:\\bad\0path\\Everything.exe");
+        env.Records.Add(exe);
+
+        Assert.Equal(EverythingHostStatus.InstalledStopped, Host(env).Probe());
+    }
+
+    [Theory]
+    [InlineData("tiny.bin", 0)]
+    [InlineData("zeros.bin", 1)]
+    [InlineData("badsig.bin", 2)]
+    [InlineData("badoffset.bin", 3)]
+    public void Is64BitPeFile_RejectsMalformedHeaders(string file, int kind)
+    {
+        // Too short for a DOS header / no MZ magic / wrong PE signature /
+        // PE offset past end-of-file: never detected as x64, never throws.
+        string path = Path.Combine(_dir, file);
+        switch (kind)
+        {
+            case 0:
+                File.WriteAllBytes(path, new byte[] { (byte)'M', (byte)'Z' });
+                break;
+            case 1:
+                File.WriteAllBytes(path, new byte[0x80]);
+                break;
+            case 3:
+                var truncated = new byte[0x80];
+                truncated[0] = (byte)'M';
+                truncated[1] = (byte)'Z';
+                BitConverter.GetBytes(0x1000).CopyTo(truncated, 0x3C);
+                File.WriteAllBytes(path, truncated);
+                break;
+            default:
+                var bytes = new byte[0x80];
+                bytes[0] = (byte)'M';
+                bytes[1] = (byte)'Z';
+                BitConverter.GetBytes(0x40).CopyTo(bytes, 0x3C);
+                bytes[0x40] = (byte)'X';
+                bytes[0x41] = (byte)'X';
+                File.WriteAllBytes(path, bytes);
+                break;
+        }
+
+        Assert.False(EverythingHostService.Is64BitPeFile(path));
+    }
+
+    [Fact]
+    public void Probe_FileLayerThrows_FailClosed()
+    {
+        // An unreadable file layer fails each candidate closed: without a
+        // usable path the verdict is NotInstalled, never a crash.
+        var env = new FakeEnv { FileExistsThrows = true };
+        env.Records.Add(@"C:\Program Files\Everything\Everything.exe");
+        env.Fallback = @"C:\Program Files\Everything\Everything.exe";
+
+        Assert.Equal(EverythingHostStatus.NotInstalled, Host(env).Probe());
+    }
+
+    [Fact]
+    public void LiveEnvironment_ReadOnlyProbes_NeverThrow()
+    {
+        // The REAL environment adapter's read-only probes (registry reads,
+        // PE header sniff, path queries) must never throw, whatever the box
+        // looks like. Process-spawning (TryStartHidden) is deliberately NOT
+        // exercised here — the live suite owns real starts.
+        var env = new LiveEverythingHostEnvironment();
+
+        var exception = Record.Exception(() =>
+        {
+            _ = env.IsIpcUp();
+            _ = env.IsDatabaseLoaded();
+            _ = env.InstallRecordPaths();
+            Assert.False(string.IsNullOrWhiteSpace(env.ProgramFilesFallbackPath));
+            Assert.False(string.IsNullOrWhiteSpace(env.ProgramFilesX86Path));
+            string self = typeof(EverythingHostTests).Assembly.Location;
+            Assert.True(env.FileExists(self));
+            Assert.Equal(EverythingHostService.Is64BitPeFile(self), env.Is64BitImage(self));
+            Assert.False(env.FileExists("C:\\ets-definitely-missing-\\nope.exe"));
+        });
+        Assert.Null(exception);
     }
 
     [Theory]

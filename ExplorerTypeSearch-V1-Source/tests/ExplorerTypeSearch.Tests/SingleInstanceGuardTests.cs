@@ -42,6 +42,7 @@ public sealed class SingleInstanceGuardTests
         string name = UniqueName(nameof(Acquire_SucceedsAgainAfterDispose));
         Assert.True(SingleInstanceGuard.TryAcquire(name, out var first));
         first?.Dispose();
+        first?.Dispose();
 
         Assert.True(SingleInstanceGuard.TryAcquire(name, out var second));
         try

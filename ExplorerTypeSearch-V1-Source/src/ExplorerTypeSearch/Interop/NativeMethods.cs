@@ -203,6 +203,18 @@ public static class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
 
+    /// <summary>
+    /// Physical-pixel window under a screen point (outside-click dismissal:
+    /// distinguishes clicks on our own chrome — lens menu, Features pop,
+    /// tray menu — from clicks elsewhere). Returns Zero when none. Never
+    /// throws past the P/Invoke (failure surfaces as Zero).
+    /// </summary>
+    [DllImport("user32.dll")]
+    public static extern IntPtr WindowFromPoint(POINT point);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINT { public int X, Y; }
+
     /// <summary>Child-window enumeration callback. Return true to continue.</summary>
     public delegate bool EnumChildProc(IntPtr hwnd, IntPtr lParam);
 

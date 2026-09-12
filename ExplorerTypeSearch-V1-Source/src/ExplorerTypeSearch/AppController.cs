@@ -396,12 +396,18 @@ public sealed class AppController : IDisposable
     /// <summary>
     /// Foreground changed while a session may be active (Alt+Tab, taskbar
     /// switch, Win/Start, dialogs, lock). Ends the session unless the new
-    /// foreground root IS the session window. GA_ROOT resolution first: the
+    /// foreground root IS our own chrome. GA_ROOT resolution first: the
     /// raw handle is often a child (DirectUIHWND) of the session window.
     /// Clicks anywhere inside the search app never dismiss: our own popup
-    /// becoming foreground, and the lens settings menu (a separate window
-    /// outside the popup rect) taking foreground while open, both belong
-    /// to the session being used — not attention loss.
+    /// becoming foreground, the lens settings menu (a separate window
+    /// outside the popup rect) taking foreground while open, the Features
+    /// readme pop, and the tray menu all belong to the session being used —
+    /// not attention loss. Own-chrome is recognized by PROCESS (any
+    /// top-level window owned by us), never by the menu-open flags: the old
+    /// unconditional <c>IsMenuOpen</c> / tray guards suppressed EVERY
+    /// dismissal while a menu was open, so Alt+Tab or click-away with the
+    /// lens menu showing stranded the session (the menu auto-closed but the
+    /// missed dismissal never re-fired).
     /// </summary>
     private void HandleForeground(IntPtr foregroundHwnd)
     {
@@ -413,25 +419,70 @@ public sealed class AppController : IDisposable
         try { WarmForExplorer(foregroundHwnd); } catch { }
         if (!_sessions.IsSessionActive)
             return;
-        // Tray menu open: its window takes foreground while the user reads
-        // it — same exemption as the lens menu below. Without this, merely
-        // right-clicking the tray icon ends the session (the menu is our own
-        // app, never attention leaving it).
-        if (_trayMenuOpen)
-            return;
-        // Lens menu open: its window takes foreground while the user
-        // configures the live session — must not end it (mirrors the
-        // outside-click guard in HandleMouseClick).
-        if (_popup.IsMenuOpen)
-            return;
         IntPtr root = ExplorerContextService.GetForegroundRoot(foregroundHwnd);
-        // Own popup foreground is interacting with the search app,
-        // never attention leaving it.
+        // Own chrome foreground is interacting with the search app,
+        // never attention leaving it (popup, lens menu, Features pop,
+        // tray menu — all our PID).
         if (_popup.IsOwnWindow(root))
+            return;
+        if (IsOwnProcessWindow(root))
             return;
         if (SessionDismissalPolicy.ShouldDismissOnForeground(
                 true, _sessions.SessionHwnd, root))
+        {
             _sessions.ForegroundLost();
+            try { _popup.CloseMenu(); } catch { }
+        }
+    }
+
+    /// <summary>
+    /// True when <paramref name="hwnd"/> (GA_ROOT-resolved inside) belongs
+    /// to this process — i.e. our own popup, lens menu, Features pop, or
+    /// tray menu. Used for dismissal only: any such foreground / click is
+    /// interacting with the search app, never attention loss. Zero or
+    /// unreadable resolves to false (fail-safe toward closing). Never throws.
+    /// </summary>
+    private static bool IsOwnProcessWindow(IntPtr hwnd)
+    {
+        try
+        {
+            if (hwnd == IntPtr.Zero)
+                return false;
+            IntPtr root = ExplorerContextService.GetForegroundRoot(hwnd);
+            if (root == IntPtr.Zero)
+                root = hwnd;
+            NativeMethods.GetWindowThreadProcessId(root, out uint pid);
+            if (pid == 0)
+                return false;
+            return pid == (uint)Environment.ProcessId;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// True when the screen point lands on our own chrome (lens menu,
+    /// Features pop, tray menu — anything our PID owns). Resolved via
+    /// <c>WindowFromPoint</c> + <see cref="IsOwnProcessWindow"/> in physical
+    /// pixels (the same space as the mouse hook). Unresolvable reads as
+    /// false so the session ends rather than going stale. Never throws.
+    /// </summary>
+    private static bool IsClickOnOwnChrome(int x, int y)
+    {
+        try
+        {
+            IntPtr hwnd = NativeMethods.WindowFromPoint(
+                new NativeMethods.POINT { X = x, Y = y });
+            if (hwnd == IntPtr.Zero)
+                return false;
+            return IsOwnProcessWindow(hwnd);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -625,35 +676,42 @@ public sealed class AppController : IDisposable
 
     /// <summary>
     /// Mouse button pressed while a session may be active. LEFT button
-    /// outside the popup ends the session (the click commits attention
-    /// elsewhere); clicks INSIDE the popup never reach here (the view reports
-    /// them as inside, and its own handlers select/double-click). Wheel
-    /// events never arrive here — the hook does not dispatch them.
+    /// outside the popup AND outside our own chrome ends the session (the
+    /// click commits attention elsewhere); clicks INSIDE the popup never
+    /// reach here (the view reports them as inside, and its own handlers
+    /// select/double-click), and clicks on our own chrome (lens settings
+    /// menu, Features pop, tray menu — all our PID via <see
+    /// cref="IsClickOnOwnChrome"/>) belong to an open session being
+    /// configured, so they must not dismiss it. Wheel events never arrive
+    /// here — the hook does not dispatch them.
     /// Non-left buttons (right/middle/X) NEVER dismiss: they open context
     /// menus rather than committing focus — notably the tray icon's own
     /// right-click, which must leave the session alone (the button-down lands
     /// before the menu opens, so a menu-open guard alone would be too late).
     /// A foreign context menu still ends the session moments later when it
-    /// takes foreground (see HandleForeground); ours is exempted there.
+    /// takes foreground (see HandleForeground); ours is exempted there via
+    /// the own-process check. The old unconditional IsMenuOpen / tray guards
+    /// suppressed EVERY outside click while a menu was open — the low-level
+    /// hook fires before WPF auto-closes the menu, so click-away closed the
+    /// menu but the missed dismissal never re-fired and the session stuck.
     /// </summary>
     private void HandleMouseClick(MouseClickEvent e)
     {
         if (!_sessions.IsSessionActive)
             return;
-        // Clicks on our own tray menu (any button, e.g. picking Exit) belong
-        // to an open session being used — same exemption as the lens menu.
-        if (_trayMenuOpen)
-            return;
         if (e.Button != MouseButton.Left)
             return;
-        // The lens settings menu is a separate window outside the popup
-        // rect: its clicks belong to an open session being configured, so
-        // they must not dismiss it (see SearchPopup.IsMenuOpen).
-        if (_popup.IsMenuOpen)
+        if (_popup.ContainsPhysicalPoint(e.X, e.Y))
             return;
-        if (SessionDismissalPolicy.ShouldDismissOnClick(
-                true, _popup.ContainsPhysicalPoint(e.X, e.Y)))
+        // Own-chrome clicks (lens menu picks, tray menu picks, Features
+        // reading) belong to the session being used — not attention loss.
+        if (IsClickOnOwnChrome(e.X, e.Y))
+            return;
+        if (SessionDismissalPolicy.ShouldDismissOnClick(true, false))
+        {
             _sessions.OutsideClick();
+            try { _popup.CloseMenu(); } catch { }
+        }
     }
 
     private void HandleKey(KeyboardEvent e)

@@ -6,7 +6,7 @@ namespace ExplorerTypeSearch.Services;
 /// <summary>
 /// Persisted user search preferences (owner requirements: AND/OR match-mode
 /// toggle + visible result limit 5–50, both in the popup's settings menu,
-/// plus popup size 50/75/100% in the same menu).
+/// plus popup size 80/90/100% in the same menu).
 /// Single owner for the settings' storage shape, location, range policy,
 /// and fail-soft policy.
 /// Location mirrors the log sink family:
@@ -49,13 +49,13 @@ public sealed class SearchSettings
     public const double DefaultPopupScale = 1.0;
 
     /// <summary>
-    /// Allowed popup scales (owner decision): 50% compact, 75% medium, 100%
+    /// Allowed popup scales (owner decision): 80% compact, 90% medium, 100%
     /// regular. Single owner: the popup, the controller, and load all funnel
     /// through <see cref="NormalizePopupScale"/> so no second scale rule can
     /// diverge.
     /// </summary>
     public static IReadOnlyList<double> AllowedPopupScales { get; } =
-        new[] { 0.5, 0.75, 1.0 };
+        new[] { 0.8, 0.9, 1.0 };
 
     /// <summary>Word-combination mode. Default <see cref="SearchMatchMode.And"/>.</summary>
     public SearchMatchMode MatchMode { get; set; } = SearchMatchMode.And;
@@ -123,7 +123,7 @@ public sealed class SearchSettings
 
     /// <summary>
     /// Next scale in the lens-menu click cycle after <paramref name="value"/>
-    /// (100 → 75 → 50 → 100). Snaps first via
+    /// (100 → 90 → 80 → 100). Snaps first via
     /// <see cref="NormalizePopupScale"/> so any stored value resolves, then
     /// steps one entry DOWN through <see cref="AllowedPopupScales"/>
     /// (ascending list traversed backwards) and wraps. Single cycle owner:
@@ -156,8 +156,8 @@ public sealed class SearchSettings
         ((int)Math.Round(NormalizePopupScale(value) * 100)).ToString() + "%";
 
     /// <summary>
-    /// Subtitle name for a scale (100% → Regular, 75% → Medium,
-    /// 50% → Compact). Exact match on the snapped value — reachable cases
+    /// Subtitle name for a scale (100% → Regular, 90% → Medium,
+    /// 80% → Compact). Exact match on the snapped value — reachable cases
     /// only (<see cref="NormalizePopupScale"/> guarantees membership);
     /// keep beside <see cref="AllowedPopupScales"/>.
     /// </summary>
@@ -165,7 +165,7 @@ public sealed class SearchSettings
         NormalizePopupScale(value) switch
         {
             1.0 => "Regular",
-            0.75 => "Medium",
+            0.9 => "Medium",
             _ => "Compact",
         };
 

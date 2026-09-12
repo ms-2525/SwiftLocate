@@ -68,7 +68,7 @@ public partial class SearchPopup : Window
     // this popup (centers on it, counts as own chrome for dismissal).
     // Nulled on Closed so the next click builds a fresh one.
     private FeaturesWindow? _featuresWindow;
-    // Popup size (owner request: 50/75/100% uniform scale of the whole popup
+    // Popup size (owner request: 80/90/100% uniform scale of the whole popup
     // AND the lens menu, picked from the lens menu row). Base geometry is
     // captured once from the App.xaml tokens so 100% is today's exact tree —
     // no second size rule can diverge from the theme.
@@ -83,6 +83,13 @@ public partial class SearchPopup : Window
     // or eat clicks. Distinct from ShowEmptyQuery's idle "park".
     private bool _sessionVisible;
     private bool _warm;
+    // Explorer window this session is anchored to (bottom-right corner +
+    // work-area clamp via PositionNearExplorer). Stored on ShowFor so a
+    // mid-session popup-size pick can re-anchor to the SAME Explorer window
+    // after resizing — otherwise Width/Height change in place and the
+    // aligned right/bottom edges drift. Cleared on Hide; Zero outside a
+    // session (constructor/controller paints must never move anything).
+    private IntPtr _sessionExplorerHwnd = IntPtr.Zero;
     // First-frame timing (log.md end-to-end show cost): ShowFor stores the
     // starting keystroke's hook-thread Stopwatch stamp + session id and arms
     // a one-shot CompositionTarget.Rendering tick. popup.show fires when
@@ -261,14 +268,19 @@ public partial class SearchPopup : Window
     /// same transform so the menu matches. At 100% both transforms are the
     /// shared identity — literally today's tree. Never raises
     /// <see cref="PopupSizeChanged"/> (controller-driven paint, same rule as
-    /// <see cref="SetMaxResults"/>). Never throws: a transform miss only
-    /// leaves the new size unpainted, never breaks search.
+    /// <see cref="SetMaxResults"/>). A mid-session pick re-anchors to the
+    /// session's Explorer window (same <see cref="PositionNearExplorer"/>
+    /// math as <see cref="ShowFor"/>, never a second anchor rule) so the
+    /// aligned right/bottom edges stay put while the top-left absorbs the
+    /// size change; outside a session nothing moves. Never throws: a
+    /// transform miss only leaves the new size unpainted, never breaks search.
     /// </summary>
     public void SetPopupScale(double scale)
     {
         try
         {
             double normalized = SearchSettings.NormalizePopupScale(scale);
+            bool sizeChanged = Math.Abs(normalized - _popupScale) > 0.0001;
             _popupScale = normalized;
             double next = SearchSettings.NextPopupScale(normalized);
             PopupSizePillText.Text = SearchSettings.PopupScalePercent(normalized);
@@ -285,6 +297,8 @@ public partial class SearchPopup : Window
             Height = _basePopupHeight * normalized;
             MinHeight = _basePopupMinHeight * normalized;
             MaxHeight = _basePopupMaxHeight * normalized;
+            if (sizeChanged && _sessionVisible)
+                PositionNearExplorer(_sessionExplorerHwnd);
         }
         catch { }
     }
@@ -461,6 +475,7 @@ public partial class SearchPopup : Window
     {
         _warm = false;
         _sessionVisible = true;
+        _sessionExplorerHwnd = explorerHwnd;
         _searching = false;
         IsHitTestVisible = true;
         if (Opacity < 1)
@@ -667,13 +682,38 @@ public partial class SearchPopup : Window
     /// UpdateLayout — those were the slow-close bills); the full re-warm
     /// compose tick is deferred to ApplicationIdle so Esc returns now.
     /// </summary>
+    /// <summary>
+    /// Closes the lens settings menu if open. Called from <see cref="Hide"/>
+    /// so a dismissed session never leaves an orphan menu behind (the menu
+    /// is a separate window outside the popup rect — hiding the popup alone
+    /// would strand it). Also called by the controller before outside-click
+    /// / foreground dismissal while the menu is open. Never throws. Sets
+    /// <c>_menuOpen</c> directly as well as <c>IsOpen = false</c>: the
+    /// <c>Closed</c> event is the normal path, but a headless / already-torn
+    /// -down menu must not leave the flag stuck true (a stuck flag used to
+    /// suppress every later dismissal — the stuck-session bug).
+    /// </summary>
+    public void CloseMenu()
+    {
+        try { _menuOpen = false; } catch { }
+        try
+        {
+            var menu = ModeButton?.ContextMenu;
+            if (menu is not null && menu.IsOpen)
+                menu.IsOpen = false;
+        }
+        catch { }
+    }
+
     public new void Hide()
     {
         _sessionVisible = false;
+        _sessionExplorerHwnd = IntPtr.Zero;
         _searching = false;
         DisarmFirstFrame();
         UpdateSearchingVisuals();
         InvalidateIconReveal();
+        try { CloseMenu(); } catch { }
         try
         {
             IsHitTestVisible = false;

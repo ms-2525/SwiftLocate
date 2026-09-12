@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Automation;
@@ -14,12 +15,13 @@ namespace ExplorerTypeSearch.Tests;
 /// <summary>
 /// AppController adapter contract: the controller owns no decisions (routing
 /// lives in the pure policies, covered elsewhere) but it owns two guards the
-/// policies cannot see — idle clicks never dismiss, and clicks into the open
-/// lens settings menu never dismiss — plus the production composition root
-/// (<c>CreateDefault</c>). The click entry point is private by necessity (its
+/// policies cannot see — idle clicks never dismiss, and clicks on our own
+/// chrome (lens menu, Features pop, tray menu — recognized by owning PID via
+/// WindowFromPoint, never by menu-open flags) never dismiss — plus the
+/// production composition root (<c>CreateDefault</c>). The click entry point is private by necessity (its
 /// only production caller is the global mouse hook, which can never run in a
 /// test), so these tests invoke it via reflection; the menu-open case drives
-/// the REAL popup menu so the guard is pinned end to end, not assumed.
+/// the REAL popup menu so the chrome recognition is proven, not assumed.
 /// Fixture shape mirrors the dismissal/query suites (shared fakes from
 /// TestFakes plus a local visibility popup + LoggerSerial); the real <c>SearchPopup</c> lives on
 /// a dedicated STA thread per the render-test precedent (it stays hidden, so
@@ -38,6 +40,14 @@ public sealed class AppControllerTests : IDisposable
     private static readonly MethodInfo ForegroundMethod =
         typeof(AppController).GetMethod(
             "HandleForeground", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+    private static readonly MethodInfo KeyMethod =
+        typeof(AppController).GetMethod(
+            "HandleKey", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+    private static readonly MethodInfo VerifyDialogMovedMethod =
+        typeof(AppController).GetMethod(
+            "VerifyDialogMoved", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
     private sealed class VisibilityPopup : ISearchPopup
     {
@@ -118,6 +128,76 @@ public sealed class AppControllerTests : IDisposable
     private static void Foreground(AppController controller, IntPtr hwnd) =>
         ForegroundMethod.Invoke(controller, new object[] { hwnd });
 
+    private static void Key(AppController controller, KeyboardEvent e) =>
+        KeyMethod.Invoke(controller, new object[] { e });
+
+    private static void VerifyMoved(AppController controller, IntPtr dialog, string before) =>
+        VerifyDialogMovedMethod.Invoke(controller, new object[] { dialog, before });
+
+    [Fact]
+    public void Key_ActiveSessionUnmodifiedEsc_EndsSessionWithoutVerification()
+    {
+        // ESC FAST PATH: an unmodified Esc with a live session ends it with
+        // zero verification (no UIA/COM) — the session dies and the popup
+        // hides on the same call.
+        bool ended = false;
+        bool popupHidden = false;
+        RunOnSta(() =>
+        {
+            var sessionPopup = new VisibilityPopup();
+            using var orch = StartSession(sessionPopup);
+            using var controller = BuildController(orch, new SearchPopup());
+            Key(controller, KeyboardEvent.FromVirtualKey(0x1B));
+            ended = !orch.IsSessionActive;
+            popupHidden = !sessionPopup.Visible;
+        }, out var error);
+
+        Assert.True(error is null, $"error=[{error}]");
+        Assert.True(ended);
+        Assert.True(popupHidden);
+    }
+
+    [Fact]
+    public void Key_IdleStampedEsc_StaysSilentAndIdle()
+    {
+        // Idle Esc (even with a real hook timestamp) never starts anything,
+        // never shows anything, never throws — whatever the live foreground
+        // window happens to be during the run.
+        bool stillIdle = false;
+        RunOnSta(() =>
+        {
+            var sessionPopup = new VisibilityPopup();
+            using var orch = new SearchOrchestrator(
+                new InstantSearch(Folder, "alpha.txt"), sessionPopup, new InlineInvoker());
+            using var controller = BuildController(orch, new SearchPopup());
+            Key(controller, KeyboardEvent.FromVirtualKey(0x1B, hookTimestamp: Stopwatch.GetTimestamp()));
+            stillIdle = !orch.IsSessionActive && !sessionPopup.Visible;
+        }, out var error);
+
+        Assert.True(error is null, $"error=[{error}]");
+        Assert.True(stillIdle);
+    }
+
+    [Fact]
+    public void VerifyDialogMoved_DeadDialog_ReturnsImmediatelyWithoutThrowing()
+    {
+        // Post-commit truth check is fire-and-forget diagnostics: dispatching
+        // the check never blocks and never throws, even for a dead handle.
+        // (The 2s re-read runs on the threadpool and swallows everything.)
+        bool returned = false;
+        RunOnSta(() =>
+        {
+            var sessionPopup = new VisibilityPopup();
+            using var orch = StartSession(sessionPopup);
+            using var controller = BuildController(orch, new SearchPopup());
+            VerifyMoved(controller, IntPtr.Zero, "before");
+            returned = true;
+        }, out var error);
+
+        Assert.True(error is null, $"error=[{error}]");
+        Assert.True(returned);
+    }
+
     [Fact]
     public void Click_WhenIdle_SilentNoOp()
     {
@@ -162,14 +242,19 @@ public sealed class AppControllerTests : IDisposable
     }
 
     [Fact]
-    public void Click_WhenLensMenuOpen_KeepsSession()
+    public void Click_WhenLensMenuOpen_OutsideClick_EndsSession()
     {
         var sink = new MemorySink();
         AppLogger.Configure(sink, AppLogLevel.Debug);
         // Drives the real menu button: _menuOpen flips synchronously in the
-        // click handler, so the guard below is proven, not assumed.
-        bool survived = false;
+        // click handler. Click-away while the menu shows must still end the
+        // session (the hook fires before WPF auto-closes the menu — the old
+        // unconditional IsMenuOpen guard stranded it). Menu-interior clicks
+        // stay exempt via own-PID chrome recognition (pinned by the
+        // foreground own-chrome test below).
+        bool ended = false;
         bool menuWasOpen = false;
+        bool menuClosed = false;
         RunOnSta(() =>
         {
             var sessionPopup = new VisibilityPopup();
@@ -182,7 +267,8 @@ public sealed class AppControllerTests : IDisposable
             try
             {
                 Click(controller, 5000, 5000);
-                survived = orch.IsSessionActive;
+                ended = !orch.IsSessionActive;
+                menuClosed = !popup.IsMenuOpen;
             }
             finally
             {
@@ -192,7 +278,8 @@ public sealed class AppControllerTests : IDisposable
 
         Assert.True(error is null, $"error=[{error}]");
         Assert.True(menuWasOpen);
-        Assert.True(survived);
+        Assert.True(ended);
+        Assert.True(menuClosed, "dismissal must close the orphan lens menu");
     }
 
     [Fact]
@@ -220,11 +307,13 @@ public sealed class AppControllerTests : IDisposable
     }
 
     [Fact]
-    public void Click_LeftOutsideWhileTrayMenuOpen_KeepsSession()
+    public void Click_LeftOutsideWhileTrayMenuOpen_EndsSession()
     {
-        // Clicks on our own tray menu (e.g. reaching for Exit) belong to the
-        // app being used — same exemption as the lens settings menu.
-        bool survived = false;
+        // Click-away with the tray menu open still ends the session: only
+        // clicks landing on our own chrome (own PID via WindowFromPoint)
+        // are exempt — a foreign point dismisses even though the menu flag
+        // is set (same stuck-session shape as the lens menu).
+        bool ended = false;
         RunOnSta(() =>
         {
             var sessionPopup = new VisibilityPopup();
@@ -236,7 +325,7 @@ public sealed class AppControllerTests : IDisposable
             {
                 flag.SetValue(controller, true);
                 Click(controller, 5000, 5000, MouseButton.Left);
-                survived = orch.IsSessionActive;
+                ended = !orch.IsSessionActive;
             }
             finally
             {
@@ -245,7 +334,7 @@ public sealed class AppControllerTests : IDisposable
         }, out var error);
 
         Assert.True(error is null, $"error=[{error}]");
-        Assert.True(survived);
+        Assert.True(ended);
     }
 
     [Fact]
@@ -270,6 +359,62 @@ public sealed class AppControllerTests : IDisposable
         Assert.True(error is null, $"error=[{error}]");
         Assert.True(ended);
         Assert.True(popupHidden);
+    }
+
+    [Fact]
+    public void Foreground_WhenLensMenuOpen_Foreign_EndsSession()
+    {
+        // Alt+Tab with the lens menu showing must still end the session:
+        // only own-chrome foreground (our PID) is exempt — a foreign root
+        // dismisses even though the menu flag is set (the stuck-session bug).
+        bool ended = false;
+        bool menuWasOpen = false;
+        RunOnSta(() =>
+        {
+            var sessionPopup = new VisibilityPopup();
+            using var orch = StartSession(sessionPopup);
+            var popup = new SearchPopup();
+            using var controller = BuildController(orch, popup);
+            var button = (Button)popup.FindName("ModeButton")!;
+            button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            menuWasOpen = popup.IsMenuOpen;
+            try
+            {
+                Foreground(controller, new IntPtr(0x7A11));
+                ended = !orch.IsSessionActive;
+            }
+            finally
+            {
+                button.ContextMenu.IsOpen = false;
+            }
+        }, out var error);
+
+        Assert.True(error is null, $"error=[{error}]");
+        Assert.True(menuWasOpen);
+        Assert.True(ended);
+    }
+
+    [Fact]
+    public void Foreground_OwnPopupHandle_KeepsSession()
+    {
+        // Our own popup taking foreground is interacting with the search
+        // app, never attention loss — session survives (lens menu open or
+        // not; here without the menu, the menu-open variant is covered by
+        // the chrome-PID path in production).
+        bool survived = false;
+        RunOnSta(() =>
+        {
+            var sessionPopup = new VisibilityPopup();
+            using var orch = StartSession(sessionPopup);
+            var popup = new SearchPopup();
+            using var controller = BuildController(orch, popup);
+            IntPtr own = new System.Windows.Interop.WindowInteropHelper(popup).EnsureHandle();
+            Foreground(controller, own);
+            survived = orch.IsSessionActive;
+        }, out var error);
+
+        Assert.True(error is null, $"error=[{error}]");
+        Assert.True(survived);
     }
 
     [Fact]
