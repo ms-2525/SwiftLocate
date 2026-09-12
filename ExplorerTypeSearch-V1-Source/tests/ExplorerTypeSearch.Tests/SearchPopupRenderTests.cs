@@ -973,7 +973,7 @@ public sealed class SearchPopupRenderTests
                 var item = (MenuItem)popup.FindName("EverythingStatusItem")!;
                 var subtitle = (TextBlock)popup.FindName("EverythingStatusSubtitle")!;
                 var dot = (Ellipse)popup.FindName("EverythingStatusDot")!;
-                var ring = (Ellipse)popup.FindName("LensRing")!;
+                var ring = (System.Windows.Shapes.Path)popup.FindName("LensIcon")!;
                 string id = AutomationProperties.GetAutomationId(item);
                 string dotId = AutomationProperties.GetAutomationId(dot);
                 diag = $"ids={modeId},{loginId},{id},{dotId};defaultSub={subtitle.Text}";
@@ -1446,6 +1446,174 @@ public sealed class SearchPopupRenderTests
         thread.Start();
         Assert.True(thread.Join(TimeSpan.FromSeconds(20)), "Render thread hung.");
         Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
+    /// <summary>
+    /// Motion headless-safety (UX polish): entrance animations are From-based
+    /// with synchronous final base values and play only when composed. A
+    /// headless ShowFor/SetResults must therefore observe exactly today's
+    /// state — host opacity 1, no rise offset, list opacity 1 — never a
+    /// frozen From value.
+    /// </summary>
+    [Fact]
+    public void Motion_Headless_StaysAtFinalState()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                popup = new SearchPopup();
+                popup.ShowFor(IntPtr.Zero, "C:\\");
+                popup.SetResults(
+                    new[] { new SearchResult("notes.txt", "C:\\docs\\notes.txt", false) },
+                    "n");
+                var host = (Border)popup.FindName("RootScaleHost")!;
+                var rise = (TranslateTransform)popup.FindName("RootRiseTransform")!;
+                var list = (ListBox)popup.FindName("ResultsList")!;
+                diag = $"host={host.Opacity} rise={rise.Y} list={list.Opacity}";
+                if (host.Opacity != 1.0 || rise.Y != 0.0 || list.Opacity != 1.0)
+                    throw new InvalidOperationException(diag);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
+    /// <summary>
+    /// Searching-work visuals: while searching with zero rows the skeleton
+    /// shows and the progress hairline is lit; both clear when searching
+    /// stops. Synchronous state (no clock needed) — safe headless.
+    /// </summary>
+    [Fact]
+    public void SearchingVisuals_SkeletonAndProgress_FollowSearching()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                popup = new SearchPopup();
+                popup.ShowFor(IntPtr.Zero, "C:\\");
+                var bones = (StackPanel)popup.FindName("SkeletonHost")!;
+                var line = (Border)popup.FindName("SearchProgressLine")!;
+                popup.SetSearching(true);
+                diag = $"on:bones={bones.Visibility} line={line.Opacity}";
+                if (bones.Visibility != Visibility.Visible || line.Opacity != 1.0)
+                    throw new InvalidOperationException(diag);
+                popup.SetSearching(false);
+                diag = $"off:bones={bones.Visibility} line={line.Opacity}";
+                if (bones.Visibility != Visibility.Collapsed || line.Opacity != 0.0)
+                    throw new InvalidOperationException(diag);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
+    /// <summary>
+    /// Row icon placeholder: iconless rows show the glyph (never a blank
+    /// hole, no layout shift when the real icon lands); once the trailing
+    /// reveal fills the Source, the placeholder hides — with no new render.
+    /// </summary>
+    [Fact]
+    public void RowPlaceholder_ShowsWhileIconless_HidesOnReveal()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                popup = new SearchPopup();
+                popup.ShowFor(IntPtr.Zero, "C:\\");
+                popup.SetResults(
+                    new[] { new SearchResult("notes.txt", "C:\\docs\\notes.txt", false) },
+                    "n");
+                var list = (ListBox)popup.FindName("ResultsList")!;
+                list.Measure(new Size(500, 300));
+                list.Arrange(new Rect(0, 0, 500, 300));
+                list.UpdateLayout();
+                var container = list.ItemContainerGenerator.ContainerFromIndex(0)
+                    as DependencyObject;
+                var image = FindRowImage(container);
+                var glyph = FindRowPlaceholder(container);
+                diag = $"iconless:srcNull={image?.Source is null} glyph={glyph?.Visibility}";
+                if (image?.Source is not null)
+                    throw new InvalidOperationException(diag);
+                if (glyph?.Visibility != Visibility.Visible)
+                    throw new InvalidOperationException(diag);
+                bool revealed = PumpUntil(() =>
+                {
+                    list.UpdateLayout();
+                    var c = list.ItemContainerGenerator.ContainerFromIndex(0)
+                        as DependencyObject;
+                    if (FindRowImage(c)?.Source is null)
+                        return false;
+                    return FindRowPlaceholder(c)?.Visibility != Visibility.Visible;
+                }, TimeSpan.FromSeconds(10));
+                diag = $"revealed={revealed}";
+                if (!revealed)
+                    throw new InvalidOperationException(diag);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(20)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
+    /// <summary>First Path under a row container (the icon placeholder glyph).</summary>
+    private static System.Windows.Shapes.Path? FindRowPlaceholder(DependencyObject? root)
+    {
+        if (root is null)
+            return null;
+        if (root is System.Windows.Shapes.Path path)
+            return path;
+        int children = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < children; i++)
+        {
+            var found = FindRowPlaceholder(VisualTreeHelper.GetChild(root, i));
+            if (found is not null)
+                return found;
+        }
+        return null;
     }
 
     /// <summary>

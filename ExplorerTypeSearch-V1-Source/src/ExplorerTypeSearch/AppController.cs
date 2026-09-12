@@ -437,10 +437,13 @@ public sealed class AppController : IDisposable
     /// <summary>
     /// Cheap keep-alive: when an Explorer frame is focused and no session
     /// is live, re-arm the off-screen popup so the first letter does not pay
-    /// a cold D3D/IPC bill. No-op while a session, our own chrome, or a
-    /// non-Explorer window is in front. Never throws. Deliberately NO host
-    /// Probe here (owner policy: checked at startup + on error only) — the
-    /// one IPC ping per foreground move was pure repeated cost.
+    /// a cold D3D/IPC bill. ALSO primes the fast-start folder cache (200ms
+    /// budget): full classification runs here — off any keystroke — so the
+    /// next first keystroke can skip its own 150-650ms UIA walk + Shell COM.
+    /// No-op while a session, our own chrome, or a non-Explorer window is in
+    /// front. Never throws. Deliberately NO host Probe here (owner policy:
+    /// checked at startup + on error only) — the one IPC ping per foreground
+    /// move was pure repeated cost.
     /// </summary>
     private void WarmForExplorer(IntPtr foregroundHwnd)
     {
@@ -455,6 +458,7 @@ public sealed class AppController : IDisposable
         if (!ExplorerContextClassifier.IsExplorerRootClass(rootClass))
             return;
         try { _popup.EnsureWarm(); } catch { }
+        try { _explorer.PrimeFromForeground(root); } catch { }
     }
 
     /// <summary>
@@ -489,12 +493,6 @@ public sealed class AppController : IDisposable
                 _lastExplorerHwnd = root;
             if (_dialogSync.NoteExplorerFolder(folder))
                 AppLogger.DialogExplorerNoted(AppLogger.FolderId(folder));
-            // Fast-start prime (200ms budget): this resolve just paid full
-            // Shell COM off any keystroke — remember hwnd→folder so the next
-            // first keystroke can skip its own 150-650ms classification when
-            // the window still matches (title + focus re-read fresh there).
-            // Never throws (fail-safe inside); an empty folder never primes.
-            _explorer.PrimeFileListContext(root, folder);
             return;
         }
         if (!ExplorerContextClassifier.IsDialogRootClass(rootClass))

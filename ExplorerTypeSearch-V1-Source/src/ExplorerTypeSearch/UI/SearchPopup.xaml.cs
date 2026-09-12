@@ -8,6 +8,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using ExplorerTypeSearch.Interop;
@@ -88,6 +89,35 @@ public partial class SearchPopup : Window
     private long _showSessionId;
     private bool _firstFrameArmed;
 
+    // Motion + searching visuals (UX polish, 2026-09-12): popup open fade +
+    // rise, first-results entrance, searching hairline pulse, first-paint
+    // skeleton, per-row icon placeholders. Rules that keep this cheap AND
+    // test-safe:
+    // - Window.Opacity is NEVER animated (stays 1): first-frame timing and
+    //   Esc-hide snappiness are untouched. Only the inner host animates.
+    // - Every animation is From-based with synchronous FINAL base values,
+    //   played ONLY when composed (PresentationSource != null). Headless /
+    //   unit hosts never compose: they observe exactly today's synchronous
+    //   state, so layout/render tests stay deterministic.
+    // - Hide stays INSTANT by design (no fade-out): the Esc budget forbids
+    //   teardown delay. The snap reads as snappy, Listary-like, not janky.
+    private bool _searching;
+    private bool _emptyStateShown;
+    private Storyboard? _searchPulse;
+
+    private const double OpenFadeMs = 110;
+    private const double OpenRiseMs = 150;
+    private const double OpenRisePx = 10;
+    private const double ListEntranceMs = 110;
+    private const double WorkPulseMs = 650;
+
+    /// <summary>True when a render clock exists (real presentation).</summary>
+    private bool IsComposed()
+    {
+        try { return PresentationSource.FromVisual(this) is not null; }
+        catch { return false; }
+    }
+
     /// <summary>
     /// True between <see cref="ShowFor"/> and <see cref="Hide"/> — the
     /// user-visible session. A GPU-warm off-screen window is NOT this.
@@ -113,8 +143,10 @@ public partial class SearchPopup : Window
     /// and then resolves once for the current rows — rapid typing pays zero
     /// shell calls. ONE owner: every schedule site reads this, never a
     /// literal delay elsewhere. Change this one line to retune the pause.
+    /// Short (250ms): with placeholder glyphs in every row the wait reads as
+    /// progressive enhancement, not lag — icons chase the text, never block it.
     /// </summary>
-    public const int IconRevealDelayMs = 500;
+    public const int IconRevealDelayMs = 250;
 
     // Trailing icon reveal (see IconRevealDelayMs): restarted on every render;
     // the tick paints only its own generation while a session is visible, so
@@ -133,8 +165,11 @@ public partial class SearchPopup : Window
     /// <summary>
     /// Rows resolved per icon tick. Bounds each UI-thread block so Esc can
     /// interleave between batches instead of waiting behind 50 shell calls.
+    /// Small (4): each EnsureIcon is a shell round trip, and a tick already
+    /// running when Esc arrives cannot be preempted — smaller batches shrink
+    /// that worst-case wait. Icons still fill progressively via the 30ms gap.
     /// </summary>
-    private const int IconBatchSize = 8;
+    private const int IconBatchSize = 4;
 
     /// <summary>Gap between icon batches (the first wait stays IconRevealDelayMs).</summary>
     private static readonly TimeSpan IconBatchGap = TimeSpan.FromMilliseconds(30);
@@ -283,8 +318,7 @@ public partial class SearchPopup : Window
             ?? TryFindResource("MutedText") as System.Windows.Media.Brush;
         if (brush is not null)
         {
-            LensRing.Stroke = brush;
-            LensHandle.Stroke = brush;
+            LensIcon.Stroke = brush;
             EverythingStatusDot.Fill = brush;
         }
 
@@ -383,6 +417,7 @@ public partial class SearchPopup : Window
     {
         _warm = false;
         _sessionVisible = true;
+        _searching = false;
         IsHitTestVisible = true;
         if (Opacity < 1)
             Opacity = 1;
@@ -411,6 +446,128 @@ public partial class SearchPopup : Window
             AppLogger.PopupColdShow(sessionId);
         ApplyClickThrough(false);
         // Do not activate/focus this window. Explorer remains the owner.
+        PlayOpenAnimation();
+    }
+
+    /// <summary>
+    /// Open motion: inner host fades 0→1 while rising 10px→0 (ease-out).
+    /// Base values in XAML ARE the final state; the From values below only
+    /// manifest with a render clock (see <see cref="IsComposed"/>). Skipped
+    /// headless: sync final state, zero test impact. Never throws.
+    /// </summary>
+    private void PlayOpenAnimation()
+    {
+        if (!IsComposed())
+            return;
+        try
+        {
+            var fade = new DoubleAnimation(0.0, 1.0, new Duration(TimeSpan.FromMilliseconds(OpenFadeMs)))
+            {
+                FillBehavior = FillBehavior.Stop,
+            };
+            Storyboard.SetTarget(fade, RootScaleHost);
+            Storyboard.SetTargetProperty(fade, new PropertyPath(UIElement.OpacityProperty));
+            var rise = new DoubleAnimation(OpenRisePx, 0.0, new Duration(TimeSpan.FromMilliseconds(OpenRiseMs)))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+                FillBehavior = FillBehavior.Stop,
+            };
+            Storyboard.SetTarget(rise, RootRiseTransform);
+            Storyboard.SetTargetProperty(rise, new PropertyPath(TranslateTransform.YProperty));
+            var sb = new Storyboard();
+            sb.Children.Add(fade);
+            sb.Children.Add(rise);
+            sb.Begin(this);
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// First-results entrance: the list fades 0.35→1 once per session (empty
+    /// → rows transition only). Per-keystroke re-renders paint instantly —
+    /// fading every keystroke would shimmer constantly. Composed-only, like
+    /// <see cref="PlayOpenAnimation"/>. Never throws.
+    /// </summary>
+    private void PlayListEntrance()
+    {
+        if (!IsComposed())
+            return;
+        try
+        {
+            var fade = new DoubleAnimation(0.35, 1.0, new Duration(TimeSpan.FromMilliseconds(ListEntranceMs)))
+            {
+                FillBehavior = FillBehavior.Stop,
+            };
+            Storyboard.SetTarget(fade, ResultsList);
+            Storyboard.SetTargetProperty(fade, new PropertyPath(UIElement.OpacityProperty));
+            var sb = new Storyboard();
+            sb.Children.Add(fade);
+            sb.Begin(this);
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Searching-work visuals (single owner): the progress hairline pulses
+    /// while a search is in flight during a live session; the skeleton shows
+    /// only when searching with ZERO rows and no empty-state card (first
+    /// query of a session). Stops/resets everything otherwise. Base values
+    /// are always restored synchronously after stopping the pulse, so a
+    /// mid-flight stop never freezes a half-faded control. Never throws.
+    /// </summary>
+    private void UpdateSearchingVisuals()
+    {
+        try
+        {
+            StopSearchPulse();
+            bool showWork = _searching && _sessionVisible;
+            SearchProgressLine.Opacity = showWork ? 1.0 : 0.0;
+            SkeletonHost.Opacity = 1.0;
+            SkeletonHost.Visibility =
+                (showWork && !_emptyStateShown && ResultsList.Items.Count == 0)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            if (showWork)
+                StartSearchPulse();
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// In-flight pulse: progress hairline + skeleton breathe 0.25↔1 until
+    /// stopped. Composed-only (a clockless Begin would freeze the From
+    /// value). Controllable (stopped by name owner) so Hide/results restore
+    /// base values deterministically. Never throws.
+    /// </summary>
+    private void StartSearchPulse()
+    {
+        if (!IsComposed())
+            return;
+        try
+        {
+            var sb = new Storyboard
+            {
+                RepeatBehavior = RepeatBehavior.Forever,
+                AutoReverse = true,
+            };
+            var line = new DoubleAnimation(0.25, 1.0, new Duration(TimeSpan.FromMilliseconds(WorkPulseMs)));
+            Storyboard.SetTarget(line, SearchProgressLine);
+            Storyboard.SetTargetProperty(line, new PropertyPath(UIElement.OpacityProperty));
+            var bones = new DoubleAnimation(0.45, 1.0, new Duration(TimeSpan.FromMilliseconds(WorkPulseMs)));
+            Storyboard.SetTarget(bones, SkeletonHost);
+            Storyboard.SetTargetProperty(bones, new PropertyPath(UIElement.OpacityProperty));
+            sb.Children.Add(line);
+            sb.Children.Add(bones);
+            _searchPulse = sb;
+            sb.Begin(this, true);
+        }
+        catch { }
+    }
+
+    private void StopSearchPulse()
+    {
+        try { _searchPulse?.Stop(this); } catch { }
+        _searchPulse = null;
     }
 
     /// <summary>
@@ -475,7 +632,9 @@ public partial class SearchPopup : Window
     public new void Hide()
     {
         _sessionVisible = false;
+        _searching = false;
         DisarmFirstFrame();
+        UpdateSearchingVisuals();
         InvalidateIconReveal();
         try
         {
@@ -547,6 +706,7 @@ public partial class SearchPopup : Window
         StatusText.Text = IdleStatus;
         ShowEmptyState(IdleStatus);
         InvalidateIconReveal();
+        UpdateSearchingVisuals();
     }
 
     /// <summary>
@@ -584,6 +744,8 @@ public partial class SearchPopup : Window
             StatusText.Text = "Searching…";
         else if (StatusText.Text == "Searching…")
             StatusText.Text = string.Empty;
+        _searching = searching;
+        UpdateSearchingVisuals();
     }
 
     /// <summary>
@@ -598,6 +760,7 @@ public partial class SearchPopup : Window
         _ = message;
         StatusText.Text = "Search error";
         HideEmptyState();
+        UpdateSearchingVisuals();
     }
 
     public void SetResults(IReadOnlyList<SearchResult> results, string query, bool truncated = false)
@@ -605,6 +768,7 @@ public partial class SearchPopup : Window
         // Tokenized once per render (not per row): the raw query may carry
         // leading/trailing/multi spaces, while matching and highlighting run
         // on words — so "mai " still highlights "mai" (Q5).
+        bool wasEmpty = ResultsList.Items.Count == 0;
         var words = EverythingQueryBuilder.Tokenize(query);
         var rows = results
             .Select((r, i) => new SearchResultViewModel(r, i + 1, words))
@@ -618,6 +782,10 @@ public partial class SearchPopup : Window
         {
             HideEmptyState();
             ResultsList.SelectedIndex = 0;
+            // Entrance motion once per session (empty → rows): updates paint
+            // instantly, no per-keystroke shimmer (see PlayListEntrance).
+            if (wasEmpty)
+                PlayListEntrance();
             if (truncated)
                 SetTopResultsStatus(ResultsList.Items.Count);
             else
@@ -635,6 +803,7 @@ public partial class SearchPopup : Window
             else
                 ShowEmptyState(NoMatchStatus);
         }
+        UpdateSearchingVisuals();
     }
 
     /// <summary>
@@ -749,10 +918,14 @@ public partial class SearchPopup : Window
     {
         EmptyStateText.Text = message;
         EmptyStateHost.Visibility = Visibility.Visible;
+        _emptyStateShown = true;
     }
 
-    private void HideEmptyState() =>
+    private void HideEmptyState()
+    {
         EmptyStateHost.Visibility = Visibility.Collapsed;
+        _emptyStateShown = false;
+    }
 
     /// <summary>
     /// Turns a key-cap word into a filled letter outline so it stays sharp

@@ -50,6 +50,7 @@ public static class AppLogEvents
     public const string SessionStart = "session.start";
     public const string SessionEnd = "session.end";
     public const string ContextClassified = "context.classified";
+    public const string ContextPrimed = "context.primed";
     public const string QueryDispatch = "query.dispatch";
     public const string QueryComplete = "query.complete";
     public const string ResultStale = "result.stale";
@@ -357,6 +358,12 @@ public static class AppLogger
     public static void ContextClassified(string kind, IntPtr hwnd) =>
         Enqueue(AppLogLevel.Debug, AppLogCategories.Context, AppLogEvents.ContextClassified,
             null, null, $"kind={kind};hwnd={HwndHex(hwnd)}");
+
+    /// <summary>Fast-start prime stored (Debug): the next first keystroke in
+    /// this window can skip full classification. One line per activation.</summary>
+    public static void ContextPrimed(IntPtr hwnd) =>
+        Enqueue(AppLogLevel.Debug, AppLogCategories.Context, AppLogEvents.ContextPrimed,
+            null, null, $"hwnd={HwndHex(hwnd)}");
 
     /// <summary>Per-query dispatch. Debug: enable for full keystroke→request tracing.</summary>
     public static void QueryDispatch(long sessionId, long requestId, int queryLength, string folderId) =>

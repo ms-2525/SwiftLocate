@@ -150,6 +150,13 @@
             BorderThickness="1"
             CornerRadius="{StaticResource PopupCornerRadius}"
             Padding="{StaticResource PopupPadding}">
+        <!-- Entrance motion target (code-behind, From-based): opacity +
+             rise on ShowFor. Base values ARE the final state, so headless /
+             uncomposed hosts observe exactly today's synchronous popup and
+             layout/render tests stay deterministic. -->
+        <Border.RenderTransform>
+            <TranslateTransform x:Name="RootRiseTransform" Y="0"/>
+        </Border.RenderTransform>
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="*"/>
@@ -214,23 +221,53 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <!-- The REAL Explorer icon for this file (see
-                                  SystemFileIcons) shown directly at 24px —
-                                  no tile: the 32px source downscaled stays
-                                  crisp. Null renders blank (the lookup never
-                                  throws). -->
-                            <!-- LowQuality: the 32px source downscaled stays
-                                 crisp either way; HighQuality forced costly
-                                 high-grade resampling on the render thread for
-                                 every icon on every keystroke re-render. -->
-                            <Image Grid.Column="0"
-                                   Source="{Binding Icon}"
-                                   Width="{StaticResource ResultIconSize}"
-                                   Height="{StaticResource ResultIconSize}"
-                                   Margin="{StaticResource ResultIconMargin}"
+                             <!-- The REAL Explorer icon for this file (see
+                                   SystemFileIcons) shown directly at 24px —
+                                   no tile: the 32px source downscaled stays
+                                   crisp. Null renders blank (the lookup never
+                                   throws). -->
+                             <!-- LowQuality: the 32px source downscaled stays
+                                  crisp either way; HighQuality forced costly
+                                  high-grade resampling on the render thread for
+                                  every icon on every keystroke re-render. -->
+                             <!-- Icon slot: the Image binds the resolved icon
+                                  (null until the trailing reveal fills it —
+                                  Source STAYS null so the deferral contract
+                                  holds); the placeholder glyph beneath shows
+                                  only while null, so rows never sit on a blank
+                                  hole and no layout shifts when icons land. -->
+                             <Grid Grid.Column="0"
                                    HorizontalAlignment="Left"
                                    VerticalAlignment="Center"
-                                   RenderOptions.BitmapScalingMode="LowQuality"/>
+                                   Width="{StaticResource ResultIconSize}"
+                                   Height="{StaticResource ResultIconSize}"
+                                   Margin="{StaticResource ResultIconMargin}">
+                                 <Path Fill="{StaticResource MutedText}"
+                                       Opacity="0.4"
+                                       Stretch="Uniform"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       Width="16"
+                                       Height="16"
+                                       Data="M3,0 H11 L15,4 V18 H3 Z M11,0 V4 H15">
+                                     <Path.Style>
+                                         <Style TargetType="{x:Type Path}">
+                                             <Setter Property="Visibility" Value="Collapsed"/>
+                                             <Style.Triggers>
+                                                 <DataTrigger Binding="{Binding Icon}" Value="{x:Null}">
+                                                     <Setter Property="Visibility" Value="Visible"/>
+                                                 </DataTrigger>
+                                             </Style.Triggers>
+                                         </Style>
+                                     </Path.Style>
+                                 </Path>
+                                 <Image Source="{Binding Icon}"
+                                        Width="{StaticResource ResultIconSize}"
+                                        Height="{StaticResource ResultIconSize}"
+                                        HorizontalAlignment="Left"
+                                        VerticalAlignment="Center"
+                                        RenderOptions.BitmapScalingMode="LowQuality"/>
+                             </Grid>
                             <!-- Matched words render blue (see
                                  HighlightPartsBehavior): the TextBlock binds
                                  the row's highlight parts and the wiring
@@ -366,6 +403,80 @@
                            TextAlignment="Center"
                            TextOptions.TextFormattingMode="Display"/>
             </Border>
+            <!-- Searching progress hairline (UX polish): 2px match-blue line
+                 pinned to the top of the results area, opacity-pulsed from
+                 code while a search is in flight. Pure overlay (explicit
+                 Height, aligned Top): zero layout impact, collapsed-safe. -->
+            <Border x:Name="SearchProgressLine"
+                    HorizontalAlignment="Stretch"
+                    VerticalAlignment="Top"
+                    Height="2"
+                    Margin="12,2,12,0"
+                    Background="{StaticResource MatchHighlight}"
+                    CornerRadius="1"
+                    Opacity="0"
+                    IsHitTestVisible="False"/>
+            <!-- First-paint skeleton (UX polish): shimmering placeholder rows
+                 over the list area while the FIRST query of a session is in
+                 flight (engine 100-650ms), so the popup never sits on a blank
+                 hole. Same-cell overlay, Collapsed unless searching with zero
+                 rows: zero layout impact otherwise. Driven from code (pulse
+                 only while composed). -->
+            <StackPanel x:Name="SkeletonHost"
+                        Visibility="Collapsed"
+                        IsHitTestVisible="False"
+                        HorizontalAlignment="Stretch"
+                        VerticalAlignment="Top"
+                        Margin="10,6">
+                <Border Height="32" CornerRadius="9" Margin="0,3"
+                        Background="{StaticResource QueryBarBackground}"
+                        BorderBrush="{StaticResource QueryBarBorder}" BorderThickness="1">
+                    <Grid Margin="10,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="24"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Width="16" Height="16"
+                                CornerRadius="4" Background="{StaticResource HoverBackground}"
+                                HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                        <Border Grid.Column="1" Height="10" CornerRadius="5"
+                                Margin="12,0,60,0" Background="{StaticResource SelectedBackground}"
+                                HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
+                    </Grid>
+                </Border>
+                <Border Height="32" CornerRadius="9" Margin="0,3"
+                        Background="{StaticResource QueryBarBackground}"
+                        BorderBrush="{StaticResource QueryBarBorder}" BorderThickness="1">
+                    <Grid Margin="10,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="24"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Width="16" Height="16"
+                                CornerRadius="4" Background="{StaticResource HoverBackground}"
+                                HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                        <Border Grid.Column="1" Height="10" CornerRadius="5"
+                                Margin="12,0,120,0" Background="{StaticResource SelectedBackground}"
+                                HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
+                    </Grid>
+                </Border>
+                <Border Height="32" CornerRadius="9" Margin="0,3"
+                        Background="{StaticResource QueryBarBackground}"
+                        BorderBrush="{StaticResource QueryBarBorder}" BorderThickness="1">
+                    <Grid Margin="10,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="24"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Width="16" Height="16"
+                                CornerRadius="4" Background="{StaticResource HoverBackground}"
+                                HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                        <Border Grid.Column="1" Height="10" CornerRadius="5"
+                                Margin="12,0,30,0" Background="{StaticResource SelectedBackground}"
+                                HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
+                    </Grid>
+                </Border>
+            </StackPanel>
             </Grid>
 
             <!-- Search bar (preview.html .search-box): dark rounded bar
@@ -400,7 +511,7 @@
                             <Style TargetType="{x:Type Button}">
                                 <Setter Property="Background" Value="Transparent"/>
                                 <Setter Property="BorderThickness" Value="0"/>
-                                <Setter Property="Padding" Value="4"/>
+                                <Setter Property="Padding" Value="2"/>
                                 <Setter Property="Foreground" Value="{StaticResource MutedText}"/>
                                 <Setter Property="Cursor" Value="Hand"/>
                                 <Setter Property="Focusable" Value="False"/>
@@ -959,28 +1070,27 @@
                                 </MenuItem>
                             </ContextMenu>
                         </Button.ContextMenu>
-                        <!-- Sharp vector lens: 10px ring + round-cap handle.
+                        <!-- Single-glyph vector lens: ring + handle drawn as ONE
+                             stroked Path (not a separate Ellipse + Line) so
+                             the handle joins the ring with round caps/joins.
+                             Absolute 16px geometry on whole/.5 pixel bounds
+                             keeps 2px strokes pixel-snapped and crisp.
                              Stroke is the Everything host status (green =
                              Running, red otherwise) — not the button
                              Foreground, so hover/pressed still paint the
                              rounded tile without wiping the status colour. -->
-                        <Grid Width="16" Height="16"
-                              SnapsToDevicePixels="True">
-                            <Ellipse x:Name="LensRing"
-                                     Width="10" Height="10"
-                                     HorizontalAlignment="Left"
-                                     VerticalAlignment="Top"
-                                     Stroke="{StaticResource EngineStatusStopped}"
-                                     StrokeThickness="2"
-                                     SnapsToDevicePixels="True"/>
-                            <Line x:Name="LensHandle"
-                                  X1="9.5" Y1="9.5" X2="14.5" Y2="14.5"
-                                  Stroke="{StaticResource EngineStatusStopped}"
-                                  StrokeThickness="2"
-                                  StrokeStartLineCap="Round"
-                                  StrokeEndLineCap="Round"
-                                  SnapsToDevicePixels="True"/>
-                        </Grid>
+                        <Path x:Name="LensIcon"
+                              Width="16" Height="16"
+                              Stretch="None"
+                              Data="M7.2,3.1 A4.1,4.1 0 1,0 7.2,11.3 A4.1,4.1 0 1,0 7.2,3.1 Z M10.3,10.3 L14.4,14.4"
+                              Stroke="{StaticResource EngineStatusStopped}"
+                              StrokeThickness="2"
+                              StrokeStartLineCap="Round"
+                              StrokeEndLineCap="Round"
+                              StrokeLineJoin="Round"
+                              Fill="Transparent"
+                              SnapsToDevicePixels="True"
+                              UseLayoutRounding="True"/>
                     </Button>
                     <!-- HorizontalAlignment=Left is load-bearing: this is the
                          DockPanel's fill child, so the default Stretch makes
@@ -1015,7 +1125,7 @@
                 <TextBlock x:Name="StatusText"
                            AutomationProperties.AutomationId="ExplorerTypeSearch.Status"
                            AutomationProperties.Name="Search status"
-                           FontSize="{StaticResource StatusFontSize}"
+                           FontSize="{StaticResource StatusCountFontSize}"
                            Foreground="{StaticResource HintText}"
                            VerticalAlignment="Center"/>
                 <StackPanel Grid.Column="1"

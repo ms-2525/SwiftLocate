@@ -82,8 +82,38 @@ public sealed class ExplorerContextService
     /// <summary>
     /// Primes the fast-start cache from a foreground move (controller calls
     /// this OFF the keystroke path, where 100s of ms cost nobody anything).
-    /// Reads title + focus class live for <paramref name="hwnd"/>; stores
-    /// only when <paramref name="folder"/> is a real folder. Never throws.
+    /// Skips when this window is already primed (Alt+Tab flapping back pays
+    /// nothing twice). Runs FULL classification and stores ONLY FileList
+    /// results — priming from a bare folder resolve would cache address-bar
+    /// / search-box focus as FileList and false-start sessions there.
+    /// Reads title + focus class live for <paramref name="hwnd"/>. Never throws.
+    /// </summary>
+    public void PrimeFromForeground(IntPtr hwnd)
+    {
+        try
+        {
+            if (hwnd == IntPtr.Zero)
+                return;
+            lock (_primeGate)
+            {
+                if (_primeHwnd == hwnd)
+                    return;
+            }
+            if (ClassifyActiveContext(out IntPtr classified, out string folder) != ExplorerContextKind.FileList)
+                return;
+            if (classified != hwnd || string.IsNullOrEmpty(folder))
+                return;
+            PrimeFileListContext(hwnd, folder);
+            if (AppLogger.IsEnabled(AppLogLevel.Debug))
+                AppLogger.ContextPrimed(hwnd);
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Stores a foreground-verified FileList snapshot. Title + focus class
+    /// are read live here (never passed in) so a caller can never prime a
+    /// context it did not just verify. Empty inputs never prime. Never throws.
     /// </summary>
     public void PrimeFileListContext(IntPtr hwnd, string folder)
     {
