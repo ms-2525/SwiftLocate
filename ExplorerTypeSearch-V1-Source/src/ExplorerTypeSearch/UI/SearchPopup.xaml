@@ -403,19 +403,6 @@
                            TextAlignment="Center"
                            TextOptions.TextFormattingMode="Display"/>
             </Border>
-            <!-- Searching progress hairline (UX polish): 2px match-blue line
-                 pinned to the top of the results area, opacity-pulsed from
-                 code while a search is in flight. Pure overlay (explicit
-                 Height, aligned Top): zero layout impact, collapsed-safe. -->
-            <Border x:Name="SearchProgressLine"
-                    HorizontalAlignment="Stretch"
-                    VerticalAlignment="Top"
-                    Height="2"
-                    Margin="12,2,12,0"
-                    Background="{StaticResource MatchHighlight}"
-                    CornerRadius="1"
-                    Opacity="0"
-                    IsHitTestVisible="False"/>
             <!-- First-paint skeleton (UX polish): shimmering placeholder rows
                  over the list area while the FIRST query of a session is in
                  flight (engine 100-650ms), so the popup never sits on a blank

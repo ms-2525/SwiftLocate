@@ -1494,12 +1494,12 @@ public sealed class SearchPopupRenderTests
     }
 
     /// <summary>
-    /// Searching-work visuals: while searching with zero rows the skeleton
-    /// shows and the progress hairline is lit; both clear when searching
-    /// stops. Synchronous state (no clock needed) — safe headless.
+    /// Searching-work visual: while searching with zero rows the skeleton
+    /// shows; it clears when searching stops. Synchronous state (no clock
+    /// needed) — safe headless.
     /// </summary>
     [Fact]
-    public void SearchingVisuals_SkeletonAndProgress_FollowSearching()
+    public void SearchingVisuals_Skeleton_FollowsSearching()
     {
         Exception? error = null;
         string diag = string.Empty;
@@ -1512,14 +1512,13 @@ public sealed class SearchPopupRenderTests
                 popup = new SearchPopup();
                 popup.ShowFor(IntPtr.Zero, "C:\\");
                 var bones = (StackPanel)popup.FindName("SkeletonHost")!;
-                var line = (Border)popup.FindName("SearchProgressLine")!;
                 popup.SetSearching(true);
-                diag = $"on:bones={bones.Visibility} line={line.Opacity}";
-                if (bones.Visibility != Visibility.Visible || line.Opacity != 1.0)
+                diag = $"on:bones={bones.Visibility}";
+                if (bones.Visibility != Visibility.Visible)
                     throw new InvalidOperationException(diag);
                 popup.SetSearching(false);
-                diag = $"off:bones={bones.Visibility} line={line.Opacity}";
-                if (bones.Visibility != Visibility.Collapsed || line.Opacity != 0.0)
+                diag = $"off:bones={bones.Visibility}";
+                if (bones.Visibility != Visibility.Collapsed)
                     throw new InvalidOperationException(diag);
             }
             catch (Exception ex)

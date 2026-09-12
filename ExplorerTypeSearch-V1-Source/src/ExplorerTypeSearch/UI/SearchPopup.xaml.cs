@@ -508,12 +508,11 @@ public partial class SearchPopup : Window
     }
 
     /// <summary>
-    /// Searching-work visuals (single owner): the progress hairline pulses
-    /// while a search is in flight during a live session; the skeleton shows
-    /// only when searching with ZERO rows and no empty-state card (first
-    /// query of a session). Stops/resets everything otherwise. Base values
-    /// are always restored synchronously after stopping the pulse, so a
-    /// mid-flight stop never freezes a half-faded control. Never throws.
+    /// Searching-work visual (single owner): the skeleton shows only when
+    /// searching with ZERO rows and no empty-state card (first query of a
+    /// session). Stops/resets everything otherwise. Base values are always
+    /// restored synchronously after stopping the shimmer, so a mid-flight
+    /// stop never freezes a half-faded skeleton. Never throws.
     /// </summary>
     private void UpdateSearchingVisuals()
     {
@@ -521,7 +520,6 @@ public partial class SearchPopup : Window
         {
             StopSearchPulse();
             bool showWork = _searching && _sessionVisible;
-            SearchProgressLine.Opacity = showWork ? 1.0 : 0.0;
             SkeletonHost.Opacity = 1.0;
             SkeletonHost.Visibility =
                 (showWork && !_emptyStateShown && ResultsList.Items.Count == 0)
@@ -534,10 +532,10 @@ public partial class SearchPopup : Window
     }
 
     /// <summary>
-    /// In-flight pulse: progress hairline + skeleton breathe 0.25↔1 until
-    /// stopped. Composed-only (a clockless Begin would freeze the From
-    /// value). Controllable (stopped by name owner) so Hide/results restore
-    /// base values deterministically. Never throws.
+    /// In-flight shimmer: the skeleton breathes 0.45↔1 until stopped.
+    /// Composed-only (a clockless Begin would freeze the From value).
+    /// Controllable (stopped by name owner) so Hide/results restore base
+    /// values deterministically. Never throws.
     /// </summary>
     private void StartSearchPulse()
     {
@@ -550,13 +548,9 @@ public partial class SearchPopup : Window
                 RepeatBehavior = RepeatBehavior.Forever,
                 AutoReverse = true,
             };
-            var line = new DoubleAnimation(0.25, 1.0, new Duration(TimeSpan.FromMilliseconds(WorkPulseMs)));
-            Storyboard.SetTarget(line, SearchProgressLine);
-            Storyboard.SetTargetProperty(line, new PropertyPath(UIElement.OpacityProperty));
             var bones = new DoubleAnimation(0.45, 1.0, new Duration(TimeSpan.FromMilliseconds(WorkPulseMs)));
             Storyboard.SetTarget(bones, SkeletonHost);
             Storyboard.SetTargetProperty(bones, new PropertyPath(UIElement.OpacityProperty));
-            sb.Children.Add(line);
             sb.Children.Add(bones);
             _searchPulse = sb;
             sb.Begin(this, true);
