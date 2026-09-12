@@ -672,6 +672,20 @@ public sealed class AppController : IDisposable
         // carry 0 and stay silent.
         if (hookTimestamp > 0)
             AppLogger.KeyDispatchWait(AppLogger.KeyMs(hookTimestamp));
+        // ESC FAST PATH (hide budget): an unmodified Esc with a live session
+        // ends it with ZERO verification — no ToUnicode, no policy routing,
+        // no UIA focus read, no Shell COM. Dismissal is correct wherever
+        // focus sits (a switched window means the session must die anyway),
+        // and the old route paid the 250ms-TTL UIA focus read on EVERY Esc —
+        // 400-890ms log-proven Esc→hidden while the queue wait was ~2ms.
+        // Modified Esc (Ctrl/Alt/Win at PRESS time) is untouched: it falls
+        // through to the normal path exactly as before, preserving Start-menu
+        // and window-cycling behavior. Idle Esc is a silent no-op inside.
+        if (_sessions.IsSessionActive && e.IsEscape && !e.Ctrl && !e.Alt && !e.Win)
+        {
+            _sessions.Escape(hookTimestamp);
+            return;
+        }
         // Fast path: active session + handled (non-Ignore) key + window
         // triple still bound → reuse the folder snapshot, skipping the
         // UIA ancestor-walk + Shell-COM folder resolution that costs 100s
