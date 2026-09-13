@@ -1,0 +1,94 @@
+using ExplorerTypeSearch.Services;
+using Xunit;
+
+namespace ExplorerTypeSearch.Tests;
+
+/// <summary>
+/// Open/Save title+button gate (see <see cref="FileDialogPickerKind"/>):
+/// confirmation boxes never count as pickers; IDOK caption wins over title;
+/// custom titles (live-test GUIDs, Excel export) stay Unknown so the
+/// navigator can still use the address bar. Pure: no live dialog.
+/// </summary>
+public sealed class FileDialogPickerKindTests
+{
+    private static readonly FileDialogKindTokens En = FileDialogPickerKind.English;
+
+    private static FileDialogKind Of(string? title, string? button) =>
+        FileDialogPickerKind.Classify(title, button, En);
+
+    [Fact]
+    public void SaveAsTitle_IsSave()
+    {
+        Assert.Equal(FileDialogKind.Save, Of("Save As", null));
+        Assert.Equal(FileDialogKind.Save, Of("Save as", "&Save"));
+    }
+
+    [Fact]
+    public void OpenTitle_IsOpen()
+    {
+        Assert.Equal(FileDialogKind.Open, Of("Open", null));
+        Assert.Equal(FileDialogKind.Open, Of("Open", "&Open"));
+    }
+
+    [Fact]
+    public void ButtonWinsOverTitle()
+    {
+        // Office sometimes puts the document name in the title; IDOK is
+        // the reliable Open/Save tell.
+        Assert.Equal(FileDialogKind.Save, Of("Book1.xlsx", "&Save"));
+        Assert.Equal(FileDialogKind.Open, Of("Book1.xlsx", "&Open"));
+    }
+
+    [Fact]
+    public void ImportExport_FollowButtonOrTitle()
+    {
+        Assert.Equal(FileDialogKind.Save, Of("Export", null));
+        Assert.Equal(FileDialogKind.Open, Of("Import", null));
+        Assert.Equal(FileDialogKind.Save, Of("Custom", "Export"));
+        Assert.Equal(FileDialogKind.Open, Of("Custom", "Import"));
+    }
+
+    [Fact]
+    public void ConfirmationQuestion_IsNotAPicker()
+    {
+        Assert.Equal(FileDialogKind.NotPicker, Of("Save changes?", "&Save"));
+        Assert.Equal(FileDialogKind.NotPicker, Of("Do you want to save Untitled?", "Save"));
+        Assert.Equal(FileDialogKind.NotPicker, Of("Replace this file?", "&Yes"));
+    }
+
+    [Fact]
+    public void CustomTitleWithoutButton_IsUnknownPicker()
+    {
+        // Live tests stamp a GUID title; production Excel "Save Print Output
+        // As" may not contain the English word Save. Unknown still steers
+        // through the address bar (never IDOK).
+        Assert.Equal(FileDialogKind.Unknown, Of("ETS-NAV-TEST-deadbeef", null));
+        Assert.Equal(FileDialogKind.Save, Of("ETS-NAV-SAVE-deadbeef", null));
+        Assert.Equal(FileDialogKind.Open, Of("ETS-NAV-OPEN-deadbeef", null));
+    }
+
+    [Fact]
+    public void Empty_IsUnknown()
+    {
+        Assert.Equal(FileDialogKind.Unknown, Of(null, null));
+        Assert.Equal(FileDialogKind.Unknown, Of(string.Empty, string.Empty));
+    }
+
+    [Fact]
+    public void AmpersandOnButton_IsStripped()
+    {
+        Assert.Equal(FileDialogKind.Save, Of("x", "&Save"));
+        Assert.Equal(FileDialogKind.Open, Of("x", "&Open"));
+    }
+
+    [Fact]
+    public void Classify_DefaultTokens_NeverThrows()
+    {
+        var exception = Record.Exception(() =>
+        {
+            FileDialogKind kind = FileDialogPickerKind.Classify("Open", "&Open");
+            Assert.Equal(FileDialogKind.Open, kind);
+        });
+        Assert.Null(exception);
+    }
+}

@@ -75,6 +75,7 @@ public static class AppLogEvents
     public const string DialogSeen = "dialog.seen";
     public const string DialogExplorer = "dialog.explorer";
     public const string DialogCommit = "dialog.commit";
+    public const string DialogSteer = "dialog.steer";
     public const string DialogVerify = "dialog.verify";
     public const string ForegroundMoved = "foreground.moved";
     public const string Unexpected = "unexpected";
@@ -572,6 +573,18 @@ public static class AppLogger
     public static void DialogCommitStarted(IntPtr hwnd, string folderId) =>
         Enqueue(AppLogLevel.Debug, AppLogCategories.Dialog, AppLogEvents.DialogCommit,
             null, null, $"hwnd={HwndHex(hwnd)};folder={folderId}");
+
+    /// <summary>
+    /// Steering path a dispatched dialog navigation took
+    /// (<c>steer=address</c> = one address-band Enter after picker-kind +
+    /// focus gates). Debug: pairs with the <c>dialog.commit</c> line just
+    /// before it. Closed vocabulary on <paramref name="steerKind"/> —
+    /// callers pass only the navigator's <c>DialogSteerKinds</c> literals.
+    /// Never throws.
+    /// </summary>
+    public static void DialogSteerKind(IntPtr hwnd, string steerKind) =>
+        Enqueue(AppLogLevel.Debug, AppLogCategories.Dialog, AppLogEvents.DialogSteer,
+            null, null, $"hwnd={HwndHex(hwnd)};steer={steerKind}");
 
     /// <summary>
     /// Post-commit address check (did the picker actually move?). Debug: runs

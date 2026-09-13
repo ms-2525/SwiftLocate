@@ -112,19 +112,27 @@ public static class NativeMethods
     // (opacity 0, off-screen). Removed on ShowFor so lens/list clicks work.
     public const int WS_EX_TRANSPARENT = 0x00000020;
 
-    // Dialog folder-follow steering (see FileDialogNavigator): address-bar
-    // click + Enter, or filename-box SETTEXT + CBN_EDITCHANGE + IDOK — all
-    // targeted at specific HWNDs, never global SendKeys (which would land
-    // wherever focus happens to be).
+    // Dialog folder-follow steering (see FileDialogNavigator): Alt+D (only
+    // after the picker is confirmed foreground) + SETTEXT + one Enter on
+    // the address edit. Never global SendKeys, never the filename box /
+    // IDOK. DM_SETDEFID parks the default button on Cancel around that
+    // Enter so a leaked key cannot Save/Open.
     public const uint WM_COMMAND = 0x0111;
+    public const uint WM_USER = 0x0400;
+    public const uint WM_NULL = 0x0000;
+    public const uint WM_SETFOCUS = 0x0007;
     public const uint WM_KEYDOWN = 0x0100;
     public const uint WM_KEYUP = 0x0101;
-    public const uint WM_LBUTTONDOWN = 0x0201;
-    public const uint WM_LBUTTONUP = 0x0202;
+    public const uint WM_SYSKEYDOWN = 0x0104;
+    public const uint WM_SYSKEYUP = 0x0105;
+    public const uint DM_GETDEFID = WM_USER + 0;
+    public const uint DM_SETDEFID = WM_USER + 1;
     public const int CBN_EDITCHANGE = 5;
-    public const int BN_CLICKED = 0;
     public const int VK_RETURN = 0x0D;
-    public const int MK_LBUTTON = 0x0001;
+    public const int VK_MENU = 0x12;
+    public const uint MAPVK_VK_TO_VSC = 0;
+    public const int IDOK = 1;
+    public const int IDCANCEL = 2;
 
     [DllImport("user32.dll", SetLastError = true)]
     public static extern int GetWindowLong(IntPtr hWnd, int nIndex);
@@ -143,7 +151,7 @@ public static class NativeMethods
 
     /// <summary>
     /// Parent window of a child control (dialog folder-follow notifies the
-    /// filename combo that its edit changed — the notification goes to the
+    /// address combo that its edit changed — the notification goes to the
     /// combo, not the dialog). Zero when there is none. Never throws
     /// (P/Invoke failure surfaces as Zero).
     /// </summary>
@@ -160,7 +168,7 @@ public static class NativeMethods
 
     /// <summary>
     /// Synchronous cross-thread message with a ceiling (dialog folder-follow
-    /// notify + commit — the only caller is
+    /// notify + ready-probe — the only caller is
     /// <see cref="Services.FileDialogNavigator"/>). Unlike SendMessage, a hung
     /// foreign dialog cannot block our dispatcher past <paramref name="uTimeout"/>
     /// (returns Zero on timeout → fail closed). Never throws (P/Invoke failure
@@ -172,36 +180,94 @@ public static class NativeMethods
         uint fuFlags, uint uTimeout, out IntPtr lpdwResult);
 
     /// <summary>
-    /// Posted (async) input to a specific HWND (address-bar Enter — ThioJoe
-    /// shape). Unlike SendMessage, the dialog processes it as queued input.
-    /// Never throws (P/Invoke failure surfaces as false).
+    /// Posted (async) input to a specific HWND (address-bar Alt+D SYSKEY
+    /// and one Enter — ThioJoe shape). Unlike SendMessage, the dialog
+    /// processes it as queued input. Never throws (P/Invoke failure
+    /// surfaces as false).
     /// </summary>
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
+    /// <summary>
+    /// True while <paramref name="hWnd"/> still names a live window. Folder
+    /// follow uses this after Enter: a Save dialog that vanished committed
+    /// a file. Never throws (P/Invoke failure surfaces as false).
+    /// </summary>
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsWindow(IntPtr hWnd);
+
+    /// <summary>
+    /// True when <paramref name="hWnd"/> is a descendant of
+    /// <paramref name="hWndParent"/>. Folder follow uses this to decide
+    /// whether the foreground window is the picker itself. Never throws.
+    /// </summary>
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsChild(IntPtr hWndParent, IntPtr hWnd);
+
+    /// <summary>
+    /// Direct child with dialog control ID (IDOK/IDCANCEL). Nested children
+    /// need <see cref="EnumChildWindows"/> instead. Zero on failure.
+    /// </summary>
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetDlgItem(IntPtr hDlg, int nIDDlgItem);
+
+    /// <summary>
+    /// Per-thread GUI focus/capture (read-only — no AttachThreadInput).
+    /// Folder follow refuses Enter unless <see cref="GUITHREADINFO.hwndFocus"/>
+    /// is the address edit. <c>cbSize</c> must be set by the caller.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GUITHREADINFO
+    {
+        public int cbSize;
+        public uint flags;
+        public IntPtr hwndActive;
+        public IntPtr hwndFocus;
+        public IntPtr hwndCapture;
+        public IntPtr hwndMenuOwner;
+        public IntPtr hwndMoveSize;
+        public IntPtr hwndCaret;
+        public RECT rcCaret;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetGUIThreadInfo(uint idThread, ref GUITHREADINFO pgui);
+
     public const uint SMTO_NORMAL = 0x0000;
+    public const uint SMTO_ABORTIFHUNG = 0x0002;
 
     // Common Item Dialog control IDs (stable framework identifiers, same
-    // precedent as ExplorerContextClassifier): 1148 = "File name:" combo,
-    // 1 = Open/Save commit button, 1001 = address breadcrumb (toolbar or
-    // edit once expanded). Navigation prefers the address band (ThioJoe
-    // modern path — Save dialogs often have no 1148); filename + IDOK is
-    // the fallback, with the original name restored.
+    // precedent as ExplorerContextClassifier): 1001 = address breadcrumb
+    // toolbar (presence gate before Alt+D); 1148 = "File name:" combo
+    // (tests assert the typed name was left alone; production never writes
+    // it). A 1001 Edit is the filename box on modern Save dialogs, not the
+    // address band. Expanded address edit is 41477 (explorerframe). IDOK
+    // (1) is the Save/Open button — never posted, never clicked; caption
+    // is only read to classify the picker.
     public const int DialogFileNameControlId = 1148;
-    public const int DialogCommitButtonId = 1;
     public const int DialogAddressBandId = 1001;
+    public const int DialogAddressEditId = 41477;
     public const int WM_GETTEXT = 0x000D;
     public const int WM_SETTEXT = 0x000C;
 
     /// <summary>
-    /// Client rect of a window (address-bar click: lParam of WM_LBUTTON*
-    /// is client coordinates). False on failure. Never throws past the
-    /// P/Invoke (failure is the bool).
+    /// VK → scan code (Alt+D lParam). Zero on failure.
     /// </summary>
     [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    public static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
+    public static extern uint MapVirtualKey(uint uCode, uint uMapType);
+
+    /// <summary>
+    /// Resolve a Windows indirect resource string (dialog folder-follow:
+    /// localized Address-bar accelerator from explorerframe.dll). HRESULT
+    /// 0 is success. Never throws past the P/Invoke.
+    /// </summary>
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
+    public static extern int SHLoadIndirectString(
+        string pszSource, StringBuilder pszOutBuf, uint cchOutBuf, IntPtr ppvReserved);
 
     /// <summary>
     /// Physical-pixel window under a screen point (outside-click dismissal:

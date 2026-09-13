@@ -112,7 +112,7 @@ Behavioural intent only. Do not paste it.
 
 ### 5. UIA on the Open/Save dialog
 
-Unrelated, already proven: UIA is blind to the dialog bottom pane. Folder follow uses Win32 Edit-1148 then address-bar (`FileDialogNavigator`). Do not use UIA to "fix tabs" via the picker.
+Unrelated, already proven: UIA is blind to the dialog bottom pane. Folder follow uses the Win32 address bar only (`FileDialogNavigator`) — never the filename box, and never Enter unless the address edit has real keyboard focus. Do not use UIA to "fix tabs" via the picker.
 
 ---
 

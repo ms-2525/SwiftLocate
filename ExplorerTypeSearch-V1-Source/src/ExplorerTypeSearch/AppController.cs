@@ -576,8 +576,14 @@ public sealed class AppController : IDisposable
         IntPtr dialog = root;
         string recordedFolder = target;
         IntPtr explorerHwnd = _lastExplorerHwnd;
+        // COM half stays on the dispatcher (STA-only Shell resolve +
+        // foreground re-check); the steering half runs on the pool because
+        // IFileDialogNavigator.TryNavigate blocks on bounded move-confirm
+        // polls (pure Win32 sends, thread-agnostic). The dispatcher must
+        // never wait on a foreign dialog.
         _dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
         {
+            string targetFolder;
             try
             {
                 if (ExplorerContextService.GetForegroundRoot(NativeMethods.GetForegroundWindow()) != dialog)
@@ -588,26 +594,48 @@ public sealed class AppController : IDisposable
                 string live = ExplorerContextService.TryResolveFolder(explorerHwnd);
                 if (_dialogSync.RefreshExplorerFolder(live))
                     AppLogger.DialogExplorerNoted(AppLogger.FolderId(live));
-                if (!_dialogSync.ShouldSyncDialog(dialog, out string targetFolder))
+                if (!_dialogSync.ShouldSyncDialog(dialog, out targetFolder))
                 {
                     AppLogger.DialogSyncSkipped(_dialogSync.SyncBlockReason(dialog));
                     return;
                 }
                 if (targetFolder.Length == 0)
                     targetFolder = live.Length != 0 ? live : recordedFolder;
-                AppLogger.DialogCommitStarted(dialog, AppLogger.FolderId(targetFolder));
-                string before = _dialogNavigator.ReadAddressFingerprint(dialog);
-                bool ok = _dialogNavigator.TryNavigate(dialog, targetFolder);
-                _dialogSync.MarkSynced(dialog, targetFolder);
-                if (ok)
-                {
-                    AppLogger.DialogSynced(AppLogger.FolderId(targetFolder), true);
-                    VerifyDialogMoved(dialog, before);
-                }
-                else
-                    AppLogger.DialogSyncSkipped(DialogSyncReasons.Unsupported);
             }
-            catch { }
+            catch
+            {
+                return;
+            }
+            string folder = targetFolder;
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    // Re-check on the pool: the user can Alt+Tab away in the
+                    // gap between idle and this worker. Never send keys to
+                    // a background Save dialog (that Enter is Save).
+                    if (ExplorerContextService.GetForegroundRoot(NativeMethods.GetForegroundWindow()) != dialog)
+                    {
+                        AppLogger.DialogSyncSkipped(DialogSyncReasons.MovedOn);
+                        return;
+                    }
+                    AppLogger.DialogCommitStarted(dialog, AppLogger.FolderId(folder));
+                    string before = _dialogNavigator.ReadAddressFingerprint(dialog);
+                    bool ok = _dialogNavigator.TryNavigate(dialog, folder);
+                    // Only pin on success: a fail-closed abort (not
+                    // foreground, focus never reached the address bar)
+                    // must be retryable when the user returns.
+                    if (ok)
+                    {
+                        _dialogSync.MarkSynced(dialog, folder);
+                        AppLogger.DialogSynced(AppLogger.FolderId(folder), true);
+                        VerifyDialogMoved(dialog, before);
+                    }
+                    else
+                        AppLogger.DialogSyncSkipped(DialogSyncReasons.Unsupported);
+                }
+                catch { }
+            });
         }));
     }
 
