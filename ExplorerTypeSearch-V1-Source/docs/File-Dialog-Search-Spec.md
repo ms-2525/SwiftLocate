@@ -292,10 +292,14 @@ must **never** press IDOK / Open / Save.
   existing render guards.
 - Folder navigated inside the dialog while a session is active → fingerprint
   mismatch → end + rebind (4.3).
-- **Audit F-006 is a precondition, not a nice-to-have:** "session active →
-  dialog takes foreground → type immediately" currently risks swallowed keys.
-  A dialog-session feature makes this race visible, so it must be closed (or
-  proven impossible) before this ships. Add the regression test in §7.
+- **FULL-CLAIMS audit F-006 (session×dialog key swallow) — CLOSED
+  2026-09-13, before this feature starts:** the hook now swallows a
+  session-owned key only while the session window is still the foreground
+  root (`SessionDismissalPolicy.IsForegroundOnSession`, fail-open, wired in
+  `AppController.ShouldSwallowOnHookThread`), so a window switch passes the
+  key through immediately instead of racing the queued dismissal. Pinned by
+  pure truth-table tests + a controller wiring test (§7 item 7); the live
+  hands-on check stays in the E2E matrix.
 - **Quick Switch interaction:** while a dialog session is active on HWND X,
   `DialogFollowCoordinator` must not steer X (one-line guard in the
   coordinator). Foreground loss already ends the session before any on-return

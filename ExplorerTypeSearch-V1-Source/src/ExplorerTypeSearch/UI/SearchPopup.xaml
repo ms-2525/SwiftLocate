@@ -14,6 +14,9 @@
         AllowsTransparency="True"
         Background="Transparent"
          Topmost="True"
+         UseLayoutRounding="True"
+         TextOptions.TextFormattingMode="Display"
+         TextOptions.TextHintingMode="Fixed"
          AutomationProperties.AutomationId="ExplorerTypeSearch.Popup"
          AutomationProperties.Name="Explorer type search popup">
     <Window.Resources>
@@ -69,9 +72,6 @@
         <Style x:Key="HintLabelStyle" TargetType="{x:Type TextBlock}">
             <Setter Property="Foreground" Value="{StaticResource HintText}"/>
             <Setter Property="FontSize" Value="{StaticResource StatusFontSize}"/>
-            <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
-            <Setter Property="TextOptions.TextRenderingMode" Value="ClearType"/>
-            <Setter Property="TextOptions.TextHintingMode" Value="Fixed"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="Margin" Value="{StaticResource HintGroupMargin}"/>
         </Style>
@@ -89,7 +89,10 @@
         <Border.RenderTransform>
             <TranslateTransform x:Name="RootRiseTransform" Y="0"/>
         </Border.RenderTransform>
-        <Grid>
+        <!-- ClearTypeHint goes BELOW the opacity-animated RootScaleHost:
+             layered windows disable ClearType, and this is the first node
+             under that intermediate. Backdrop = opaque PopupBackground. -->
+        <Grid RenderOptions.ClearTypeHint="Enabled">
             <Grid.RowDefinitions>
                 <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
@@ -124,7 +127,8 @@
                                     <Border x:Name="RowBorder"
                                             Background="{TemplateBinding Background}"
                                             CornerRadius="{StaticResource SmallCornerRadius}"
-                                            SnapsToDevicePixels="True">
+                                            SnapsToDevicePixels="True"
+                                            RenderOptions.ClearTypeHint="Enabled">
                                         <ContentPresenter Margin="{StaticResource RowContentMargin}"/>
                                     </Border>
                                     <ControlTemplate.Triggers>
@@ -332,8 +336,7 @@
                            AutomationProperties.Name="Empty search state"
                            FontSize="{StaticResource ResultNameFontSize}"
                            Foreground="{StaticResource HintText}"
-                           TextAlignment="Center"
-                           TextOptions.TextFormattingMode="Display"/>
+                           TextAlignment="Center"/>
             </Border>
             <!-- First-paint skeleton (UX polish): shimmering placeholder rows
                  over the list area while the FIRST query of a session is in
@@ -460,7 +463,10 @@
                         </Button.Style>
                         <Button.ContextMenu>
                             <ContextMenu Foreground="{StaticResource PrimaryText}"
-                                         SnapsToDevicePixels="True">
+                                         SnapsToDevicePixels="True"
+                                         RenderOptions.ClearTypeHint="Enabled"
+                                         TextOptions.TextFormattingMode="Display"
+                                         TextOptions.TextHintingMode="Fixed">
                                 <ContextMenu.Template>
                                     <ControlTemplate TargetType="{x:Type ContextMenu}">
                                         <Border Background="{StaticResource QueryBarBackground}"
@@ -588,6 +594,7 @@
                                 <MenuItem x:Name="ModeToggleItem"
                                           AutomationProperties.AutomationId="ExplorerTypeSearch.ModeToggle"
                                           AutomationProperties.Name="Match mode toggle"
+                                          StaysOpenOnClick="True"
                                           Click="ModeToggleItem_Click">
                                     <MenuItem.Header>
                                         <Grid MinWidth="{StaticResource MenuRowMinWidth}">
@@ -635,6 +642,7 @@
                                 <MenuItem x:Name="StartOnLoginItem"
                                           AutomationProperties.AutomationId="ExplorerTypeSearch.StartOnLogin"
                                           AutomationProperties.Name="Start on login"
+                                          StaysOpenOnClick="True"
                                           Click="StartOnLoginItem_Click">
                                     <MenuItem.Header>
                                         <Grid MinWidth="{StaticResource MenuRowMinWidth}">
@@ -998,8 +1006,7 @@
                                                         VerticalAlignment="Center"
                                                         Margin="8,0"
                                                         Focusable="False"
-                                                        ValueChanged="PopupSizeSlider_ValueChanged"
-                                                        PreviewMouseLeftButtonUp="PopupSizeSlider_DragEnd"/>
+                                                        ValueChanged="PopupSizeSlider_ValueChanged"/>
                                                 <Button x:Name="PopupSizeIncrease"
                                                         AutomationProperties.AutomationId="ExplorerTypeSearch.PopupSizeIncrease"
                                                         AutomationProperties.Name="Larger popup"
@@ -1048,53 +1055,15 @@
                                         </StackPanel>
                                     </MenuItem.Header>
                                 </MenuItem>
-                                <!-- Same two-line layout as the siblings. Right
-                                     side is a green/red DOT (owner-confirmed
-                                     exception to the AND/ON pill). Status only:
-                                     no Click, not a toggle, StaysOpenOnClick. -->
-                                <MenuItem x:Name="EverythingStatusItem"
-                                          AutomationProperties.AutomationId="ExplorerTypeSearch.EverythingStatus"
-                                          AutomationProperties.Name="Everything status"
-                                          StaysOpenOnClick="True"
-                                          IsCheckable="False">
-                                    <MenuItem.Header>
-                                        <Grid MinWidth="{StaticResource MenuRowMinWidth}">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel Grid.Column="0"
-                                                        VerticalAlignment="Center">
-                                                <TextBlock x:Name="EverythingStatusTitle"
-                                                           Text="Everything"
-                                                           FontSize="{StaticResource ResultNameFontSize}"
-                                                           FontWeight="SemiBold"
-                                                           Foreground="{StaticResource PrimaryText}"/>
-                                                <TextBlock x:Name="EverythingStatusSubtitle"
-                                                           Text="Not installed · Need x64"
-                                                           FontSize="{StaticResource StatusFontSize}"
-                                                           Foreground="{StaticResource HintText}"
-                                                           Margin="{StaticResource MenuRowSubtitleMargin}"/>
-                                            </StackPanel>
-                                            <Ellipse x:Name="EverythingStatusDot"
-                                                     AutomationProperties.AutomationId="ExplorerTypeSearch.EverythingStatusDot"
-                                                     Grid.Column="1"
-                                                     Width="{StaticResource EngineStatusDotSize}"
-                                                     Height="{StaticResource EngineStatusDotSize}"
-                                                     Margin="{StaticResource MenuRowPillMargin}"
-                                                     Fill="{StaticResource EngineStatusStopped}"
-                                                     VerticalAlignment="Center"
-                                                     SnapsToDevicePixels="True"/>
-                                        </Grid>
-                                    </MenuItem.Header>
-                                </MenuItem>
                                 <!-- Features readme (owner request): same two-line
                                       layout as the siblings; the "i" pill is
                                       the info affordance. CLICKABLE (unlike
                                       the old hover-tooltip row it replaces):
                                       opens the scrollable FeaturesWindow pop
-                                      so longer future text fits. Closes the
-                                      menu on click like the toggles. -->
+                                       so longer future text fits. Closes the
+                                       menu on click (it navigates away from
+                                       the menu; the in-place toggles stay
+                                       open). -->
                                 <MenuItem x:Name="FeaturesItem"
                                           AutomationProperties.AutomationId="ExplorerTypeSearch.Features"
                                           AutomationProperties.Name="Features and notes"
@@ -1138,6 +1107,49 @@
                                                            HorizontalAlignment="Center"
                                                            VerticalAlignment="Center"/>
                                             </Border>
+                                        </Grid>
+                                    </MenuItem.Header>
+                                </MenuItem>
+                                <!-- Everything status (owner request
+                                     2026-09-13: status row sits LAST in the
+                                     menu, after Features). Same two-line
+                                     layout as the siblings. Right side is a
+                                     green/red DOT (owner-confirmed exception
+                                     to the AND/ON pill). Status only: no
+                                     Click, not a toggle, StaysOpenOnClick. -->
+                                <MenuItem x:Name="EverythingStatusItem"
+                                          AutomationProperties.AutomationId="ExplorerTypeSearch.EverythingStatus"
+                                          AutomationProperties.Name="Everything status"
+                                          StaysOpenOnClick="True"
+                                          IsCheckable="False">
+                                    <MenuItem.Header>
+                                        <Grid MinWidth="{StaticResource MenuRowMinWidth}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0"
+                                                        VerticalAlignment="Center">
+                                                <TextBlock x:Name="EverythingStatusTitle"
+                                                           Text="Everything"
+                                                           FontSize="{StaticResource ResultNameFontSize}"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{StaticResource PrimaryText}"/>
+                                                <TextBlock x:Name="EverythingStatusSubtitle"
+                                                           Text="Not installed · Need x64"
+                                                           FontSize="{StaticResource StatusFontSize}"
+                                                           Foreground="{StaticResource HintText}"
+                                                           Margin="{StaticResource MenuRowSubtitleMargin}"/>
+                                            </StackPanel>
+                                            <Ellipse x:Name="EverythingStatusDot"
+                                                     AutomationProperties.AutomationId="ExplorerTypeSearch.EverythingStatusDot"
+                                                     Grid.Column="1"
+                                                     Width="{StaticResource EngineStatusDotSize}"
+                                                     Height="{StaticResource EngineStatusDotSize}"
+                                                     Margin="{StaticResource MenuRowPillMargin}"
+                                                     Fill="{StaticResource EngineStatusStopped}"
+                                                     VerticalAlignment="Center"
+                                                     SnapsToDevicePixels="True"/>
                                         </Grid>
                                     </MenuItem.Header>
                                 </MenuItem>

@@ -45,6 +45,10 @@ public sealed class AppControllerTests : IDisposable
         typeof(AppController).GetMethod(
             "HandleKey", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
+    private static readonly MethodInfo SwallowMethod =
+        typeof(AppController).GetMethod(
+            "ShouldSwallowOnHookThread", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
     private sealed class VisibilityPopup : ISearchPopup
     {
         public bool Visible { get; private set; }
@@ -127,6 +131,10 @@ public sealed class AppControllerTests : IDisposable
     private static void Key(AppController controller, KeyboardEvent e) =>
         KeyMethod.Invoke(controller, new object[] { e });
 
+    private static bool Swallow(AppController controller) =>
+        (bool)SwallowMethod.Invoke(
+            controller, new object[] { new KeyPress(0x41, false, false, false) })!;
+
     [Fact]
     public void Key_ActiveSessionUnmodifiedEsc_EndsSessionWithoutVerification()
     {
@@ -169,6 +177,36 @@ public sealed class AppControllerTests : IDisposable
 
         Assert.True(error is null, $"error=[{error}]");
         Assert.True(stillIdle);
+    }
+
+    [Fact]
+    public void HookSwallow_IdleOrOffWindow_FailsOpen()
+    {
+        // F-006 closure: the hook's swallow predicate must pass the key
+        // through when no session is active AND when the session's window is
+        // not the foreground root. A window switch (dialog/app takes
+        // foreground) races the queued dismissal, so the first keystrokes in
+        // the newly focused window must never be eaten. The live same-window
+        // swallow case needs a real global hook + real foreground window:
+        // owner E2E, like every hook behaviour (see HookLifecycleTests).
+        bool idleSwallow = true;
+        bool offWindowSwallow = true;
+        RunOnSta(() =>
+        {
+            var sessionPopup = new VisibilityPopup();
+            using var orch = new SearchOrchestrator(
+                new InstantSearch(Folder, "alpha.txt"), sessionPopup, new InlineInvoker());
+            using var controller = BuildController(orch, new SearchPopup());
+            idleSwallow = Swallow(controller);
+            // Session bound to a handle that cannot be the live foreground
+            // root: the gate must fail open (pass through), never swallow.
+            orch.StartSessionAsync(new IntPtr(0xDEADBEEF), Folder, 'a');
+            offWindowSwallow = Swallow(controller);
+        }, out var error);
+
+        Assert.True(error is null, $"error=[{error}]");
+        Assert.False(idleSwallow);
+        Assert.False(offWindowSwallow);
     }
 
 

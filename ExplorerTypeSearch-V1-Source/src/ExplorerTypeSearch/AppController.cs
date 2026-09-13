@@ -261,7 +261,7 @@ public sealed class AppController : IDisposable
             // and second-keystroke appends were paying that queue.
             _keyboard.Start(
                 e => _dispatcher.BeginInvoke(DispatcherPriority.Send, () => HandleKey(e)),
-                press => KeyOwnershipPolicy.Decide(press, _sessions.IsSessionActive) == KeyOwnership.SessionOwned);
+                ShouldSwallowOnHookThread);
             AppLogger.HookInstalled();
         }
         catch (Exception ex)
@@ -550,6 +550,48 @@ public sealed class AppController : IDisposable
             _sessions.OutsideClick();
             try { _popup.CloseMenu(); } catch { }
         }
+    }
+
+    /// <summary>
+    /// Hook-thread swallow predicate (F-006 closure): a session-owned key is
+    /// swallowed ONLY while the session's window is still the foreground
+    /// root. When a dialog (or any other window) takes foreground, the
+    /// dispatcher's dismissal is still queued behind the keystroke — without
+    /// this gate the first characters typed into the newly focused window
+    /// are eaten. Deliberately fail-open: an unreadable/Zero foreground root
+    /// returns false (pass through), so the worst case is Explorer acting on
+    /// one native keystroke — exactly the accepted session-start cost — never
+    /// a lost key. Runs on the hook thread with the KeyboardHookService
+    /// contract intact: only after the pure ownership table already said
+    /// "would swallow" (idle keys and non-owned keys do zero window reads),
+    /// two O(1) user32 reads, no allocation, no locks, no COM/UIA/logging.
+    /// The popup itself never takes foreground (NOACTIVATE), so same-window
+    /// typing keeps its keys; other own chrome holding foreground (lens menu,
+    /// Features, tray) passes keys through instead of eating them, and the
+    /// dispatcher's next classification ends the session exactly as before.
+    /// </summary>
+    private bool ShouldSwallowOnHookThread(KeyPress press)
+    {
+        if (KeyOwnershipPolicy.Decide(press, _sessions.IsSessionActive) != KeyOwnership.SessionOwned)
+            return false;
+        // Read the HWND only AFTER the volatile active flag: StartSessionAsync
+        // publishes the handle before setting active, CancelSession clears
+        // active before the handle — a true read always pairs with the
+        // session's own handle (see SearchOrchestrator field ordering).
+        IntPtr session = _sessions.SessionHwnd;
+        IntPtr foregroundRoot;
+        try
+        {
+            IntPtr foreground = NativeMethods.GetForegroundWindow();
+            foregroundRoot = foreground == IntPtr.Zero
+                ? IntPtr.Zero
+                : NativeMethods.GetRootWindow(foreground);
+        }
+        catch
+        {
+            foregroundRoot = IntPtr.Zero;
+        }
+        return SessionDismissalPolicy.IsForegroundOnSession(session, foregroundRoot);
     }
 
     private void HandleKey(KeyboardEvent e)

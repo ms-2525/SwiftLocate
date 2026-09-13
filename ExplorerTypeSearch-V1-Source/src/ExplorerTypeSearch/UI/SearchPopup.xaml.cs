@@ -322,6 +322,7 @@ public partial class SearchPopup : Window, ISearchPopupChrome
             Height = _basePopupHeight * normalized;
             MinHeight = _basePopupMinHeight * normalized;
             MaxHeight = _basePopupMaxHeight * normalized;
+            ClampFeaturesWindow();
             if (sizeChanged && _sessionVisible)
                 PositionNearExplorer(_sessionExplorerHwnd);
         }
@@ -414,8 +415,10 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         double picked = SearchSettings.NormalizePopupScale(e.NewValue / 100.0);
         if (Math.Abs(picked - _popupScale) < 0.0001)
             return;
+        TryButtonScreenPos(out System.Windows.Point before);
         SetPopupScale(picked);
         PopupSizeChanged?.Invoke(this, _popupScale);
+        FollowLensMenuWithButton(before);
     }
 
     /// <summary>
@@ -423,45 +426,78 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     /// entry of <see cref="SearchSettings.PopupSizePresets"/>
     /// (100 → 90 → 80 → 75 → 100); a custom slider value resets to 100%
     /// first. Paints via <see cref="SetPopupScale"/> and raises exactly one
-    /// change. The menu stays open (re-anchored to the lens button, see
-    /// <see cref="ReanchorLensMenu"/>) so the slider is right there for
-    /// fine adjustment; pure view change, no re-search.
+    /// change. The menu stays open (shifted with the lens button, see
+    /// <see cref="FollowLensMenuWithButton"/>) so the slider is right there
+    /// for fine adjustment; pure view change, no re-search.
     /// </summary>
     private void PopupSizePill_Click(object sender, RoutedEventArgs e)
     {
         double next = SearchSettings.NextPresetPopupScale(_popupScale);
         if (Math.Abs(next - _popupScale) < 0.0001)
             return;
+        TryButtonScreenPos(out System.Windows.Point before);
         SetPopupScale(next);
         PopupSizeChanged?.Invoke(this, _popupScale);
-        ReanchorLensMenu();
+        FollowLensMenuWithButton(before);
     }
 
     /// <summary>
-    /// Re-anchors the open lens menu to the lens button. A scale pick moves
-    /// the popup window (<see cref="SetPopupScale"/> re-anchors to the
-    /// session's Explorer window) and re-scales the button inside it, but
-    /// the menu is a separate HWND that never follows its placement target
-    /// — without this it strands at the old screen position after a jump.
-    /// Re-running <c>IsOpen</c> replays the <c>Bottom</c> placement from the
-    /// button's new position (including the off-screen push that parks it
-    /// above the icon near the screen bottom). No-op when the menu is
-    /// closed (controller paints, headless tests). Never throws: a missed
-    /// re-anchor only leaves the menu where it was, never breaks search.
-    /// Never called mid slider-drag (closing would cancel the drag) — the
-    /// drag-end mouse-up handler covers that path instead.
+    /// Reads the lens button's current screen position (physical pixels,
+    /// the same space as <c>GetWindowRect</c>). Returns false (NaN position)
+    /// when the popup has no presentation yet — headless tests, teardown
+    /// races. Never throws.
     /// </summary>
-    private void ReanchorLensMenu()
+    private bool TryButtonScreenPos(out System.Windows.Point position)
     {
         try
         {
+            position = ModeButton.PointToScreen(new System.Windows.Point(0, 0));
+            return true;
+        }
+        catch
+        {
+            position = new System.Windows.Point(double.NaN, double.NaN);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Shifts the open lens menu by the exact screen delta the lens button
+    /// just moved (<paramref name="buttonBefore"/> is its position captured
+    /// before the scale pick). A scale pick moves the popup window (mid-
+    /// session re-anchor) AND re-scales the button inside it, but the menu
+    /// is a separate HWND that never follows its placement target — without
+    /// this it strands at the old screen position after a jump. Moving the
+    /// menu HWND preserves its exact alignment to the icon with no close /
+    /// reopen: closing mid-dispatch stranded an orphan menu at the screen
+    /// corner that later ignored <see cref="CloseMenu"/>, so this helper
+    /// NEVER touches <c>IsOpen</c>. No-op when the menu is closed
+    /// (controller paints, headless tests) or when nothing moved. Never
+    /// throws: a missed shift only leaves the menu where it was.
+    /// </summary>
+    private void FollowLensMenuWithButton(System.Windows.Point buttonBefore)
+    {
+        try
+        {
+            if (double.IsNaN(buttonBefore.X) || double.IsNaN(buttonBefore.Y))
+                return;
             var menu = ModeButton.ContextMenu;
             if (menu is null || !menu.IsOpen)
                 return;
-            menu.IsOpen = false;
-            menu.PlacementTarget = ModeButton;
-            menu.Placement = PlacementMode.Bottom;
-            menu.IsOpen = true;
+            System.Windows.Point after = ModeButton.PointToScreen(new System.Windows.Point(0, 0));
+            int dx = (int)Math.Round(after.X - buttonBefore.X);
+            int dy = (int)Math.Round(after.Y - buttonBefore.Y);
+            if (dx == 0 && dy == 0)
+                return;
+            if (PresentationSource.FromVisual(menu) is not HwndSource source
+                || source.Handle == IntPtr.Zero)
+                return;
+            if (!NativeMethods.GetWindowRect(source.Handle, out var rc))
+                return;
+            NativeMethods.SetWindowPos(source.Handle, IntPtr.Zero,
+                rc.Left + dx, rc.Top + dy,
+                rc.Right - rc.Left, rc.Bottom - rc.Top,
+                NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE);
         }
         catch { }
     }
@@ -478,22 +514,19 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         double picked = SearchSettings.NormalizePopupScale((current + deltaPercent) / 100.0);
         if (Math.Abs(picked - _popupScale) < 0.0001)
             return;
+        TryButtonScreenPos(out System.Windows.Point before);
         SetPopupScale(picked);
         PopupSizeChanged?.Invoke(this, _popupScale);
-        ReanchorLensMenu();
+        FollowLensMenuWithButton(before);
     }
 
     /// <summary>
-    /// Slider drag-end: the thumb is released, so a menu re-anchor is safe
-    /// now (see <see cref="ReanchorLensMenu"/> — never mid-drag). Snaps a
-    /// drifted menu back above the lens button after a long drag.
+    /// Start-on-login toggle (StaysOpenOnClick, owner request 2026-09-13):
+    /// the menu stays open so the repainted ON/OFF pill is visible in place
+    /// — never force-close it here.
     /// </summary>
-    private void PopupSizeSlider_DragEnd(object sender, RoutedEventArgs e) =>
-        ReanchorLensMenu();
-
     private void StartOnLoginItem_Click(object sender, RoutedEventArgs e)
     {
-        ModeButton.ContextMenu.IsOpen = false;
         StartOnLoginClicked?.Invoke(this, EventArgs.Empty);
     }
 
@@ -507,8 +540,9 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     /// Features readme row (same dispatch shape as the toggles): close the
     /// menu and show the scrollable <see cref="FeaturesWindow"/> pop (one
     /// live instance, re-shown on repeat clicks). Owned by this popup so it
-    /// centers on it and counts as own chrome for session dismissal.
-    /// Never throws: a readme failure must never break search.
+    /// centers on it, counts as own chrome for session dismissal, and closes
+    /// with the session (<see cref="Hide"/>). Never throws: a readme failure
+    /// must never break search.
     /// </summary>
     private void FeaturesItem_Click(object sender, RoutedEventArgs e)
     {
@@ -530,6 +564,7 @@ public partial class SearchPopup : Window, ISearchPopupChrome
                 catch { }
                 _featuresWindow.Closed += (_, _) => _featuresWindow = null;
             }
+            ClampFeaturesWindow();
             _featuresWindow.Show();
             try { _featuresWindow.Activate(); }
             catch { }
@@ -537,9 +572,52 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         catch { }
     }
 
+    /// <summary>
+    /// Containment (owner request 2026-09-13): the notes card is chrome of
+    /// the session, so it is capped to the popup's current geometry minus
+    /// <c>FeaturesCardInset</c> per side and can never stick out of the
+    /// search popup at any 65–100% scale. The user's own smaller size (or
+    /// grip resize) survives; the card's ScrollViewer scrolls whatever no
+    /// longer fits. Also re-applied when <see cref="SetPopupScale"/> changes
+    /// the popup size while the card is open. Never throws.
+    /// </summary>
+    private void ClampFeaturesWindow()
+    {
+        try
+        {
+            var window = _featuresWindow;
+            if (window is null)
+                return;
+            // Intended DIP geometry (theme base × scale): Window.Width/Height
+            // sync to the physical-pixel move, so they are not a reliable
+            // source on mixed-DPI hosts; the scale math is deterministic.
+            double inset = FindDoubleResource("FeaturesCardInset", 12) * 2;
+            double popupWidth = _basePopupWidth * _popupScale;
+            double popupHeight = _basePopupHeight * _popupScale;
+            window.MaxWidth = Math.Max(window.MinWidth, popupWidth - inset);
+            window.MaxHeight = Math.Max(window.MinHeight, popupHeight - inset);
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Session-end containment (owner request 2026-09-13): hiding the popup
+    /// is the sole session-end path, so the notes card closes with it —
+    /// it must never float alone after the search popup goes away. The
+    /// <c>Closed</c> handler clears <c>_featuresWindow</c>. Never throws.
+    /// </summary>
+    private void CloseFeaturesWindow()
+    {
+        try { _featuresWindow?.Close(); } catch { }
+    }
+
+    /// <summary>
+    /// Match-mode toggle (StaysOpenOnClick, owner request 2026-09-13): the
+    /// menu stays open so the flipped AND/OR pill is visible in place —
+    /// never force-close it here.
+    /// </summary>
     private void RaiseModeSelected(SearchMatchMode mode)
     {
-        ModeButton.ContextMenu.IsOpen = false;
         if (mode == _mode)
             return;
         SetMatchMode(mode);
@@ -815,6 +893,7 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         UpdateSearchingVisuals();
         InvalidateIconReveal();
         try { CloseMenu(); } catch { }
+        CloseFeaturesWindow();
         try
         {
             IsHitTestVisible = false;

@@ -238,7 +238,12 @@ public sealed partial class SearchPopupRenderTests
     /// pill chrome as its siblings, clickable (no hover tooltip anymore) —
     /// one click opens the scrollable FeaturesWindow pop carrying the
     /// current-folder rule, the file-dialog follow and the first-tab note.
-    /// The readme counts as own chrome (no session dismissal).</summary>
+    /// The readme counts as own chrome (no session dismissal). Also pins the
+    /// readme header Close button (owner request 2026-09-13): danger red with
+    /// a white label, right-docked at its natural width — the header
+    /// DockPanel must not stretch it across the title row. Finally pins
+    /// session containment: the card fits inside a 65%-scaled popup and
+    /// closes when the popup hides (it must never float alone).</summary>
     [Fact]
     public void FeaturesRow_OpensScrollableReadme()
     {
@@ -302,6 +307,26 @@ public sealed partial class SearchPopupRenderTests
                 if (scrollerState != ScrollBarVisibility.Auto)
                     throw new InvalidOperationException("Readme text must scroll when it outgrows the pop");
 
+                readme.UpdateLayout();
+                var header = (DockPanel)close.Parent!;
+                var resources = System.Windows.Application.Current!.Resources;
+                var danger = (SolidColorBrush)resources["DangerButtonBackground"];
+                var dangerText = (SolidColorBrush)resources["DangerButtonForeground"];
+                double closeRight = close.TransformToVisual(header)
+                    .Transform(new Point(close.ActualWidth, 0)).X;
+                bool closeSized = close.ActualWidth > 0 && close.ActualWidth < 200;
+                bool closeDocked = Math.Abs(closeRight - header.ActualWidth) <= 0.5;
+                bool closeRed = BrushIs(close.Background, danger);
+                bool closeWhite = BrushIs(close.Foreground, dangerText);
+                diag += $";closeW={close.ActualWidth:0.0};headerW={header.ActualWidth:0.0}" +
+                        $";closeRight={closeRight:0.0};red={closeRed};white={closeWhite}";
+                if (!closeSized || !closeDocked)
+                    throw new InvalidOperationException($"Close width/dock wrong: {diag}");
+                if (!closeRed)
+                    throw new InvalidOperationException("Close must be danger red");
+                if (!closeWhite)
+                    throw new InvalidOperationException("Close label must be white on red");
+
                 IntPtr readmeHwnd =
                     new System.Windows.Interop.WindowInteropHelper(readme).Handle;
                 diag += $";readmeHwnd={readmeHwnd:X};popupHwnd={popup.WindowHandle:X};active={popup.ActiveFeaturesWindow is not null};visible={readme.IsVisible}";
@@ -311,6 +336,43 @@ public sealed partial class SearchPopupRenderTests
                 close.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                 readme = null;
                 diag += ";closed-ok";
+
+                // Session containment (owner request 2026-09-13): at a
+                // scaled-down popup (65% = 416x292.5 DIP) the notes card must
+                // still fit inside the popup, and hiding the popup — the sole
+                // session-end path — must close the card so it can never
+                // float alone.
+                popup.SetPopupScale(0.65);
+                item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                FeaturesWindow? reopened = popup.ActiveFeaturesWindow
+                    ?? throw new InvalidOperationException("Features must reopen after Close");
+                reopened.UpdateLayout();
+                // Intended popup DIP = theme base × scale, never the post-move
+                // Window.Width/Height: physical-pixel placement syncs those on
+                // high-DPI hosts and the test has no Explorer HWND to supply
+                // the monitor scale.
+                double expectedW = (double)resources["PopupWidth"] * 0.65;
+                double expectedH = (double)resources["PopupHeight"] * 0.65;
+                double inset = (double)resources["FeaturesCardInset"] * 2;
+                bool capped = Math.Abs(reopened.MaxWidth - (expectedW - inset)) <= 0.5
+                    && Math.Abs(reopened.MaxHeight - (expectedH - inset)) <= 0.5;
+                bool fits = reopened.ActualWidth > 0
+                    && reopened.ActualHeight > 0
+                    && reopened.ActualWidth <= reopened.MaxWidth + 0.5
+                    && reopened.ActualHeight <= reopened.MaxHeight + 0.5
+                    && reopened.MaxWidth <= expectedW + 0.5
+                    && reopened.MaxHeight <= expectedH + 0.5;
+                diag += $";scaledCard={reopened.ActualWidth:0.0}x{reopened.ActualHeight:0.0}" +
+                        $";cap={reopened.MaxWidth:0.0}x{reopened.MaxHeight:0.0}" +
+                        $";intended={expectedW:0.0}x{expectedH:0.0};capped={capped};fits={fits}";
+                if (!capped || !fits)
+                    throw new InvalidOperationException(
+                        "Notes card must stay inside a scaled-down popup");
+
+                popup.Hide();
+                if (popup.ActiveFeaturesWindow is not null)
+                    throw new InvalidOperationException("Hiding the popup must close the notes card");
+                diag += ";session-close-ok";
             }
             catch (Exception ex)
             {

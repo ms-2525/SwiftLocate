@@ -1055,6 +1055,63 @@ public sealed partial class SearchPopupRenderTests
         Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
     }
 
+    /// <summary>
+    /// Lens toggle rows (owner request 2026-09-13): "Match all words" and
+    /// "Start on login" flip their value in place — like the max-results and
+    /// popup-size rows, the menu must stay open (StaysOpenOnClick, no
+    /// handler-forced close) so the repainted pill is visible without
+    /// reopening the menu.
+    /// </summary>
+    [Fact]
+    public void LensToggles_StayOpenOnClick()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                popup = new SearchPopup();
+                var modeItem = (MenuItem)popup.FindName("ModeToggleItem")!;
+                var loginItem = (MenuItem)popup.FindName("StartOnLoginItem")!;
+                var modePill = (TextBlock)popup.FindName("ModeTogglePillText")!;
+                var button = (Button)popup.FindName("ModeButton")!;
+                diag = $"stays={modeItem.StaysOpenOnClick},{loginItem.StaysOpenOnClick}";
+                if (!modeItem.StaysOpenOnClick || !loginItem.StaysOpenOnClick)
+                    throw new InvalidOperationException("toggle rows must stay open on click");
+
+                button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                diag += $";open={popup.IsMenuOpen}";
+                if (!popup.IsMenuOpen)
+                    throw new InvalidOperationException(diag);
+
+                modeItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                diag += $";afterModeOpen={popup.IsMenuOpen};pill={modePill.Text}";
+                if (!popup.IsMenuOpen || modePill.Text != "OR")
+                    throw new InvalidOperationException(diag);
+
+                loginItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                diag += $";afterLoginOpen={popup.IsMenuOpen}";
+                if (!popup.IsMenuOpen)
+                    throw new InvalidOperationException(diag);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
     [Fact]
     public void EmptyStateBox_NeedX64_MirrorsFooter_IdleAndNoMatchUnchanged()
     {
@@ -1156,6 +1213,17 @@ public sealed partial class SearchPopupRenderTests
                     throw new InvalidOperationException("Everything row must not be a toggle");
                 if (subtitle.Text != "Not installed · Need x64")
                     throw new InvalidOperationException(diag);
+
+                // Owner request 2026-09-13: the Everything status row is the
+                // LAST row in the lens menu (after Features & notes). Only
+                // the last item is pinned — the order above it stays the
+                // owner's live layout, not a test-owned arrangement.
+                var menu = item.Parent as System.Windows.Controls.ContextMenu;
+                bool isLast = menu is not null && menu.Items.Count > 0
+                    && ReferenceEquals(menu.Items[menu.Items.Count - 1], item);
+                diag += $";isLast={isLast};rows={menu?.Items.Count}";
+                if (!isLast)
+                    throw new InvalidOperationException("Everything row must be last");
 
                 var stopped = (SolidColorBrush)resources["EngineStatusStopped"];
                 var running = (SolidColorBrush)resources["EngineStatusRunning"];

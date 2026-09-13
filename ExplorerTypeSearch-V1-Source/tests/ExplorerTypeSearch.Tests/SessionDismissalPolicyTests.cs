@@ -52,6 +52,29 @@ public sealed class SessionDismissalPolicyTests
         Assert.False(SessionDismissalPolicy.ShouldDismissOnForeground(true, IntPtr.Zero, Other));
     }
 
+    // ---- hook attention gate (F-006) ----
+
+    [Fact]
+    public void HookGate_OnlyExactForegroundRoot_Swallows()
+    {
+        // Inverse probe used by the keyboard hook: swallow a session key
+        // only while the session window IS the foreground root.
+        Assert.True(SessionDismissalPolicy.IsForegroundOnSession(Session, Session));
+    }
+
+    [Fact]
+    public void HookGate_WindowSwitch_OrUnresolvable_AlwaysPassesThrough()
+    {
+        // A dialog/app taking foreground (different root), an unreadable
+        // foreground (Zero), or a missing session (Zero) must NEVER swallow:
+        // the queued dismissal races the first keystrokes in the new window,
+        // and a lost key is worse than one native keystroke.
+        Assert.False(SessionDismissalPolicy.IsForegroundOnSession(Session, Other));
+        Assert.False(SessionDismissalPolicy.IsForegroundOnSession(Session, IntPtr.Zero));
+        Assert.False(SessionDismissalPolicy.IsForegroundOnSession(IntPtr.Zero, Session));
+        Assert.False(SessionDismissalPolicy.IsForegroundOnSession(IntPtr.Zero, IntPtr.Zero));
+    }
+
     // ---- clicks ----
 
     [Fact]

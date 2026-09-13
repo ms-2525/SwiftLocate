@@ -28,10 +28,12 @@ public sealed class KeyboardHookService : GlobalHook
     /// events and MUST be non-blocking (enqueue only, e.g. Dispatcher.BeginInvoke):
     /// it runs on the system hook thread and must return promptly so the
     /// input chain is never stalled. <paramref name="sessionOwnsKey"/> is a
-    /// fast pure predicate (see <see cref="KeyOwnershipPolicy"/>): while it
-    /// returns true for a press, the key is both dispatched (so the session
-    /// acts on it) and swallowed (so Explorer does not ALSO act on it).
-    /// Everything else passes through via CallNextHookEx untouched.
+    /// fast O(1) predicate (see <see cref="KeyOwnershipPolicy"/> plus the
+    /// caller's foreground gate <c>SessionDismissalPolicy.IsForegroundOnSession</c>):
+    /// while it returns true for a press, the key is both dispatched (so the
+    /// session acts on it) and swallowed (so Explorer does not ALSO act on
+    /// it). It may read cheap user32 state (foreground root) but must stay
+    /// non-blocking. Everything else passes through via CallNextHookEx untouched.
     /// The callback performs only O(1) user32 reads (vk + 4 modifier probes)
     /// plus the two calls above — no ToUnicode, COM, Everything, WPF, disk
     /// I/O, logging, waits, sleeps, or classification.

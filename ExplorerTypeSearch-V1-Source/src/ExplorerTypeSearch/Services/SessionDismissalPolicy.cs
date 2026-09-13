@@ -15,6 +15,10 @@ namespace ExplorerTypeSearch.Services;
 /// mouse button is pressed outside the popup (clicks on files, empty space,
 /// nav pane, other apps, desktop, taskbar). Mouse WHEEL never dismisses —
 /// scrolling the result list is interacting with the popup.
+/// <para/>
+/// The keyboard hook consumes the inverse probe (<see cref="IsForegroundOnSession"/>)
+/// so a session never swallows keys once foreground has moved on (F-006): the
+/// queued dismissal must not race the first keystrokes in the new window.
 /// </summary>
 public static class SessionDismissalPolicy
 {
@@ -33,6 +37,22 @@ public static class SessionDismissalPolicy
         sessionActive
         && sessionHwnd != IntPtr.Zero
         && foregroundRootHwnd != sessionHwnd;
+
+    /// <summary>
+    /// Inverse attention probe for the keyboard hook (F-006 closure): true
+    /// only while the session window itself IS the foreground root. The hook
+    /// swallows a session-owned key only when this is true; a window switch
+    /// (dialog/app took foreground) must pass the key through immediately,
+    /// because the dispatcher's dismissal is still queued behind it. Same
+    /// compare as <see cref="ShouldDismissOnForeground"/>, opposite fail
+    /// direction by purpose: dismissal fails toward closing (Zero foreground
+    /// dismisses), the hook fails toward passing keys through (Zero never
+    /// swallows) — worst case is one native keystroke, never a lost key.
+    /// <paramref name="foregroundRootHwnd"/> must already be GA_ROOT-resolved
+    /// (a raw child handle such as DirectUIHWND would false-mismatch).
+    /// </summary>
+    public static bool IsForegroundOnSession(IntPtr sessionHwnd, IntPtr foregroundRootHwnd) =>
+        sessionHwnd != IntPtr.Zero && foregroundRootHwnd == sessionHwnd;
 
     /// <summary>
     /// True when a mouse button press must end the session: a session is

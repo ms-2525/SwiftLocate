@@ -7,10 +7,13 @@
              gradient #282828→#1B1B1B, selected #333, hover #2B2B2B,
              primary #F5F5F5, secondary #B9B9B9, muted/meta #858585,
              hints #777, match highlight blue #72B4FF (was red #C00000 —
-             SearchPopupRenderTests reads this token, so it follows). -->
+             SearchPopupRenderTests reads this token, so it follows).
+             Opacity MUST stay #FF: both windows are layered (transparent),
+             and ClearType renders only over a fully opaque backdrop —
+             #FA silently forced grayscale text (probe-proven 2026-09-13). -->
         <LinearGradientBrush x:Key="PopupBackground" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#FA282828" Offset="0"/>
-            <GradientStop Color="#FA1B1B1B" Offset="1"/>
+            <GradientStop Color="#FF282828" Offset="0"/>
+            <GradientStop Color="#FF1B1B1B" Offset="1"/>
         </LinearGradientBrush>
         <SolidColorBrush x:Key="PopupBorder" Color="#24FFFFFF"/>
         <SolidColorBrush x:Key="PrimaryText" Color="#F5F5F5"/>
@@ -32,6 +35,10 @@
         <sys:Double x:Key="PopupHeight">450</sys:Double>
         <sys:Double x:Key="PopupMinHeight">110</sys:Double>
         <sys:Double x:Key="PopupMaxHeight">560</sys:Double>
+        <!-- Features readme card inset (owner request 2026-09-13): the card
+             is capped to the popup geometry minus this inset per side, so it
+             always sits inside the search popup at any 65–100% scale. -->
+        <sys:Double x:Key="FeaturesCardInset">12</sys:Double>
         <CornerRadius x:Key="PopupCornerRadius">7</CornerRadius>
         <CornerRadius x:Key="QueryBarCornerRadius">11</CornerRadius>
         <CornerRadius x:Key="SmallCornerRadius">9</CornerRadius>
@@ -39,7 +46,7 @@
         <sys:Double x:Key="ResultNameFontSize">14</sys:Double>
         <sys:Double x:Key="PillFontSize">11</sys:Double>
         <sys:Double x:Key="StatusFontSize">11</sys:Double>
-        <sys:Double x:Key="StatusCountFontSize">12.375</sys:Double>
+        <sys:Double x:Key="StatusCountFontSize">12</sys:Double>
         <FontWeight x:Key="StatusCountFontWeight">Bold</FontWeight>
         <sys:Double x:Key="QueryFontSize">16</sys:Double>
         <sys:Double x:Key="LensFontSize">20</sys:Double>
@@ -96,6 +103,15 @@
         <SolidColorBrush x:Key="EngineStatusRunning" Color="#5EE58B"/>
         <SolidColorBrush x:Key="EngineStatusStopped" Color="#FF7777"/>
         <sys:Double x:Key="EngineStatusDotSize">8</sys:Double>
+        <!-- Features readme Close button (owner request 2026-09-13): the way
+             out is solid danger red with a white label, docked right at its
+             natural width — an intentional exception to the shared dark
+             button chrome, not a fork. Hover/pressed stay in the existing
+             red family (#EF4444/#DC2626 already used by the pill palette). -->
+        <SolidColorBrush x:Key="DangerButtonBackground" Color="#DC2626"/>
+        <SolidColorBrush x:Key="DangerButtonHover" Color="#EF4444"/>
+        <SolidColorBrush x:Key="DangerButtonPressed" Color="#B91C1C"/>
+        <SolidColorBrush x:Key="DangerButtonForeground" Color="#FFFFFF"/>
         <!-- GridLength, NOT Double: ColumnDefinition.Width only accepts
              GridLength (a Double token crashes row-template instantiation
              with "'34' is not a valid value for property 'Width'"). -->
@@ -158,6 +174,10 @@
             <Setter Property="HasDropShadow" Value="False"/>
             <Setter Property="SnapsToDevicePixels" Value="True"/>
             <Setter Property="UseLayoutRounding" Value="True"/>
+            <!-- ToolTips are their own layered popup window: ClearTypeHint
+                 is required here (the app-window hint does not reach across
+                 HwndSources). Background is opaque QueryBarBackground. -->
+            <Setter Property="RenderOptions.ClearTypeHint" Value="Enabled"/>
             <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
             <Setter Property="TextOptions.TextRenderingMode" Value="ClearType"/>
             <Setter Property="TextOptions.TextHintingMode" Value="Fixed"/>
@@ -182,7 +202,8 @@
                                 BorderThickness="1"
                                 CornerRadius="{StaticResource SmallCornerRadius}"
                                 Padding="{TemplateBinding Padding}"
-                                SnapsToDevicePixels="True">
+                                SnapsToDevicePixels="True"
+                                RenderOptions.ClearTypeHint="Enabled">
                             <ContentPresenter RecognizesAccessKey="True"/>
                         </Border>
                     </ControlTemplate>
