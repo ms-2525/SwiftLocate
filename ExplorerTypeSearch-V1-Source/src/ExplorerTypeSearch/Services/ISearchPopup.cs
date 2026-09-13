@@ -108,3 +108,31 @@ public interface ISearchPopup
     /// </summary>
     void SetEverythingStatus(EverythingHostStatus status);
 }
+
+/// <summary>
+/// Lens/tray chrome the controller paints and listens to. Distinct from
+/// <see cref="ISearchPopup"/> (session list/query). Production
+/// <c>SearchPopup</c> implements both; the adapter covers only the session
+/// seam. Extra members must not appear on <see cref="ISearchPopup"/> —
+/// orchestrator fakes would be forced to implement chrome they never use.
+/// </summary>
+public interface ISearchPopupChrome
+{
+    event EventHandler<SearchResult>? ResultActivated;
+    event EventHandler<SearchMatchMode>? MatchModeChanged;
+    event EventHandler<int>? MaxResultsChanged;
+    event EventHandler<double>? PopupSizeChanged;
+    event EventHandler? StartOnLoginMenuOpening;
+    event EventHandler? StartOnLoginClicked;
+    void SetMatchMode(SearchMatchMode mode);
+    void SetMaxResults(int value);
+    void SetPopupScale(double scale);
+    void SetStartOnLogin(bool enabled);
+    void SetEverythingStatus(EverythingHostStatus status);
+    void EnsureWarm();
+    bool IsOwnWindow(IntPtr hwnd);
+    bool IsMenuOpen { get; }
+    void CloseMenu();
+    bool ContainsPhysicalPoint(int x, int y);
+    void Close();
+}

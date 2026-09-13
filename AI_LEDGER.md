@@ -10,7 +10,7 @@
 ## Architecture (1 line per module)
 - Implementation: `ExplorerTypeSearch-V1-Source/` is the only folder agents edit; `ExplorerTypeSearch-V1-Source.zip` is a frozen snapshot — never edit
 - Product contracts: `ExplorerTypeSearch-V1-Source/docs/BRD.md` (+ 2026-09-10 owner deltas) / `docs/TDD.md` / `docs/TEST-PLAN.md` (authority; root v2.0 docs are superseded context)
-- Lifecycle owner + flow: `AppController` coordinates KeyboardHook → ExplorerContext → SearchOrchestrator → EverythingSearch → SearchPopup → ExplorerSelection (detail: nested ledger §3)
+- Lifecycle owner + flow: `AppController` coordinates KeyboardHook → ExplorerContext → SearchOrchestrator → EverythingSearch → SearchPopup → ExplorerSelection; dialog folder-follow execution is `DialogFollowCoordinator` (detail: nested ledger)
 - Detailed code map: `ExplorerTypeSearch-V1-Source/AI_LEDGER.md` (read before touching that folder)
 
 ## Shared/Reusable modules (name — purpose — location)
@@ -28,4 +28,4 @@
 1. E2E classifier cases E/F/I outstanding — rerun `Verify-Classifier -Include E,F,I` in a quiet idle window (nested ledger §9)
 2. Soak/stress (4h+, 10k-file, Everything-restart) not completed — blocks production release per `TEST-STRATEGY.md`/`TEST-PLAN.md` §8
 
-## Last verified: 2026-09-12 (mixed-DPI popup placement fixed in nested layer — physical-pixel SetWindowPos, live-verified on-screen; build 0 warnings, 505/505 tests pass; app restarted)
+## Last verified: 2026-09-13 (nested layer: dialog-follow coordinator + SendMessageTimeout text ceiling; build 0 warnings, 638/638 tests; checkpoint `70f4b65`)

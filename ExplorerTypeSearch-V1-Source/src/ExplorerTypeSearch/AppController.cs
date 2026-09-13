@@ -16,22 +16,16 @@ public sealed class AppController : IDisposable
     private readonly ForegroundWatcherService _foreground;
     private readonly ExplorerContextService _explorer;
     private readonly SearchOrchestrator _sessions;
-    private readonly SearchPopup _popup;
+    private readonly ISearchPopupChrome _popup;
     private readonly SearchSettings _settings;
     // Listary Quick Switch parity (dialog folder-follow): last-Explorer-folder
     // state + the Win32 navigator that steers native file dialogs. The service
-    // owns the state, the policy owns the decision, the controller only feeds
-    // observations (foreground + FileList keystrokes) and executes.
+    // owns the state, the policy owns the decision, the coordinator executes
+    // Observe + idle steer. The controller only feeds FileList keystroke
+    // visits and forwards foreground events.
     private readonly DialogFolderSyncService _dialogSync;
     private readonly IFileDialogNavigator _dialogNavigator;
-    // Last Explorer frame (CabinetWClass/ExploreWClass, or any shell window
-    // that already resolved a folder). Read for the window's LIVE folder on
-    // dialog return and at idle commit: tab switches and same-window
-    // navigation fire no foreground event, and a brand-new frame can miss
-    // the first COM publish. Remember the HWND even when that first resolve
-    // is empty so the dialog path can retry. Never remember tray/XAML
-    // staging islands. Decision state stays in DialogFolderSyncService.
-    private IntPtr _lastExplorerHwnd;
+    private readonly DialogFollowCoordinator _dialogFollow;
     private readonly NotifyIcon _tray;
     // Product icon backing the tray. Owned (disposed with the controller)
     // unless the load fell back to the shared system icon, which must never
@@ -53,7 +47,7 @@ public sealed class AppController : IDisposable
         ForegroundWatcherService foreground,
         ExplorerContextService explorer,
         SearchOrchestrator sessions,
-        SearchPopup popup,
+        ISearchPopupChrome popup,
         SearchSettings? settings = null,
         DialogFolderSyncService? dialogSync = null,
         IFileDialogNavigator? dialogNavigator = null,
@@ -69,6 +63,8 @@ public sealed class AppController : IDisposable
         _settings = settings ?? new SearchSettings();
         _dialogSync = dialogSync ?? new DialogFolderSyncService();
         _dialogNavigator = dialogNavigator ?? new FileDialogNavigator();
+        _dialogFollow = DialogFollowCoordinator.ForDispatcher(
+            _dialogSync, _dialogNavigator, _dispatcher);
         _host = host ?? EverythingHostService.AlwaysReady;
 
         _trayIcon = LoadProductIcon(out _ownsTrayIcon);
@@ -415,7 +411,11 @@ public sealed class AppController : IDisposable
         // not — the common case (picker open, no typing anywhere) has no
         // search session at all. Observe-only here; navigation is deferred to
         // ApplicationIdle and re-verified there. Never affects dismissal below.
-        try { TrackDialogFollow(foregroundHwnd); } catch { }
+        try { _dialogFollow.Observe(foregroundHwnd); }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("dialog-follow", AppLogger.ErrorCategory(ex));
+        }
         try { WarmForExplorer(foregroundHwnd); } catch { }
         if (!_sessions.IsSessionActive)
             return;
@@ -510,196 +510,6 @@ public sealed class AppController : IDisposable
             return;
         try { _popup.EnsureWarm(); } catch { }
         try { _explorer.PrimeFromForeground(root); } catch { }
-    }
-
-    /// <summary>
-    /// Listary Quick Switch parity (dialog folder-follow): feeds Explorer
-    /// folder visits into <see cref="DialogFolderSyncService"/> and steers a
-    /// foreground native file dialog back to the last folder on return.
-    /// Observe-only on this path: classification + state only. Navigation is
-    /// deferred to ApplicationIdle (the dialog may still be painting) and
-    /// re-checks the foreground first, so a user who already moved on never
-    /// gets a background dialog steered from under another app. Fail-closed
-    /// throughout — any doubt logs one Debug line and skips.
-    /// </summary>
-    private void TrackDialogFollow(IntPtr foregroundHwnd)
-    {
-        IntPtr root = ExplorerContextService.GetForegroundRoot(foregroundHwnd);
-        if (root == IntPtr.Zero)
-            return;
-        string rootClass = ExplorerContextService.RootClassOf(root);
-        if (AppLogger.IsEnabled(AppLogLevel.Debug))
-            AppLogger.ForegroundMoved(root, rootClass, OwningProcessName(root));
-        // Explorer visit (folder-follow): any window owned by the Windows
-        // shell that is backed by a real folder counts — resolved from the
-        // EVENT window itself, never from the current foreground (which
-        // Win11's Alt+Tab flapping has already moved on from). The visit
-        // gate is still "shell-owned + shows a folder". Explorer *frames*
-        // (CabinetWClass/ExploreWClass) are also remembered when COM has
-        // not published a folder yet, so a later dialog return can retry.
-        if (IsShellWindow(root))
-        {
-            string folder = ExplorerContextService.TryResolveFolder(root);
-            if (folder.Length != 0 || ExplorerContextClassifier.IsExplorerRootClass(rootClass))
-                _lastExplorerHwnd = root;
-            if (_dialogSync.NoteExplorerFolder(folder))
-                AppLogger.DialogExplorerNoted(AppLogger.FolderId(folder));
-            return;
-        }
-        if (!ExplorerContextClassifier.IsDialogRootClass(rootClass))
-            return;
-        _dialogSync.NoteDialogSeen(root);
-        AppLogger.DialogSeen(root, OwningProcessName(root));
-        // Live folder before the already-synced check: in-window navigation
-        // never fired a visit, so last-folder can still name the previous
-        // directory. A same-path re-read is a no-op (not a fake return).
-        if (_lastExplorerHwnd != IntPtr.Zero)
-        {
-            string liveNow = ExplorerContextService.TryResolveFolder(_lastExplorerHwnd);
-            if (_dialogSync.RefreshExplorerFolder(liveNow))
-                AppLogger.DialogExplorerNoted(AppLogger.FolderId(liveNow));
-        }
-        bool shouldSync = _dialogSync.ShouldSyncDialog(root, out string target);
-        if (!shouldSync)
-        {
-            string reason = _dialogSync.SyncBlockReason(root);
-            // COM can still be a beat behind at this instant. Recheck live
-            // at idle when the only block is already-synced; not-return /
-            // no-folder stay skipped (Quick Switch is on-return only).
-            if (reason != DialogSyncReasons.AlreadySynced || _lastExplorerHwnd == IntPtr.Zero)
-            {
-                AppLogger.DialogSyncSkipped(reason);
-                return;
-            }
-            target = _dialogSync.LastExplorerFolder;
-        }
-        IntPtr dialog = root;
-        string recordedFolder = target;
-        IntPtr explorerHwnd = _lastExplorerHwnd;
-        // COM half stays on the dispatcher (STA-only Shell resolve +
-        // foreground re-check); the steering half runs on the pool because
-        // IFileDialogNavigator.TryNavigate blocks on bounded move-confirm
-        // polls (pure Win32 sends, thread-agnostic). The dispatcher must
-        // never wait on a foreign dialog.
-        _dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
-        {
-            string targetFolder;
-            try
-            {
-                if (ExplorerContextService.GetForegroundRoot(NativeMethods.GetForegroundWindow()) != dialog)
-                {
-                    AppLogger.DialogSyncSkipped(DialogSyncReasons.MovedOn);
-                    return;
-                }
-                string live = ExplorerContextService.TryResolveFolder(explorerHwnd);
-                if (_dialogSync.RefreshExplorerFolder(live))
-                    AppLogger.DialogExplorerNoted(AppLogger.FolderId(live));
-                if (!_dialogSync.ShouldSyncDialog(dialog, out targetFolder))
-                {
-                    AppLogger.DialogSyncSkipped(_dialogSync.SyncBlockReason(dialog));
-                    return;
-                }
-                if (targetFolder.Length == 0)
-                    targetFolder = live.Length != 0 ? live : recordedFolder;
-            }
-            catch
-            {
-                return;
-            }
-            string folder = targetFolder;
-            _ = Task.Run(() =>
-            {
-                try
-                {
-                    // Re-check on the pool: the user can Alt+Tab away in the
-                    // gap between idle and this worker. Never send keys to
-                    // a background Save dialog (that Enter is Save).
-                    if (ExplorerContextService.GetForegroundRoot(NativeMethods.GetForegroundWindow()) != dialog)
-                    {
-                        AppLogger.DialogSyncSkipped(DialogSyncReasons.MovedOn);
-                        return;
-                    }
-                    AppLogger.DialogCommitStarted(dialog, AppLogger.FolderId(folder));
-                    string before = _dialogNavigator.ReadAddressFingerprint(dialog);
-                    bool ok = _dialogNavigator.TryNavigate(dialog, folder);
-                    // Only pin on success: a fail-closed abort (not
-                    // foreground, focus never reached the address bar)
-                    // must be retryable when the user returns.
-                    if (ok)
-                    {
-                        _dialogSync.MarkSynced(dialog, folder);
-                        AppLogger.DialogSynced(AppLogger.FolderId(folder), true);
-                        VerifyDialogMoved(dialog, before);
-                    }
-                    else
-                        AppLogger.DialogSyncSkipped(DialogSyncReasons.Unsupported);
-                }
-                catch { }
-            });
-        }));
-    }
-
-    /// <summary>
-    /// True when <paramref name="hwnd"/> belongs to the Windows shell process
-    /// (Explorer frames of any class, taskbar, desktop — the folder-resolve
-    /// gate after this decides which ones show a folder). Never throws.
-    /// </summary>
-    private static bool IsShellWindow(IntPtr hwnd)
-    {
-        try
-        {
-            return string.Equals(OwningProcessName(hwnd), "explorer", StringComparison.OrdinalIgnoreCase);
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    /// <summary>
-    /// Owning process name for a dialog HWND (folder-follow diagnostics: tells
-    /// a standard picker from a custom one). Product name only, sanitized at
-    /// the log boundary; "unknown" when unreadable. Never throws.
-    /// </summary>
-    private static string OwningProcessName(IntPtr hwnd)
-    {
-        try
-        {
-            NativeMethods.GetWindowThreadProcessId(hwnd, out uint pid);
-            if (pid == 0)
-                return "unknown";
-            using var proc = System.Diagnostics.Process.GetProcessById(unchecked((int)pid));
-            return proc.ProcessName;
-        }
-        catch
-        {
-            return "unknown";
-        }
-    }
-
-    /// <summary>
-    /// Post-commit truth check (diagnostics): re-reads the picker's address
-    /// band ~2s after a dispatched navigation and logs whether it actually
-    /// moved (before/after one-way hashes — never paths). Fire-and-forget on
-    /// the threadpool: cross-thread sends are synchronous and safe, and every
-    /// failure (app exiting, dialog closed) just skips the line. Never throws.
-    /// </summary>
-    private void VerifyDialogMoved(IntPtr dialog, string before)
-    {
-        try
-        {
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await Task.Delay(2000).ConfigureAwait(false);
-                    string after = _dialogNavigator.ReadAddressFingerprint(dialog);
-                    AppLogger.DialogVerifyResult(before, after);
-                }
-                catch { }
-            });
-        }
-        catch { }
     }
 
     /// <summary>
@@ -939,12 +749,22 @@ public sealed class AppController : IDisposable
                 _sessions.SelectQuery();
                 return;
 
-            // Unmodified Left/Right/Delete while active: collapse an active
+            // Unmodified Left/Right while active: collapse an active
             // query selection, else silent no-op (the hook swallows them so
             // Explorer's native focus/selection cannot fight the popup).
-            // Exact Ctrl+Backspace / Ctrl+Delete instead delete one word.
+            // Delete is NOT here: it deletes the highlighted FILE
+            // (DeleteSelected below) — never query text.
             case KeyIntent.ClearQuerySelection:
                 _sessions.ClearQuerySelection();
+                return;
+
+            // Unmodified Delete (Shift+Delete = permanent) while active:
+            // native-equivalent Shell delete of the popup's highlighted
+            // result (the hook swallows it for timing control so the ~80ms
+            // mirror lag can never steer it onto the wrong file).
+            // Ctrl+Delete is NOT here: native no-op, dispatcher Ignores it.
+            case KeyIntent.DeleteSelected:
+                _ = _sessions.DeleteSelectedAsync(decision.Permanent);
                 return;
 
             // Exact Ctrl+Backspace (direction -1) / Ctrl+Delete (+1) while

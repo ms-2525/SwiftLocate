@@ -45,10 +45,6 @@ public sealed class AppControllerTests : IDisposable
         typeof(AppController).GetMethod(
             "HandleKey", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
-    private static readonly MethodInfo VerifyDialogMovedMethod =
-        typeof(AppController).GetMethod(
-            "VerifyDialogMoved", BindingFlags.NonPublic | BindingFlags.Instance)!;
-
     private sealed class VisibilityPopup : ISearchPopup
     {
         public bool Visible { get; private set; }
@@ -131,9 +127,6 @@ public sealed class AppControllerTests : IDisposable
     private static void Key(AppController controller, KeyboardEvent e) =>
         KeyMethod.Invoke(controller, new object[] { e });
 
-    private static void VerifyMoved(AppController controller, IntPtr dialog, string before) =>
-        VerifyDialogMovedMethod.Invoke(controller, new object[] { dialog, before });
-
     [Fact]
     public void Key_ActiveSessionUnmodifiedEsc_EndsSessionWithoutVerification()
     {
@@ -178,25 +171,6 @@ public sealed class AppControllerTests : IDisposable
         Assert.True(stillIdle);
     }
 
-    [Fact]
-    public void VerifyDialogMoved_DeadDialog_ReturnsImmediatelyWithoutThrowing()
-    {
-        // Post-commit truth check is fire-and-forget diagnostics: dispatching
-        // the check never blocks and never throws, even for a dead handle.
-        // (The 2s re-read runs on the threadpool and swallows everything.)
-        bool returned = false;
-        RunOnSta(() =>
-        {
-            var sessionPopup = new VisibilityPopup();
-            using var orch = StartSession(sessionPopup);
-            using var controller = BuildController(orch, new SearchPopup());
-            VerifyMoved(controller, IntPtr.Zero, "before");
-            returned = true;
-        }, out var error);
-
-        Assert.True(error is null, $"error=[{error}]");
-        Assert.True(returned);
-    }
 
     [Fact]
     public void Click_WhenIdle_SilentNoOp()

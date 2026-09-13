@@ -11,6 +11,8 @@ namespace ExplorerTypeSearch.Interop;
 /// family), <see cref="Services.KeyboardHookService"/> (Translate key-state
 /// mapping), <see cref="Services.ForegroundWatcherService"/> (WinEvent) —
 /// because each is used in exactly one place next to its struct/delegate.
+/// All SendMessage-family calls are ceilinged (<see cref="MessageTimeoutMs"/>):
+/// a hung foreign thread cannot block this process indefinitely.
 /// </summary>
 public static class NativeMethods
 {
@@ -166,17 +168,23 @@ public static class NativeMethods
     [DllImport("user32.dll", SetLastError = true)]
     public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
 
+    /// <summary>Ceiling for every SendMessage-family call (notify, def-id, GETTEXT/SETTEXT).</summary>
+    public const uint MessageTimeoutMs = 2000;
+
     /// <summary>
     /// Synchronous cross-thread message with a ceiling (dialog folder-follow
-    /// notify + ready-probe — the only caller is
-    /// <see cref="Services.FileDialogNavigator"/>). Unlike SendMessage, a hung
-    /// foreign dialog cannot block our dispatcher past <paramref name="uTimeout"/>
-    /// (returns Zero on timeout → fail closed). Never throws (P/Invoke failure
-    /// surfaces as Zero).
+    /// notify + ready-probe). Unlike SendMessage, a hung foreign dialog cannot
+    /// block past <paramref name="uTimeout"/> (returns Zero on timeout → fail
+    /// closed). Never throws (P/Invoke failure surfaces as Zero).
     /// </summary>
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "SendMessageTimeoutW")]
     public static extern IntPtr SendMessageTimeout(
         IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam,
+        uint fuFlags, uint uTimeout, out IntPtr lpdwResult);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "SendMessageTimeoutW")]
+    public static extern IntPtr SendMessageTimeout(
+        IntPtr hWnd, uint msg, IntPtr wParam, StringBuilder lParam,
         uint fuFlags, uint uTimeout, out IntPtr lpdwResult);
 
     /// <summary>
@@ -291,10 +299,28 @@ public static class NativeMethods
     [DllImport("user32.dll")]
     public static extern int GetDlgCtrlID(IntPtr hWnd);
 
-    // NOTE: EntryPoint is load-bearing — without it the runtime looks for a
-    // literal "SendMessageText" export and throws EntryPointNotFound.
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")]
-    public static extern int SendMessageText(IntPtr hWnd, uint msg, IntPtr wParam, StringBuilder lParam);
+    /// <summary>
+    /// WM_GETTEXT / WM_SETTEXT with a ceiling. Returns the message result
+    /// (GETTEXT char count, SETTEXT nonzero success) or 0 on timeout /
+    /// failure / zero hwnd. A hung dialog thread cannot block past
+    /// <see cref="MessageTimeoutMs"/>. Never throws.
+    /// </summary>
+    public static int SendMessageText(IntPtr hWnd, uint msg, IntPtr wParam, StringBuilder lParam)
+    {
+        try
+        {
+            if (hWnd == IntPtr.Zero || lParam is null)
+                return 0;
+            IntPtr ok = SendMessageTimeout(
+                hWnd, msg, wParam, lParam,
+                SMTO_NORMAL | SMTO_ABORTIFHUNG, MessageTimeoutMs, out IntPtr result);
+            return ok == IntPtr.Zero ? 0 : unchecked((int)(nint)result);
+        }
+        catch
+        {
+            return 0;
+        }
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct RECT { public int Left, Top, Right, Bottom; }

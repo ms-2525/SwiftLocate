@@ -30,6 +30,7 @@ public sealed class ShellWindowLocatorTests
     [InlineData("This PC and 1 more tab - File Explorer", "This PC", true)]
     [InlineData("Downloads and 2 more tabs - File Explorer", "Downloads", true)]
     [InlineData("Downloads and 1 more tab - File Explorer", "Downloads", true)]
+    [InlineData("Downloads and 1 more tab", "Downloads", true)]
     [InlineData("Downloads and 1 more tab - File Explorer", "Download", false)]
     [InlineData("This PC and 1 more tab - File Explorer", "Downloads", false)]
     [InlineData("Documents and 1 more tab - File Explorer", "Doc", false)]

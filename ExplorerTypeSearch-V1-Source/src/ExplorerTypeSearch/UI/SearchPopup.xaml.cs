@@ -16,7 +16,7 @@ using ExplorerTypeSearch.Services;
 
 namespace ExplorerTypeSearch.UI;
 
-public partial class SearchPopup : Window
+public partial class SearchPopup : Window, ISearchPopupChrome
 {
     public event EventHandler<SearchResult>? ResultActivated;
 

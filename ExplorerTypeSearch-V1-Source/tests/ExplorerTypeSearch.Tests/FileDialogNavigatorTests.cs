@@ -28,6 +28,15 @@ public sealed class FileDialogNavigatorTests
     private readonly FileDialogNavigator _navigator = new();
 
     [Fact]
+    public void SendMessageText_ZeroHwnd_ReturnsZero_NeverThrows()
+    {
+        var exception = Record.Exception(() =>
+            Assert.Equal(0, NativeMethods.SendMessageText(
+                IntPtr.Zero, NativeMethods.WM_GETTEXT, (IntPtr)16, new StringBuilder(16))));
+        Assert.Null(exception);
+    }
+
+    [Fact]
     public void ZeroHwnd_NeverNavigates_NeverThrows()
     {
         var exception = Record.Exception(() =>

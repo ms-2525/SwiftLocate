@@ -700,7 +700,7 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
         }
     }
 
-    private const uint CommitTimeoutMs = 2000;
+    private const uint CommitTimeoutMs = NativeMethods.MessageTimeoutMs;
 
     /// <inheritdoc/>
     public string ReadAddressFingerprint(IntPtr dialogHwnd) => AddressFingerprint(dialogHwnd);
