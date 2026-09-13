@@ -423,8 +423,9 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     /// entry of <see cref="SearchSettings.PopupSizePresets"/>
     /// (100 → 90 → 80 → 75 → 100); a custom slider value resets to 100%
     /// first. Paints via <see cref="SetPopupScale"/> and raises exactly one
-    /// change. The menu stays open so the slider is right there for fine
-    /// adjustment; pure view change, no re-search.
+    /// change. The menu stays open (re-anchored to the lens button, see
+    /// <see cref="ReanchorLensMenu"/>) so the slider is right there for
+    /// fine adjustment; pure view change, no re-search.
     /// </summary>
     private void PopupSizePill_Click(object sender, RoutedEventArgs e)
     {
@@ -433,6 +434,36 @@ public partial class SearchPopup : Window, ISearchPopupChrome
             return;
         SetPopupScale(next);
         PopupSizeChanged?.Invoke(this, _popupScale);
+        ReanchorLensMenu();
+    }
+
+    /// <summary>
+    /// Re-anchors the open lens menu to the lens button. A scale pick moves
+    /// the popup window (<see cref="SetPopupScale"/> re-anchors to the
+    /// session's Explorer window) and re-scales the button inside it, but
+    /// the menu is a separate HWND that never follows its placement target
+    /// — without this it strands at the old screen position after a jump.
+    /// Re-running <c>IsOpen</c> replays the <c>Bottom</c> placement from the
+    /// button's new position (including the off-screen push that parks it
+    /// above the icon near the screen bottom). No-op when the menu is
+    /// closed (controller paints, headless tests). Never throws: a missed
+    /// re-anchor only leaves the menu where it was, never breaks search.
+    /// Never called mid slider-drag (closing would cancel the drag) — the
+    /// drag-end mouse-up handler covers that path instead.
+    /// </summary>
+    private void ReanchorLensMenu()
+    {
+        try
+        {
+            var menu = ModeButton.ContextMenu;
+            if (menu is null || !menu.IsOpen)
+                return;
+            menu.IsOpen = false;
+            menu.PlacementTarget = ModeButton;
+            menu.Placement = PlacementMode.Bottom;
+            menu.IsOpen = true;
+        }
+        catch { }
     }
 
     private void PopupSizeDecrease_Click(object sender, RoutedEventArgs e) =>
@@ -449,7 +480,16 @@ public partial class SearchPopup : Window, ISearchPopupChrome
             return;
         SetPopupScale(picked);
         PopupSizeChanged?.Invoke(this, _popupScale);
+        ReanchorLensMenu();
     }
+
+    /// <summary>
+    /// Slider drag-end: the thumb is released, so a menu re-anchor is safe
+    /// now (see <see cref="ReanchorLensMenu"/> — never mid-drag). Snaps a
+    /// drifted menu back above the lens button after a long drag.
+    /// </summary>
+    private void PopupSizeSlider_DragEnd(object sender, RoutedEventArgs e) =>
+        ReanchorLensMenu();
 
     private void StartOnLoginItem_Click(object sender, RoutedEventArgs e)
     {

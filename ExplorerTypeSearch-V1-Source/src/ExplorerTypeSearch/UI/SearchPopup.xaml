@@ -998,7 +998,8 @@
                                                         VerticalAlignment="Center"
                                                         Margin="8,0"
                                                         Focusable="False"
-                                                        ValueChanged="PopupSizeSlider_ValueChanged"/>
+                                                        ValueChanged="PopupSizeSlider_ValueChanged"
+                                                        PreviewMouseLeftButtonUp="PopupSizeSlider_DragEnd"/>
                                                 <Button x:Name="PopupSizeIncrease"
                                                         AutomationProperties.AutomationId="ExplorerTypeSearch.PopupSizeIncrease"
                                                         AutomationProperties.Name="Larger popup"
