@@ -129,13 +129,23 @@ search" (blank list, no error); typing resumes searching; hammering
 Backspace on the parked state never closes anything. (Esc / Enter /
 foreground loss / outside click still end sessions.)
 
-### P1-01a Word deletion (Ctrl+Backspace / Ctrl+Delete)
+### P1-01a Word deletion (Ctrl+Backspace; Ctrl+Delete is native no-op)
 Start, type `annual report`, press Ctrl+Backspace.
 Expected: query becomes `annual ` (trailing word eaten), session stays,
 results refresh. Press Ctrl+Backspace again: popup parks in "Type to
-search", session stays, typing resumes. Restart, type `annual report`,
-press Ctrl+Delete: query becomes `report`. With no popup, both chords
-behave natively (Explorer untouched by the hook).
+search", session stays, typing resumes. Press Ctrl+Delete at any point:
+query UNCHANGED (removed from the query box 2026-09-13 — native Explorer
+no-op). With no popup, both chords behave natively (Explorer untouched by
+the hook).
+
+### P1-01b File deletion (Delete / Shift+Delete)
+Start, type a query with 2+ results, move to the second row, press Delete.
+Expected: the standard Explorer recycle confirm names THAT file; on confirm
+the file recycles, the session STAYS, the list refreshes without the row,
+query text unchanged. Cancel: session stays, no refresh flicker. Repeat with
+Shift+Delete: permanent-delete warning, same session behavior. With an empty
+list or no popup, Delete behaves natively. Manual E2E only (destructive):
+use scratch files, verify recycle-bin restore works.
 
 ### P1-02 Fast typing
 Paste-like fast keyboard sequence manually or through UI automation.

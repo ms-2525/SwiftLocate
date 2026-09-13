@@ -223,7 +223,8 @@ public sealed partial class SearchPopupRenderTests
                     throw new InvalidOperationException(diag);
                 if (!body1.Text.Contains("subfolders", StringComparison.Ordinal))
                     throw new InvalidOperationException($"body1=[{body1.Text}]");
-                if (!body2.Text.Contains("dialog", StringComparison.OrdinalIgnoreCase))
+                if (!body2.Text.Contains("dialog", StringComparison.OrdinalIgnoreCase)
+                    || !body2.Text.Contains("return", StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException($"body2=[{body2.Text}]");
                 if (!note.Text.Contains("first tab", StringComparison.Ordinal))
                     throw new InvalidOperationException($"note=[{note.Text}]");

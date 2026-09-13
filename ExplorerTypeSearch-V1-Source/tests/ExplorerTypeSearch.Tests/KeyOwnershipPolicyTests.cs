@@ -72,8 +72,10 @@ public sealed class KeyOwnershipPolicyTests
             KeyOwnershipPolicy.Decide(new KeyPress(VkReturn, false, false, false), true));
         Assert.Equal(KeyOwnership.SessionOwned,
             KeyOwnershipPolicy.Decide(new KeyPress(VkBackspace, false, false, false), true));
-        // Delete is swallowed AND ignored by the dispatcher: swallowing a
-        // destructive key mid-session prevents accidental deletion.
+        // Delete is swallowed for timing control AND dispatched: the
+        // orchestrator deletes the popup's own highlighted result via the
+        // native-equivalent Shell delete (true passthrough would race the
+        // ~80ms mirror and could delete the wrong file).
         Assert.Equal(KeyOwnership.SessionOwned,
             KeyOwnershipPolicy.Decide(new KeyPress(VkDelete, false, false, false), true));
     }
@@ -116,9 +118,9 @@ public sealed class KeyOwnershipPolicyTests
     {
         // Alt+Enter (Properties), Ctrl+Enter, Win+Enter, Alt+Up (parent nav),
         // Ctrl+Z… modified keys keep native behavior, exhaustively — with
-        // THREE exceptions: the exact Ctrl text-editing chords (Ctrl+A query
-        // select FR-021, Ctrl+Backspace / Ctrl+Delete word deletion FR-011),
-        // pinned separately below.
+        // TWO exceptions: the exact Ctrl text-editing chords (Ctrl+A query
+        // select FR-021, Ctrl+Backspace word deletion FR-011),
+        // pinned separately below. (Ctrl+Delete is NOT owned: native no-op.)
         bool[][] combos =
         [
             [true, false, false], [false, true, false], [false, false, true],
@@ -128,7 +130,7 @@ public sealed class KeyOwnershipPolicyTests
         foreach (int vk in AllSampleKeys)
         foreach (bool[] m in combos)
         {
-            bool isOwnedChord = (vk == VkA || vk == VkBackspace || vk == VkDelete)
+            bool isOwnedChord = (vk == VkA || vk == VkBackspace)
                 && m[0] && !m[1] && !m[2];
             Assert.Equal(isOwnedChord ? KeyOwnership.SessionOwned : KeyOwnership.PassThrough,
                 KeyOwnershipPolicy.Decide(new KeyPress(vk, m[0], m[1], m[2]), sessionActive: true));
@@ -151,14 +153,16 @@ public sealed class KeyOwnershipPolicyTests
     }
 
     [Fact]
-    public void ActiveSession_OwnsExactCtrlWordChords_WordDeletion()
+    public void ActiveSession_OwnsExactCtrlBackspace_PassesCtrlDelete()
     {
-        // Exact Ctrl+Backspace / Ctrl+Delete while active: the session edits
-        // its own query text, so the chords must not reach Explorer.
-        // Neighboring chords (extra modifiers) and idle still pass.
+        // Exact Ctrl+Backspace while active: the session edits its own query
+        // text, so the chord must not reach Explorer. Ctrl+Delete is NOT
+        // owned (native Explorer no-op — passes through, dispatcher Ignores
+        // it, query untouched). Neighboring chords (extra modifiers) and
+        // idle still pass.
         Assert.Equal(KeyOwnership.SessionOwned,
             KeyOwnershipPolicy.Decide(new KeyPress(VkBackspace, Ctrl: true, Alt: false, Win: false), true));
-        Assert.Equal(KeyOwnership.SessionOwned,
+        Assert.Equal(KeyOwnership.PassThrough,
             KeyOwnershipPolicy.Decide(new KeyPress(VkDelete, Ctrl: true, Alt: false, Win: false), true));
         Assert.Equal(KeyOwnership.PassThrough,
             KeyOwnershipPolicy.Decide(new KeyPress(VkBackspace, Ctrl: true, Alt: true, Win: false), true));

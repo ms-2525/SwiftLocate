@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SwiftLocate — Subfolder results (Variant A, polished)</title>
+<!-- Single polished variant A: divider + two-line muted relative path, no arrows. Matches App.xaml tokens. -->
+<style>
+  :root{
+    --primary:#F5F5F5; --query:#FFFFFF; --secondary:#B9B9B9; --muted:#858585; --hint:#777777;
+    --sel:#333333; --hover:#2B2B2B; --match:#72B4FF; --subpath:#8DA2B8;
+    --querybar:#292929; --pill-pdf-bg:rgba(239,68,68,.17); --pill-pdf-fg:#FF7777;
+    --pill-doc-bg:rgba(59,130,246,.17); --pill-doc-fg:#75B4FF;
+    --pill-txt-bg:rgba(236,72,153,.17); --pill-txt-fg:#F579B4;
+    --pill-zip-bg:rgba(245,158,11,.16); --pill-zip-fg:#FBBF24;
+    --brand-bg:rgba(114,180,255,.16); --engine:#5EE58B;
+  }
+  *{box-sizing:border-box; font-family:"Segoe UI",system-ui,-apple-system,sans-serif;}
+  body{margin:0; min-height:100vh; background:#0e0e0e radial-gradient(1200px 600px at 50% -10%, #1c1c1c, #0e0e0e);
+    color:var(--primary); display:flex; flex-direction:column; align-items:center; padding:48px 12px 60px;}
+  .caption{font-size:12px; color:var(--hint); margin-bottom:14px; letter-spacing:.01em;}
+  .caption b{color:var(--secondary); font-weight:600;}
+  /* ---- popup: 640x450, gradient #282828->#1B1B1B, radius 7, padding 10 ---- */
+  .popup{width:640px; max-width:94vw; background:linear-gradient(135deg,#282828,#1B1B1B);
+    border:1px solid rgba(255,255,255,.14); border-radius:7px; padding:10px;
+    box-shadow:0 18px 60px rgba(0,0,0,.65); animation:rise .15s ease-out;}
+  @keyframes rise{from{opacity:0; transform:translateY(10px);} to{opacity:1; transform:none;}}
+  .grid{display:grid; grid-template-rows:1fr auto auto;}
+  /* ---- results ---- */
+  .results{background:transparent; min-height:318px; max-height:318px; overflow-y:auto; padding:2px;}
+  .results::-webkit-scrollbar{width:8px;}
+  .results::-webkit-scrollbar-thumb{background:#454545; border-radius:9px; border:1px solid transparent; background-clip:content-box;}
+  .results::-webkit-scrollbar-thumb:hover{background:#555; background-clip:content-box;}
+  .row{display:flex; align-items:center; gap:0; padding:3px 10px; border-radius:9px; min-height:40px; cursor:default;}
+  .row:hover{background:var(--hover);}
+  .row.sel{background:var(--sel);}
+  .row .ic{width:36px; flex:none; display:flex; align-items:center;}
+  .row .ic svg{width:24px; height:24px; display:block;}
+  .row .tx{flex:1; min-width:0;}
+  .row .nm{font-size:14px; color:var(--primary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; line-height:1.25;}
+  .row .nm b, .row .sp b{color:var(--match); font-weight:600;}
+  .row .sp{font-size:12px; font-style:italic; color:var(--subpath); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; line-height:1.3; margin-top:1px;}
+  .pill{flex:none; min-width:48px; height:20px; padding:0 9px; margin-left:14px; border-radius:9px; font-size:11px; font-weight:700;
+    display:flex; align-items:center; justify-content:center; border:1px solid rgba(255,255,255,.08);}
+  .pill.pdf{background:var(--pill-pdf-bg); color:var(--pill-pdf-fg);}
+  .pill.doc{background:var(--pill-doc-bg); color:var(--pill-doc-fg);}
+  .pill.txt{background:var(--pill-txt-bg); color:var(--pill-txt-fg);}
+  .pill.zip{background:var(--pill-zip-bg); color:var(--pill-zip-fg);}
+  /* ---- divider A: thin rules + centered hint label ---- */
+  .divider{display:flex; align-items:center; gap:10px; margin:8px 6px 6px; font-size:11px; color:var(--hint);}
+  .divider::before,.divider::after{content:""; height:1px; background:rgba(255,255,255,.12); flex:1;}
+  .divider b{color:var(--secondary); font-weight:700;}
+  /* ---- query bar: h48, bg #292929, radius 11, margin 2,6,2,0, padding 8,0 ---- */
+  .qbar{height:48px; margin:2px 6px 2px 0; background:var(--querybar); border:1px solid rgba(255,255,255,.14);
+    border-radius:11px; padding:0 8px; display:flex; align-items:center; position:relative;}
+  .lens{width:30px; height:30px; margin-right:6px; border-radius:9px; background:transparent; border:0; cursor:pointer;
+    display:flex; align-items:center; justify-content:center; flex:none;}
+  .lens:hover{background:var(--hover);}
+  .q{flex:1; background:transparent; border:0; outline:0; color:var(--query); font-size:16px; min-width:0;}
+  .q::placeholder{color:var(--muted);}
+  /* lens menu */
+  .menu{position:absolute; left:0; bottom:54px; width:300px; background:#292929; border:1px solid rgba(255,255,255,.14);
+    border-radius:9px; padding:4px; box-shadow:0 12px 32px rgba(0,0,0,.6); display:none; z-index:5;}
+  .menu.open{display:block;}
+  .mrow{display:flex; align-items:center; gap:12px; border:1px solid rgba(255,255,255,.08); border-radius:9px;
+    padding:10px; margin:2px; cursor:pointer;}
+  .mrow:hover{border-color:rgba(255,255,255,.2); background:var(--hover);}
+  .mrow .t{flex:1; min-width:0;}
+  .mrow .t1{font-size:14px; font-weight:600;}
+  .mrow .t2{font-size:11px; color:var(--hint); margin-top:2px;}
+  .mrow .v{min-width:48px; height:20px; padding:0 9px; border-radius:9px; background:var(--sel);
+    border:1px solid rgba(255,255,255,.14); font-size:11px; font-weight:700; display:flex; align-items:center; justify-content:center;}
+  .mrow input[type=range]{width:100%; accent-color:var(--match); margin:8px 0 0;}
+  /* ---- status bar ---- */
+  .status{display:flex; align-items:center; margin:14px 14px 0; min-height:20px;}
+  .stext{flex:1; font-size:12.375px; color:var(--hint);}
+  .stext b{font-weight:700; color:var(--hint);}
+  .hints{display:flex; align-items:center;}
+  .key{min-width:22px; height:16px; padding:0 6px; margin-right:5px; background:#292929; border:1px solid #454545;
+    border-radius:4px; color:#999; font-size:10px; font-weight:600; display:inline-flex; align-items:center; justify-content:center;}
+  .key.sq{width:16px; min-width:16px; padding:0;}
+  .h{font-size:11px; color:var(--hint); margin-right:13px;}
+  .h:last-of-type{margin-right:0;}
+  .brand{min-width:48px; height:20px; padding:0 9px; margin-left:14px; border-radius:9px; background:var(--brand-bg);
+    border:1px solid rgba(255,255,255,.08); color:var(--match); font-size:11px; font-weight:600;
+    display:inline-flex; align-items:center;}
+  .state{width:640px; max-width:94vw; margin-top:12px; font-size:11px; color:var(--hint); text-align:center;}
+  .state code{color:var(--secondary);}
+  .empty{padding:40px 0; text-align:center; color:var(--hint); font-size:14px;}
+</style>
+</head>
+<body>
+<div class="caption">Folder <b>C:\Users\you\pdfs\</b> · AND mode · MaxResults <b id="capNote">20</b> (10 + 10) · try typing <b>recent finder</b></div>
+
+<div class="popup" role="dialog" aria-label="Explorer type search popup">
+  <div class="grid">
+    <div class="results" id="list"></div>
+    <div class="qbar">
+      <div class="menu" id="menu">
+        <div class="mrow" id="mMode"><div class="t"><div class="t1">Match all words</div><div class="t2">AND · Click to switch to Any</div></div><div class="v">AND</div></div>
+        <div class="mrow" id="mMax" style="cursor:default"><div class="t" style="width:100%"><div class="t1">Max results <span class="v" id="mMaxV" style="display:inline-flex;margin-left:6px">20</span></div><input type="range" id="mSlider" min="5" max="50" value="20"></div></div>
+        <div class="mrow" id="mSub"><div class="t"><div class="t1">Include subfolders</div><div class="t2" id="mSubS">ON · Click to turn off</div></div><div class="v" id="mSubV">ON</div></div>
+      </div>
+      <button class="lens" id="lens" title="Match all words (AND) — click to change" aria-label="Match mode settings">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><circle cx="7.2" cy="7.2" r="4.1" stroke="#5EE58B" stroke-width="2"/><line x1="10.3" y1="10.3" x2="14.4" y2="14.4" stroke="#5EE58B" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+      <input class="q" id="q" value="recent finder" autocomplete="off" spellcheck="false" aria-label="Search query">
+    </div>
+    <div class="status">
+      <div class="stext" id="st"></div>
+      <div class="hints">
+        <span class="key sq">▲</span><span class="key sq">▼</span><span class="h">Navigate</span>
+        <span class="key">Enter</span><span class="h">Open</span>
+        <span class="key">Esc</span><span class="h">Close</span>
+        <span class="brand">SwiftLocate</span>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="state" id="state"></div>
+
+<script>
+const FILES = [
+  {n:'recent finder guide.pdf', p:null, pill:'pdf', cls:'pdf'},
+  {n:'finder — recent notes.txt', p:null, pill:'TXT', cls:'txt'},
+  {n:'finder.pdf', p:'recent\\new\\', pill:'PDF', cls:'pdf'},
+  {n:'finder-draft.docx', p:'recent\\', pill:'DOC', cls:'doc'},
+  {n:'finder-2024.pdf', p:'archive\\recent\\', pill:'PDF', cls:'pdf'},
+  {n:'finder-backup.zip', p:'recent\\old\\', pill:'ZIP', cls:'zip'},
+];
+let maxR = 20, includeSub = true, selIdx = 0, orMode = false;
+const $ = id => document.getElementById(id);
+const words = () => $('q').value.trim().split(/\s+/).filter(Boolean);
+const esc = s => s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function hi(text, ws){
+  let out = esc(text);
+  ws.forEach(w => { out = out.replace(new RegExp('('+w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')','ig'), '<b>$1</b>'); });
+  return out;
+}
+const fileSvg = '<svg viewBox="0 0 24 24" fill="none"><path d="M6 2h8l4 4v14H6z" fill="#3a3a3a" opacity=".55"/><path d="M14 2v4h4" stroke="#858585" stroke-width="1.4"/></svg>';
+function match(f, ws){
+  const hay = (f.n + ' ' + (f.p||'')).toLowerCase();
+  return orMode ? ws.some(w => hay.includes(w.toLowerCase())) : ws.every(w => hay.includes(w.toLowerCase()));
+}
+function row(f, ws, sel){
+  return `<div class="row${sel?' sel':''}"><div class="ic">${fileSvg}</div>`
+    + `<div class="tx"><div class="nm">${hi(f.n, ws)}</div>`
+    + (f.p ? `<div class="sp">${hi(f.p, ws)}</div>` : '')
+    + `</div><div class="pill ${f.cls}">${f.pill}</div></div>`;
+}
+function render(){
+  const ws = words();
+  const subCap = Math.floor(maxR/2), directCap = maxR - subCap;
+  let d = FILES.filter(f => !f.p && (ws.length ? match(f,ws) : true)).slice(0, directCap);
+  let s = includeSub ? FILES.filter(f => f.p && (ws.length ? match(f,ws) : true)).slice(0, subCap) : [];
+  let html = '';
+  const flat = [];
+  if(!ws.length){ html = '<div class="empty">Type to search</div>'; }
+  else{
+    d.forEach(f => flat.push({f, sub:false})); s.forEach(f => flat.push({f, sub:true}));
+    if(!flat.length) html = '<div class="empty">No match found</div>';
+    else{
+      selIdx = Math.min(selIdx, flat.length-1);
+      let di=0, si=0;
+      d.forEach(f => { html += row(f, ws, flat[selIdx]&&flat[selIdx].f===f); di++; });
+      if(s.length) html += `<div class="divider"><span>Subfolders · <b>${s.length}</b> of ${subCap}</span></div>`;
+      s.forEach(f => { html += row(f, ws, flat[selIdx]&&flat[selIdx].f===f); si++; });
+    }
+  }
+  $('list').innerHTML = html;
+  const total = d.length + s.length;
+  $('st').innerHTML = !ws.length ? 'Type to search'
+    : !total ? 'No match found'
+    : (includeSub && s.length) ? `Showing <b>${d.length}</b>+<b><i>${s.length}</i></b>=<b>${total}</b>`
+    : (total >= maxR) ? `Showing the top <b>${total}</b>` : `<b>${total}</b> result${total===1?'':'s'}`;
+  $('capNote').textContent = maxR;
+  $('mMaxV').textContent = maxR;
+  $('mSubV').textContent = includeSub ? 'ON' : 'OFF';
+  $('mSubS').textContent = includeSub ? 'ON · Click to turn off' : 'OFF · Click to turn on';
+  $('state').innerHTML = `STATE → includeSubfolders=<code>${includeSub}</code> (persisted, default OFF) · maxResults=<code>${maxR}</code> · directCap=<code>${directCap}</code> · subCap=<code>${subCap}</code> · mode=<code>${orMode?'OR':'AND'}</code>`;
+  return flat;
+}
+let flat = render();
+$('q').addEventListener('input', () => { selIdx = 0; flat = render(); });
+$('q').addEventListener('keydown', e => {
+  if(e.key==='ArrowDown'){ selIdx = Math.min(selIdx+1, flat.length-1); render(); e.preventDefault(); }
+  if(e.key==='ArrowUp'){ selIdx = Math.max(selIdx-1, 0); render(); e.preventDefault(); }
+  if(e.key==='Escape'){ $('q').value=''; selIdx=0; flat=render(); }
+  if(e.key==='Enter' && flat[selIdx]){ $('st').innerHTML = `Opening <b>${esc(flat[selIdx].f.n)}</b>…`; }
+});
+$('lens').onclick = e => { $('menu').classList.toggle('open'); e.stopPropagation(); };
+document.addEventListener('click', e => { if(!$('menu').contains(e.target)) $('menu').classList.remove('open'); });
+$('mSub').onclick = () => { includeSub = !includeSub; flat = render(); };
+$('mMode').onclick = () => { orMode = !orMode;
+  $('mMode').querySelector('.t1').textContent = orMode?'Match any word':'Match all words';
+  $('mMode').querySelector('.t2').textContent = orMode?'OR · Click to switch to All':'AND · Click to switch to Any';
+  $('mMode').querySelector('.v').textContent = orMode?'OR':'AND'; selIdx=0; flat=render(); };
+$('mSlider').oninput = e => { maxR = +e.target.value; selIdx=0; flat=render(); e.stopPropagation(); };
+$('mSlider').onclick = e => e.stopPropagation();
+$('q').focus(); $('q').select();
+</script>
+</body>
+</html>

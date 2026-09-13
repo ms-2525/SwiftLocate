@@ -229,13 +229,26 @@ public sealed class KeyDispatchPolicyTests
     }
 
     [Fact]
-    public void Active_Delete_Ignored_AcceptedResidual()
+    public void Active_Delete_RoutesDeleteSelected_Recycle()
     {
-        // Legacy name kept: Delete still never edits text — it now routes
-        // to selection-clear (silent no-op when nothing is selected).
+        // Delete never edits text — it deletes the highlighted FILE
+        // (recycle; Shift+Delete below is permanent).
         var d = KeyDispatchPolicy.Decide(true, Key(0x2E), NonPrint());
 
-        Assert.Equal(KeyIntent.ClearQuerySelection, d.Intent);
+        Assert.Equal(KeyIntent.DeleteSelected, d.Intent);
+        Assert.False(d.Permanent);
+    }
+
+    [Fact]
+    public void Active_ShiftDelete_RoutesDeleteSelected_Permanent()
+    {
+        // Shift arrives on the press-time flag (TDD §7.3: transparent
+        // elsewhere) and marks the permanent variant.
+        var e = KeyboardEvent.FromVirtualKey(0x2E, shift: true);
+        var d = KeyDispatchPolicy.Decide(true, e, NonPrint());
+
+        Assert.Equal(KeyIntent.DeleteSelected, d.Intent);
+        Assert.True(d.Permanent);
     }
 
     [Theory]
@@ -304,27 +317,27 @@ public sealed class KeyDispatchPolicyTests
     }
 
     [Fact]
-    public void Active_ExactCtrlDelete_RoutesDeleteWordForward()
+    public void Active_ExactCtrlDelete_Ignores_NativeNoOp()
     {
-        // Exact Ctrl+Delete while active deletes the word right of the query
-        // start (no caret model exists — chords consume from opposite ends).
+        // Ctrl+Delete was removed from the query box (owner requirement):
+        // native Explorer treats it as a no-op, so the dispatcher Ignores
+        // it — it must never delete a query word. Only Ctrl+Backspace keeps
+        // the DeleteWord chord.
         var e = KeyboardEvent.FromVirtualKey(0x2E, ctrl: true);
         var d = KeyDispatchPolicy.Decide(true, e, Modified());
 
-        Assert.Equal(KeyIntent.DeleteWord, d.Intent);
-        Assert.Equal(1, d.MoveDelta);
+        Assert.Equal(KeyIntent.Ignore, d.Intent);
     }
 
     [Theory]
     [InlineData(0x25)] // Left
     [InlineData(0x27)] // Right
-    [InlineData(0x2E)] // Delete
     public void Active_EditingKey_ClearsQuerySelection(int vk)
     {
         // Owned editing keys never dismiss and never edit text: they
         // collapse an active query selection, else silent no-op. (The
         // orchestrator no-ops when nothing is selected; the decision stays
-        // stateless.)
+        // stateless. Delete is NOT here — it deletes the FILE.)
         var d = KeyDispatchPolicy.Decide(true, Key(vk), NonPrint());
 
         Assert.Equal(KeyIntent.ClearQuerySelection, d.Intent);
@@ -344,8 +357,7 @@ public sealed class KeyDispatchPolicyTests
     [Theory]
     [InlineData(0x25)] // Shift+Left arrives as Left: Shift is transparent by
     [InlineData(0x27)] // design (TDD §7.3, KeyPress carries no Shift), so
-    [InlineData(0x2E)] // Shift+arrows/Delete take the plain-key path here.
-    public void Active_ShiftEditingKey_BehavesAsPlainKey(int vk)
+    public void Active_ShiftEditingKey_BehavesAsPlainKey(int vk) // Shift+arrows take the plain-key path here.
     {
         var d = KeyDispatchPolicy.Decide(true, Key(vk), NonPrint());
 

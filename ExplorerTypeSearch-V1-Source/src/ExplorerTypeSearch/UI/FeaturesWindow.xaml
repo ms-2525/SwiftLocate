@@ -108,7 +108,7 @@
                                Foreground="{StaticResource PrimaryText}"
                                TextWrapping="Wrap"/>
                     <TextBlock x:Name="FeaturesBody2"
-                               Text="When a file Open or Save dialog appears, it jumps to the last folder you visited in Explorer, so you can pick files without navigating there again."
+                               Text="When you return to a file Open or Save dialog after visiting a folder in Explorer, it jumps to that folder, so you can pick files without navigating there again."
                                FontSize="{StaticResource StatusFontSize}"
                                Foreground="{StaticResource SecondaryText}"
                                TextWrapping="Wrap"

@@ -58,7 +58,7 @@ public static class KeyOwnershipPolicy
     /// (traps focus if swallowed), PgUp/PgDn/Insert (residual — focus moves
     /// stay inside the list, folder and focus never leave), function keys,
     /// and all modified keys except the exact Ctrl text-editing chords owned
-    /// by rule 2 in Decide (Ctrl+A/Ctrl+Backspace/Ctrl+Delete), not by this
+    /// by rule 2 in Decide (Ctrl+A/Ctrl+Backspace), not by this
     /// range table). Home/End are owned by an explicit switch case in Decide
     /// (rule 5b), not by this table — they are jump keys, not typing keys.
     /// </summary>
@@ -93,16 +93,20 @@ public static class KeyOwnershipPolicy
     ///    One initial native jump is the accepted price; the popup's own
     ///    selection stays authoritative (Enter always opens OUR row) and
     ///    every later keystroke is owned.
-    /// 2. Exact Ctrl+A / Ctrl+Backspace / Ctrl+Delete (Ctrl only, no Alt/Win)
+    /// 2. Exact Ctrl+A / Ctrl+Backspace (Ctrl only, no Alt/Win)
     ///    while active → SESSION-OWNED: the owned text-editing chords. Native
     ///    Ctrl+A would mass-select every file in Explorer while the popup
     ///    shows its own selection (the "two selectors" bug in a new form);
     ///    instead the session selects its query text (standard textbox
-    ///    behavior — typing replaces it). Native Ctrl+Backspace/Delete have
+    ///    behavior — typing replaces it). Native Ctrl+Backspace has
     ///    no useful FileList meaning mid-session and must not reach Explorer
-    ///    while the session edits its own query text instead. All OTHER
+    ///    while the session edits its own query text instead. Ctrl+Delete is
+    ///    deliberately NOT owned (native Explorer no-op — passes through and
+    ///    the dispatcher Ignores it, so it never edits the query). All OTHER
     ///    Ctrl/Alt/Win chords pass (Alt+Enter Properties, Ctrl+C,
-    ///    Win-keys, Alt+Up parent-nav, …). Shift stays transparent per §7.3.
+    ///    Win-keys, Alt+Up parent-nav, …). Shift stays transparent per §7.3
+    ///    (Shift+Delete arrives as plain Delete and takes the file-delete
+    ///    path with the press-time Shift flag).
     /// 3. Remaining Ctrl/Alt/Win held → pass everything.
     /// 4. Unmodified Enter/Backspace while active → SESSION-OWNED (native
     ///    Enter would double-activate; native Backspace navigates to the
@@ -120,10 +124,13 @@ public static class KeyOwnershipPolicy
     ///    FILE, tearing the mirrored selection away from the popup.
     ///    Modified Home/End (Ctrl+Home select-all-to-top, …) keep native
     ///    behavior via rule 3.
-    /// 6. Unmodified Delete while active → SESSION-OWNED; the dispatcher
-    ///    routes it to selection-clear only (never edits query text):
-    ///    swallowing a destructive key mid-session prevents accidental
-    ///    deletion of the focused item.
+    /// 6. Unmodified Delete (and Shift+Delete, which arrives as Delete —
+    ///    Shift is transparent) while active → SESSION-OWNED for timing
+    ///    control: the dispatcher deletes the popup's OWN highlighted result
+    ///    via the native-equivalent Shell delete (recycle, Shift = permanent)
+    ///    instead of passing the key to Explorer. True passthrough would race
+    ///    the ~80ms trailing selection mirror and could delete the wrong
+    ///    file; swallowing-then-deleting guarantees the right file.
     /// 7. Everything else (Esc, Tab, PgUp/PgDn, F-keys…) → PASS. Esc is
     ///    convergent (both sides cancel — swallowing buys nothing).
     /// </summary>
@@ -132,9 +139,10 @@ public static class KeyOwnershipPolicy
         if (!sessionActive)
             return KeyOwnership.PassThrough;
         // The owned text-editing chords (rule 2): exact Ctrl+A (query select)
-        // and exact Ctrl+Backspace / Ctrl+Delete (word-wise deletion). Every
-        // other Ctrl/Alt/Win combination falls through to rule 3 (pass).
-        if (key is { Ctrl: true, Alt: false, Win: false, VirtualKey: VkA or VkBack or VkDelete })
+        // and exact Ctrl+Backspace (word-wise backward deletion). Ctrl+Delete
+        // is NOT owned (native no-op). Every other Ctrl/Alt/Win combination
+        // falls through to rule 3 (pass).
+        if (key is { Ctrl: true, Alt: false, Win: false, VirtualKey: VkA or VkBack })
             return KeyOwnership.SessionOwned;
         if (key.Ctrl || key.Alt || key.Win)
             return KeyOwnership.PassThrough;

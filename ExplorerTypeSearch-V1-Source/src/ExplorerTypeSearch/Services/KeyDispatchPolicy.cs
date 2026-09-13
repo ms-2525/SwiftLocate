@@ -49,22 +49,37 @@ public enum KeyIntent
     /// </summary>
     DeleteWord,
     /// <summary>
-    /// Unmodified Left/Right/Delete while active: collapse an active query
+    /// Unmodified Left/Right while active: collapse an active query
     /// selection (standard textbox behavior), otherwise a silent no-op. The
     /// hook swallows these so Explorer's native focus/selection cannot move
     /// underneath the popup; the query text itself is never altered by them
     /// (no caret model exists — the query is append-only; Backspace is the
-    /// sole editing key).
+    /// sole editing key). Delete is NOT here: it deletes the selected FILE
+    /// (see <see cref="DeleteSelected"/>).
     /// </summary>
     ClearQuerySelection,
+    /// <summary>
+    /// Unmodified Delete (or Shift+Delete) while active: delete the popup's
+    /// highlighted result via the native-equivalent Shell delete — recycle
+    /// normally, permanent with Shift (<see cref="KeyDecision.Permanent"/>).
+    /// Never edits query text. The hook swallows it for timing control (the
+    /// trailing selection mirror lags ~80ms, so true passthrough could delete
+    /// the wrong file); the orchestrator deletes the popup's own
+    /// <c>SelectedResult</c> path, then refreshes. Ctrl+Delete is NOT here:
+    /// native Explorer Ctrl+Delete is a no-op, so it routes to
+    /// <see cref="Ignore"/> (removed from the query box entirely).
+    /// </summary>
+    DeleteSelected,
 }
 
 /// <summary>
 /// One routing decision. <see cref="Character"/> carries the typed character
 /// for session/append intents; <see cref="MoveDelta"/> carries -1/+1 for
-/// moves (MoveSelection) and word-deletion direction (DeleteWord).
+/// moves (MoveSelection) and word-deletion direction (DeleteWord);
+/// <see cref="Permanent"/> marks Shift+Delete (permanent file delete) on
+/// <see cref="KeyIntent.DeleteSelected"/> — false is plain Delete (recycle).
 /// </summary>
-public sealed record KeyDecision(KeyIntent Intent, char Character = '\0', int MoveDelta = 0);
+public sealed record KeyDecision(KeyIntent Intent, char Character = '\0', int MoveDelta = 0, bool Permanent = false);
 
 /// <summary>
 /// Pure keyboard-routing table for a search session (BRD FR-011/FR-012/FR-014,
@@ -75,8 +90,10 @@ public sealed record KeyDecision(KeyIntent Intent, char Character = '\0', int Mo
 /// the already-translated key.
 /// Contract mirrors <see cref="KeyOwnershipPolicy"/>: all modified keys
 /// pass through untouched EXCEPT exact Ctrl+A while active (query select —
-/// see KeyIntent.SelectQuery) and exact Ctrl+Backspace / Ctrl+Delete while
-/// active (word-wise deletion — see KeyIntent.DeleteWord); printables pass natively (type-ahead focus
+/// see KeyIntent.SelectQuery) and exact Ctrl+Backspace while active
+/// (word-wise backward deletion — see KeyIntent.DeleteWord); Ctrl+Delete is
+/// deliberately NOT owned (native Explorer no-op, removed from the query
+/// box); printables pass natively (type-ahead focus
 /// moves are harmless — our selection is independent); Esc is convergent (both sides
 /// cancel, swallowing buys nothing, so idle Esc still routes to
 /// <see cref="KeyIntent.Escape"/> which is a silent no-op when idle).
@@ -115,14 +132,16 @@ public static class KeyDispatchPolicy
             return new KeyDecision(KeyIntent.Ignore);
         }
 
-        // Active session: exact Ctrl+Backspace / Ctrl+Delete (Ctrl only —
-        // Alt/Win variants keep native behavior) delete one word (DeleteWord
-        // carries -1 backward / +1 forward). Checked BEFORE the plain
-        // Backspace/Delete branches below, which Ignore all modified keys.
-        // Idle falls through to Ignore (native behavior preserved).
-        if ((key.IsBackspace || key.IsDelete) && key.Ctrl && !key.Alt && !key.Win)
+        // Active session: exact Ctrl+Backspace (Ctrl only — Alt/Win
+        // variants keep native behavior) deletes one word backward
+        // (DeleteWord carries -1). Checked BEFORE the plain Backspace branch
+        // below, which Ignores all modified keys. Ctrl+Delete is NOT owned:
+        // native Explorer treats it as a no-op and it must never edit the
+        // query — it falls through to Ignore below. Idle falls through to
+        // Ignore (native behavior preserved).
+        if (key.IsBackspace && key.Ctrl && !key.Alt && !key.Win)
             return new KeyDecision(
-                KeyIntent.DeleteWord, MoveDelta: key.IsBackspace ? -1 : 1);
+                KeyIntent.DeleteWord, MoveDelta: -1);
 
         // Active session: unmodified Backspace edits (empty-query end is owned
         // by the orchestrator); modified Backspace keeps native behavior.
@@ -169,15 +188,24 @@ public static class KeyDispatchPolicy
         if (key.VirtualKey == KeyOwnershipPolicy.VkA && key.Ctrl && !key.Alt && !key.Win)
             return new KeyDecision(KeyIntent.SelectQuery);
 
-        // Active session: unmodified Left/Right/Delete collapse an active
+        // Active session: unmodified Delete deletes the highlighted FILE
+        // (recycle; Shift+Delete = permanent via the press-time Shift flag).
+        // Never edits query text. Modified variants (Ctrl+Delete native
+        // no-op, Alt/Win chords) keep native behavior via Ignore. There is
+        // no caret: Delete is a file action, not a text action.
+        if (key.IsDelete)
+            return modified
+                ? new KeyDecision(KeyIntent.Ignore)
+                : new KeyDecision(KeyIntent.DeleteSelected, Permanent: key.Shift);
+
+        // Active session: unmodified Left/Right collapse an active
         // query selection, else silent no-op (ClearQuerySelection is
         // idempotent — the orchestrator ignores it when nothing is
         // selected). Modified variants keep native behavior. There is no
-        // caret: arrows never move one, Delete never deletes query text —
-        // swallowing exists ONLY so Explorer's native focus/selection stops
-        // fighting the popup's (the "two selectors" bug), and so Delete can
-        // never destroy the focused item mid-session.
-        if (key.IsLeft || key.IsRight || key.IsDelete)
+        // caret: arrows never move one — swallowing exists ONLY so
+        // Explorer's native focus/selection stops fighting the popup's
+        // (the "two selectors" bug).
+        if (key.IsLeft || key.IsRight)
             return modified
                 ? new KeyDecision(KeyIntent.Ignore)
                 : new KeyDecision(KeyIntent.ClearQuerySelection);

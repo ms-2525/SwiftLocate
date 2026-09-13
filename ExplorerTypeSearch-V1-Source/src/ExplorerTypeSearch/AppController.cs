@@ -767,8 +767,8 @@ public sealed class AppController : IDisposable
                 _ = _sessions.DeleteSelectedAsync(decision.Permanent);
                 return;
 
-            // Exact Ctrl+Backspace (direction -1) / Ctrl+Delete (+1) while
-            // active: word-wise query deletion (the hook swallows both).
+            // Exact Ctrl+Backspace while active: word-wise backward query
+            // deletion (the hook swallows it). Ctrl+Delete is NOT owned.
             case KeyIntent.DeleteWord:
                 _ = _sessions.DeleteWordAsync(decision.MoveDelta);
                 return;

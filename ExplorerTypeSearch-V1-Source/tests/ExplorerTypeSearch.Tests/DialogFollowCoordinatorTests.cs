@@ -126,6 +126,88 @@ public sealed class DialogFollowCoordinatorTests : IDisposable
     }
 
     [Fact]
+    public void EmptyFirstFolder_RemembersExplorerHwnd_LateComFolderSteersOnReturn()
+    {
+        var sync = new DialogFolderSyncService();
+        var nav = new RecordingNavigator { Result = true };
+        var probe = FakeProbe.ExplorerAndDialog(folder: null);
+        var coord = Build(sync, nav, probe);
+
+        probe.Foreground = Explorer;
+        coord.Observe(Explorer);
+        Assert.Equal(string.Empty, sync.LastExplorerFolder);
+
+        probe.Foreground = Dialog;
+        coord.Observe(Dialog);
+        Assert.Empty(nav.Navigations);
+
+        // COM catches up with no new Explorer foreground event. The
+        // remembered frame HWND is the only way to re-read the folder.
+        probe.Folder[Explorer] = ExistingFolder();
+        probe.Foreground = Dialog;
+        coord.Observe(Dialog);
+
+        Assert.Single(nav.Navigations);
+        Assert.Equal(Dialog, nav.Navigations[0].Hwnd);
+        Assert.Equal(ExistingFolder(), nav.Navigations[0].Folder);
+    }
+
+    [Fact]
+    public void EmptyFirstFolder_StillEmptyOnDialog_DoesNotNavigate()
+    {
+        var sync = new DialogFolderSyncService();
+        var nav = new RecordingNavigator { Result = true };
+        var probe = FakeProbe.ExplorerAndDialog(folder: null);
+        var coord = Build(sync, nav, probe);
+
+        probe.Foreground = Explorer;
+        coord.Observe(Explorer);
+        probe.Foreground = Dialog;
+        coord.Observe(Dialog);
+        coord.Observe(Dialog);
+
+        Assert.Empty(nav.Navigations);
+        Assert.Equal(string.Empty, sync.LastExplorerFolder);
+    }
+
+    [Fact]
+    public void AlreadySynced_IdleLiveFolderChange_ReArmsAndNavigates()
+    {
+        string folderA = ExistingFolder();
+        string folderB = Path.Combine(folderA, "ets-f005-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folderB);
+        try
+        {
+            var sync = new DialogFolderSyncService();
+            var nav = new RecordingNavigator { Result = true };
+            var probe = FakeProbe.ExplorerAndDialog(folderA);
+            var coord = Build(sync, nav, probe);
+
+            coord.Observe(Dialog);
+            probe.Foreground = Explorer;
+            coord.Observe(Explorer);
+            probe.Foreground = Dialog;
+            coord.Observe(Dialog);
+            Assert.Single(nav.Navigations);
+            Assert.Equal(folderA, nav.Navigations[0].Folder);
+
+            // In-window nav: COM still reports A on the Observe-time
+            // re-read (already-synced, would skip) and B at idle.
+            probe.Folder[Explorer] = folderB;
+            probe.NextExplorerFolder = folderA;
+            probe.Foreground = Dialog;
+            coord.Observe(Dialog);
+
+            Assert.Equal(2, nav.Navigations.Count);
+            Assert.Equal(folderB, nav.Navigations[1].Folder);
+        }
+        finally
+        {
+            try { Directory.Delete(folderB); } catch { }
+        }
+    }
+
+    [Fact]
     public void ZeroHwnd_IsIgnored_NeverNavigates()
     {
         var sync = new DialogFolderSyncService();
@@ -188,13 +270,16 @@ public sealed class DialogFollowCoordinatorTests : IDisposable
         public Dictionary<IntPtr, string> Class { get; } = new();
         public Dictionary<IntPtr, string> Folder { get; } = new();
         public HashSet<IntPtr> Shell { get; } = new();
+        /// <summary>Consumed once by the next Explorer <see cref="TryResolveFolder"/>.</summary>
+        public string? NextExplorerFolder;
 
-        public static FakeProbe ExplorerAndDialog(string folder)
+        public static FakeProbe ExplorerAndDialog(string? folder)
         {
             var p = new FakeProbe { Foreground = Dialog };
             p.Class[Dialog] = "#32770";
             p.Class[Explorer] = "CabinetWClass";
-            p.Folder[Explorer] = folder;
+            if (folder is { Length: > 0 })
+                p.Folder[Explorer] = folder;
             p.Shell.Add(Explorer);
             return p;
         }
@@ -209,8 +294,16 @@ public sealed class DialogFollowCoordinatorTests : IDisposable
         public string RootClassOf(IntPtr hwnd) =>
             Class.TryGetValue(hwnd, out string? c) ? c : string.Empty;
 
-        public string TryResolveFolder(IntPtr hwnd) =>
-            Folder.TryGetValue(hwnd, out string? f) ? f : string.Empty;
+        public string TryResolveFolder(IntPtr hwnd)
+        {
+            if (hwnd == Explorer && NextExplorerFolder is not null)
+            {
+                string once = NextExplorerFolder;
+                NextExplorerFolder = null;
+                return once;
+            }
+            return Folder.TryGetValue(hwnd, out string? f) ? f : string.Empty;
+        }
 
         public bool IsShellWindow(IntPtr hwnd) => Shell.Contains(hwnd);
 

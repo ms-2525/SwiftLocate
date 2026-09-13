@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 using ExplorerTypeSearch.Services;
 
 namespace ExplorerTypeSearch;
@@ -41,6 +42,10 @@ public sealed class SearchOrchestrator : IDisposable
     // existing tests keep the pre-host search path; production wires the
     // real EverythingHostService from CreateDefault.
     private readonly IEverythingHost _host;
+    // Shell delete boundary (Delete / Shift+Delete on the highlighted
+    // result). Default is the real Shell service; tests inject a recording
+    // fake. Production wires nothing — CreateDefault relies on the default.
+    private readonly IFileDeleter _deleter;
 
     private string _query = string.Empty;
     private string? _folder;
@@ -88,7 +93,7 @@ public sealed class SearchOrchestrator : IDisposable
     public SearchOrchestrator(
         ISearchService search, ISearchPopup popup, IUiInvoker ui,
         ISelectionSync? sync = null, SearchSettings? settings = null,
-        IEverythingHost? host = null)
+        IEverythingHost? host = null, IFileDeleter? deleter = null)
     {
         _search = search ?? throw new ArgumentNullException(nameof(search));
         _popup = popup ?? throw new ArgumentNullException(nameof(popup));
@@ -96,6 +101,7 @@ public sealed class SearchOrchestrator : IDisposable
         _sync = sync;
         _settings = settings ?? new SearchSettings();
         _host = host ?? EverythingHostService.AlwaysReady;
+        _deleter = deleter ?? new FileDeletionService();
     }
 
     /// <summary>True exactly while a session is active. Hook-thread safe.</summary>
@@ -259,17 +265,18 @@ public sealed class SearchOrchestrator : IDisposable
     }
 
     /// <summary>
-    /// Exact Ctrl+Backspace / Ctrl+Delete while active (BRD FR-011 word
-    /// chords): deletes one word — <paramref name="direction"/> -1 eats the
-    /// word LEFT of the query end ("annual report" → "annual "),
-    /// +1 eats the word RIGHT of the query start ("annual report" →
-    /// "report"). There is no caret model, so the two chords consume from
-    /// opposite ends; a fully-selected or single-word query clears entirely.
-    /// Like Backspace, NEVER ends the session: an emptied query parks in
-    /// "Type to search" and typing resumes. Logs the swallowed chord for
-    /// ownership auditing. In-flight requests from the longer query are
-    /// cancelled/invalidated by the park; any late completion is further
-    /// rejected by the render guard on query mismatch.
+    /// Exact Ctrl+Backspace while active (BRD FR-011 word chord): deletes one
+    /// word backward — eats the word LEFT of the query end ("annual report" →
+    /// "annual "). Ctrl+Delete is deliberately NOT a query chord (native
+    /// Explorer no-op — the dispatcher Ignores it). A fully-selected or
+    /// single-word query clears entirely. Like Backspace, NEVER ends the
+    /// session: an emptied query parks in "Type to search" and typing
+    /// resumes. Logs the swallowed chord for ownership auditing. In-flight
+    /// requests from the longer query are cancelled/invalidated by the park;
+    /// any late completion is further rejected by the render guard on query
+    /// mismatch. <paramref name="direction"/> is kept for the shared
+    /// word-deletion shape (-1 backward; +1 forward now unreachable via
+    /// dispatch but harmless).
     /// </summary>
     public Task DeleteWordAsync(int direction)
     {
@@ -354,9 +361,10 @@ public sealed class SearchOrchestrator : IDisposable
     }
 
     /// <summary>
-    /// Left/Right/Delete while active (BRD FR-011 editing keys): collapse an
+    /// Left/Right while active (BRD FR-011 editing keys): collapse an
     /// active query selection, else a silent no-op. Never alters query text,
-    /// never ends the session, never throws when idle.
+    /// never ends the session, never throws when idle. (Delete is NOT here:
+    /// it deletes the highlighted FILE via <see cref="DeleteSelectedAsync"/>.)
     /// </summary>
     public void ClearQuerySelection()
     {
@@ -364,6 +372,103 @@ public sealed class SearchOrchestrator : IDisposable
             return;
         _querySelected = false;
         _popup.SetQuerySelection(false);
+    }
+
+    /// <summary>
+    /// Unmodified Delete (or Shift+Delete) while active: deletes the popup's
+    /// highlighted result via the native-equivalent Shell delete —
+    /// <paramref name="permanent"/> false recycles, true permanently deletes.
+    /// Right-file guarantee: the target is the popup's OWN
+    /// <c>SelectedResult</c> path (synchronously read on the UI thread),
+    /// never Explorer's native focus (which trails ~80ms behind the mirror)
+    /// — the race that true key-passthrough could never close. Never edits
+    /// query text (a lingering query highlight is collapsed, text untouched).
+    /// Never ends the session (airtight rule): after the delete the query
+    /// re-runs so the list stays truthful, and typing resumes — including on
+    /// the last-row delete (empty list, session alive). Silent no-op when
+    /// idle, on an empty list, when the target vanished, or when the target
+    /// is no longer a direct child of the bound folder (stale-list
+    /// belt-and-braces). User-cancel at the Shell confirm dialog keeps the
+    /// session with no refresh flicker. Runs on the dispatcher (STA for the
+    /// Shell call), like every other session entry point.
+    /// </summary>
+    public Task DeleteSelectedAsync(bool permanent)
+    {
+        // Idle Delete is fully silent (the key passes natively; the hidden
+        // popup must not be touched on every system-wide press).
+        if (!_sessionActive)
+            return Task.CompletedTask;
+
+        AppLogger.KeyOwned(_activeSessionId, KeyOwnershipPolicy.VkDelete);
+
+        var sessionId = _activeSessionId;
+        var hwnd = _hwnd;
+        var folder = _folder;
+        var selected = _popup.SelectedResult;
+        if (selected is null || hwnd == IntPtr.Zero || folder is null)
+            return Task.CompletedTask;
+
+        string target = selected.FullPath;
+        string action = permanent ? "permanent" : "recycle";
+        bool exists = Path.Exists(target);
+        AppLogger.DeletionDecision(sessionId, action, selected.IsFolder, exists);
+        if (!exists)
+            return DispatchAsync(); // Ghost row: re-query so it vanishes.
+
+        // Stale-list guard for a destructive action: the target must still
+        // be a direct child of the session's bound folder snapshot.
+        try
+        {
+            string? dir = Path.GetDirectoryName(
+                target.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            if (!string.Equals(
+                    dir?.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                    folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                AppLogger.DeletionFailed(sessionId, action, "stale");
+                return DispatchAsync();
+            }
+        }
+        catch
+        {
+            AppLogger.DeletionFailed(sessionId, action, "argument");
+            return Task.CompletedTask;
+        }
+
+        // Query highlight collapses (text untouched — Delete is a file
+        // action, never a text action), and any queued trailing mirror is
+        // dropped so it cannot re-select the deleted file afterwards.
+        if (_querySelected)
+        {
+            _querySelected = false;
+            _popup.SetQuerySelection(false);
+        }
+        try { _sync?.CancelPending(); } catch { }
+
+        var sw = Stopwatch.StartNew();
+        FileDeletionOutcome outcome;
+        try
+        {
+            outcome = _deleter.Delete(hwnd, target, permanent);
+        }
+        catch
+        {
+            outcome = FileDeletionOutcome.Failed;
+        }
+        sw.Stop();
+
+        switch (outcome)
+        {
+            case FileDeletionOutcome.Deleted:
+                AppLogger.DeletionSuccess(sessionId, action, sw.ElapsedMilliseconds);
+                return DispatchAsync();
+            case FileDeletionOutcome.Cancelled:
+                return Task.CompletedTask;
+            default:
+                AppLogger.DeletionFailed(sessionId, action, "shell");
+                return DispatchAsync();
+        }
     }
 
     /// <summary>Session Esc: ends the session. Silent when idle.</summary>

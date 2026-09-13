@@ -12,6 +12,7 @@ public sealed class KeyboardHookService : GlobalHook
     private const int WM_SYSKEYDOWN = 0x0104;
     private const int VK_CONTROL = 0x11;
     private const int VK_MENU = 0x12;
+    private const int VK_SHIFT = 0x10;
     private const int VK_LWIN = 0x5B;
     private const int VK_RWIN = 0x5C;
     // KBDLLHOOKSTRUCT.flags bit: Alt was down AT EVENT TIME.
@@ -64,6 +65,11 @@ public sealed class KeyboardHookService : GlobalHook
                 int vk = Marshal.ReadInt32(lParam);
                 var press = new KeyPress(
                     vk, IsDown(VK_CONTROL), IsAltDown(lParam), IsDown(VK_LWIN) || IsDown(VK_RWIN));
+                // Shift is captured alongside (press-time truth for Delete vs
+                // Shift+Delete): it stays OUT of KeyPress (TDD §7.3 Shift is
+                // transparent for ownership — both Delete variants are
+                // swallowed for timing control) and travels on the event.
+                bool shift = IsDown(VK_SHIFT);
                 // The dispatch event carries the same press-time modifier
                 // snapshot (for exact-chord decisions like Ctrl+A); the
                 // ownership predicate keeps its own KeyPress copy.
@@ -73,7 +79,7 @@ public sealed class KeyboardHookService : GlobalHook
                 // latency instead of the session.start→popup.show middle
                 // slice that understates perceived show/hide time.
                 long hookTimestamp = Stopwatch.GetTimestamp();
-                _dispatch?.Invoke(KeyboardEvent.FromVirtualKey(vk, press.Ctrl, press.Alt, press.Win, hookTimestamp));
+                _dispatch?.Invoke(KeyboardEvent.FromVirtualKey(vk, press.Ctrl, press.Alt, press.Win, hookTimestamp, shift));
                 if (_sessionOwnsKey?.Invoke(press) == true)
                     return (IntPtr)1;
             }
@@ -149,10 +155,16 @@ public sealed record KeyboardEvent(
     // classification, ShowFor, and first presented frame are otherwise all
     // unlogged, so session.start→popup.show alone understates the
     // user-perceived show/hide time. Ticks only — never wall-clock or keys.
-    long HookTimestamp = 0)
+    long HookTimestamp = 0,
+    // Shift state AT PRESS TIME (see HookCallback). Shift stays transparent
+    // everywhere else (TDD §7.3: never a modifier for printables/session
+    // ownership) — its sole consumer is Delete vs Shift+Delete (recycle vs
+    // permanent) in KeyDispatchPolicy. Default false keeps existing
+    // constructions/tests compiling.
+    bool Shift = false)
 {
     public static KeyboardEvent FromVirtualKey(
-        int vk, bool ctrl = false, bool alt = false, bool win = false, long hookTimestamp = 0) => new(
+        int vk, bool ctrl = false, bool alt = false, bool win = false, long hookTimestamp = 0, bool shift = false) => new(
         vk,
         vk == 0x1B,
         vk == 0x08,
@@ -167,7 +179,8 @@ public sealed record KeyboardEvent(
         vk == 0x2E,
         vk == 0x24,
         vk == 0x23,
-        hookTimestamp);
+        hookTimestamp,
+        shift);
 
     public (char? Character, bool IsPrintable, bool IsModified) Translate()
     {

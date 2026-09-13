@@ -215,16 +215,36 @@ printable resumes searching in the same session. Hammering Backspace on the
 parked state is a silent no-op. Sessions end only via Esc, Enter-activation,
 foreground loss, or outside click — no editing keystroke can dismiss one.
 
-### FR-011a — Word deletion with Ctrl+Backspace / Ctrl+Delete (owner requirement 2026-09-10)
+### FR-011a — Word deletion with Ctrl+Backspace (owner requirement 2026-09-10, narrowed 2026-09-13)
 Exact Ctrl+Backspace (Ctrl only) deletes the word LEFT of the query end
-("annual report" → "annual "); exact Ctrl+Delete deletes the word RIGHT
-of the query start ("annual report" → "report") — standard textbox
-behavior adapted to a caret-less query (the two chords consume from
-opposite ends; a fully-selected or single-word query clears entirely).
+("annual report" → "annual ") — standard textbox
+behavior adapted to a caret-less query (a fully-selected or single-word
+query clears entirely).
 Alt/Win variants keep native behavior. Like Backspace, word deletion NEVER
 ends the session: an emptied query parks in "Type to search" and typing
 resumes; word chords on the parked state are silent no-ops. When NO
-session is active, both chords are untouched (native behavior).
+session is active, the chord is untouched (native behavior).
+Ctrl+Delete was REMOVED from the query box (owner requirement 2026-09-13):
+native Explorer treats it as a no-op, so it passes through natively and the
+dispatcher Ignores it — it never edits query text.
+
+### FR-011b — Delete / Shift+Delete delete the highlighted FILE (owner requirement 2026-09-13)
+While a session is active, unmodified Delete deletes the popup's
+highlighted result via the native-equivalent Shell delete (recycle bin with
+the standard Explorer confirm dialog); Shift+Delete permanently deletes it
+(same Shell path without recycle, with the standard permanent-delete
+warning). Delete NEVER edits query text (there is no caret; a lingering
+query highlight collapses, text untouched) and NEVER ends the session: after
+the delete the query re-runs so the list stays truthful, and typing resumes
+— including on the last-row delete (empty list, session alive).
+Right-file guarantee: the target is always the popup's OWN highlighted
+result (read synchronously at press time), never Explorer's native focus —
+true key passthrough would race the ~80ms trailing selection mirror and
+could delete the wrong file, so the hook swallows Delete for timing control
+and the orchestrator deletes the popup path. Silent no-op when idle, on an
+empty list, when the target vanished (ghost row re-queried away), or when
+the target left the bound folder; user-cancel at the confirm dialog keeps
+the session with no refresh.
 
 ### FR-012 — Escape
 Escape closes the popup and clears the active session.
@@ -241,12 +261,14 @@ Enter activates the selected result.
 
 ### FR-014a — Session key ownership (native Explorer suppression)
 While a session is active, unmodified typing keys, Up/Down, Home/End,
-Delete, Enter and Backspace are session-owned (swallowed): Explorer's
-native type-ahead and selection must NOT move underneath the popup — the
-popup's highlighted row is the single selection Enter acts on.
-The owned modified chords are exact Ctrl+A (FR-021), exact
-Ctrl+Backspace and exact Ctrl+Delete (FR-011a) — every other
-Ctrl/Alt/Win chord passes through natively.
+Left/Right, Delete, Enter and Backspace are session-owned (swallowed):
+Explorer's native type-ahead and selection must NOT move underneath the
+popup — the popup's highlighted row is the single selection Enter acts on,
+and Delete acts on (FR-011b).
+The owned modified chords are exact Ctrl+A (FR-021) and exact
+Ctrl+Backspace (FR-011a) — every other
+Ctrl/Alt/Win chord passes through natively (Ctrl+Delete included: native
+no-op, dispatcher Ignores it).
 Rationale change 2026-09-10: the old "native moves are harmless"
 position was wrong (owner-reported "two selectors" bug). Modified keys,
 Esc, Tab and function/navigation keys still pass through natively.
@@ -302,8 +324,9 @@ mass-selecting Explorer files: the session owns and swallows this chord
 query highlights in OS selection colors, typing REPLACES it, and Backspace
 clears it into the parked empty state (the session stays — FR-011: no
 editing keystroke dismisses). Moving through results never disturbs the
-selection; Left/Right/Delete collapse it (ClearQuerySelection, silent no-op
-when nothing is selected). When NO
+selection; Left/Right collapse it (ClearQuerySelection, silent no-op
+when nothing is selected). Delete is NOT a query key: it deletes the
+highlighted FILE (FR-011b). When NO
 session is active, Ctrl+A is untouched (native Explorer select-all).
 
 ### FR-022 — Start on login

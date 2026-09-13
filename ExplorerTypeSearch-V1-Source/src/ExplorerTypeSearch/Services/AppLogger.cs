@@ -70,6 +70,9 @@ public static class AppLogEvents
     public const string ActivationSuccess = "activation.success";
     public const string ActivationFallback = "activation.fallback";
     public const string ActivationFailed = "activation.failed";
+    public const string DeletionDecision = "deletion.decision";
+    public const string DeletionSuccess = "deletion.success";
+    public const string DeletionFailed = "deletion.failed";
     public const string DialogSync = "dialog.sync";
     public const string DialogSkipped = "dialog.skip";
     public const string DialogSeen = "dialog.seen";
@@ -516,6 +519,24 @@ public static class AppLogger
 
     public static void ActivationFailed(long sessionId, string action, string errorCategory) =>
         Enqueue(AppLogLevel.Error, AppLogCategories.Activation, AppLogEvents.ActivationFailed,
+            sessionId, null, $"action={action};cat={errorCategory}");
+
+    /// <summary>
+    /// Delete key on the popup's highlighted result (recycle vs permanent,
+    /// folder vs file, target still on disk). Information: deletions are rare
+    /// and destructive-adjacent — every one must read as one story in the
+    /// log. Detail carries bools/enums only — never names/paths.
+    /// </summary>
+    public static void DeletionDecision(long sessionId, string action, bool isFolder, bool exists) =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.Activation, AppLogEvents.DeletionDecision,
+            sessionId, null, $"action={action};isFolder={isFolder};exists={exists}");
+
+    public static void DeletionSuccess(long sessionId, string action, long elapsedMs) =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.Activation, AppLogEvents.DeletionSuccess,
+            sessionId, null, $"action={action};elapsedMs={elapsedMs}");
+
+    public static void DeletionFailed(long sessionId, string action, string errorCategory) =>
+        Enqueue(AppLogLevel.Error, AppLogCategories.Activation, AppLogEvents.DeletionFailed,
             sessionId, null, $"action={action};cat={errorCategory}");
 
     /// <summary>

@@ -267,12 +267,15 @@ Do not start a search for keys modified by:
 - Windows key.
 
 Shift is allowed for producing uppercase/symbol characters (it is
-transparent: Shift+arrows/Delete arrive as the plain key and take the
+transparent except for one consumer: Shift+Delete = permanent file delete —
+see Delete below; Shift+arrows arrive as the plain key and take the
 plain-key path). All OTHER Ctrl/Alt/Win chords pass through natively while
 a session is active and the session ignores them — none dismisses, none
 edits the query. EXCEPTION (FR-011a/FR-021, exact chords, Ctrl only, no
-Alt/Win): Ctrl+Backspace / Ctrl+Delete (word-wise deletion, session-owned
+Alt/Win): Ctrl+Backspace (word-wise backward deletion, session-owned
 AND consumed) and Ctrl+A (query-text select, session-owned AND consumed).
+Ctrl+Delete is deliberately NOT owned (native Explorer no-op — passes
+through, dispatcher Ignores it, query untouched).
 
 Special keys:
 - Esc (convergent cancel — passes through natively);
@@ -288,27 +291,32 @@ Special keys:
 - Left/Right (session-owned: swallowed; collapse an active query selection,
   else silent no-op — native focus must not move under the mirrored
   selection; there is no caret, arrows never move one);
-- Delete (session-owned: swallowed, routes to selection-clear only — never
-  edits query text, prevents accidental deletion of the focused item);
+- Delete (session-owned: swallowed for timing control — the dispatcher
+  deletes the popup's OWN highlighted result via the native-equivalent
+  Shell delete: recycle normally, permanent with Shift+Delete (press-time
+  Shift flag). Never edits query text (a lingering query highlight
+  collapses, text untouched), never ends the session (the query re-runs
+  after the delete). True passthrough would race the ~80ms trailing
+  selection mirror and could delete the wrong file — FR-011b);
 - Ctrl+A (exact chord: Ctrl only, no Alt/Win — session-owned AND consumed:
   selects the query text instead of mass-selecting Explorer files; typing
   replaces the selection, Backspace clears it into the parked empty state
   (session stays — FR-011 airtight rule). Decided from the hook's
   press-time modifier snapshot, rated in KeyDispatchPolicy BEFORE the
   printable rule, idle Ctrl+A ignores);
-- Ctrl+Backspace / Ctrl+Delete (exact chords: Ctrl only, no Alt/Win —
-  session-owned AND consumed: word-wise deletion, DeleteWord intent with
-  MoveDelta -1/+1 reusing the MoveSelection direction pattern; no caret
-  model, so backward eats the trailing word, forward eats the leading
-  word; selected/single-word/emptied query parks in "Type to search",
-  session stays — FR-011a; idle chords ignore);
+- Ctrl+Backspace (exact chord: Ctrl only, no Alt/Win —
+  session-owned AND consumed: word-wise backward deletion, DeleteWord intent
+  with MoveDelta -1; no caret model, so it eats the trailing word;
+  selected/single-word/emptied query parks in "Type to search",
+  session stays — FR-011a; idle chord ignores). Ctrl+Delete is NOT a chord
+  (native no-op, dispatcher Ignores it — removed from the query box);
 - Typing keys: all unmodified printables are session-owned (swallowed)
   while a session is active, so native type-ahead cannot fight the popup.
   The FIRST keystroke always passes through (context unconfirmed).
 - Airtight rule: NO editing/typing keystroke (printables, Backspace,
-  Delete, Left/Right, Up/Down, Home/End, Ctrl+A, Ctrl+Backspace,
-  Ctrl+Delete) can end a session — sessions end only via Esc,
-  Enter-activation, foreground loss, or outside click.
+  Left/Right, Up/Down, Home/End, Ctrl+A, Ctrl+Backspace) and NO file-delete
+  keystroke (Delete, Shift+Delete) can end a session — sessions end only via
+  Esc, Enter-activation, foreground loss, or outside click.
 
 Other function/navigation keys are ignored in V1.
 

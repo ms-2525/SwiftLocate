@@ -54,4 +54,13 @@ public sealed class KeyboardEventTests
         Assert.False(e.Win);
         Assert.Equal(0x41, e.VirtualKey);
     }
+
+    [Fact]
+    public void FromVirtualKey_CarriesShift_DefaultsFalse()
+    {
+        // Shift is press-time truth for Delete vs Shift+Delete (recycle vs
+        // permanent); everything else ignores it (TDD §7.3 transparent).
+        Assert.False(KeyboardEvent.FromVirtualKey(0x2E).Shift);
+        Assert.True(KeyboardEvent.FromVirtualKey(0x2E, shift: true).Shift);
+    }
 }
