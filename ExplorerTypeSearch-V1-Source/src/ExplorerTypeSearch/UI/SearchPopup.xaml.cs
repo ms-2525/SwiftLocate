@@ -62,16 +62,20 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     // slider's ValueChanged must not echo back as a user pick (same guard
     // shape as the mode toggle's same-value early return).
     private bool _suppressMaxResultsEcho;
+    // True while SetPopupScale moves the size slider programmatically: the
+    // slider's ValueChanged must not echo back as a user pick (same guard
+    // shape as the max-results slider above).
+    private bool _suppressPopupSizeEcho;
     private bool _startOnLogin;
     private bool _menuOpen;
     // Features readme pop (owner request): single live instance, owned by
     // this popup (centers on it, counts as own chrome for dismissal).
     // Nulled on Closed so the next click builds a fresh one.
     private FeaturesWindow? _featuresWindow;
-    // Popup size (owner request: 80/90/100% uniform scale of the whole popup
-    // AND the lens menu, picked from the lens menu row). Base geometry is
-    // captured once from the App.xaml tokens so 100% is today's exact tree —
-    // no second size rule can diverge from the theme.
+    // Popup size (owner request: 65–100% uniform scale of the whole popup
+    // AND the lens menu, picked from the lens menu slider row). Base
+    // geometry is captured once from the App.xaml tokens so 100% is today's
+    // exact tree — no second size rule can diverge from the theme.
     private double _popupScale = SearchSettings.DefaultPopupScale;
     private double _basePopupWidth = 640;
     private double _basePopupHeight = 450;
@@ -218,6 +222,20 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         _basePopupHeight = FindDoubleResource("PopupHeight", 450);
         _basePopupMinHeight = FindDoubleResource("PopupMinHeight", 110);
         _basePopupMaxHeight = FindDoubleResource("PopupMaxHeight", 560);
+        // Size-slider range from the single settings-owned range (same
+        // XAML-limitation note as the max-results slider above). Suppressed:
+        // raising Minimum coerces Value and would otherwise echo back as a
+        // user pick before the paint below.
+        _suppressPopupSizeEcho = true;
+        try
+        {
+            PopupSizeSlider.Minimum = SearchSettings.MinPopupScalePercent;
+            PopupSizeSlider.Maximum = SearchSettings.MaxPopupScalePercent;
+        }
+        finally
+        {
+            _suppressPopupSizeEcho = false;
+        }
         SetPopupScale(_popupScale);
         _iconTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
         {
@@ -282,10 +300,17 @@ public partial class SearchPopup : Window, ISearchPopupChrome
             double normalized = SearchSettings.NormalizePopupScale(scale);
             bool sizeChanged = Math.Abs(normalized - _popupScale) > 0.0001;
             _popupScale = normalized;
-            double next = SearchSettings.NextPopupScale(normalized);
+            int percent = (int)Math.Round(normalized * 100);
             PopupSizePillText.Text = SearchSettings.PopupScalePercent(normalized);
-            PopupSizeSubtitle.Text = SearchSettings.PopupScaleName(normalized)
-                + " · Click for " + SearchSettings.PopupScalePercent(next);
+            PopupSizeSubtitle.Text = percent.ToString() + "% · "
+                + SearchSettings.MinPopupScalePercent.ToString() + " to "
+                + SearchSettings.MaxPopupScalePercent.ToString();
+            if ((int)Math.Round(PopupSizeSlider.Value) != percent)
+            {
+                _suppressPopupSizeEcho = true;
+                try { PopupSizeSlider.Value = percent; }
+                finally { _suppressPopupSizeEcho = false; }
+            }
             Transform transform = Math.Abs(normalized - 1.0) < 0.0001
                 ? Transform.Identity
                 : new ScaleTransform(normalized, normalized);
@@ -375,18 +400,54 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         RaiseModeSelected(_mode == SearchMatchMode.And ? SearchMatchMode.Or : SearchMatchMode.And);
 
     /// <summary>
-    /// Popup-size row (same dispatch shape as the mode toggle): close the
-    /// menu, step one size down the cycle, paint, and raise exactly one
-    /// change. Same-value is impossible (the cycle always moves), but the
-    /// guard mirrors <see cref="RaiseModeSelected"/> anyway.
+    /// Popup-size slider (same dispatch shape as the max-results slider):
+    /// drag picks any 65–100% scale, paints live, and raises exactly one
+    /// change per user pick. Programmatic paints via
+    /// <see cref="SetPopupScale"/> are suppressed (see
+    /// <see cref="_suppressPopupSizeEcho"/>). The menu stays open while
+    /// dragging (StaysOpenOnClick); pure view change, no re-search.
     /// </summary>
-    private void PopupSizeItem_Click(object sender, RoutedEventArgs e)
+    private void PopupSizeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        ModeButton.ContextMenu.IsOpen = false;
-        double next = SearchSettings.NextPopupScale(_popupScale);
+        if (_suppressPopupSizeEcho)
+            return;
+        double picked = SearchSettings.NormalizePopupScale(e.NewValue / 100.0);
+        if (Math.Abs(picked - _popupScale) < 0.0001)
+            return;
+        SetPopupScale(picked);
+        PopupSizeChanged?.Invoke(this, _popupScale);
+    }
+
+    /// <summary>
+    /// Popup-size pill (quick-jump presets): each click steps to the next
+    /// entry of <see cref="SearchSettings.PopupSizePresets"/>
+    /// (100 → 90 → 80 → 75 → 100); a custom slider value resets to 100%
+    /// first. Paints via <see cref="SetPopupScale"/> and raises exactly one
+    /// change. The menu stays open so the slider is right there for fine
+    /// adjustment; pure view change, no re-search.
+    /// </summary>
+    private void PopupSizePill_Click(object sender, RoutedEventArgs e)
+    {
+        double next = SearchSettings.NextPresetPopupScale(_popupScale);
         if (Math.Abs(next - _popupScale) < 0.0001)
             return;
         SetPopupScale(next);
+        PopupSizeChanged?.Invoke(this, _popupScale);
+    }
+
+    private void PopupSizeDecrease_Click(object sender, RoutedEventArgs e) =>
+        StepPopupSize(-1);
+
+    private void PopupSizeIncrease_Click(object sender, RoutedEventArgs e) =>
+        StepPopupSize(1);
+
+    private void StepPopupSize(int deltaPercent)
+    {
+        int current = (int)Math.Round(_popupScale * 100);
+        double picked = SearchSettings.NormalizePopupScale((current + deltaPercent) / 100.0);
+        if (Math.Abs(picked - _popupScale) < 0.0001)
+            return;
+        SetPopupScale(picked);
         PopupSizeChanged?.Invoke(this, _popupScale);
     }
 

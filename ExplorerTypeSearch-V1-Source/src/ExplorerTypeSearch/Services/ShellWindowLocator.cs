@@ -131,6 +131,64 @@ public static class ShellWindowLocator
     }
 
     /// <summary>
+    /// Puts keyboard focus into the session window's active shell view
+    /// (<c>IShellView.UIActivate(SVUIA_ACTIVATE_FOCUS)</c>) and returns that
+    /// view's HWND (<c>IOleWindow.GetWindow</c> — <c>SHELLDLL_DefView</c>).
+    /// Same QueryService → QueryActiveShellView chain as
+    /// <see cref="TryFolderFromActiveView"/>, so Win11 tabs activate the
+    /// visible tab's list, not the first DefView under the frame.
+    /// False when there is no match or anything fails (fail-closed, never
+    /// throws). STA-only like all Shell COM.
+    /// </summary>
+    public static bool TryActivateActiveView(IntPtr hwnd, out IntPtr viewHwnd)
+    {
+        viewHwnd = IntPtr.Zero;
+        var result = UseSessionWindow<(bool Ok, IntPtr View)>(hwnd, window =>
+        {
+            bool ok = ActivateView(window, out IntPtr view);
+            return (ok, view);
+        }, (false, IntPtr.Zero));
+        viewHwnd = result.View;
+        return result.Ok;
+    }
+
+    private static bool ActivateView(object window, out IntPtr viewHwnd)
+    {
+        viewHwnd = IntPtr.Zero;
+        try
+        {
+            var provider = (IComServiceProvider)window;
+            Guid sid = SidTopLevelBrowser;
+            Guid iidBrowser = IidShellBrowser;
+            if (provider.QueryService(ref sid, ref iidBrowser, out IntPtr browser) != 0
+                || browser == IntPtr.Zero)
+                return false;
+            try
+            {
+                if (VTableQueryActiveShellView(browser, out IntPtr view) != 0
+                    || view == IntPtr.Zero)
+                    return false;
+                try
+                {
+                    return UIActivateFocus(view, out viewHwnd);
+                }
+                finally
+                {
+                    Marshal.Release(view);
+                }
+            }
+            finally
+            {
+                Marshal.Release(browser);
+            }
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Folder of <paramref name="window"/> via
     /// <c>QueryService(SID_STopLevelBrowser)</c> →
     /// <c>IShellBrowser.QueryActiveShellView</c> →
@@ -231,9 +289,14 @@ public static class ShellWindowLocator
     }
 
     // IShellBrowser vtable (IUnknown-based): slot 15 is QueryActiveShellView.
+    // IOleWindow (IShellView's parent): slot 3 is GetWindow.
+    // IShellView: slot 7 is UIActivate (SVUIA_ACTIVATE_FOCUS = 2).
     // IFolderView: slot 5 is GetFolder. IPersistFolder2: slot 5 is
     // GetCurFolder (slot 4 there is Initialize — never call it).
     private const int QueryActiveShellViewSlot = 15;
+    private const int OleWindowGetWindowSlot = 3;
+    private const int ShellViewUIActivateSlot = 7;
+    private const uint SvuiaActivateFocus = 2;
     private const int FolderViewGetFolderSlot = 5;
     private const int PersistFolder2GetCurFolderSlot = 5;
     private static readonly Guid SidTopLevelBrowser = new("4C96BE40-915C-11CF-99D3-00AA004AE837");
@@ -243,6 +306,12 @@ public static class ShellWindowLocator
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall)]
     private delegate int QueryActiveShellViewFn(IntPtr self, out IntPtr ppshv);
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate int GetWindowFn(IntPtr self, out IntPtr phwnd);
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate int UIActivateFn(IntPtr self, uint uState);
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall)]
     private delegate int GetFolderFn(IntPtr self, ref Guid riid, out IntPtr ppv);
@@ -257,6 +326,18 @@ public static class ShellWindowLocator
         IntPtr fn = Marshal.ReadIntPtr(vtable, QueryActiveShellViewSlot * IntPtr.Size);
         var call = Marshal.GetDelegateForFunctionPointer<QueryActiveShellViewFn>(fn);
         return call(browser, out view);
+    }
+
+    private static bool UIActivateFocus(IntPtr view, out IntPtr viewHwnd)
+    {
+        viewHwnd = IntPtr.Zero;
+        IntPtr vtable = Marshal.ReadIntPtr(view);
+        IntPtr getWnd = Marshal.ReadIntPtr(vtable, OleWindowGetWindowSlot * IntPtr.Size);
+        var getWindow = Marshal.GetDelegateForFunctionPointer<GetWindowFn>(getWnd);
+        _ = getWindow(view, out viewHwnd);
+        IntPtr act = Marshal.ReadIntPtr(vtable, ShellViewUIActivateSlot * IntPtr.Size);
+        var uiActivate = Marshal.GetDelegateForFunctionPointer<UIActivateFn>(act);
+        return uiActivate(view, SvuiaActivateFocus) >= 0;
     }
 
     private static string PathFromShellView(IntPtr view)

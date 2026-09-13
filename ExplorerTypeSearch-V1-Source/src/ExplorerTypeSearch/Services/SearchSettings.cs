@@ -6,7 +6,7 @@ namespace ExplorerTypeSearch.Services;
 /// <summary>
 /// Persisted user search preferences (owner requirements: AND/OR match-mode
 /// toggle + visible result limit 5–50, both in the popup's settings menu,
-/// plus popup size 80/90/100% in the same menu).
+/// plus popup size 65–100% slider in the same menu).
 /// Single owner for the settings' storage shape, location, range policy,
 /// and fail-soft policy.
 /// Location mirrors the log sink family:
@@ -49,13 +49,25 @@ public sealed class SearchSettings
     public const double DefaultPopupScale = 1.0;
 
     /// <summary>
-    /// Allowed popup scales (owner decision): 80% compact, 90% medium, 100%
-    /// regular. Single owner: the popup, the controller, and load all funnel
-    /// through <see cref="NormalizePopupScale"/> so no second scale rule can
-    /// diverge.
+    /// Minimum popup scale (owner decision): 65%. Pairs with
+    /// <see cref="MaxPopupScale"/> (100%). Single range owner alongside
+    /// <see cref="ClampMaxResults"/>: the popup slider, the controller, and
+    /// load all funnel through <see cref="NormalizePopupScale"/> so no
+    /// second scale rule can diverge.
     /// </summary>
-    public static IReadOnlyList<double> AllowedPopupScales { get; } =
-        new[] { 0.8, 0.9, 1.0 };
+    public const double MinPopupScale = 0.65;
+
+    /// <summary>
+    /// Maximum popup scale: 100% (today's exact tree). See
+    /// <see cref="MinPopupScale"/>.
+    /// </summary>
+    public const double MaxPopupScale = 1.0;
+
+    /// <summary>Slider floor in percent (mirrors <see cref="MinPopupScale"/>).</summary>
+    public const int MinPopupScalePercent = 65;
+
+    /// <summary>Slider ceiling in percent (mirrors <see cref="MaxPopupScale"/>).</summary>
+    public const int MaxPopupScalePercent = 100;
 
     /// <summary>Word-combination mode. Default <see cref="SearchMatchMode.And"/>.</summary>
     public SearchMatchMode MatchMode { get; set; } = SearchMatchMode.And;
@@ -86,9 +98,10 @@ public sealed class SearchSettings
     private double _popupScale = DefaultPopupScale;
 
     /// <summary>
-    /// Popup scale. Always kept inside <see cref="AllowedPopupScales"/>: the
-    /// setter snaps (fail-soft, like the rest of this class — never throws).
-    /// Default <see cref="DefaultPopupScale"/> (100%, today's exact tree).
+    /// Popup scale. Always kept inside [<see cref="MinPopupScale"/>,
+    /// <see cref="MaxPopupScale"/>]: the setter clamps (fail-soft, like the
+    /// rest of this class — never throws). Default
+    /// <see cref="DefaultPopupScale"/> (100%, today's exact tree).
     /// </summary>
     public double PopupScale
     {
@@ -97,8 +110,10 @@ public sealed class SearchSettings
     }
 
     /// <summary>
-    /// Snaps a candidate scale to the nearest entry of
-    /// <see cref="AllowedPopupScales"/>. Non-finite values read as
+    /// Clamps a candidate scale into [<see cref="MinPopupScale"/>,
+    /// <see cref="MaxPopupScale"/>] at 1% resolution (slider parity: the
+    /// popup slider moves in whole percent, so the stored value is always a
+    /// whole percent). Non-finite values read as
     /// <see cref="DefaultPopupScale"/> so a hand-edited file can never park
     /// an unreadable popup. Single scale owner: the popup, the controller,
     /// and load all funnel through here.
@@ -107,67 +122,46 @@ public sealed class SearchSettings
     {
         if (double.IsNaN(value) || double.IsInfinity(value))
             return DefaultPopupScale;
-        double best = DefaultPopupScale;
-        double bestGap = double.MaxValue;
-        foreach (double allowed in AllowedPopupScales)
-        {
-            double gap = Math.Abs(allowed - value);
-            if (gap < bestGap)
-            {
-                bestGap = gap;
-                best = allowed;
-            }
-        }
-        return best;
+        double percent = Math.Round(value * 100);
+        percent = Math.Clamp(percent, MinPopupScalePercent, MaxPopupScalePercent);
+        return percent / 100.0;
     }
 
     /// <summary>
-    /// Next scale in the lens-menu click cycle after <paramref name="value"/>
-    /// (100 → 90 → 80 → 100). Snaps first via
-    /// <see cref="NormalizePopupScale"/> so any stored value resolves, then
-    /// steps one entry DOWN through <see cref="AllowedPopupScales"/>
-    /// (ascending list traversed backwards) and wraps. Single cycle owner:
-    /// the popup's click handler funnels here so no second order can
-    /// diverge — keep this beside <see cref="AllowedPopupScales"/>.
-    /// </summary>
-    public static double NextPopupScale(double value)
-    {
-        double current = NormalizePopupScale(value);
-        int index = 0;
-        double bestGap = double.MaxValue;
-        for (int i = 0; i < AllowedPopupScales.Count; i++)
-        {
-            double gap = Math.Abs(AllowedPopupScales[i] - current);
-            if (gap < bestGap)
-            {
-                bestGap = gap;
-                index = i;
-            }
-        }
-        return AllowedPopupScales[(index - 1 + AllowedPopupScales.Count) % AllowedPopupScales.Count];
-    }
-
-    /// <summary>
-    /// Pill text for a scale (e.g. <c>1.0 → "100%"</c>). Computed from the
-    /// snapped value, never a threshold range, so it cannot disagree with
-    /// <see cref="AllowedPopupScales"/>.
+    /// Pill text for a scale (e.g. <c>1.0 → "100%"</c>, <c>0.65 → "65%"</c>).
+    /// Computed from the normalized value so it cannot disagree with
+    /// <see cref="NormalizePopupScale"/>.
     /// </summary>
     public static string PopupScalePercent(double value) =>
         ((int)Math.Round(NormalizePopupScale(value) * 100)).ToString() + "%";
 
     /// <summary>
-    /// Subtitle name for a scale (100% → Regular, 90% → Medium,
-    /// 80% → Compact). Exact match on the snapped value — reachable cases
-    /// only (<see cref="NormalizePopupScale"/> guarantees membership);
-    /// keep beside <see cref="AllowedPopupScales"/>.
+    /// Quick-jump presets for the popup-size pill (owner decision): 100%,
+    /// 90%, 80%, 75% in click-cycle order. The slider still picks any
+    /// 65–100%; the pill only jumps between these four. Single preset
+    /// owner: the popup's pill click funnels through
+    /// <see cref="NextPresetPopupScale"/> so no second order can diverge.
     /// </summary>
-    public static string PopupScaleName(double value) =>
-        NormalizePopupScale(value) switch
+    public static IReadOnlyList<double> PopupSizePresets { get; } =
+        new[] { 1.0, 0.9, 0.8, 0.75 };
+
+    /// <summary>
+    /// Next preset after <paramref name="value"/> in
+    /// <see cref="PopupSizePresets"/> order (100 → 90 → 80 → 75 → 100).
+    /// An exact preset hit steps to the next entry and wraps; any custom
+    /// slider value jumps to 100% first (predictable reset, never a
+    /// nearest-neighbour surprise). Never throws.
+    /// </summary>
+    public static double NextPresetPopupScale(double value)
+    {
+        double current = NormalizePopupScale(value);
+        for (int i = 0; i < PopupSizePresets.Count; i++)
         {
-            1.0 => "Regular",
-            0.9 => "Medium",
-            _ => "Compact",
-        };
+            if (Math.Abs(PopupSizePresets[i] - current) < 0.0001)
+                return PopupSizePresets[(i + 1) % PopupSizePresets.Count];
+        }
+        return DefaultPopupScale;
+    }
 
     /// <summary>Production settings path. Never throws (falls back to temp).</summary>
     public static string DefaultPath()

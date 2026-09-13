@@ -51,6 +51,25 @@ public sealed class ShellWindowLocatorTests
     }
 
     [Fact]
+    public void TryActivateActiveView_ZeroHwnd_False_NeverThrows()
+    {
+        var exception = Record.Exception(() =>
+        {
+            Assert.False(ShellWindowLocator.TryActivateActiveView(IntPtr.Zero, out IntPtr view));
+            Assert.Equal(IntPtr.Zero, view);
+        });
+        Assert.Null(exception);
+    }
+
+    [Fact]
+    public void TryActivateActiveView_BogusHwnd_False_NeverThrows()
+    {
+        var exception = Record.Exception(() =>
+            Assert.False(ShellWindowLocator.TryActivateActiveView(new IntPtr(0x1234), out _)));
+        Assert.Null(exception);
+    }
+
+    [Fact]
     public void UseSessionWindow_ZeroHwnd_ReturnsNoMatch_NeverThrows()
     {
         var exception = Record.Exception(() =>

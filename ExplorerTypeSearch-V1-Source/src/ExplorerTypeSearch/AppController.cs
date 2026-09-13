@@ -761,7 +761,8 @@ public sealed class AppController : IDisposable
             // Unmodified Delete (Shift+Delete = permanent) while active:
             // native-equivalent Shell delete of the popup's highlighted
             // result (the hook swallows it for timing control so the ~80ms
-            // mirror lag can never steer it onto the wrong file).
+            // mirror lag can never steer it onto the wrong file). The session
+            // closes FIRST so the Shell confirm dialog takes focus.
             // Ctrl+Delete is NOT here: native no-op, dispatcher Ignores it.
             case KeyIntent.DeleteSelected:
                 _ = _sessions.DeleteSelectedAsync(decision.Permanent);

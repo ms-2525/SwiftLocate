@@ -140,12 +140,15 @@ the hook).
 
 ### P1-01b File deletion (Delete / Shift+Delete)
 Start, type a query with 2+ results, move to the second row, press Delete.
-Expected: the standard Explorer recycle confirm names THAT file; on confirm
-the file recycles, the session STAYS, the list refreshes without the row,
-query text unchanged. Cancel: session stays, no refresh flicker. Repeat with
-Shift+Delete: permanent-delete warning, same session behavior. With an empty
-list or no popup, Delete behaves natively. Manual E2E only (destructive):
-use scratch files, verify recycle-bin restore works.
+Expected: the search popup closes AT ONCE and the standard Explorer recycle
+confirm — naming THAT file — takes focus (Enter confirms, Esc cancels).
+On confirm the file recycles; on cancel nothing happens; either way the
+search stays closed, query text was never touched, and keyboard focus is
+back on the folder's files-and-folders view — the next letter opens search
+without clicking (not the address bar, not the left navigation pane).
+Repeat with Shift+Delete: permanent-delete warning, same close + refocus
+behavior. With an empty list or no popup, Delete behaves natively. Manual
+E2E only (destructive): use scratch files, verify recycle-bin restore works.
 
 ### P1-02 Fast typing
 Paste-like fast keyboard sequence manually or through UI automation.

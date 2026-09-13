@@ -233,18 +233,20 @@ While a session is active, unmodified Delete deletes the popup's
 highlighted result via the native-equivalent Shell delete (recycle bin with
 the standard Explorer confirm dialog); Shift+Delete permanently deletes it
 (same Shell path without recycle, with the standard permanent-delete
-warning). Delete NEVER edits query text (there is no caret; a lingering
-query highlight collapses, text untouched) and NEVER ends the session: after
-the delete the query re-runs so the list stays truthful, and typing resumes
-— including on the last-row delete (empty list, session alive).
+warning). Delete NEVER edits query text (there is no caret). Delete ENDS the
+session first — the popup hides so the Shell confirm dialog takes focus and
+answers Enter/Esc immediately; there is no re-query afterwards (cancel at
+the dialog simply leaves the search closed). After Yes or No, keyboard
+focus returns to that folder's file list so the next letter starts a new
+search without clicking.
 Right-file guarantee: the target is always the popup's OWN highlighted
 result (read synchronously at press time), never Explorer's native focus —
 true key passthrough would race the ~80ms trailing selection mirror and
 could delete the wrong file, so the hook swallows Delete for timing control
 and the orchestrator deletes the popup path. Silent no-op when idle, on an
 empty list, when the target vanished (ghost row re-queried away), or when
-the target left the bound folder; user-cancel at the confirm dialog keeps
-the session with no refresh.
+the target left the bound folder (those keep/refresh the live session
+instead of deleting).
 
 ### FR-012 — Escape
 Escape closes the popup and clears the active session.

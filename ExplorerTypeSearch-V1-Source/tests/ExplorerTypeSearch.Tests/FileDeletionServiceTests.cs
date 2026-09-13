@@ -38,3 +38,28 @@ public sealed class FileDeletionServiceTests
         Assert.Equal(FileDeletionOutcome.Cancelled, outcome);
     }
 }
+
+/// <summary>
+/// <see cref="ExplorerSelectionService.TryRefocusFileList"/> fail-closed
+/// guards: bogus windows never touch focus and never throw. Identification
+/// and steer decisions live in <see cref="FileListFocusPolicyTests"/>; the
+/// positive path (real Explorer frame after a Shell confirm) belongs to
+/// the owner manual E2E (P1-01b) — CI has no session window to focus.
+/// </summary>
+public sealed class FileListRefocusTests
+{
+    [Fact]
+    public void Refocus_ZeroHwnd_False_NeverThrows()
+    {
+        Assert.False(ExplorerSelectionService.TryRefocusFileList(IntPtr.Zero));
+    }
+
+    [Fact]
+    public void Refocus_ForeignHwnd_False_NeverThrows()
+    {
+        // No test-runner window is the foreground Explorer session, so the
+        // foreground-root guard must refuse — without touching focus.
+        Assert.False(ExplorerSelectionService.TryRefocusFileList(new IntPtr(0xDE1)));
+        Assert.False(ExplorerSelectionService.TryRefocusFileList(new IntPtr(0x12345678)));
+    }
+}

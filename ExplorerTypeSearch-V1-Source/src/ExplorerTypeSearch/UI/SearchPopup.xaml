@@ -842,55 +842,209 @@
                                     </MenuItem.Header>
                                 </MenuItem>
                                 <!-- Popup size (owner request): same two-line +
-                                     pill chrome as the match-mode row. One row
-                                     cycles 100% → 90% → 80% → 100% per click
-                                     (the MenuItem template has no radio glyph,
-                                     so the pill is the visible state). The
-                                     whole popup AND this menu scale uniformly
-                                     via LayoutTransform (see SetPopupScale in
-                                     code-behind) — 100% is today's exact tree. -->
+                                     pill + slider chrome as the max-results
+                                     row above. The slider picks ANY scale
+                                     65–100% for fine adjustment; the % pill
+                                     itself is a button that jumps between
+                                     presets 100 → 90 → 80 → 75 → 100 (see
+                                     NextPresetPopupScale). Mouse-only by
+                                     necessity: this window never takes
+                                     keyboard focus. StaysOpenOnClick so
+                                     dragging / pill clicks never close the
+                                     menu mid-adjust. The slider range is
+                                     applied in code-behind from SearchSettings
+                                     (XAML cannot take a double x:Static for
+                                     the range reliably) — one constant still
+                                     owns the range, pinned by render tests.
+                                     The whole popup AND this menu scale
+                                     uniformly via LayoutTransform (see
+                                     SetPopupScale in code-behind) — 100% is
+                                     today's exact tree. -->
                                 <MenuItem x:Name="PopupSizeItem"
                                           AutomationProperties.AutomationId="ExplorerTypeSearch.PopupSize"
                                           AutomationProperties.Name="Popup size"
-                                          Click="PopupSizeItem_Click">
+                                          StaysOpenOnClick="True"
+                                          IsCheckable="False">
                                     <MenuItem.Header>
-                                        <Grid MinWidth="{StaticResource MenuRowMinWidth}">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel Grid.Column="0"
-                                                        VerticalAlignment="Center">
-                                                <TextBlock x:Name="PopupSizeTitle"
-                                                           Text="Popup size"
-                                                           FontSize="{StaticResource ResultNameFontSize}"
-                                                           FontWeight="SemiBold"
-                                                           Foreground="{StaticResource PrimaryText}"/>
-                                                <TextBlock x:Name="PopupSizeSubtitle"
-                                                            Text="Regular · Click for 90%"
-                                                           FontSize="{StaticResource StatusFontSize}"
-                                                           Foreground="{StaticResource HintText}"
-                                                           Margin="{StaticResource MenuRowSubtitleMargin}"/>
-                                            </StackPanel>
-                                            <Border Grid.Column="1"
-                                                    MinWidth="{StaticResource PillMinWidth}"
-                                                    Height="{StaticResource PillHeight}"
-                                                    Padding="{StaticResource PillPadding}"
-                                                    Margin="{StaticResource MenuRowPillMargin}"
-                                                    Background="{StaticResource SelectedBackground}"
-                                                    BorderBrush="{StaticResource QueryBarBorder}"
-                                                    BorderThickness="1"
-                                                    CornerRadius="{StaticResource SmallCornerRadius}"
-                                                    VerticalAlignment="Center">
-                                                <TextBlock x:Name="PopupSizePillText"
-                                                           Text="100%"
-                                                           FontSize="{StaticResource PillFontSize}"
-                                                           FontWeight="SemiBold"
-                                                           Foreground="{StaticResource PrimaryText}"
-                                                           HorizontalAlignment="Center"
-                                                           VerticalAlignment="Center"/>
-                                            </Border>
-                                        </Grid>
+                                        <StackPanel MinWidth="{StaticResource MenuRowMinWidth}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0"
+                                                            VerticalAlignment="Center">
+                                                    <TextBlock x:Name="PopupSizeTitle"
+                                                               Text="Popup size"
+                                                               FontSize="{StaticResource ResultNameFontSize}"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{StaticResource PrimaryText}"/>
+                                                    <TextBlock x:Name="PopupSizeSubtitle"
+                                                                Text="100% · 65 to 100"
+                                                               FontSize="{StaticResource StatusFontSize}"
+                                                               Foreground="{StaticResource HintText}"
+                                                               Margin="{StaticResource MenuRowSubtitleMargin}"/>
+                                                </StackPanel>
+                                                <Button x:Name="PopupSizePillButton"
+                                                        AutomationProperties.AutomationId="ExplorerTypeSearch.PopupSizePreset"
+                                                        AutomationProperties.Name="Popup size preset"
+                                                        Grid.Column="1"
+                                                        ToolTip="Click to jump between 100, 90, 80, 75"
+                                                        VerticalAlignment="Center"
+                                                        Cursor="Hand"
+                                                        Focusable="False"
+                                                        Click="PopupSizePill_Click">
+                                                    <Button.Style>
+                                                        <Style TargetType="{x:Type Button}">
+                                                            <Setter Property="Background" Value="{StaticResource SelectedBackground}"/>
+                                                            <Setter Property="BorderBrush" Value="{StaticResource QueryBarBorder}"/>
+                                                            <Setter Property="BorderThickness" Value="1"/>
+                                                            <Setter Property="MinWidth" Value="{StaticResource PillMinWidth}"/>
+                                                            <Setter Property="Height" Value="{StaticResource PillHeight}"/>
+                                                            <Setter Property="Padding" Value="{StaticResource PillPadding}"/>
+                                                            <Setter Property="Margin" Value="{StaticResource MenuRowPillMargin}"/>
+                                                            <Setter Property="Template">
+                                                                <Setter.Value>
+                                                                    <ControlTemplate TargetType="{x:Type Button}">
+                                                                        <Border Background="{TemplateBinding Background}"
+                                                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                                                BorderThickness="{TemplateBinding BorderThickness}"
+                                                                                CornerRadius="{StaticResource SmallCornerRadius}"
+                                                                                Padding="{TemplateBinding Padding}"
+                                                                                SnapsToDevicePixels="True">
+                                                                            <ContentPresenter HorizontalAlignment="Center"
+                                                                                              VerticalAlignment="Center"/>
+                                                                        </Border>
+                                                                        <ControlTemplate.Triggers>
+                                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                                <Setter Property="Background" Value="{StaticResource HoverBackground}"/>
+                                                                            </Trigger>
+                                                                            <Trigger Property="IsPressed" Value="True">
+                                                                                <Setter Property="Background" Value="{StaticResource SelectedBackground}"/>
+                                                                            </Trigger>
+                                                                        </ControlTemplate.Triggers>
+                                                                    </ControlTemplate>
+                                                                </Setter.Value>
+                                                            </Setter>
+                                                        </Style>
+                                                    </Button.Style>
+                                                    <TextBlock x:Name="PopupSizePillText"
+                                                               Text="100%"
+                                                               FontSize="{StaticResource PillFontSize}"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{StaticResource PrimaryText}"
+                                                               HorizontalAlignment="Center"
+                                                               VerticalAlignment="Center"/>
+                                                </Button>
+                                            </Grid>
+                                            <Grid Margin="0,8,0,2">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Button x:Name="PopupSizeDecrease"
+                                                        AutomationProperties.AutomationId="ExplorerTypeSearch.PopupSizeDecrease"
+                                                        AutomationProperties.Name="Smaller popup"
+                                                        Grid.Column="0"
+                                                        Content="−"
+                                                        ToolTip="Make popup smaller"
+                                                        Click="PopupSizeDecrease_Click">
+                                                    <Button.Style>
+                                                        <Style TargetType="{x:Type Button}">
+                                                            <Setter Property="Background" Value="Transparent"/>
+                                                            <Setter Property="BorderBrush" Value="{StaticResource QueryBarBorder}"/>
+                                                            <Setter Property="BorderThickness" Value="1"/>
+                                                            <Setter Property="Padding" Value="8,2"/>
+                                                            <Setter Property="FontSize" Value="{StaticResource ResultNameFontSize}"/>
+                                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                                            <Setter Property="Foreground" Value="{StaticResource PrimaryText}"/>
+                                                            <Setter Property="Cursor" Value="Hand"/>
+                                                            <Setter Property="Focusable" Value="False"/>
+                                                            <Setter Property="Template">
+                                                                <Setter.Value>
+                                                                    <ControlTemplate TargetType="{x:Type Button}">
+                                                                        <Border Background="{TemplateBinding Background}"
+                                                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                                                BorderThickness="{TemplateBinding BorderThickness}"
+                                                                                CornerRadius="{StaticResource SmallCornerRadius}"
+                                                                                Padding="{TemplateBinding Padding}"
+                                                                                SnapsToDevicePixels="True">
+                                                                            <ContentPresenter HorizontalAlignment="Center"
+                                                                                              VerticalAlignment="Center"/>
+                                                                        </Border>
+                                                                        <ControlTemplate.Triggers>
+                                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                                <Setter Property="Background" Value="{StaticResource HoverBackground}"/>
+                                                                            </Trigger>
+                                                                            <Trigger Property="IsPressed" Value="True">
+                                                                                <Setter Property="Background" Value="{StaticResource SelectedBackground}"/>
+                                                                            </Trigger>
+                                                                        </ControlTemplate.Triggers>
+                                                                    </ControlTemplate>
+                                                                </Setter.Value>
+                                                            </Setter>
+                                                        </Style>
+                                                    </Button.Style>
+                                                </Button>
+                                                <Slider x:Name="PopupSizeSlider"
+                                                        AutomationProperties.AutomationId="ExplorerTypeSearch.PopupSizeSlider"
+                                                        AutomationProperties.Name="Popup size slider"
+                                                        Grid.Column="1"
+                                                        TickFrequency="1"
+                                                        IsSnapToTickEnabled="True"
+                                                        SmallChange="1"
+                                                        LargeChange="5"
+                                                        VerticalAlignment="Center"
+                                                        Margin="8,0"
+                                                        Focusable="False"
+                                                        ValueChanged="PopupSizeSlider_ValueChanged"/>
+                                                <Button x:Name="PopupSizeIncrease"
+                                                        AutomationProperties.AutomationId="ExplorerTypeSearch.PopupSizeIncrease"
+                                                        AutomationProperties.Name="Larger popup"
+                                                        Grid.Column="2"
+                                                        Content="+"
+                                                        ToolTip="Make popup larger"
+                                                        Click="PopupSizeIncrease_Click">
+                                                    <Button.Style>
+                                                        <Style TargetType="{x:Type Button}">
+                                                            <Setter Property="Background" Value="Transparent"/>
+                                                            <Setter Property="BorderBrush" Value="{StaticResource QueryBarBorder}"/>
+                                                            <Setter Property="BorderThickness" Value="1"/>
+                                                            <Setter Property="Padding" Value="8,2"/>
+                                                            <Setter Property="FontSize" Value="{StaticResource ResultNameFontSize}"/>
+                                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                                            <Setter Property="Foreground" Value="{StaticResource PrimaryText}"/>
+                                                            <Setter Property="Cursor" Value="Hand"/>
+                                                            <Setter Property="Focusable" Value="False"/>
+                                                            <Setter Property="Template">
+                                                                <Setter.Value>
+                                                                    <ControlTemplate TargetType="{x:Type Button}">
+                                                                        <Border Background="{TemplateBinding Background}"
+                                                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                                                BorderThickness="{TemplateBinding BorderThickness}"
+                                                                                CornerRadius="{StaticResource SmallCornerRadius}"
+                                                                                Padding="{TemplateBinding Padding}"
+                                                                                SnapsToDevicePixels="True">
+                                                                            <ContentPresenter HorizontalAlignment="Center"
+                                                                                              VerticalAlignment="Center"/>
+                                                                        </Border>
+                                                                        <ControlTemplate.Triggers>
+                                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                                <Setter Property="Background" Value="{StaticResource HoverBackground}"/>
+                                                                            </Trigger>
+                                                                            <Trigger Property="IsPressed" Value="True">
+                                                                                <Setter Property="Background" Value="{StaticResource SelectedBackground}"/>
+                                                                            </Trigger>
+                                                                        </ControlTemplate.Triggers>
+                                                                    </ControlTemplate>
+                                                                </Setter.Value>
+                                                            </Setter>
+                                                        </Style>
+                                                    </Button.Style>
+                                                </Button>
+                                            </Grid>
+                                        </StackPanel>
                                     </MenuItem.Header>
                                 </MenuItem>
                                 <!-- Same two-line layout as the siblings. Right

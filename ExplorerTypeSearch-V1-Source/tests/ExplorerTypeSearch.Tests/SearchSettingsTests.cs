@@ -92,11 +92,14 @@ public sealed class SearchSettingsTests : IDisposable
     {
         string file = FilePath("popup-scale.json");
 
+        new SearchSettings { PopupScale = 0.65 }.Save(file);
+        Assert.Equal(0.65, SearchSettings.Load(file).PopupScale);
+
         new SearchSettings { PopupScale = 0.8 }.Save(file);
         Assert.Equal(0.8, SearchSettings.Load(file).PopupScale);
 
-        new SearchSettings { PopupScale = 0.9 }.Save(file);
-        Assert.Equal(0.9, SearchSettings.Load(file).PopupScale);
+        new SearchSettings { PopupScale = 0.73 }.Save(file);
+        Assert.Equal(0.73, SearchSettings.Load(file).PopupScale);
 
         new SearchSettings { PopupScale = 1.0 }.Save(file);
         Assert.Equal(1.0, SearchSettings.Load(file).PopupScale);
@@ -118,21 +121,23 @@ public sealed class SearchSettingsTests : IDisposable
     }
 
     [Fact]
-    public void UnknownPopupScale_SnapsToNearest_NeverThrows()
+    public void UnknownPopupScale_ClampsTo65To100_NeverThrows()
     {
-        // Setter snaps (fail-soft, like the rest of this class).
-        Assert.Equal(0.8, new SearchSettings { PopupScale = 0.6 }.PopupScale);
-        Assert.Equal(0.8, new SearchSettings { PopupScale = 0.7 }.PopupScale);
+        // Setter clamps to the 65–100% slider range (fail-soft, like the
+        // rest of this class).
+        Assert.Equal(0.65, new SearchSettings { PopupScale = 0.6 }.PopupScale);
+        Assert.Equal(0.7, new SearchSettings { PopupScale = 0.7 }.PopupScale);
+        Assert.Equal(0.73, new SearchSettings { PopupScale = 0.73 }.PopupScale);
         Assert.Equal(1.0, new SearchSettings { PopupScale = 7 }.PopupScale);
         Assert.Equal(
             SearchSettings.DefaultPopupScale,
             SearchSettings.NormalizePopupScale(double.NaN));
 
-        // Hand-edited files snap too; garbage types fall to 100%.
+        // Hand-edited files clamp too; garbage types fall to 100%.
         string file = FilePath("scale-snap.json");
         Directory.CreateDirectory(_directory);
         File.WriteAllText(file, "{\"matchMode\":\"and\",\"maxResults\":20,\"popupScale\":0.6}");
-        Assert.Equal(0.8, SearchSettings.Load(file).PopupScale);
+        Assert.Equal(0.65, SearchSettings.Load(file).PopupScale);
         File.WriteAllText(file, "{\"matchMode\":\"and\",\"maxResults\":20,\"popupScale\":\"huge\"}");
         Assert.Equal(SearchSettings.DefaultPopupScale, SearchSettings.Load(file).PopupScale);
     }
@@ -201,24 +206,41 @@ public sealed class SearchSettingsTests : IDisposable
     }
 
     [Theory]
-    [InlineData(1.0, 0.9)]
-    [InlineData(0.9, 0.8)]
-    [InlineData(0.8, 1.0)]
-    [InlineData(0.6, 1.0)] // snaps to 0.8 first, then steps down-with-wrap to 100%
-    public void NextPopupScale_StepsDownAndWraps(double current, double expected)
+    [InlineData(1.0, 1.0)]
+    [InlineData(0.9, 0.9)]
+    [InlineData(0.8, 0.8)]
+    [InlineData(0.73, 0.73)]
+    [InlineData(0.65, 0.65)]
+    [InlineData(0.6, 0.65)] // clamps to the 65% floor
+    [InlineData(7.0, 1.0)] // clamps to the 100% ceiling
+    public void NormalizePopupScale_ClampsTo65To100(double current, double expected)
     {
-        Assert.Equal(expected, SearchSettings.NextPopupScale(current));
+        Assert.Equal(expected, SearchSettings.NormalizePopupScale(current));
     }
 
     [Theory]
-    [InlineData(1.0, "100%", "Regular")]
-    [InlineData(0.9, "90%", "Medium")]
-    [InlineData(0.8, "80%", "Compact")]
-    [InlineData(0.6, "80%", "Compact")] // snapped before labelling
-    public void PopupScaleLabels_MatchSnappedValue(double scale, string percent, string name)
+    [InlineData(1.0, "100%")]
+    [InlineData(0.9, "90%")]
+    [InlineData(0.8, "80%")]
+    [InlineData(0.73, "73%")]
+    [InlineData(0.65, "65%")]
+    [InlineData(0.6, "65%")] // clamped before labelling
+    [InlineData(7.0, "100%")] // clamped before labelling
+    public void PopupScaleLabels_MatchNormalizedValue(double scale, string percent)
     {
         Assert.Equal(percent, SearchSettings.PopupScalePercent(scale));
-        Assert.Equal(name, SearchSettings.PopupScaleName(scale));
+    }
+
+    [Theory]
+    [InlineData(1.0, 0.9)]
+    [InlineData(0.9, 0.8)]
+    [InlineData(0.8, 0.75)]
+    [InlineData(0.75, 1.0)] // wraps
+    [InlineData(0.73, 1.0)] // custom slider value resets to 100%
+    [InlineData(0.65, 1.0)] // floor is not a preset: resets to 100%
+    public void NextPresetPopupScale_CyclesPresets(double current, double expected)
+    {
+        Assert.Equal(expected, SearchSettings.NextPresetPopupScale(current));
     }
 
     [Fact]

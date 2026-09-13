@@ -294,9 +294,11 @@ Special keys:
 - Delete (session-owned: swallowed for timing control — the dispatcher
   deletes the popup's OWN highlighted result via the native-equivalent
   Shell delete: recycle normally, permanent with Shift+Delete (press-time
-  Shift flag). Never edits query text (a lingering query highlight
-  collapses, text untouched), never ends the session (the query re-runs
-  after the delete). True passthrough would race the ~80ms trailing
+  Shift flag). Never edits query text. ENDS the session first (popup hides)
+  so the Shell confirm dialog takes focus — no re-query afterwards. After
+  Yes or No, focus is restored to the SHELLDLL_DefView items view (not the
+  DUIViewWndClassName host DirectUIHWND and not the nav-pane tree) so typing
+  starts a new search. True passthrough would race the ~80ms trailing
   selection mirror and could delete the wrong file — FR-011b);
 - Ctrl+A (exact chord: Ctrl only, no Alt/Win — session-owned AND consumed:
   selects the query text instead of mass-selecting Explorer files; typing

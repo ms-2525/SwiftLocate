@@ -1,5 +1,8 @@
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using ExplorerTypeSearch.Interop;
 using ExplorerTypeSearch.Services;
 
 namespace ExplorerTypeSearch;
@@ -382,22 +385,22 @@ public sealed class SearchOrchestrator : IDisposable
     /// <c>SelectedResult</c> path (synchronously read on the UI thread),
     /// never Explorer's native focus (which trails ~80ms behind the mirror)
     /// — the race that true key-passthrough could never close. Never edits
-    /// query text (a lingering query highlight is collapsed, text untouched).
-    /// Never ends the session (airtight rule): after the delete the query
-    /// re-runs so the list stays truthful, and typing resumes — including on
-    /// the last-row delete (empty list, session alive). Silent no-op when
-    /// idle, on an empty list, when the target vanished, or when the target
-    /// is no longer a direct child of the bound folder (stale-list
-    /// belt-and-braces). User-cancel at the Shell confirm dialog keeps the
-    /// session with no refresh flicker. Runs on the dispatcher (STA for the
-    /// Shell call), like every other session entry point.
+    /// query text. Ends the session FIRST (popup hides) so the Shell confirm
+    /// dialog takes focus and answers Enter/Esc immediately — there is no
+    /// re-query afterwards (owner requirement: Delete closes the search).
+    /// Silent no-op when idle, on an empty list, when the target vanished,
+    /// or when the target is no longer a direct child of the bound folder
+    /// (stale-list belt-and-braces; those keep/refresh the live session).
+    /// Runs on the dispatcher (STA for the Shell call), like every other
+    /// session entry point. Async only for the post-delete focus settle
+    /// (bounded non-blocking delays — the dispatcher stays responsive).
     /// </summary>
-    public Task DeleteSelectedAsync(bool permanent)
+    public async Task DeleteSelectedAsync(bool permanent)
     {
         // Idle Delete is fully silent (the key passes natively; the hidden
         // popup must not be touched on every system-wide press).
         if (!_sessionActive)
-            return Task.CompletedTask;
+            return;
 
         AppLogger.KeyOwned(_activeSessionId, KeyOwnershipPolicy.VkDelete);
 
@@ -406,14 +409,17 @@ public sealed class SearchOrchestrator : IDisposable
         var folder = _folder;
         var selected = _popup.SelectedResult;
         if (selected is null || hwnd == IntPtr.Zero || folder is null)
-            return Task.CompletedTask;
+            return;
 
         string target = selected.FullPath;
         string action = permanent ? "permanent" : "recycle";
         bool exists = Path.Exists(target);
         AppLogger.DeletionDecision(sessionId, action, selected.IsFolder, exists);
         if (!exists)
-            return DispatchAsync(); // Ghost row: re-query so it vanishes.
+        {
+            await DispatchAsync().ConfigureAwait(false); // Ghost row: re-query so it vanishes.
+            return;
+        }
 
         // Stale-list guard for a destructive action: the target must still
         // be a direct child of the session's bound folder snapshot.
@@ -427,24 +433,26 @@ public sealed class SearchOrchestrator : IDisposable
                     StringComparison.OrdinalIgnoreCase))
             {
                 AppLogger.DeletionFailed(sessionId, action, "stale");
-                return DispatchAsync();
+                await DispatchAsync().ConfigureAwait(false);
+                return;
             }
         }
         catch
         {
             AppLogger.DeletionFailed(sessionId, action, "argument");
-            return Task.CompletedTask;
+            return;
         }
 
-        // Query highlight collapses (text untouched — Delete is a file
-        // action, never a text action), and any queued trailing mirror is
-        // dropped so it cannot re-select the deleted file afterwards.
-        if (_querySelected)
-        {
-            _querySelected = false;
-            _popup.SetQuerySelection(false);
-        }
-        try { _sync?.CancelPending(); } catch { }
+        // Close the search FIRST: the popup hides (sole hide path, which also
+        // drops any queued trailing mirror) so the Shell confirm dialog that
+        // follows takes foreground focus instead of fighting our topmost
+        // popup. Snapshots above carry everything the delete needs — no
+        // session state is read past this point. The before/after focus lines
+        // diagnose "Explorer didn't come back" without changing behavior.
+        IntPtr focusBefore = NativeMethods.GetForegroundWindow();
+        var (focusCtrlBefore, focusClassBefore) = FocusedControl();
+        AppLogger.DeletionFocus(sessionId, "before", focusBefore, OwnerProcessName(focusBefore), focusCtrlBefore, focusClassBefore);
+        CancelSession(SessionEndReasons.Deleted);
 
         var sw = Stopwatch.StartNew();
         FileDeletionOutcome outcome;
@@ -457,18 +465,36 @@ public sealed class SearchOrchestrator : IDisposable
             outcome = FileDeletionOutcome.Failed;
         }
         sw.Stop();
+        IntPtr focusAfter = NativeMethods.GetForegroundWindow();
+        var (focusCtrlAfter, focusClassAfter) = FocusedControl();
+        AppLogger.DeletionFocus(sessionId, "after", focusAfter, OwnerProcessName(focusAfter), focusCtrlAfter, focusClassAfter);
 
         switch (outcome)
         {
             case FileDeletionOutcome.Deleted:
                 AppLogger.DeletionSuccess(sessionId, action, sw.ElapsedMilliseconds);
-                return DispatchAsync();
+                break;
             case FileDeletionOutcome.Cancelled:
-                return Task.CompletedTask;
+                break;
             default:
                 AppLogger.DeletionFailed(sessionId, action, "shell");
-                return DispatchAsync();
+                break;
         }
+
+        // Focus repair (any outcome — cancel closes the dialog the same
+        // way): bounded settle on this dispatcher (COM UIActivate is STA).
+        // Explorer parks on the frame, the DUIViewWndClassName host, or the
+        // nav-pane tree; none of those is FileList. The settle steers only
+        // those limbo states onto the SHELLDLL_DefView items view and hands
+        // off if the user moved to a text control or another window.
+        try
+        {
+            await ExplorerSelectionService.SettleFileListFocusAsync(hwnd, focusCtrlBefore);
+            IntPtr focusFixed = NativeMethods.GetForegroundWindow();
+            var (fixedCtrl, fixedClass) = FocusedControl();
+            AppLogger.DeletionFocus(sessionId, "refocus", focusFixed, OwnerProcessName(focusFixed), fixedCtrl, fixedClass);
+        }
+        catch { }
     }
 
     /// <summary>Session Esc: ends the session. Silent when idle.</summary>
@@ -554,6 +580,56 @@ public sealed class SearchOrchestrator : IDisposable
             ok = false;
         }
         AppLogger.SelectionSynced(sessionId, ok);
+    }
+
+    /// <summary>
+    /// Owning process name for focus-tracing (same pattern as the
+    /// controller's dialog diagnostics): product name only, "unknown" when
+    /// unreadable. Never throws.
+    /// </summary>
+    private static string OwnerProcessName(IntPtr hwnd)
+    {
+        try
+        {
+            NativeMethods.GetWindowThreadProcessId(hwnd, out uint pid);
+            if (pid == 0)
+                return "unknown";
+            using var proc = Process.GetProcessById(unchecked((int)pid));
+            return proc.ProcessName;
+        }
+        catch
+        {
+            return "unknown";
+        }
+    }
+
+    /// <summary>
+    /// Focused child control of the foreground thread (which list/edit owns
+    /// the keystroke). Read-only <c>GetGUIThreadInfo</c> — no
+    /// <c>AttachThreadInput</c>, never throws. Used only by the delete
+    /// focus-trace.
+    /// </summary>
+    private static (IntPtr Hwnd, string Class) FocusedControl()
+    {
+        try
+        {
+            IntPtr fg = NativeMethods.GetForegroundWindow();
+            uint tid = NativeMethods.GetWindowThreadProcessId(fg, out _);
+            var info = new NativeMethods.GUITHREADINFO
+            {
+                cbSize = Marshal.SizeOf<NativeMethods.GUITHREADINFO>()
+            };
+            if (tid == 0 || !NativeMethods.GetGUIThreadInfo(tid, ref info) || info.hwndFocus == IntPtr.Zero)
+                return (IntPtr.Zero, "none");
+            var sb = new StringBuilder(64);
+            if (NativeMethods.GetClassName(info.hwndFocus, sb, sb.Capacity) == 0)
+                return (info.hwndFocus, "unknown");
+            return (info.hwndFocus, sb.ToString());
+        }
+        catch
+        {
+            return (IntPtr.Zero, "unknown");
+        }
     }
 
     /// <summary>

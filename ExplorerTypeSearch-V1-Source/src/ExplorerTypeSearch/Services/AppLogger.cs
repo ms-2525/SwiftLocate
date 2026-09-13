@@ -73,6 +73,7 @@ public static class AppLogEvents
     public const string DeletionDecision = "deletion.decision";
     public const string DeletionSuccess = "deletion.success";
     public const string DeletionFailed = "deletion.failed";
+    public const string DeletionFocus = "deletion.focus";
     public const string DialogSync = "dialog.sync";
     public const string DialogSkipped = "dialog.skip";
     public const string DialogSeen = "dialog.seen";
@@ -107,6 +108,7 @@ public static class SessionEndReasons
     public const string Activated = "activated";
     public const string ForegroundLost = "foreground";
     public const string OutsideClick = "outside-click";
+    public const string Deleted = "deleted";
 }
 
 /// <summary>
@@ -538,6 +540,21 @@ public static class AppLogger
     public static void DeletionFailed(long sessionId, string action, string errorCategory) =>
         Enqueue(AppLogLevel.Error, AppLogCategories.Activation, AppLogEvents.DeletionFailed,
             sessionId, null, $"action={action};cat={errorCategory}");
+
+    /// <summary>
+    /// Foreground window around a Shell delete (before the popup hides +
+    /// after the Shell call returns). Debug: diagnoses "focus didn't come
+    /// back to Explorer" — the two lines name exactly which window/process
+    /// held foreground at each point, plus the focused child control inside
+    /// it (typing needs the FileList, not just the frame). HWNDs + class +
+    /// process name only (sanctioned safe metadata, same as
+    /// <c>ForegroundMoved</c>).
+    /// </summary>
+    public static void DeletionFocus(
+        long sessionId, string stage, IntPtr hwnd, string processName,
+        IntPtr focusHwnd, string focusClass) =>
+        Enqueue(AppLogLevel.Debug, AppLogCategories.Activation, AppLogEvents.DeletionFocus,
+            sessionId, null, $"stage={stage};hwnd={HwndHex(hwnd)};proc={SanitizeProcessName(processName)};focus={HwndHex(focusHwnd)};fclass={SanitizeProcessName(focusClass)}");
 
     /// <summary>
     /// A foreground file dialog was steered to the last Explorer folder.

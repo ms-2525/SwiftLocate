@@ -17,14 +17,17 @@ namespace ExplorerTypeSearch.Tests;
 public sealed partial class SearchPopupRenderTests
 {
     /// <summary>
-    /// Popup-size lens row: same two-line + pill chrome as its siblings.
-    /// Default is 100% (today's exact tree: 640x450, identity transforms);
-    /// paint scales window + content + menu; clicks cycle 100 → 90 → 80 →
-    /// 100 raising exactly one change each; paint never raises. Stable
-    /// AutomationId.
+    /// Popup-size lens row: same two-line + pill + slider chrome as the
+    /// max-results sibling. Default is 100% (today's exact tree: 640x450,
+    /// identity transforms); slider range bound to the single
+    /// settings-owned 65–100 range; paint scales window + content + menu;
+    /// −/+/slider/pill-preset all raise exactly one change (no echo, no
+    /// event when already at the floor/ceiling); paint never raises. The
+    /// pill jumps presets 100 → 90 → 80 → 75 → 100; a custom slider value
+    /// resets to 100% on pill click. Stable AutomationIds.
     /// </summary>
     [Fact]
-    public void PopupSize_Row_PaintsScale_AndCyclesChanges()
+    public void PopupSize_Row_PaintsScale_AndSliderChanges()
     {
         Exception? error = null;
         string diag = string.Empty;
@@ -38,19 +41,41 @@ public sealed partial class SearchPopupRenderTests
 
                 var row = (MenuItem)popup.FindName("PopupSizeItem")!;
                 var pill = (TextBlock)popup.FindName("PopupSizePillText")!;
+                var pillButton = (Button)popup.FindName("PopupSizePillButton")!;
                 var subtitle = (TextBlock)popup.FindName("PopupSizeSubtitle")!;
+                var slider = (Slider)popup.FindName("PopupSizeSlider")!;
+                var decrease = (Button)popup.FindName("PopupSizeDecrease")!;
+                var increase = (Button)popup.FindName("PopupSizeIncrease")!;
                 var chrome = (Border)popup.FindName("RootScaleHost")!;
                 var button = (Button)popup.FindName("ModeButton")!;
                 string rowId = AutomationProperties.GetAutomationId(row);
-                diag = $"ids={rowId}";
-                if (rowId != "ExplorerTypeSearch.PopupSize")
+                string sliderId = AutomationProperties.GetAutomationId(slider);
+                string decId = AutomationProperties.GetAutomationId(decrease);
+                string incId = AutomationProperties.GetAutomationId(increase);
+                string pillId = AutomationProperties.GetAutomationId(pillButton);
+                diag = $"ids={rowId},{sliderId},{decId},{incId},{pillId}";
+                if (rowId != "ExplorerTypeSearch.PopupSize"
+                    || sliderId != "ExplorerTypeSearch.PopupSizeSlider"
+                    || decId != "ExplorerTypeSearch.PopupSizeDecrease"
+                    || incId != "ExplorerTypeSearch.PopupSizeIncrease"
+                    || pillId != "ExplorerTypeSearch.PopupSizePreset")
                     throw new InvalidOperationException(diag);
+                if (row.IsCheckable)
+                    throw new InvalidOperationException("Popup-size row must not be a toggle");
+                if (!row.StaysOpenOnClick)
+                    throw new InvalidOperationException("Popup-size row must stay open while dragging");
 
                 // Default 100%: today's exact tree.
-                diag = $"default pill={pill.Text} scale={popup.PopupScale} " +
-                       $"w={popup.Width} h={popup.Height}";
+                diag = $"default pill={pill.Text} sub={subtitle.Text} scale={popup.PopupScale} " +
+                       $"w={popup.Width} h={popup.Height} slider={slider.Value}";
                 if (pill.Text != "100%" || popup.PopupScale != 1.0
                     || popup.Width != 640 || popup.Height != 450)
+                    throw new InvalidOperationException(diag);
+                if (!subtitle.Text.Contains("100%"))
+                    throw new InvalidOperationException(diag);
+                if (slider.Minimum != SearchSettings.MinPopupScalePercent
+                    || slider.Maximum != SearchSettings.MaxPopupScalePercent
+                    || slider.Value != SearchSettings.MaxPopupScalePercent)
                     throw new InvalidOperationException(diag);
                 if (!chrome.LayoutTransform.Value.IsIdentity
                     || !button.ContextMenu.LayoutTransform.Value.IsIdentity)
@@ -61,9 +86,11 @@ public sealed partial class SearchPopupRenderTests
                 popup.PopupSizeChanged += (_, _) => raises++;
                 popup.SetPopupScale(0.8);
                 diag = $"paint pill={pill.Text} sub={subtitle.Text} w={popup.Width} " +
-                       $"h={popup.Height} raises={raises}";
+                       $"h={popup.Height} slider={slider.Value} raises={raises}";
                 if (pill.Text != "80%" || popup.Width != 512 || popup.Height != 360
                     || popup.MinHeight != 88 || popup.MaxHeight != 448)
+                    throw new InvalidOperationException(diag);
+                if (slider.Value != 80 || !subtitle.Text.Contains("80%"))
                     throw new InvalidOperationException(diag);
                 if (raises != 0)
                     throw new InvalidOperationException("SetPopupScale must not raise");
@@ -73,22 +100,64 @@ public sealed partial class SearchPopupRenderTests
                     || menuScale is null || menuScale.ScaleX != 0.8 || menuScale.ScaleY != 0.8)
                     throw new InvalidOperationException("content AND menu must scale: " + diag);
 
-                // Snap path: unknown values resolve to the nearest allowed.
+                // Clamp path: 60% means the 65% floor, 700% means 100%.
                 popup.SetPopupScale(0.6);
-                diag = $"snap pill={pill.Text} scale={popup.PopupScale}";
-                if (pill.Text != "80%" || popup.PopupScale != 0.8)
+                diag = $"clamp pill={pill.Text} scale={popup.PopupScale} slider={slider.Value}";
+                if (pill.Text != "65%" || popup.PopupScale != 0.65 || slider.Value != 65)
+                    throw new InvalidOperationException(diag);
+                popup.SetPopupScale(7.0);
+                if (pill.Text != "100%" || popup.PopupScale != 1.0 || slider.Value != 100)
                     throw new InvalidOperationException(diag);
 
-                // Click cycle from 80%: 80 → 100 → 90 → 80, one raise each.
+                // Arbitrary value in range paints exactly (slider parity).
+                popup.SetPopupScale(0.73);
+                diag = $"arbitrary pill={pill.Text} scale={popup.PopupScale} slider={slider.Value}";
+                if (pill.Text != "73%" || popup.PopupScale != 0.73 || slider.Value != 73)
+                    throw new InvalidOperationException(diag);
+
+                // Stepper path: one raise per real change.
+                popup.SetPopupScale(0.8);
                 var seen = new List<double>();
                 popup.PopupSizeChanged += (_, v) => seen.Add(v);
-                row.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-                row.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-                row.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-                diag = $"cycle pill={pill.Text} seen=[{string.Join(",", seen)}]";
-                if (seen.Count != 3 || seen[0] != 1.0 || seen[1] != 0.9 || seen[2] != 0.8)
+                increase.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                decrease.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                diag = $"steps pill={pill.Text} seen=[{string.Join(",", seen)}]";
+                if (pill.Text != "80%" || seen.Count != 2 || seen[0] != 0.81 || seen[1] != 0.8)
                     throw new InvalidOperationException(diag);
-                if (pill.Text != "80%" || popup.Width != 512)
+
+                // Floor: stepping down at 65% changes nothing and raises nothing.
+                popup.SetPopupScale(0.65);
+                seen.Clear();
+                decrease.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                diag = $"floor pill={pill.Text} seen={seen.Count}";
+                if (pill.Text != "65%" || seen.Count != 0)
+                    throw new InvalidOperationException(diag);
+
+                // Slider path (user drag moves Value, same as setting it).
+                slider.Value = 73;
+                diag = $"slider pill={pill.Text} seen=[{string.Join(",", seen)}]";
+                if (pill.Text != "73%" || seen.Count != 1 || seen[0] != 0.73)
+                    throw new InvalidOperationException(diag);
+
+                // Pill preset path: 100 → 90 → 80 → 75 → 100, one raise each.
+                popup.SetPopupScale(1.0);
+                seen.Clear();
+                pillButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                pillButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                pillButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                pillButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                diag = $"presets pill={pill.Text} slider={slider.Value} seen=[{string.Join(",", seen)}]";
+                if (seen.Count != 4 || seen[0] != 0.9 || seen[1] != 0.8 || seen[2] != 0.75 || seen[3] != 1.0)
+                    throw new InvalidOperationException(diag);
+                if (pill.Text != "100%" || slider.Value != 100)
+                    throw new InvalidOperationException(diag);
+
+                // Pill from a custom slider value resets to 100%.
+                popup.SetPopupScale(0.73);
+                seen.Clear();
+                pillButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                diag = $"preset-reset pill={pill.Text} seen=[{string.Join(",", seen)}]";
+                if (pill.Text != "100%" || seen.Count != 1 || seen[0] != 1.0)
                     throw new InvalidOperationException(diag);
             }
             catch (Exception ex)

@@ -207,6 +207,38 @@ public static class NativeMethods
     public static extern bool IsWindow(IntPtr hWnd);
 
     /// <summary>
+    /// True while <paramref name="hWnd"/> is visible (file-list refocus skips
+    /// zero-rect/hidden DirectUIHWND hosts). Never throws.
+    /// </summary>
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsWindowVisible(IntPtr hWnd);
+
+    /// <summary>
+    /// Keyboard focus to <paramref name="hWnd"/> (file-list refocus after a
+    /// Shell delete: the confirm dialog parks focus on the frame, not the
+    /// list). Cross-thread use requires <see cref="AttachThreadInput"/>
+    /// around it — see <c>ExplorerSelectionService.TryRefocusFileList</c>,
+    /// the sole caller. Returns the previous focus, Zero on failure.
+    /// </summary>
+    [DllImport("user32.dll")]
+    public static extern IntPtr SetFocus(IntPtr hWnd);
+
+    /// <summary>
+    /// Joins two threads' input queues so one may set focus into the other's
+    /// window (sole use: our dispatcher thread focusing Explorer's list).
+    /// Attach, act, detach in a finally — a stranded attach merges input
+    /// processing. Never throws past the P/Invoke.
+    /// </summary>
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+
+    /// <summary>Calling (current) thread's OS id, for <see cref="AttachThreadInput"/>.</summary>
+    [DllImport("kernel32.dll")]
+    public static extern uint GetCurrentThreadId();
+
+    /// <summary>
     /// True when <paramref name="hWnd"/> is a descendant of
     /// <paramref name="hWndParent"/>. Folder follow uses this to decide
     /// whether the foreground window is the picker itself. Never throws.

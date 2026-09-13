@@ -1,12 +1,214 @@
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows.Threading;
+using ExplorerTypeSearch.Interop;
 
 namespace ExplorerTypeSearch.Services;
 
 public static class ExplorerSelectionService
 {
+    /// <summary>
+    /// Puts keyboard focus back into the session window's file list after a
+    /// Shell delete (log-proven 2026-09-13: the confirm dialog parks focus
+    /// on the CabinetWClass frame, the DUIViewWndClassName host DirectUIHWND,
+    /// or the nav-pane tree — none of those classify as FileList, so typing
+    /// starts no search until the user clicks). Best-effort, never throws,
+    /// no selection change — focus only.
+    /// Fail-closed: the session window is still the foreground root; a
+    /// SHELLDLL_DefView items view exists. Cross-thread focus uses a bounded
+    /// attach-act-detach (finally-detached). STA-preferred (COM UIActivate);
+    /// the dispatcher qualifies. Must run off the hook thread.
+    /// </summary>
+    public static bool TryRefocusFileList(IntPtr explorerHwnd)
+    {
+        try
+        {
+            if (explorerHwnd == IntPtr.Zero || !NativeMethods.IsWindow(explorerHwnd))
+                return false;
+            if (NativeMethods.GetRootWindow(NativeMethods.GetForegroundWindow()) != explorerHwnd)
+                return false;
+            uint explorerTid = NativeMethods.GetWindowThreadProcessId(explorerHwnd, out _);
+            if (explorerTid == 0)
+                return false;
+            IntPtr list = ResolveItemsView(explorerHwnd, IntPtr.Zero);
+            if (list == IntPtr.Zero)
+                return false;
+            ActivateAndFocus(explorerHwnd, explorerTid, list);
+            var after = new NativeMethods.GUITHREADINFO
+            {
+                cbSize = Marshal.SizeOf<NativeMethods.GUITHREADINFO>()
+            };
+            return NativeMethods.GetGUIThreadInfo(explorerTid, ref after) && after.hwndFocus == list;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Settles keyboard focus into the file list after a Shell delete.
+    /// Why a loop, not one shot: log-proven 2026-09-13 — Explorer runs a
+    /// deferred focus restore after the confirm dialog that stomps a
+    /// synchronous repair. Polls briefly (~1.5s max, 100ms steps) until
+    /// the items view owns focus. Hands-off when the user left the window
+    /// or is in a text/dialog surface; frame / host DirectUIHWND / nav-pane
+    /// / nowhere are steered (those are Explorer's restore limbo, not a
+    /// user click). Prefers the live SHELLDLL_DefView items view over a
+    /// stale pre-delete HWND (the view is often recreated after a delete).
+    /// Stays on the caller's sync context (COM UIActivate is STA). Never
+    /// throws.
+    /// </summary>
+    public static async Task<bool> SettleFileListFocusAsync(IntPtr explorerHwnd, IntPtr preferredList)
+    {
+        const int MaxRounds = 15;
+        const int StepMs = 100;
+        try
+        {
+            if (explorerHwnd == IntPtr.Zero || !NativeMethods.IsWindow(explorerHwnd))
+                return false;
+            for (int round = 0; round < MaxRounds; round++)
+            {
+                if (round > 0)
+                    await Task.Delay(StepMs).ConfigureAwait(true);
+                IntPtr foregroundRoot = NativeMethods.GetRootWindow(NativeMethods.GetForegroundWindow());
+                uint explorerTid = NativeMethods.GetWindowThreadProcessId(explorerHwnd, out _);
+                if (explorerTid == 0)
+                    return false;
+                var info = new NativeMethods.GUITHREADINFO
+                {
+                    cbSize = Marshal.SizeOf<NativeMethods.GUITHREADINFO>()
+                };
+                if (!NativeMethods.GetGUIThreadInfo(explorerTid, ref info))
+                    return false;
+                IntPtr target = ResolveItemsView(explorerHwnd, preferredList);
+                var decision = FileListFocusPolicy.Decide(
+                    explorerHwnd, foregroundRoot, info.hwndFocus,
+                    ChildClassOf(info.hwndFocus), target);
+                if (decision == FileListFocusPolicy.Steer.Done)
+                    return true;
+                if (decision == FileListFocusPolicy.Steer.HandsOff || target == IntPtr.Zero)
+                    return false;
+                ActivateAndFocus(explorerHwnd, explorerTid, target);
+            }
+            return false;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Window class of <paramref name="hwnd"/> ("none"/"unknown" when unreadable). Never throws.</summary>
+    private static string ChildClassOf(IntPtr hwnd)
+    {
+        try
+        {
+            if (hwnd == IntPtr.Zero)
+                return "none";
+            var sb = new StringBuilder(64);
+            return NativeMethods.GetClassName(hwnd, sb, sb.Capacity) > 0 ? sb.ToString() : "unknown";
+        }
+        catch
+        {
+            return "unknown";
+        }
+    }
+
+    /// <summary>
+    /// COM UIActivate on the visible tab's shell view, then attach-act-detach
+    /// SetFocus on that view's items HWND (fallback: <paramref name="target"/>).
+    /// Never throws.
+    /// </summary>
+    private static void ActivateAndFocus(IntPtr explorerHwnd, uint explorerTid, IntPtr target)
+    {
+        IntPtr list = target;
+        try
+        {
+            if (ShellWindowLocator.TryActivateActiveView(explorerHwnd, out IntPtr defView)
+                && defView != IntPtr.Zero)
+            {
+                IntPtr fromView = FindItemsView(defView);
+                if (fromView != IntPtr.Zero)
+                    list = fromView;
+            }
+        }
+        catch { }
+        FocusOnce(explorerTid, list);
+    }
+
+    /// <summary>One bounded attach-act-detach focus put. Never throws.</summary>
+    private static void FocusOnce(uint explorerTid, IntPtr target)
+    {
+        uint ourTid = NativeMethods.GetCurrentThreadId();
+        bool attached = false;
+        try
+        {
+            attached = NativeMethods.AttachThreadInput(ourTid, explorerTid, true);
+            NativeMethods.SetFocus(target);
+        }
+        catch { }
+        finally
+        {
+            try { if (attached) NativeMethods.AttachThreadInput(ourTid, explorerTid, false); } catch { }
+        }
+    }
+
+    /// <summary>
+    /// Live items-view HWND under the frame (SHELLDLL_DefView child), else
+    /// a still-alive pre-delete HWND. Never the first DirectUIHWND in
+    /// z-order (that's the DUIViewWndClassName host). Lookup only — does
+    /// not steal focus. Zero when none. Never throws.
+    /// </summary>
+    private static IntPtr ResolveItemsView(IntPtr explorerHwnd, IntPtr preferredList)
+    {
+        IntPtr found = FindItemsView(explorerHwnd);
+        if (found != IntPtr.Zero)
+            return found;
+        if (preferredList != IntPtr.Zero && NativeMethods.IsWindow(preferredList))
+            return preferredList;
+        return IntPtr.Zero;
+    }
+
+    /// <summary>
+    /// Visible DirectUIHWND/SysListView32 whose parent is SHELLDLL_DefView
+    /// under <paramref name="root"/>. Zero when none. Never throws.
+    /// </summary>
+    private static IntPtr FindItemsView(IntPtr root)
+    {
+        try
+        {
+            var nodes = new List<FileListFocusPolicy.ChildWindow>();
+            NativeMethods.EnumChildWindows(root, (child, _) =>
+            {
+                try
+                {
+                    var clsBuf = new StringBuilder(64);
+                    if (NativeMethods.GetClassName(child, clsBuf, clsBuf.Capacity) == 0)
+                        return true;
+                    string cls = clsBuf.ToString();
+                    IntPtr parent = NativeMethods.GetParent(child);
+                    var parentBuf = new StringBuilder(64);
+                    string parentCls = parent != IntPtr.Zero
+                        && NativeMethods.GetClassName(parent, parentBuf, parentBuf.Capacity) > 0
+                        ? parentBuf.ToString()
+                        : string.Empty;
+                    nodes.Add(new FileListFocusPolicy.ChildWindow(
+                        child, cls, parentCls, NativeMethods.IsWindowVisible(child)));
+                }
+                catch { }
+                return true;
+            }, IntPtr.Zero);
+            return FileListFocusPolicy.PickItemsView(nodes);
+        }
+        catch
+        {
+            return IntPtr.Zero;
+        }
+    }
+
     /// <summary>
     /// Navigates the EXISTING Explorer session window to a folder (TDD §13:
     /// prefer the existing window, avoid duplicates, preserve context).

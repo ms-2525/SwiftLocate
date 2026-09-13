@@ -8,8 +8,9 @@ namespace ExplorerTypeSearch.Tests;
 /// Delete-key contract (owner requirement): unmodified Delete recycles the
 /// popup's highlighted result, Shift+Delete permanently deletes it,
 /// Ctrl+Delete never touches the query. The target is ALWAYS the popup's own
-/// <c>SelectedResult</c> — never Explorer's possibly-stale native focus —
-/// the session never ends, and query text is never altered.
+/// <c>SelectedResult</c> — never Explorer's possibly-stale native focus.
+/// Delete ENDS the session first (popup hides) so the Shell confirm dialog
+/// takes focus; query text is never altered.
 /// Uses the shared instant-search + inline-invoker fakes (see TestFakes)
 /// plus local selectable-popup and recording-deleter fakes.
 /// </summary>
@@ -109,7 +110,7 @@ public sealed class DeleteSelectedTests : IDisposable
     }
 
     [Fact]
-    public async Task Delete_DeletesHighlightedPath_Recycle_SessionStays_QueryUntouched()
+    public async Task Delete_DeletesHighlightedPath_Recycle_ClosesSessionForDialog()
     {
         var (folder, highlight) = MakeRealFile();
         var (orch, popup, deleter, search) = StartSession(highlight, folder);
@@ -120,30 +121,32 @@ public sealed class DeleteSelectedTests : IDisposable
             var call = Assert.Single(deleter.Calls);
             Assert.Equal(highlight.FullPath, call.Path);
             Assert.False(call.Permanent);
-            Assert.True(orch.IsSessionActive);
-            Assert.True(popup.Visible);
-            Assert.Equal("a", popup.CurrentQuery); // text never altered
-            Assert.Equal(1, search.Calls); // list refreshed
+            // Session closed FIRST so the Shell confirm dialog takes focus:
+            // no re-query, popup hidden, query text never altered.
+            Assert.False(orch.IsSessionActive);
+            Assert.False(popup.Visible);
+            Assert.Equal(0, search.Calls);
         }
     }
 
     [Fact]
-    public async Task ShiftDelete_PassesPermanentFlag()
+    public async Task ShiftDelete_PassesPermanentFlag_ClosesSession()
     {
         var (folder, highlight) = MakeRealFile();
-        var (orch, _, deleter, _) = StartSession(highlight, folder);
+        var (orch, popup, deleter, _) = StartSession(highlight, folder);
         using (orch)
         {
             await orch.DeleteSelectedAsync(permanent: true);
 
             var call = Assert.Single(deleter.Calls);
             Assert.True(call.Permanent);
-            Assert.True(orch.IsSessionActive);
+            Assert.False(orch.IsSessionActive);
+            Assert.False(popup.Visible);
         }
     }
 
     [Fact]
-    public async Task Delete_CollapsesQueryHighlight_KeepsText()
+    public async Task Delete_WithQueryHighlight_StillFileDelete_ClosesSession()
     {
         var (folder, highlight) = MakeRealFile();
         var (orch, popup, deleter, _) = StartSession(highlight, folder, querySelected: true);
@@ -152,9 +155,8 @@ public sealed class DeleteSelectedTests : IDisposable
             await orch.DeleteSelectedAsync(permanent: false);
 
             Assert.Single(deleter.Calls); // still a FILE delete, not a text edit
-            Assert.False(popup.QuerySelectionShown);
-            Assert.Equal("a", popup.CurrentQuery);
-            Assert.True(orch.IsSessionActive);
+            Assert.False(orch.IsSessionActive);
+            Assert.False(popup.Visible);
         }
     }
 
@@ -210,34 +212,38 @@ public sealed class DeleteSelectedTests : IDisposable
     }
 
     [Fact]
-    public async Task Delete_UserCancelled_KeepsSession_NoRefreshFlicker()
+    public async Task Delete_UserCancelled_SessionAlreadyClosed_NoRefresh()
     {
+        // The session closes BEFORE the Shell dialog shows (so the dialog
+        // takes focus); a cancel therefore cannot "keep" anything.
         var (folder, highlight) = MakeRealFile();
-        var (orch, _, deleter, search) = StartSession(highlight, folder);
+        var (orch, popup, deleter, search) = StartSession(highlight, folder);
         deleter.Outcome = FileDeletionOutcome.Cancelled;
         using (orch)
         {
             await orch.DeleteSelectedAsync(permanent: false);
 
             Assert.Single(deleter.Calls);
-            Assert.True(orch.IsSessionActive);
+            Assert.False(orch.IsSessionActive);
+            Assert.False(popup.Visible);
             Assert.Equal(0, search.Calls);
         }
     }
 
     [Fact]
-    public async Task Delete_ShellFailed_KeepsSession_Refreshes()
+    public async Task Delete_ShellFailed_SessionAlreadyClosed_NoRefresh()
     {
         var (folder, highlight) = MakeRealFile();
-        var (orch, _, deleter, search) = StartSession(highlight, folder);
+        var (orch, popup, deleter, search) = StartSession(highlight, folder);
         deleter.Outcome = FileDeletionOutcome.Failed;
         using (orch)
         {
             await orch.DeleteSelectedAsync(permanent: false);
 
             Assert.Single(deleter.Calls);
-            Assert.True(orch.IsSessionActive);
-            Assert.Equal(1, search.Calls);
+            Assert.False(orch.IsSessionActive);
+            Assert.False(popup.Visible);
+            Assert.Equal(0, search.Calls);
         }
     }
 }
