@@ -149,6 +149,13 @@ public sealed class AppController : IDisposable
             SyncEverythingStatusUi();
         };
         _popup.StartOnLoginClicked += (_, _) => ToggleStartOnLogin();
+        // Everything row (owner decision 2026-09-15, extended 2026-09-16):
+        // the row is the engine-repair action now — a running engine is
+        // quietly restarted, a stopped one is started (explicit user click,
+        // Menu trigger). The view only dispatches; this controller owns the
+        // probe → paint → action → re-search order, and a missing engine
+        // stays a dead click (nothing to start).
+        _popup.EverythingRestartClicked += (_, _) => _ = RestartEverythingAsync();
         SyncStartOnLoginUi();
         SyncEverythingStatusUi();
     }
@@ -185,6 +192,44 @@ public sealed class AppController : IDisposable
         {
             AppLogger.Unexpected("everything-host", AppLogger.ErrorCategory(ex));
             _popup.SetEverythingStatus(EverythingHostStatus.NotInstalled);
+        }
+    }
+
+    /// <summary>
+    /// Everything row click action (owner decision 2026-09-15, extended
+    /// 2026-09-16). Runs on the UI thread (click) and never throws:
+    /// Running → paint "Restarting…" first (visible while the engine is
+    /// down, 1–3 s), quiet restart, refresh once on success;
+    /// InstalledStopped → paint "Starting…", start once through the
+    /// explicit Menu trigger, refresh once on success;
+    /// NotInstalled → dead click (nothing to start). Fire-and-forget like
+    /// the other chrome entries.
+    /// </summary>
+    private async Task RestartEverythingAsync()
+    {
+        try
+        {
+            var status = _host.Probe();
+            if (status == EverythingHostStatus.Running)
+            {
+                _popup.ShowEngineRestarting();
+                if (await _host.RestartAsync())
+                    await _sessions.RefreshAsync();
+                return;
+            }
+
+            if (status == EverythingHostStatus.InstalledStopped)
+            {
+                _popup.ShowEngineStarting();
+                var started = await _host.EnsureRunningAsync(
+                    EverythingStartTrigger.Menu, CancellationToken.None);
+                if (started == EverythingHostStatus.Running)
+                    await _sessions.RefreshAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("everything-host", AppLogger.ErrorCategory(ex));
         }
     }
 

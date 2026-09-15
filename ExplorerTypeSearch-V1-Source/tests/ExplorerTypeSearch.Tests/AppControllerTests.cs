@@ -101,7 +101,8 @@ public sealed class AppControllerTests : IDisposable
     }
 
     private static AppController BuildController(
-        SearchOrchestrator sessions, SearchPopup popup, SearchSettings? settings = null) =>
+        SearchOrchestrator sessions, SearchPopup popup, SearchSettings? settings = null,
+        IEverythingHost? host = null) =>
         new(
             Dispatcher.CurrentDispatcher,
             new KeyboardHookService(),
@@ -110,7 +111,8 @@ public sealed class AppControllerTests : IDisposable
             new ExplorerContextService(),
             sessions,
             popup,
-            settings ?? new SearchSettings());
+            settings ?? new SearchSettings(),
+            host: host);
 
     private static SearchOrchestrator StartSession(VisibilityPopup popup)
     {
@@ -533,6 +535,142 @@ public sealed class AppControllerTests : IDisposable
         }, out var error);
 
         Assert.True(error is null, $"error=[{error}]");
+    }
+
+    /// <summary>
+    /// Everything-row restart wiring (owner decision 2026-09-15): the popup
+    /// only dispatches; the controller checks the host probe, paints the
+    /// transient restart sentence first (visible while the engine is down)
+    /// and asks the HOST once. No session is required and no process is
+    /// started from here.
+    /// </summary>
+    [Fact]
+    public void Restart_EverythingRowClick_RestartsOnce_AndPaintsFeedback()
+    {
+        bool restarted = false;
+        bool painted = false;
+        bool menuClosed = false;
+        string diag = string.Empty;
+        RunOnSta(() =>
+        {
+            var sessionPopup = new VisibilityPopup();
+            using var orch = new SearchOrchestrator(
+                new InstantSearch(Folder, "alpha.txt"), sessionPopup, new InlineInvoker());
+            var popup = new SearchPopup();
+            var host = new RecordingHost();
+            using var controller = BuildController(orch, popup, host: host);
+
+            var item = (MenuItem)popup.FindName("EverythingStatusItem")!;
+            var status = (TextBlock)popup.FindName("StatusText")!;
+            // Prod path: the lens menu only exists while the popup is shown.
+            popup.ShowFor(IntPtr.Zero, "C:\\");
+            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+
+            restarted = host.Restarts == 1;
+            painted = status.Text == "Restarting Everything…";
+            menuClosed = !popup.IsMenuOpen;
+            diag = $"restarts={host.Restarts} status=[{status.Text}] menuOpen={popup.IsMenuOpen}";
+        }, out var error);
+
+        Assert.True(error is null, $"error=[{error}] diag=[{diag}]");
+        Assert.True(restarted, diag);
+        Assert.True(painted, diag);
+        Assert.True(menuClosed, diag);
+    }
+
+    /// <summary>
+    /// Stopped engine click (owner decision 2026-09-16): the controller
+    /// paints "Starting…" first, then starts the engine once through the
+    /// explicit Menu trigger. A missing engine is the dead-click case
+    /// (separate test).
+    /// </summary>
+    [Fact]
+    public void Start_NotRunning_StartsOnce_AndPaintsFeedback()
+    {
+        bool started = false;
+        bool painted = false;
+        string diag = string.Empty;
+        RunOnSta(() =>
+        {
+            var sessionPopup = new VisibilityPopup();
+            using var orch = new SearchOrchestrator(
+                new InstantSearch(Folder, "alpha.txt"), sessionPopup, new InlineInvoker());
+            var popup = new SearchPopup();
+            var host = new RecordingHost { ProbeStatus = EverythingHostStatus.InstalledStopped };
+            using var controller = BuildController(orch, popup, host: host);
+
+            var item = (MenuItem)popup.FindName("EverythingStatusItem")!;
+            var status = (TextBlock)popup.FindName("StatusText")!;
+            popup.ShowFor(IntPtr.Zero, "C:\\");
+            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+
+            started = host.Ensures == 1 && host.Restarts == 0;
+            painted = status.Text == "Starting Everything…";
+            diag = $"ensures={host.Ensures} restarts={host.Restarts} status=[{status.Text}]";
+        }, out var error);
+
+        Assert.True(error is null, $"error=[{error}] diag=[{diag}]");
+        Assert.True(started, diag);
+        Assert.True(painted, diag);
+    }
+
+    /// <summary>
+    /// Missing engine click: a dead click — nothing to start, no paint, the
+    /// host is never asked (the row already reads "Not installed · Need x64").
+    /// </summary>
+    [Fact]
+    public void Start_NotInstalled_NoFeedback_NoHostAsk()
+    {
+        bool asked = false;
+        bool painted = false;
+        string diag = string.Empty;
+        RunOnSta(() =>
+        {
+            var sessionPopup = new VisibilityPopup();
+            using var orch = new SearchOrchestrator(
+                new InstantSearch(Folder, "alpha.txt"), sessionPopup, new InlineInvoker());
+            var popup = new SearchPopup();
+            var host = new RecordingHost { ProbeStatus = EverythingHostStatus.NotInstalled };
+            using var controller = BuildController(orch, popup, host: host);
+
+            var item = (MenuItem)popup.FindName("EverythingStatusItem")!;
+            var status = (TextBlock)popup.FindName("StatusText")!;
+            popup.ShowFor(IntPtr.Zero, "C:\\");
+            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+
+            asked = host.Ensures == 1 || host.Restarts == 1;
+            painted = status.Text.Contains("Starting", StringComparison.Ordinal)
+                || status.Text.Contains("Restarting", StringComparison.Ordinal);
+            diag = $"ensures={host.Ensures} restarts={host.Restarts} status=[{status.Text}]";
+        }, out var error);
+
+        Assert.True(error is null, $"error=[{error}] diag=[{diag}]");
+        Assert.False(asked, diag);
+        Assert.False(painted, diag);
+    }
+
+    /// <summary>Host double: records restart/start asks, answers from a switch.</summary>
+    private sealed class RecordingHost : IEverythingHost
+    {
+        public int Restarts;
+        public int Ensures;
+        public bool RestartAccepted = true;
+        public EverythingHostStatus ProbeStatus = EverythingHostStatus.Running;
+
+        public EverythingHostStatus Probe() => ProbeStatus;
+
+        public Task<EverythingHostStatus> EnsureRunningAsync(
+            EverythingStartTrigger trigger, CancellationToken cancellationToken)
+        {
+            Ensures++;
+            return Task.FromResult(EverythingHostStatus.Running);
+        }
+
+        public Task<bool> RestartAsync()
+        {
+            Restarts++;
+            return Task.FromResult(RestartAccepted);
+        }
     }
 
     [Fact]

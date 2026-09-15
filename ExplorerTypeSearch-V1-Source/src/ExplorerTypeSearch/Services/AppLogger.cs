@@ -60,6 +60,7 @@ public static class AppLogEvents
     public const string QueryCancelled = "query.cancelled";
     public const string EverythingError = "everything.error";
     public const string EverythingHost = "everything.host";
+    public const string EverythingRestart = "everything.restart";
     public const string PopupShow = "popup.show";
     public const string PopupHide = "popup.hide";
     public const string PopupFirstFrame = "popup.firstframe";
@@ -433,6 +434,20 @@ public static class AppLogger
                 : AppLogLevel.Warning;
         Enqueue(level, AppLogCategories.Search, AppLogEvents.EverythingHost,
             null, null, $"status={status};action={action};starts={startCount}");
+    }
+
+    /// <summary>
+    /// Fast engine repair (lens-menu Everything row, owner decision
+    /// 2026-09-15). <paramref name="outcome"/> is a closed-vocab token:
+    /// "ok" | "fail" | "not-running" | "no-exit". No paths, no user text.
+    /// </summary>
+    public static void EverythingRestart(string outcome)
+    {
+        var level = string.Equals(outcome, "ok", StringComparison.Ordinal)
+            ? AppLogLevel.Information
+            : AppLogLevel.Warning;
+        Enqueue(level, AppLogCategories.Search, AppLogEvents.EverythingRestart,
+            null, null, $"outcome={outcome}");
     }
 
     public static void PopupShow(long sessionId, IntPtr hwnd, long keyToShowMs = -1) =>

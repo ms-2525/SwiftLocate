@@ -56,6 +56,16 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     /// </summary>
     public event EventHandler? StartOnLoginClicked;
 
+    /// <summary>
+    /// Raised when the user clicks the Everything row (owner decision
+    /// 2026-09-15: the row is the fast repair action; 2026-09-16: a stopped
+    /// engine also starts from this click). The popup only dispatches; the
+    /// controller probes the host, then restarts a running engine or starts
+    /// a stopped one, painting <see cref="ShowEngineRestarting"/> /
+    /// <see cref="ShowEngineStarting"/>.
+    /// </summary>
+    public event EventHandler? EverythingRestartClicked;
+
     private SearchMatchMode _mode = SearchMatchMode.And;
     private int _maxResults = SearchSettings.DefaultMaxResults;
     // True while SetMaxResults moves the slider programmatically: the
@@ -149,6 +159,11 @@ public partial class SearchPopup : Window, ISearchPopupChrome
 
     private const string IdleStatus = "Type to search";
     private const string NoMatchStatus = "No match found";
+    // Transient footer/card feedback while the controller starts or
+    // restarts Everything (see ShowEngineStarting / ShowEngineRestarting);
+    // the post-action refresh repaints it.
+    private const string StartStatus = "Starting Everything…";
+    private const string RestartStatus = "Restarting Everything…";
     private const string PopupAutomationId = "ExplorerTypeSearch.Popup";
 
     /// <summary>
@@ -367,6 +382,46 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         }
 
         EverythingStatusSubtitle.Text = EverythingHostService.MenuSubtitle(status);
+    }
+
+    /// <summary>
+    /// Restart feedback (owner decision 2026-09-15): the same sentence in the
+    /// footer and — only while the list is empty — on the idle/no-match card,
+    /// so a running restart is visible without ever touching the rows. The
+    /// post-restart refresh repaints it. Never throws.
+    /// </summary>
+    public void ShowEngineRestarting()
+    {
+        StatusText.Text = RestartStatus;
+        if (ResultsList.Items.Count == 0)
+            ShowEmptyState(RestartStatus);
+        UpdateSearchingVisuals();
+    }
+
+    /// <summary>
+    /// Start feedback (owner decision 2026-09-16): same transient paint shape
+    /// as <see cref="ShowEngineRestarting"/> for the row click that starts a
+    /// stopped engine.
+    /// </summary>
+    public void ShowEngineStarting()
+    {
+        StatusText.Text = StartStatus;
+        if (ResultsList.Items.Count == 0)
+            ShowEmptyState(StartStatus);
+        UpdateSearchingVisuals();
+    }
+
+    /// <summary>
+    /// Everything row (owner decision 2026-09-15): a COMMAND row — closes the
+    /// menu like Features, then dispatches to the controller, which owns the
+    /// probe → paint → restart order. The view never locates, starts, or
+    /// calls IPC (a not-running click ends as a silent no-op).
+    /// </summary>
+    private void EverythingStatusItem_Click(object sender, RoutedEventArgs e)
+    {
+        try { ModeButton.ContextMenu.IsOpen = false; }
+        catch { }
+        EverythingRestartClicked?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>

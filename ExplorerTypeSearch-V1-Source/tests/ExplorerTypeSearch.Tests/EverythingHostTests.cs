@@ -91,6 +91,26 @@ public sealed class EverythingHostTests : IDisposable
             return StartResult;
         }
 
+        /// <summary>
+        /// Quiet exit (Everything row): calls + last path + outcome. OnExit
+        /// lets a test flip IpcUp false (the exit landed).
+        /// </summary>
+        public int ExitCalls;
+        public string? LastExitedPath;
+        public bool ExitResult = true;
+        public Exception? ExitThrows;
+        public Action? OnExit;
+
+        public bool TryExit(string exePath)
+        {
+            if (ExitThrows is not null)
+                throw ExitThrows;
+            ExitCalls++;
+            LastExitedPath = exePath;
+            OnExit?.Invoke();
+            return ExitResult;
+        }
+
         public void AddX64(string path)
         {
             Files.Add(path);
@@ -298,6 +318,78 @@ public sealed class EverythingHostTests : IDisposable
             EverythingStartTrigger.Search, CancellationToken.None);
         Assert.Equal(EverythingHostStatus.Running, burst);
         Assert.Equal(2, env.StartCalls);
+    }
+
+    [Fact]
+    public async Task EnsureRunning_MenuTrigger_StartsWhenStopped()
+    {
+        // Owner decision 2026-09-16: the lens-menu Everything row click
+        // starts a stopped engine (explicit user action).
+        var env = new FakeEnv { IpcUp = false };
+        string exe = @"C:\Program Files\Everything\Everything.exe";
+        env.AddX64(exe);
+        env.Fallback = exe;
+        env.OnStart = () => { env.IpcUp = true; env.DbLoaded = true; };
+
+        var status = await Host(env).EnsureRunningAsync(
+            EverythingStartTrigger.Menu, CancellationToken.None);
+
+        Assert.Equal(EverythingHostStatus.Running, status);
+        Assert.Equal(1, env.StartCalls);
+    }
+
+    [Fact]
+    public async Task EnsureRunning_MenuTrigger_DoesNotConsumeSearchOneShot()
+    {
+        var env = new FakeEnv { StartResult = false };
+        string exe = @"C:\Program Files\Everything\Everything.exe";
+        env.AddX64(exe);
+        env.Fallback = exe;
+        var host = Host(env, timeoutMs: 40);
+
+        var search = await host.EnsureRunningAsync(
+            EverythingStartTrigger.Search, CancellationToken.None);
+        Assert.Equal(EverythingHostStatus.InstalledStopped, search);
+        Assert.Equal(1, env.StartCalls);
+
+        env.StartResult = true;
+        env.OnStart = () => { env.IpcUp = true; env.DbLoaded = true; };
+        var menu = await host.EnsureRunningAsync(
+            EverythingStartTrigger.Menu, CancellationToken.None);
+        Assert.Equal(EverythingHostStatus.Running, menu);
+        Assert.Equal(2, env.StartCalls);
+    }
+
+    [Fact]
+    public async Task EnsureRunning_MenuTrigger_RepeatClicksEachRetry()
+    {
+        // Explicit clicks are always allowed: a failed start does not burn
+        // the menu trigger (unlike the one-shot Search trigger).
+        var env = new FakeEnv { StartResult = false };
+        string exe = @"C:\Program Files\Everything\Everything.exe";
+        env.AddX64(exe);
+        env.Fallback = exe;
+        var host = Host(env, timeoutMs: 40);
+
+        Assert.Equal(
+            EverythingHostStatus.InstalledStopped,
+            await host.EnsureRunningAsync(EverythingStartTrigger.Menu, CancellationToken.None));
+        Assert.Equal(
+            EverythingHostStatus.InstalledStopped,
+            await host.EnsureRunningAsync(EverythingStartTrigger.Menu, CancellationToken.None));
+        Assert.Equal(2, env.StartCalls);
+    }
+
+    [Fact]
+    public async Task EnsureRunning_MenuTrigger_NotInstalled_NeverStarts()
+    {
+        var env = new FakeEnv { IpcUp = false };
+
+        var status = await Host(env).EnsureRunningAsync(
+            EverythingStartTrigger.Menu, CancellationToken.None);
+
+        Assert.Equal(EverythingHostStatus.NotInstalled, status);
+        Assert.Equal(0, env.StartCalls);
     }
 
     [Fact]
@@ -618,8 +710,8 @@ public sealed class EverythingHostTests : IDisposable
     }
 
     [Theory]
-    [InlineData(EverythingHostStatus.Running, "Running")]
-    [InlineData(EverythingHostStatus.InstalledStopped, "Not running")]
+    [InlineData(EverythingHostStatus.Running, "Running · Click to restart Everything")]
+    [InlineData(EverythingHostStatus.InstalledStopped, "Not running · Click to start")]
     [InlineData(EverythingHostStatus.NotInstalled, "Not installed · Need x64")]
     public void MenuSubtitle_MatchesConfirmedCopy(EverythingHostStatus status, string subtitle)
     {
@@ -627,6 +719,109 @@ public sealed class EverythingHostTests : IDisposable
         Assert.Equal(
             status == EverythingHostStatus.Running,
             EverythingHostService.IsRunning(status));
+    }
+
+    [Fact]
+    public async Task Restart_Running_ExitsThenStarts_ReturnsTrue()
+    {
+        var env = new FakeEnv { IpcUp = true };
+        string exe = @"C:\Program Files\Everything\Everything.exe";
+        env.AddX64(exe);
+        env.Fallback = exe;
+        env.OnExit = () => env.IpcUp = false;
+        env.OnStart = () => env.IpcUp = true;
+
+        Assert.True(await Host(env).RestartAsync());
+
+        Assert.Equal(1, env.ExitCalls);
+        Assert.Equal(exe, env.LastExitedPath);
+        Assert.Equal(1, env.StartCalls);
+        Assert.Equal(exe, env.LastStarted);
+    }
+
+    [Theory]
+    [InlineData(false, false)] // NotInstalled: no x64 install recorded.
+    [InlineData(false, true)]  // InstalledStopped: x64 present, IPC down.
+    public async Task Restart_NotRunning_IsNoOp_NeverExitsOrStarts(
+        bool ipcUp, bool hasX64)
+    {
+        // "Do nothing" (owner decision 2026-09-15): the row must never
+        // launch Everything — a stopped engine is left exactly as it is.
+        var env = new FakeEnv { IpcUp = ipcUp };
+        if (hasX64)
+        {
+            string exe = @"C:\Program Files\Everything\Everything.exe";
+            env.AddX64(exe);
+            env.Fallback = exe;
+        }
+
+        Assert.False(await Host(env).RestartAsync());
+        Assert.Equal(0, env.ExitCalls);
+        Assert.Equal(0, env.StartCalls);
+    }
+
+    [Fact]
+    public async Task Restart_ExitThrows_FailsSoft_NeverStarts()
+    {
+        var env = new FakeEnv { IpcUp = true, ExitThrows = new IOException("spawn failed") };
+        string exe = @"C:\Program Files\Everything\Everything.exe";
+        env.AddX64(exe);
+        env.Fallback = exe;
+
+        Assert.False(await Host(env).RestartAsync());
+        Assert.Equal(0, env.ExitCalls);
+        Assert.Equal(0, env.StartCalls);
+    }
+
+    [Fact]
+    public async Task Restart_IpcNeverDrops_ReturnsFalse_NeverDoubleStarts()
+    {
+        // The exit command launched but the IPC ping never went quiet: the
+        // service must NOT start a second instance on top of a live one.
+        var env = new FakeEnv { IpcUp = true };
+        string exe = @"C:\Program Files\Everything\Everything.exe";
+        env.AddX64(exe);
+        env.Fallback = exe;
+
+        Assert.False(await Host(env, 150).RestartAsync());
+        Assert.Equal(1, env.ExitCalls);
+        Assert.Equal(0, env.StartCalls);
+    }
+
+    [Fact]
+    public async Task Restart_StartFails_ReturnsFalse()
+    {
+        var env = new FakeEnv { IpcUp = true, StartResult = false };
+        string exe = @"C:\Program Files\Everything\Everything.exe";
+        env.AddX64(exe);
+        env.Fallback = exe;
+        env.OnExit = () => env.IpcUp = false;
+
+        Assert.False(await Host(env).RestartAsync());
+        Assert.Equal(1, env.ExitCalls);
+        Assert.Equal(1, env.StartCalls);
+    }
+
+    [Fact]
+    public async Task Restart_ConcurrentClicks_ShareOneInFlightRestart()
+    {
+        using var holdExit = new ManualResetEventSlim(false);
+        var env = new FakeEnv { IpcUp = true };
+        string exe = @"C:\Program Files\Everything\Everything.exe";
+        env.AddX64(exe);
+        env.Fallback = exe;
+        env.OnExit = () => { holdExit.Wait(); env.IpcUp = false; };
+        env.OnStart = () => env.IpcUp = true;
+        var host = Host(env);
+
+        Task<bool> first = host.RestartAsync();
+        Task<bool> second = host.RestartAsync();
+        Assert.Same(first, second);
+        holdExit.Set();
+
+        Assert.True(await first);
+        Assert.Equal(1, env.ExitCalls);
+        Assert.Equal(1, env.StartCalls);
     }
 
     [Fact]

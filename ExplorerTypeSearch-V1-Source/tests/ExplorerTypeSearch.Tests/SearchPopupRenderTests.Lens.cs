@@ -392,4 +392,81 @@ public sealed partial class SearchPopupRenderTests
         Assert.DoesNotContain("FAIL", diag, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Everything row engine feedback (owner decisions 2026-09-15/16): while
+    /// the controller starts or restarts the engine it paints ONE transient
+    /// sentence — in the footer and, only while the list is empty, on the
+    /// idle/no-match card. Rows are never touched (an engine action must not
+    /// wipe results), and the post-action refresh repaints the footer.
+    /// Never throws.
+    /// </summary>
+    [Fact]
+    public void EverythingEngineFeedback_PaintsFooterAndCard_OnlyWhenEmpty()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                popup = new SearchPopup();
+                var status = (TextBlock)popup.FindName("StatusText")!;
+                var cardHost = (Border)popup.FindName("EmptyStateHost")!;
+                var cardText = (TextBlock)popup.FindName("EmptyStateText")!;
+                var list = (System.Windows.Controls.ListBox)popup.FindName("ResultsList")!;
+                const string sentence = "Restarting Everything…";
+                const string startSentence = "Starting Everything…";
+
+                // Empty list (parked idle): footer AND card repeat the sentence.
+                popup.ShowEmptyQuery();
+                popup.ShowEngineRestarting();
+                diag = $"idle status=[{status.Text}] cardVis={cardHost.Visibility} card=[{cardText.Text}]";
+                if (status.Text != sentence || cardText.Text != sentence
+                    || cardHost.Visibility != Visibility.Visible)
+                    throw new InvalidOperationException(diag);
+
+                // Same paint shape for the stopped-click start sentence.
+                popup.ShowEngineStarting();
+                diag = $"idle-start status=[{status.Text}] cardVis={cardHost.Visibility} card=[{cardText.Text}]";
+                if (status.Text != startSentence || cardText.Text != startSentence
+                    || cardHost.Visibility != Visibility.Visible)
+                    throw new InvalidOperationException(diag);
+
+                // Rows present: footer only; the list survives untouched.
+                popup.SetResults(
+                    new[] { new SearchResult("alpha.txt", "C:\\docs\\alpha.txt", false) },
+                    "a");
+                int rowsBefore = list.Items.Count;
+                popup.ShowEngineRestarting();
+                int rowsAfter = list.Items.Count;
+                diag += $";rows={rowsBefore}->{rowsAfter};cardVis={cardHost.Visibility}";
+                if (rowsBefore != 1 || rowsAfter != 1)
+                    throw new InvalidOperationException("Restart feedback must not touch rows: " + diag);
+                if (status.Text != sentence || cardHost.Visibility != Visibility.Collapsed)
+                    throw new InvalidOperationException(diag);
+
+                // Transient by contract: the next search render repaints.
+                popup.SetResults(Array.Empty<SearchResult>(), "a");
+                diag += $";next=[{status.Text}]";
+                if (status.Text != "No match found")
+                    throw new InvalidOperationException("Next search must repaint the footer: " + diag);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+                diag += $" threw={ex.GetType().Name}:{ex.Message}";
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
 }

@@ -1214,16 +1214,22 @@ public sealed partial class SearchPopupRenderTests
                 if (subtitle.Text != "Not installed · Need x64")
                     throw new InvalidOperationException(diag);
 
-                // Owner request 2026-09-13: the Everything status row is the
-                // LAST row in the lens menu (after Features & notes). Only
-                // the last item is pinned — the order above it stays the
-                // owner's live layout, not a test-owned arrangement.
+                // Owner request 2026-09-13: the Everything row is the LAST row
+                // in the lens menu (after Features & notes). Only the last
+                // item is pinned — the order above it stays the owner's live
+                // layout, not a test-owned arrangement.
                 var menu = item.Parent as System.Windows.Controls.ContextMenu;
                 bool isLast = menu is not null && menu.Items.Count > 0
                     && ReferenceEquals(menu.Items[menu.Items.Count - 1], item);
                 diag += $";isLast={isLast};rows={menu?.Items.Count}";
                 if (!isLast)
                     throw new InvalidOperationException("Everything row must be last");
+
+                // Owner decision 2026-09-15: the row is a COMMAND now (quiet
+                // engine restart) — it must close the menu on click, unlike
+                // the in-place toggles. Status paint is still click-independent.
+                if (item.StaysOpenOnClick)
+                    throw new InvalidOperationException("Everything restart row must close the menu");
 
                 var stopped = (SolidColorBrush)resources["EngineStatusStopped"];
                 var running = (SolidColorBrush)resources["EngineStatusRunning"];
@@ -1232,14 +1238,14 @@ public sealed partial class SearchPopupRenderTests
 
                 popup.SetEverythingStatus(EverythingHostStatus.Running);
                 diag = $"run={subtitle.Text}";
-                if (subtitle.Text != "Running"
+                if (subtitle.Text != "Running · Click to restart Everything"
                     || !BrushIs(ring.Stroke, running)
                     || !BrushIs(dot.Fill, running))
                     throw new InvalidOperationException(diag);
 
                 popup.SetEverythingStatus(EverythingHostStatus.InstalledStopped);
                 diag = $"stop={subtitle.Text}";
-                if (subtitle.Text != "Not running"
+                if (subtitle.Text != "Not running · Click to start"
                     || !BrushIs(ring.Stroke, stopped)
                     || !BrushIs(dot.Fill, stopped))
                     throw new InvalidOperationException(diag);
@@ -1250,11 +1256,18 @@ public sealed partial class SearchPopupRenderTests
                     || !BrushIs(ring.Stroke, stopped))
                     throw new InvalidOperationException(diag);
 
+                // Owner decision 2026-09-15: a click dispatches exactly one
+                // restart request (the controller owns probe/paint/restart)
+                // and never repaints the status itself.
+                int restarts = 0;
+                popup.EverythingRestartClicked += (_, _) => restarts++;
                 string before = subtitle.Text;
                 item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-                diag = $"click sub={subtitle.Text}";
+                diag = $"click sub={subtitle.Text};restarts={restarts}";
                 if (subtitle.Text != before)
                     throw new InvalidOperationException("Everything row click must not change status");
+                if (restarts != 1)
+                    throw new InvalidOperationException("Everything row click must raise exactly one restart");
 
                 var andPill = (TextBlock)popup.FindName("ModeTogglePillText")!;
                 var loginPill = (TextBlock)popup.FindName("StartOnLoginPillText")!;

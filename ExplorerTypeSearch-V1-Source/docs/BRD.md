@@ -190,10 +190,18 @@ real no-match ("No match found") wording stay unchanged. No download page,
 installer, portable-folder picker, or Windows message box.
 
 The search-bar lens is green when Everything is running and red otherwise.
-The lens menu has a third status-only Everything row (not a click/toggle)
-with subtitle Running / Not running / Not installed · Need x64 and a
-green/red dot. The tray NotifyIcon stays the normal SwiftLocate product
-icon.
+The lens menu has an Everything row — the LAST row — with subtitle Running /
+Not running / Not installed · Need x64 and a green/red dot. The row is
+clickable (owner decisions 2026-09-15/16 — the row was status-only before):
+a running Everything is quietly restarted (exit + start, about 1–3 seconds,
+"Restarting Everything…") so a newly created file or folder that was
+missing from search appears without the user touching Everything by hand;
+a stopped Everything is started by the same click ("Starting Everything…",
+owner decision 2026-09-16) — an explicit user action, never a per-keystroke
+spawn. When the engine is back the open results re-run once. A Not
+installed click is a dead click — this row never installs or quits
+Everything, and SwiftLocate still does not index the PC itself. The tray
+NotifyIcon stays the normal SwiftLocate product icon.
 
 ### FR-007 — Incremental search
 Every meaningful query change shall initiate an asynchronous Everything search.

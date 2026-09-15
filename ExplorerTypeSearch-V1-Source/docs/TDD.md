@@ -473,6 +473,26 @@ Request only data required by the popup:
 
 Do not request content, hashes, thumbnails or expensive metadata.
 
+## 9.4 Quiet engine start/restart (owner decisions 2026-09-15/16)
+
+The lens-menu Everything row is the engine action row. When the host
+reports `Running`, clicking the row quietly exits the running Everything
+(<c>Everything.exe -exit</c>, hidden) and starts it again through the
+existing silent <c>-startup</c> path, so a stalled change monitor catches
+up without the user touching Everything. When the host reports
+`InstalledStopped`, the same click STARTS the engine through the explicit
+`Menu` start trigger (owner decision 2026-09-16) — a deliberate user
+action, always allowed, still deduped by the in-flight start so a rapid
+double-click starts one instance. The restart path waits bounded for IPC
+to drop before starting, so a wedged engine can never be double-started.
+A `NotInstalled` click is a dead click (nothing to start). Owner of
+status/start/exit/restart is `EverythingHostService`; query P/Invoke stays
+on `EverythingSearchService`. The controller paints the transient sentence
+("Restarting Everything…" / "Starting Everything…") BEFORE the action
+(footer, and the idle/no-match card while the list is empty) so it is
+visible while the engine is down; a successful action re-runs the live
+session once and its render repaints the footer.
+
 ---
 
 # 10. Search Concurrency

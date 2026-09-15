@@ -103,7 +103,7 @@ public interface ISearchPopup
     void ShowEngineUnavailable();
 
     /// <summary>
-    /// Paints the lens colour and the status-only Everything menu row.
+    /// Paints the lens colour and the Everything menu row.
     /// The popup does not locate, start, or call IPC — the host owns status.
     /// </summary>
     void SetEverythingStatus(EverythingHostStatus status);
@@ -124,11 +124,40 @@ public interface ISearchPopupChrome
     event EventHandler<double>? PopupSizeChanged;
     event EventHandler? StartOnLoginMenuOpening;
     event EventHandler? StartOnLoginClicked;
+
+    /// <summary>
+    /// Raised when the user clicks the Everything row (owner decision
+    /// 2026-09-15: the row is the fast repair action; 2026-09-16: a stopped
+    /// engine also starts from this click). The popup only dispatches; the
+    /// controller probes the host, then restarts a running engine or starts
+    /// a stopped one, painting <see cref="ShowEngineRestarting"/> /
+    /// <see cref="ShowEngineStarting"/>.
+    /// </summary>
+    event EventHandler? EverythingRestartClicked;
+
     void SetMatchMode(SearchMatchMode mode);
     void SetMaxResults(int value);
     void SetPopupScale(double scale);
     void SetStartOnLogin(bool enabled);
     void SetEverythingStatus(EverythingHostStatus status);
+
+    /// <summary>
+    /// Restart feedback (owner decision 2026-09-15): paints the transient
+    /// "Restarting Everything…" sentence in the footer and, when the list is
+    /// empty, on the idle/no-match card. The controller paints this BEFORE
+    /// the restart so it is visible while the engine is down; the refresh
+    /// after a successful restart repaints the footer. Rows are never
+    /// touched.
+    /// </summary>
+    void ShowEngineRestarting();
+
+    /// <summary>
+    /// Start feedback (owner decision 2026-09-16): same transient paint shape
+    /// as <see cref="ShowEngineRestarting"/> with "Starting Everything…",
+    /// for the row click that starts a stopped engine.
+    /// </summary>
+    void ShowEngineStarting();
+
     void EnsureWarm();
     bool IsOwnWindow(IntPtr hwnd);
     bool IsMenuOpen { get; }

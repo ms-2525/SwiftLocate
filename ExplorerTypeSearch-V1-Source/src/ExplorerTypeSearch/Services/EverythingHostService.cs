@@ -6,9 +6,9 @@ using Microsoft.Win32;
 namespace ExplorerTypeSearch.Services;
 
 /// <summary>
-/// Everything x64 host: locate, IPC-up?, one-shot start, and the status
-/// enum live here and nowhere else. Query P/Invoke stays on
-/// <see cref="EverythingSearchService"/>. The popup only paints.
+/// Everything x64 host: locate, IPC-up?, one-shot start, manual index
+/// rebuild, and the status enum live here and nowhere else. Query P/Invoke
+/// stays on <see cref="EverythingSearchService"/>. The popup only paints.
 /// </summary>
 public enum EverythingHostStatus
 {
@@ -19,13 +19,17 @@ public enum EverythingHostStatus
 
 /// <summary>
 /// Who asked the host to start. Launch is silent (no popup). Search is the
-/// typed-query path. Together they are at most one start at SwiftLocate
-/// launch and at most one more if IPC is down when a typed search begins.
+/// typed-query path. Menu is the lens-menu Everything row clicked while the
+/// engine is stopped (explicit user action, owner decision 2026-09-16 —
+/// always allowed, still deduped by the in-flight start). Launch means at
+/// most one start at SwiftLocate launch; Search at most one more if IPC is
+/// down when a typed search begins; Menu never starts when NotInstalled.
 /// </summary>
 public enum EverythingStartTrigger
 {
     Launch = 0,
     Search = 1,
+    Menu = 2,
 }
 
 /// <summary>
@@ -37,6 +41,17 @@ public interface IEverythingHost
     EverythingHostStatus Probe();
     Task<EverythingHostStatus> EnsureRunningAsync(
         EverythingStartTrigger trigger, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Fast engine repair behind the lens-menu Everything row (owner decision
+    /// 2026-09-15, replaces the too-slow full-DB rebuild): quietly exits the
+    /// RUNNING Everything and starts it again, so a stalled change monitor
+    /// catches up without the user touching Everything. Never starts a
+    /// process when Everything is not running — that click is a silent
+    /// no-op. Fail-soft: returns false instead of throwing. True means the
+    /// engine exited and its IPC is back up.
+    /// </summary>
+    Task<bool> RestartAsync();
 }
 
 /// <summary>
@@ -54,13 +69,22 @@ public interface IEverythingHostEnvironment
     bool FileExists(string path);
     bool Is64BitImage(string path);
     bool TryStartHidden(string exePath);
+
+    /// <summary>
+    /// Quietly asks the running Everything to exit (<c>Everything.exe
+    /// -exit</c>, hidden). True when the exit command was launched — not that
+    /// the process is gone; the service polls IPC for that. Tests fake it so
+    /// a test run never touches the live indexer.
+    /// </summary>
+    bool TryExit(string exePath);
 }
 
 /// <summary>
-/// Single owner for Everything x64 presence, IPC, and one-shot <c>-startup</c>.
-/// Fail-soft: a failed start never throws to the caller. Fail-closed: an
-/// unreadable status is <see cref="EverythingHostStatus.NotInstalled"/>.
-/// Never logs exe paths, folder paths, or query text.
+/// Single owner for Everything x64 presence, IPC, one-shot <c>-startup</c>,
+/// and the quiet <c>-exit</c> restart repair. Fail-soft: a failed start,
+/// exit, or restart never throws to the caller. Fail-closed: an unreadable
+/// status is <see cref="EverythingHostStatus.NotInstalled"/>. Never logs exe
+/// paths, folder paths, or query text.
 /// </summary>
 public sealed class EverythingHostService : IEverythingHost
 {
@@ -82,6 +106,7 @@ public sealed class EverythingHostService : IEverythingHost
     private bool _searchAttemptedThisDown;
     private int _startCount;
     private string? _cachedX64Path;
+    private Task<bool>? _restartInFlight;
 
     public EverythingHostService()
         : this(new LiveEverythingHostEnvironment(), DefaultIpcWait)
@@ -96,8 +121,8 @@ public sealed class EverythingHostService : IEverythingHost
 
     public static string MenuSubtitle(EverythingHostStatus status) => status switch
     {
-        EverythingHostStatus.Running => "Running",
-        EverythingHostStatus.InstalledStopped => "Not running",
+        EverythingHostStatus.Running => "Running · Click to restart Everything",
+        EverythingHostStatus.InstalledStopped => "Not running · Click to start",
         _ => "Not installed · Need x64",
     };
 
@@ -180,6 +205,92 @@ public sealed class EverythingHostService : IEverythingHost
         }
     }
 
+    /// <summary>
+    /// Fast engine repair (lens-menu Everything row, owner decision
+    /// 2026-09-15 — replaces the too-slow full-DB rebuild). Probe first: a
+    /// not-running / missing Everything is a silent no-op and NEVER a process
+    /// start from this action. The running instance is asked to exit
+    /// (<c>-exit</c>, hidden), the service waits bounded for IPC to drop,
+    /// then reuses the silent <c>-startup</c> path. Concurrent clicks share
+    /// one in-flight restart. Fail-soft.
+    /// </summary>
+    public Task<bool> RestartAsync()
+    {
+        lock (_gate)
+        {
+            if (_restartInFlight is { IsCompleted: false })
+                return _restartInFlight;
+            _restartInFlight = RestartCoreAsync();
+            return _restartInFlight;
+        }
+    }
+
+    private async Task<bool> RestartCoreAsync()
+    {
+        try
+        {
+            if (Probe() != EverythingHostStatus.Running)
+            {
+                AppLogger.EverythingRestart("not-running");
+                return false;
+            }
+
+            string? exePath = LocateX64Path();
+            bool exitRequested = exePath is not null
+                && await Task.Run(() => _env.TryExit(exePath)).ConfigureAwait(false);
+            if (!exitRequested)
+            {
+                AppLogger.EverythingRestart("fail");
+                return false;
+            }
+
+            if (!await WaitForIpcDownAsync().ConfigureAwait(false))
+            {
+                AppLogger.EverythingRestart("no-exit");
+                return false;
+            }
+
+            var status = await StartAndWaitAsync().ConfigureAwait(false);
+            if (status != EverythingHostStatus.Running)
+            {
+                AppLogger.EverythingRestart("fail");
+                return false;
+            }
+
+            lock (_gate) { _searchAttemptedThisDown = false; }
+            AppLogger.EverythingRestart("ok");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("everything-host", AppLogger.ErrorCategory(ex));
+            AppLogger.EverythingRestart("fail");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Bounded wait until the SDK ping reports IPC down (the exit landed).
+    /// False means Everything still answered within the window — the caller
+    /// fails soft instead of starting a second instance.
+    /// </summary>
+    private async Task<bool> WaitForIpcDownAsync()
+    {
+        var deadline = DateTime.UtcNow + _ipcWait;
+        while (DateTime.UtcNow < deadline)
+        {
+            if (!_env.IsIpcUp())
+                return true;
+            var remaining = deadline - DateTime.UtcNow;
+            if (remaining <= TimeSpan.Zero)
+                break;
+            var delay = remaining < PollInterval ? remaining : PollInterval;
+            await Task.Delay(delay).ConfigureAwait(false);
+        }
+
+        return !_env.IsIpcUp();
+    }
+
     private Task<EverythingHostStatus> JoinOrStart(
         EverythingStartTrigger trigger, EverythingHostStatus current)
     {
@@ -188,15 +299,20 @@ public sealed class EverythingHostService : IEverythingHost
             if (_inFlight is { IsCompleted: false })
                 return _inFlight;
 
-            bool canStart = trigger == EverythingStartTrigger.Launch
-                ? !_launchAttempted
-                : !_searchAttemptedThisDown;
+            bool canStart = trigger switch
+            {
+                EverythingStartTrigger.Launch => !_launchAttempted,
+                // An explicit user click is always allowed; the in-flight
+                // check above still dedupes a burst into one start.
+                EverythingStartTrigger.Menu => true,
+                _ => !_searchAttemptedThisDown,
+            };
             if (!canStart)
                 return Task.FromResult(current);
 
             if (trigger == EverythingStartTrigger.Launch)
                 _launchAttempted = true;
-            else
+            else if (trigger == EverythingStartTrigger.Search)
                 _searchAttemptedThisDown = true;
 
             _inFlight = StartAndWaitAsync();
@@ -397,6 +513,10 @@ public sealed class EverythingHostService : IEverythingHost
         public Task<EverythingHostStatus> EnsureRunningAsync(
             EverythingStartTrigger trigger, CancellationToken cancellationToken) =>
             Task.FromResult(EverythingHostStatus.Running);
+
+        // The fake pretends Everything is healthy and accepts the restart;
+        // no test using this default may touch a live indexer.
+        public Task<bool> RestartAsync() => Task.FromResult(true);
     }
 }
 
@@ -478,6 +598,39 @@ public sealed class LiveEverythingHostEnvironment : IEverythingHostEnvironment
             {
                 FileName = exePath,
                 Arguments = "-startup",
+                UseShellExecute = true,
+                WindowStyle = ProcessWindowStyle.Hidden,
+                WorkingDirectory = Path.GetDirectoryName(exePath) ?? string.Empty,
+            };
+            using var process = Process.Start(psi);
+            return process is not null;
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("everything-host", AppLogger.ErrorCategory(ex));
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Quiet exit command (<c>Everything.exe -exit</c>, hidden) against the
+    /// running host. A missing/old DLL (PE guard) or a failed spawn fails
+    /// soft as false — the caller paints nothing. The spawned launcher is
+    /// transient; the service waits on IPC, never on this process.
+    /// </summary>
+    public bool TryExit(string exePath)
+    {
+        if (string.IsNullOrWhiteSpace(exePath))
+            return false;
+        try
+        {
+            if (!EverythingHostService.Is64BitPeFile(exePath))
+                return false;
+
+            var psi = new ProcessStartInfo
+            {
+                FileName = exePath,
+                Arguments = "-exit",
                 UseShellExecute = true,
                 WindowStyle = ProcessWindowStyle.Hidden,
                 WorkingDirectory = Path.GetDirectoryName(exePath) ?? string.Empty,

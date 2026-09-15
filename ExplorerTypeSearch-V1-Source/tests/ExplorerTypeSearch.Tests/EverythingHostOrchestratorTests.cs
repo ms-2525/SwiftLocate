@@ -92,6 +92,10 @@ public sealed class EverythingHostOrchestratorTests : IDisposable
             Triggers.Add(trigger);
             return Task.FromResult(Status);
         }
+
+        // Never used by the search pipeline — the restart row lives on the
+        // controller, tested in EverythingHostTests/AppControllerTests.
+        public Task<bool> RestartAsync() => Task.FromResult(false);
     }
 
     /// <summary>
@@ -121,6 +125,9 @@ public sealed class EverythingHostOrchestratorTests : IDisposable
             lock (_gate) { gate = _gates[index]; }
             gate.TrySetResult(status);
         }
+
+        // Never used by the search pipeline (see FakeHost).
+        public Task<bool> RestartAsync() => Task.FromResult(false);
     }
 
     /// <summary>

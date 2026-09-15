@@ -1110,18 +1110,25 @@
                                         </Grid>
                                     </MenuItem.Header>
                                 </MenuItem>
-                                <!-- Everything status (owner request
-                                     2026-09-13: status row sits LAST in the
-                                     menu, after Features). Same two-line
-                                     layout as the siblings. Right side is a
-                                     green/red DOT (owner-confirmed exception
-                                     to the AND/ON pill). Status only: no
-                                     Click, not a toggle, StaysOpenOnClick. -->
+                                <!-- Everything status + start/restart action
+                                     (owner decisions 2026-09-15/16: the row
+                                     is CLICKABLE — quietly restarts a
+                                     running Everything so a stalled index
+                                     monitor catches up, and starts a stopped
+                                     one; replaces the full index rebuild).
+                                     Sits LAST in the menu, after Features.
+                                     Same two-line layout; right side stays
+                                     the green/red DOT (owner-confirmed
+                                     exception to the AND/ON pill). Command
+                                     row: it closes the menu like Features; a
+                                     Not-installed click is a dead click
+                                     (nothing to start). -->
                                 <MenuItem x:Name="EverythingStatusItem"
                                           AutomationProperties.AutomationId="ExplorerTypeSearch.EverythingStatus"
-                                          AutomationProperties.Name="Everything status"
-                                          StaysOpenOnClick="True"
-                                          IsCheckable="False">
+                                          AutomationProperties.Name="Everything — start/restart engine"
+                                          AutomationProperties.HelpText="Starts or restarts Everything's background engine so newly created items appear in search."
+                                          IsCheckable="False"
+                                          Click="EverythingStatusItem_Click">
                                     <MenuItem.Header>
                                         <Grid MinWidth="{StaticResource MenuRowMinWidth}">
                                             <Grid.ColumnDefinitions>
