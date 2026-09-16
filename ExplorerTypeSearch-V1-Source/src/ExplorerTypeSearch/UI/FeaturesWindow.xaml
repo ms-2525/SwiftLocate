@@ -132,6 +132,17 @@
                                FontSize="{StaticResource StatusFontSize}"
                                Foreground="{StaticResource SecondaryText}"
                                TextWrapping="Wrap"
+                               Margin="0,2,0,12"/>
+                    <TextBlock Text="Important · Everything"
+                               FontSize="{StaticResource ResultNameFontSize}"
+                               FontWeight="SemiBold"
+                               Foreground="{StaticResource PillPdfForeground}"
+                               TextWrapping="Wrap"/>
+                    <TextBlock x:Name="FeaturesBody3"
+                               Text="Everything x64 must be installed and running. During setup choose Install Everything Service (not Run as administrator). Everything Lite is not supported — search will fail."
+                               FontSize="{StaticResource StatusFontSize}"
+                               Foreground="{StaticResource SecondaryText}"
+                               TextWrapping="Wrap"
                                Margin="0,2,0,4"/>
                 </StackPanel>
             </ScrollViewer>

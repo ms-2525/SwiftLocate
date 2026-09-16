@@ -237,7 +237,8 @@ public sealed partial class SearchPopupRenderTests
     /// <summary>Features readme lens row (owner request): same two-line +
     /// pill chrome as its siblings, clickable (no hover tooltip anymore) —
     /// one click opens the scrollable FeaturesWindow pop carrying the
-    /// current-folder rule, the file-dialog follow and the first-tab note.
+    /// current-folder rule, the file-dialog follow, the Everything install
+    /// note (service, not Lite) and the first-tab note.
     /// The readme counts as own chrome (no session dismissal). Also pins the
     /// readme header Close button (owner request 2026-09-13): danger red with
     /// a white label, right-docked at its natural width — the header
@@ -288,6 +289,7 @@ public sealed partial class SearchPopupRenderTests
                 string windowId = AutomationProperties.GetAutomationId(readme);
                 var body1 = (TextBlock)readme.FindName("FeaturesBody1")!;
                 var body2 = (TextBlock)readme.FindName("FeaturesBody2")!;
+                var body3 = (TextBlock)readme.FindName("FeaturesBody3")!;
                 var note = (TextBlock)readme.FindName("FeaturesNote")!;
                 var scrollerState = (readme.FindName("FeaturesScroller")
                     as ScrollViewer)?.VerticalScrollBarVisibility;
@@ -300,6 +302,11 @@ public sealed partial class SearchPopupRenderTests
                 if (!body2.Text.Contains("dialog", StringComparison.OrdinalIgnoreCase)
                     || !body2.Text.Contains("return", StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException($"body2=[{body2.Text}]");
+                if (!body3.Text.Contains("Lite", StringComparison.Ordinal)
+                    || !body3.Text.Contains("Service", StringComparison.Ordinal)
+                    || !body3.Text.Contains("x64", StringComparison.Ordinal)
+                    || body3.Text.Contains("1.4", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"body3=[{body3.Text}]");
                 if (!note.Text.Contains("first tab", StringComparison.Ordinal))
                     throw new InvalidOperationException($"note=[{note.Text}]");
                 if (scrollerState is null)
