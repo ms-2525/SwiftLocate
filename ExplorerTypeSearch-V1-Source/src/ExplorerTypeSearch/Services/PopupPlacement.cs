@@ -1,61 +1,82 @@
 namespace ExplorerTypeSearch.Services;
 
 /// <summary>
-/// Sole popup-placement math owner: anchors the fixed-size popup to the
-/// Explorer window's bottom-right corner and clamps it into the working
-/// area. Pure (all inputs are DIPs) so mixed-DPI conversion lives with the
-/// caller (<c>SearchPopup.PositionNearExplorer</c>) and every edge is
-/// unit-testable here. Fail-closed: an oversized popup pins to the
-/// work-area origin rather than overflowing both sides.
+/// Sole popup-placement math owner. The popup sits inside the Explorer
+/// window, 1px in from that window's bottom and right edges, and also
+/// inside the monitor work area. A window smaller than the popup shrinks
+/// the popup; a larger window does not stretch it. Pure (every input shares
+/// one unit) so mixed-DPI conversion lives with the caller
+/// (<c>SearchPopup.PositionNearExplorer</c>).
 /// </summary>
 public static class PopupPlacement
 {
     /// <summary>
-    /// Gap between the Explorer corner and the popup, and the anchor inset.
-    /// Zero: the popup sits flush against Explorer's bottom-right edge (owner
-    /// request 2026-09-12 — no gap). Single owner: the caller must not carry
-    /// a literal copy.
+    /// Gap between the popup and the bottom and right edges of the box it
+    /// must stay inside, in the same unit as the coordinates passed to
+    /// <see cref="Compute"/>. One: the owner asked for a 1px inset.
+    /// <see cref="ComputePhysical"/> passes this unscaled, so the gap is
+    /// one physical pixel rather than one DIP.
     /// </summary>
-    public const double Margin = 0;
+    public const double EdgeInset = 1;
 
     /// <summary>
-    /// Anchors bottom-right of Explorer, clamped into the work area. All
-    /// coordinates in DIPs. Preserves the long-standing anchor contract:
-    /// both the Explorer anchor and the right/bottom clamp touch their edge
-    /// with <see cref="Margin"/> (zero: no gap).
+    /// Fits <paramref name="popupWidth"/> × <paramref name="popupHeight"/>
+    /// into the overlap of the Explorer rect and the work area. Anchors to
+    /// that overlap's bottom-right, inset by <paramref name="inset"/> on
+    /// those two edges only. Shrinks when the overlap is smaller. Never
+    /// stretches. An empty overlap (Explorer fully off this monitor) uses
+    /// the work area. A non-positive or non-finite inset is no gap. A
+    /// non-positive or non-finite popup size fills the inset box. When no
+    /// rect is usable, returns a 1×1 box at the origin.
     /// </summary>
-    public static (double Left, double Top) Compute(
-        double explorerRightDip,
-        double explorerBottomDip,
+    public static (double Left, double Top, double Width, double Height) Compute(
+        double explorerLeft,
+        double explorerTop,
+        double explorerRight,
+        double explorerBottom,
         double popupWidth,
         double popupHeight,
         double workLeft,
         double workTop,
         double workRight,
         double workBottom,
-        double margin = Margin)
+        double inset = EdgeInset)
     {
-        double left = explorerRightDip - popupWidth - margin;
-        double top = explorerBottomDip - popupHeight - margin;
+        double gap = double.IsFinite(inset) && inset > 0 ? inset : 0;
+        if (!TryFitBox(
+                explorerLeft, explorerTop, explorerRight, explorerBottom,
+                workLeft, workTop, workRight, workBottom,
+                out double boxLeft, out double boxTop, out double boxRight, out double boxBottom))
+            return (0, 0, 1, 1);
 
-        // Oversized popup (work area narrower/shorter than the window):
-        // Max picks the origin so it overflows one side only, never both.
-        left = Math.Max(workLeft, Math.Min(left, workRight - popupWidth));
-        top = Math.Max(workTop, Math.Min(top, workBottom - popupHeight));
+        double roomW = boxRight - boxLeft;
+        double roomH = boxBottom - boxTop;
+        // Keep the gap only when a 1px sliver still fits beside it.
+        double gapX = roomW >= gap + 1 ? gap : 0;
+        double gapY = roomH >= gap + 1 ? gap : 0;
+        double maxW = roomW - gapX;
+        double maxH = roomH - gapY;
 
-        return (left, top);
+        double width = double.IsFinite(popupWidth) && popupWidth > 0
+            ? Math.Min(popupWidth, maxW)
+            : maxW;
+        double height = double.IsFinite(popupHeight) && popupHeight > 0
+            ? Math.Min(popupHeight, maxH)
+            : maxH;
+
+        return (boxRight - gapX - width, boxBottom - gapY - height, width, height);
     }
 
     /// <summary>
-    /// Physical-pixel placement for the popup: scales the DIP-sized window and
-    /// its margin by the Explorer monitor's scale, then anchors/clamps in the
-    /// same physical screen pixels the caller passes to Win32
-    /// <c>SetWindowPos</c>. This is the unit that must cross the WPF boundary —
-    /// <c>Window.Left/Top</c> are 1/96" logical and get re-scaled by the
-    /// window's current monitor DPI, which misplaces the popup on mixed-DPI
-    /// desktops (dotnet/wpf#4127). A non-positive scale falls back to 100%.
+    /// Physical-pixel placement for <c>SetWindowPos</c>. Scales the DIP
+    /// popup by the Explorer monitor's scale, then fits it with
+    /// <see cref="Compute"/>. The inset stays one physical pixel. A
+    /// non-positive or non-finite scale falls back to 100% so a broken DPI
+    /// readout cannot zero the window.
     /// </summary>
     public static (double Left, double Top, double Width, double Height) ComputePhysical(
+        double explorerLeftPx,
+        double explorerTopPx,
         double explorerRightPx,
         double explorerBottomPx,
         double popupWidthDip,
@@ -66,16 +87,95 @@ public static class PopupPlacement
         double workBottomPx,
         double scale)
     {
-        // Broken DPI readout (non-positive or non-finite) must never
-        // zero-size or Inf-size the popup: fall back to 100% identity.
         if (!double.IsFinite(scale) || scale <= 0)
             scale = 1.0;
         double width = Math.Round(popupWidthDip * scale);
         double height = Math.Round(popupHeightDip * scale);
-        var (left, top) = Compute(
-            explorerRightPx, explorerBottomPx, width, height,
+        return Compute(
+            explorerLeftPx, explorerTopPx, explorerRightPx, explorerBottomPx,
+            width, height,
             workLeftPx, workTopPx, workRightPx, workBottomPx,
-            Margin * scale);
-        return (left, top, width, height);
+            EdgeInset);
     }
+
+    /// <summary>
+    /// Overlap of the two rects. Either rect may arrive inverted; each is
+    /// ordered first. Returns false only when neither rect is finite.
+    /// </summary>
+    private static bool TryFitBox(
+        double explorerLeft,
+        double explorerTop,
+        double explorerRight,
+        double explorerBottom,
+        double workLeft,
+        double workTop,
+        double workRight,
+        double workBottom,
+        out double boxLeft,
+        out double boxTop,
+        out double boxRight,
+        out double boxBottom)
+    {
+        bool explorerOk = AllFinite(explorerLeft, explorerTop, explorerRight, explorerBottom);
+        bool workOk = AllFinite(workLeft, workTop, workRight, workBottom);
+        if (!explorerOk && !workOk)
+        {
+            boxLeft = boxTop = boxRight = boxBottom = 0;
+            return false;
+        }
+
+        Order(explorerLeft, explorerTop, explorerRight, explorerBottom,
+            out double eLeft, out double eTop, out double eRight, out double eBottom);
+        Order(workLeft, workTop, workRight, workBottom,
+            out double wLeft, out double wTop, out double wRight, out double wBottom);
+
+        if (explorerOk && workOk)
+        {
+            boxLeft = Math.Max(eLeft, wLeft);
+            boxTop = Math.Max(eTop, wTop);
+            boxRight = Math.Min(eRight, wRight);
+            boxBottom = Math.Min(eBottom, wBottom);
+            if (boxRight <= boxLeft || boxBottom <= boxTop)
+            {
+                boxLeft = wLeft;
+                boxTop = wTop;
+                boxRight = wRight;
+                boxBottom = wBottom;
+            }
+        }
+        else if (workOk)
+        {
+            boxLeft = wLeft;
+            boxTop = wTop;
+            boxRight = wRight;
+            boxBottom = wBottom;
+        }
+        else
+        {
+            boxLeft = eLeft;
+            boxTop = eTop;
+            boxRight = eRight;
+            boxBottom = eBottom;
+        }
+
+        // A zero-area box still has to produce a positive size.
+        if (boxRight <= boxLeft)
+            boxRight = boxLeft + 1;
+        if (boxBottom <= boxTop)
+            boxBottom = boxTop + 1;
+        return true;
+    }
+
+    private static void Order(
+        double left, double top, double right, double bottom,
+        out double orderedLeft, out double orderedTop, out double orderedRight, out double orderedBottom)
+    {
+        orderedLeft = Math.Min(left, right);
+        orderedRight = Math.Max(left, right);
+        orderedTop = Math.Min(top, bottom);
+        orderedBottom = Math.Max(top, bottom);
+    }
+
+    private static bool AllFinite(double a, double b, double c, double d) =>
+        double.IsFinite(a) && double.IsFinite(b) && double.IsFinite(c) && double.IsFinite(d);
 }

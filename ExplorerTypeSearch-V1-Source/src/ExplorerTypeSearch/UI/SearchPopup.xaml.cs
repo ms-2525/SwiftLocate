@@ -110,13 +110,27 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     // or eat clicks. Distinct from ShowEmptyQuery's idle "park".
     private bool _sessionVisible;
     private bool _warm;
-    // Explorer window this session is anchored to (bottom-right corner +
-    // work-area clamp via PositionNearExplorer). Stored on ShowFor so a
-    // mid-session popup-size pick can re-anchor to the SAME Explorer window
-    // after resizing — otherwise Width/Height change in place and the
-    // aligned right/bottom edges drift. Cleared on Hide; Zero outside a
-    // session (constructor/controller paints must never move anything).
+    // Explorer window this session is anchored to. Stored on ShowFor so a
+    // mid-session popup-size pick can re-fit inside the SAME Explorer window
+    // — otherwise Width/Height change in place and the bottom-right inset
+    // drifts. Cleared on Hide; Zero outside a session (constructor/controller
+    // paints must never move anything).
     private IntPtr _sessionExplorerHwnd = IntPtr.Zero;
+    // Last size PositionNearExplorer applied, in DIPs. Zero until the first
+    // fit. The notes card is capped to this when it is smaller than the
+    // configured size, so a short Explorer window cannot leave the card
+    // hanging outside the popup.
+    private double _fittedWidthDip;
+    private double _fittedHeightDip;
+    // Physical rect the open popup must keep. WPF reapplies Window.Left/Top
+    // (still the off-screen warm place) after a height change and scales
+    // that by the monitor DPI, which shoved the shrunk panel outside
+    // Explorer. While this is set, WM_WINDOWPOSCHANGING writes the rect back.
+    private bool _pinPlacement;
+    private int _pinLeft;
+    private int _pinTop;
+    private int _pinWidth;
+    private int _pinHeight;
     // First-frame timing (log.md end-to-end show cost): ShowFor stores the
     // starting keystroke's hook-thread Stopwatch stamp + session id and arms
     // a one-shot CompositionTarget.Rendering tick. popup.show fires when
@@ -682,6 +696,10 @@ public partial class SearchPopup : Window, ISearchPopupChrome
             double inset = FindDoubleResource("FeaturesCardInset", 12) * 2;
             double popupWidth = _basePopupWidth * _popupScale;
             double popupHeight = _basePopupHeight * _popupScale;
+            if (_fittedWidthDip > 0)
+                popupWidth = Math.Min(popupWidth, _fittedWidthDip);
+            if (_fittedHeightDip > 0)
+                popupHeight = Math.Min(popupHeight, _fittedHeightDip);
             window.MaxWidth = Math.Max(window.MinWidth, popupWidth - inset);
             window.MaxHeight = Math.Max(window.MinHeight, popupHeight - inset);
         }
@@ -976,6 +994,7 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     {
         _sessionVisible = false;
         _sessionExplorerHwnd = IntPtr.Zero;
+        _pinPlacement = false;
         _searching = false;
         DisarmFirstFrame();
         UpdateSearchingVisuals();
@@ -1570,13 +1589,15 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         => ActivateSelected();
 
     /// <summary>
-    /// Places the popup at Explorer's bottom-right, clamped into Explorer's
-    /// monitor work area — all in PHYSICAL pixels via <see cref="MovePhysical"/>.
-    /// Physical is the only unambiguous unit across monitors: WPF's
-    /// <c>Window.Left/Top</c> are 1/96" logical and get re-scaled by the
-    /// window's current monitor DPI, which put the popup off-screen once the
-    /// mixed-DPI second monitor was in play (dotnet/wpf#4127).
-    /// Never throws: a positioning failure must fall back, never break search.
+    /// Fits the popup inside Explorer, 1px in from the bottom and right,
+    /// and inside that monitor's work area. A smaller Explorer window
+    /// shrinks the popup; the configured size is the maximum. All in
+    /// PHYSICAL pixels via <see cref="MovePhysical"/>. Physical is the only
+    /// unambiguous unit across monitors: WPF's <c>Window.Left/Top</c> are
+    /// 1/96" logical and get re-scaled by the window's current monitor DPI,
+    /// which put the popup off-screen once the mixed-DPI second monitor was
+    /// in play (dotnet/wpf#4127). Never throws: a positioning failure must
+    /// fall back, never break search.
     /// </summary>
     private void PositionNearExplorer(IntPtr explorerHwnd)
     {
@@ -1588,18 +1609,108 @@ public partial class SearchPopup : Window, ISearchPopupChrome
             if (monitor == IntPtr.Zero || !TryMonitorInfo(monitor, out var info))
                 return; // no geometry: stay warm off-screen, never mis-place
 
-            // Anchor to Explorer's bottom-right; when its rect is unavailable
-            // fall back to the monitor rect so the popup still lands on-screen.
-            if (!NativeMethods.GetWindowRect(explorerHwnd, out var anchor))
+            // Visible glass, not the invisible resize border. When that
+            // cannot be read, the window rect, then the monitor.
+            if (!TryVisibleFrame(explorerHwnd, out var anchor))
                 anchor = info.rcMonitor;
 
+            double scale = TargetScale(explorerHwnd);
+            double configuredW = _basePopupWidth * _popupScale;
+            double configuredH = _basePopupHeight * _popupScale;
             var (left, top, width, height) = PopupPlacement.ComputePhysical(
-                anchor.Right, anchor.Bottom, Width, Height,
+                anchor.Left, anchor.Top, anchor.Right, anchor.Bottom,
+                configuredW, configuredH,
                 info.rcWork.Left, info.rcWork.Top, info.rcWork.Right, info.rcWork.Bottom,
-                TargetScale(explorerHwnd));
-            MovePhysical((int)left, (int)top, (int)width, (int)height);
+                scale);
+            _pinLeft = (int)Math.Round(left);
+            _pinTop = (int)Math.Round(top);
+            _pinWidth = Math.Max(1, (int)Math.Round(width));
+            _pinHeight = Math.Max(1, (int)Math.Round(height));
+            _pinPlacement = true;
+            // Size the WPF tree, then put the HWND on the pin. The hook
+            // keeps that rect when the size change makes WPF move the window.
+            ApplyFittedSize(scale, configuredW, configuredH, _pinWidth, _pinHeight);
+            MovePhysical(_pinLeft, _pinTop, _pinWidth, _pinHeight);
         }
         catch { }
+    }
+
+    /// <summary>
+    /// Visible frame of <paramref name="hwnd"/> in physical pixels.
+    /// Prefers the glass bounds (no invisible border). Falls back to the
+    /// window rect. False when neither can be read.
+    /// </summary>
+    private static bool TryVisibleFrame(IntPtr hwnd, out NativeMethods.RECT rect)
+    {
+        rect = default;
+        try
+        {
+            int bytes = Marshal.SizeOf<NativeMethods.RECT>();
+            if (NativeMethods.DwmGetWindowAttribute(
+                    hwnd, NativeMethods.DWMWA_EXTENDED_FRAME_BOUNDS, out rect, bytes) == 0
+                && rect.Right > rect.Left && rect.Bottom > rect.Top)
+                return true;
+        }
+        catch { }
+        try { return NativeMethods.GetWindowRect(hwnd, out rect); }
+        catch { return false; }
+    }
+
+    /// <summary>
+    /// While a search is open, reject any move or size that is not the pin.
+    /// Installed once, from <see cref="OnSourceInitialized"/>.
+    /// </summary>
+    private IntPtr OnPlacementChanging(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg != NativeMethods.WM_WINDOWPOSCHANGING || !_pinPlacement || lParam == IntPtr.Zero)
+            return IntPtr.Zero;
+        try
+        {
+            var pos = Marshal.PtrToStructure<NativeMethods.WINDOWPOS>(lParam);
+            pos.x = _pinLeft;
+            pos.y = _pinTop;
+            pos.cx = _pinWidth;
+            pos.cy = _pinHeight;
+            pos.flags &= ~(NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOMOVE);
+            Marshal.StructureToPtr(pos, lParam, false);
+        }
+        catch { }
+        return IntPtr.Zero;
+    }
+
+    /// <summary>
+    /// Writes the fitted size onto the WPF window so the results list
+    /// reflows and <see cref="MinHeight"/> cannot force the window back
+    /// outside Explorer. An unshrunk fit keeps the exact configured DIP
+    /// size (100% stays 640×450). DIP size is applied before
+    /// <see cref="MovePhysical"/>, which owns the real screen rect.
+    /// </summary>
+    private void ApplyFittedSize(
+        double scale, double configuredWidth, double configuredHeight,
+        double physicalWidth, double physicalHeight)
+    {
+        if (!double.IsFinite(scale) || scale <= 0)
+            scale = 1;
+        double fullW = Math.Round(configuredWidth * scale);
+        double fullH = Math.Round(configuredHeight * scale);
+        double dipW = physicalWidth + 0.5 >= fullW ? configuredWidth : physicalWidth / scale;
+        double dipH = physicalHeight + 0.5 >= fullH ? configuredHeight : physicalHeight / scale;
+        if (!double.IsFinite(dipW) || !double.IsFinite(dipH) || dipW <= 0 || dipH <= 0)
+            return;
+
+        _fittedWidthDip = dipW;
+        _fittedHeightDip = dipH;
+        double configuredMin = _basePopupMinHeight * _popupScale;
+        double fittedMin = Math.Min(configuredMin, dipH);
+        if (MinHeight > dipH)
+            MinHeight = fittedMin;
+        if (MaxHeight < dipH)
+            MaxHeight = dipH;
+        Width = dipW;
+        Height = dipH;
+        if (Math.Abs(MinHeight - fittedMin) > 0.01)
+            MinHeight = fittedMin;
+        ClampFeaturesWindow();
     }
 
     /// <summary>
@@ -1649,6 +1760,8 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
+        if (PresentationSource.FromVisual(this) is HwndSource source)
+            source.AddHook(OnPlacementChanging);
         ApplyClickThrough(!_sessionVisible);
     }
 

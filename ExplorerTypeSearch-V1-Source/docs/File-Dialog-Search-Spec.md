@@ -128,10 +128,19 @@ places the choice into the dialog without pressing its button.*
 26. As a user, I want all existing Quick Switch behaviour (dialog follows the
     last Explorer folder on return) to keep working unchanged whenever no
     search popup is open, so that neither feature regresses.
-27. As a user, I want popup size, match mode (AND/OR), and max results to
-    apply in dialogs exactly as configured, so that preferences are global.
-28. As a user on a high-DPI or multi-monitor setup, I want the popup anchored
-    to the dialog and clipped to the work area, so that it is never off-screen.
+27. As a user, I want match mode (AND/OR) and max results to apply in dialogs
+    exactly as configured. The configured popup size is the largest the dialog
+    popup may be. A file picker smaller than that size wins: the popup shrinks
+    to the picker. The Include-subfolders switch does not apply inside a dialog.
+28. As a user, I want the search popup to stay entirely inside the file
+    picker's current window. It sits in the picker's bottom-right corner, uses
+    the picker's width and height as its ceiling, and shrinks when the picker
+    is smaller than the normal popup. It does not stretch to fill a large
+    picker, and it does not change the picker's own size. Moving or resizing
+    the picker moves and resizes the popup with it, still inside. No part of
+    the popup draws on the desktop outside the picker. Explorer windows keep
+    their own placement: inside Explorer, 1px from its bottom and right,
+    shrunk when Explorer is smaller, also kept on the screen.
 29. As a user, I want an elevated dialog (running as administrator) to fail
     safely — no popup writes, no half-actions — if Windows blocks messaging,
     so that security boundaries are respected.
@@ -202,9 +211,22 @@ stale guards, optimistic paint, ranking, popup `ShowFor`, settings reads.
 
 - A dialog session binds one dialog HWND + one folder snapshot, exactly like
   an Explorer session.
-- The popup anchors to the dialog HWND through the existing
-  `ShowFor`/`PopupPlacement` path; no dialog-specific placement work is
-  expected (verify DPI and work-area clamping live).
+- The popup anchors to the dialog HWND. Placement for a dialog is not the
+  Explorer placement. Explorer uses `PopupPlacement`: inside the Explorer
+  window, 1px from the bottom and right, shrunk to stay inside that window
+  and the work area. Do not put dialog-only rules into that function.
+- Dialog placement (owner decision, locked): one new pure function beside
+  `PopupPlacement`, same owner. Inputs are the dialog's window rectangle and
+  the configured popup size. The popup's largest size is that configured
+  size. The dialog rectangle is the ceiling: width and height shrink so
+  every edge of the popup is on or inside the dialog. Anchor is the dialog's
+  bottom-right, flush (no gap — the Explorer 1px inset does not apply here).
+  A large dialog does not stretch the popup. A tiny dialog never
+  yields a negative or off-dialog size; the popup stays inside even if only
+  a sliver fits. Move and resize of the dialog re-fit while the session is
+  open. The dialog's own size is never changed. High-DPI uses the same
+  physical-pixel path as Explorer, with the dialog rectangle instead of the
+  work area.
 - **Folder identity in the fast path:** dialog titles do not change on folder
   navigation, so the Explorer continuity triple (HWND + title + focus class)
   is insufficient. For dialog sessions, the continuity check must include the
@@ -341,7 +363,9 @@ must **never** press IDOK / Open / Save.
 ### 4.11 Settings and docs SSOT
 
 - No new persisted settings for this feature. Match mode, max results, and
-  popup scale apply unchanged.
+  popup scale apply unchanged, except that popup scale cannot push any edge
+  outside the file picker's window (D8). The Include-subfolders switch is
+  ignored for dialog sessions: dialog search is direct children only.
 - When shipped: update `docs/BRD.md` (the "Quick-save/open" out-of-scope item
   and FR-002 "Explorer-only activation"), `docs/TDD.md` (context kinds,
   session kind, activation), `FeaturesWindow` copy (truthfully — audit C-053
@@ -372,6 +396,7 @@ must **never** press IDOK / Open / Save.
 | D5 | Eligible focus | Items view only (filename box always passes through) | Anywhere in dialog (rejected: breaks filename typing) |
 | D6 | Scope | Direct children of the dialog's shown folder only | Recursive (out of scope; see `docs/Subfolder-Search-Spec.md`) |
 | D7 | Dismissal on leaving the list vs staying | End session (existing attention-loss rule) | Keep session while dialog foreground, re-eligibility on return to list |
+| D8 | Popup vs the file picker window | Fit inside the picker's current width and height. Normal popup size is the maximum. Shrink to stay inside. Bottom-right, flush. Do not stretch to fill a large picker. Do not resize the picker. Explorer placement unchanged. Re-fit when the picker moves or resizes. | Clip to the monitor work area, same as Explorer (rejected: the popup hangs off a small Open/Save window) |
 
 Per `docs/Listary-Behaviour-Matrix.md` rules: do not claim Listary parity for
 any of these without live observation; owner decisions in this table outrank

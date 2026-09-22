@@ -4,84 +4,269 @@ using Xunit;
 namespace ExplorerTypeSearch.Tests;
 
 /// <summary>
-/// Guards popup placement across monitor switches (2026-09-12: popup
-/// overflowed the right/bottom edge on the FHD laptop after use on the 32"
-/// 1440p monitor — the old absolute-coordinate / single-scale divide
-/// inflated the work area on mixed-DPI setups). All inputs are DIPs; the
-/// Win32 physical→DIP conversion lives in the view, the clamp lives here.
+/// The popup stays inside the Explorer window and the monitor work area,
+/// 1px in from the bottom and right of that box. A smaller window shrinks
+/// it; a larger window does not stretch it. Mixed-DPI placement stays in
+/// physical pixels (dotnet/wpf#4127).
 /// </summary>
 public sealed class PopupPlacementTests
 {
     private const double PopupW = 640;
     private const double PopupH = 450;
 
-    private static void AssertContained(
-        (double Left, double Top) pos,
-        double waLeft, double waTop, double waRight, double waBottom)
+    private static void AssertInsideBox(
+        (double Left, double Top, double Width, double Height) pos,
+        double boxLeft, double boxTop, double boxRight, double boxBottom)
     {
-        Assert.True(pos.Left >= waLeft, $"left={pos.Left} < waLeft={waLeft}");
-        Assert.True(pos.Top >= waTop, $"top={pos.Top} < waTop={waTop}");
-        Assert.True(pos.Left + PopupW <= waRight, $"right={pos.Left + PopupW} > waRight={waRight}");
-        Assert.True(pos.Top + PopupH <= waBottom, $"bottom={pos.Top + PopupH} > waBottom={waBottom}");
+        Assert.True(pos.Width > 0, $"width={pos.Width}");
+        Assert.True(pos.Height > 0, $"height={pos.Height}");
+        Assert.True(pos.Left >= boxLeft, $"left={pos.Left} < {boxLeft}");
+        Assert.True(pos.Top >= boxTop, $"top={pos.Top} < {boxTop}");
+        Assert.True(pos.Left + pos.Width <= boxRight + 0.001, $"right={pos.Left + pos.Width} > {boxRight}");
+        Assert.True(pos.Top + pos.Height <= boxBottom + 0.001, $"bottom={pos.Top + pos.Height} > {boxBottom}");
     }
 
     [Fact]
-    public void ExplorerBottomRight_AnchorsFlush_InsideWorkArea()
+    public void EdgeInset_IsOnePixel()
     {
-        // FHD laptop @125%: work (0,0)-(1536,864) DIPs, Explorer at edge.
-        // Flush contract: the popup's right/bottom edge lands exactly on the
-        // Explorer corner (no gap), not merely inside the work area.
-        var pos = PopupPlacement.Compute(1536, 864, PopupW, PopupH, 0, 0, 1536, 864);
-        Assert.Equal(0, PopupPlacement.Margin);
-        Assert.Equal(1536, pos.Left + PopupW);
-        Assert.Equal(864, pos.Top + PopupH);
-        AssertContained(pos, 0, 0, 1536, 864);
+        Assert.Equal(1, PopupPlacement.EdgeInset);
     }
 
     [Fact]
-    public void MixedDpiSecondaryMonitor_TrueDipInputs_StayOnScreen()
+    public void LargeExplorer_KeepsFullSize_OnePixelInsideBottomRight()
     {
-        // Laptop 1536 DIPs wide primary + 1440p @100% secondary to the right:
-        // work (1536,0)-(4096,1440). Explorer bottom-right TRUE DIPs 4016.
-        // The old bug fed absolute-physical/scale (4400/4480) → left 3748,
-        // 384 DIPs past the edge. Correct inputs must contain the popup.
-        var pos = PopupPlacement.Compute(4016, 1400, PopupW, PopupH, 1536, 0, 4096, 1440);
-        Assert.Equal(4016 - PopupW - PopupPlacement.Margin, pos.Left);
-        AssertContained(pos, 1536, 0, 4096, 1440);
+        // Explorer fills the screen. The panel keeps 640x450 and sits 1px
+        // in from the bottom and right edges.
+        var pos = PopupPlacement.Compute(0, 0, 1536, 864, PopupW, PopupH, 0, 0, 1536, 864);
+
+        Assert.Equal(PopupW, pos.Width);
+        Assert.Equal(PopupH, pos.Height);
+        Assert.Equal(1536 - 1 - PopupW, pos.Left);
+        Assert.Equal(864 - 1 - PopupH, pos.Top);
+        AssertInsideBox(pos, 0, 0, 1536, 864);
+    }
+
+    [Fact]
+    public void ExplorerInsideScreen_AnchorsToTheWindow_NotTheScreenEdge()
+    {
+        // Not maximized: the screen continues past Explorer. The panel's
+        // right and bottom stay 1px inside Explorer, not out on the desktop.
+        var pos = PopupPlacement.Compute(400, 200, 1400, 900, PopupW, PopupH, 0, 0, 1920, 1080);
+
+        Assert.Equal(PopupW, pos.Width);
+        Assert.Equal(PopupH, pos.Height);
+        Assert.Equal(1400 - 1 - PopupW, pos.Left);
+        Assert.Equal(900 - 1 - PopupH, pos.Top);
+        AssertInsideBox(pos, 400, 200, 1400, 900);
+    }
+
+    [Fact]
+    public void NarrowExplorer_ShrinksWidth_AndStaysInside()
+    {
+        var pos = PopupPlacement.Compute(100, 50, 600, 850, PopupW, PopupH, 0, 0, 1920, 1080);
+
+        Assert.Equal(499, pos.Width);
+        Assert.Equal(PopupH, pos.Height);
+        Assert.Equal(100, pos.Left);
+        Assert.Equal(850 - 1 - PopupH, pos.Top);
+        AssertInsideBox(pos, 100, 50, 600, 850);
+    }
+
+    [Fact]
+    public void ShortExplorer_ShrinksHeight_AndStaysInside()
+    {
+        var pos = PopupPlacement.Compute(100, 50, 1200, 350, PopupW, PopupH, 0, 0, 1920, 1080);
+
+        Assert.Equal(PopupW, pos.Width);
+        Assert.Equal(299, pos.Height);
+        Assert.Equal(1200 - 1 - PopupW, pos.Left);
+        Assert.Equal(50, pos.Top);
+        AssertInsideBox(pos, 100, 50, 1200, 350);
+    }
+
+    [Fact]
+    public void ExplorerSmallerOnBothAxes_ShrinksBoth_DoesNotStretchALargeWindow()
+    {
+        var shrunk = PopupPlacement.Compute(10, 20, 200, 180, PopupW, PopupH, 0, 0, 1920, 1080);
+        Assert.Equal(189, shrunk.Width);
+        Assert.Equal(159, shrunk.Height);
+        Assert.Equal(10, shrunk.Left);
+        Assert.Equal(20, shrunk.Top);
+        AssertInsideBox(shrunk, 10, 20, 200, 180);
+
+        var large = PopupPlacement.Compute(0, 0, 2000, 1500, PopupW, PopupH, 0, 0, 1920, 1080);
+        Assert.Equal(PopupW, large.Width);
+        Assert.Equal(PopupH, large.Height);
+        AssertInsideBox(large, 0, 0, 1920, 1080);
+    }
+
+    [Fact]
+    public void ExplorerPastTheScreen_UsesTheVisibleOverlap()
+    {
+        // Maximized windows report a rect slightly past the work area.
+        var pos = PopupPlacement.Compute(1536, -8, 5000, 2000, PopupW, PopupH, 1536, 0, 4096, 1440);
+
+        Assert.Equal(PopupW, pos.Width);
+        Assert.Equal(PopupH, pos.Height);
+        Assert.Equal(4096 - 1 - PopupW, pos.Left);
+        Assert.Equal(1440 - 1 - PopupH, pos.Top);
+        AssertInsideBox(pos, 1536, 0, 4096, 1440);
+    }
+
+    [Fact]
+    public void ExplorerPartlyOffTheLeft_StaysInTheVisiblePart()
+    {
+        var pos = PopupPlacement.Compute(-100, 100, 300, 900, PopupW, PopupH, 0, 0, 1920, 1080);
+
+        Assert.Equal(299, pos.Width);
+        Assert.Equal(PopupH, pos.Height);
+        Assert.Equal(0, pos.Left);
+        Assert.Equal(900 - 1 - PopupH, pos.Top);
+        AssertInsideBox(pos, 0, 100, 300, 900);
+    }
+
+    [Fact]
+    public void ExplorerFullyOffThisMonitor_FallsBackOntoTheWorkArea()
+    {
+        var pos = PopupPlacement.Compute(-800, -800, -100, -100, PopupW, PopupH, 0, 0, 1920, 1080);
+
+        Assert.Equal(PopupW, pos.Width);
+        Assert.Equal(PopupH, pos.Height);
+        Assert.Equal(1920 - 1 - PopupW, pos.Left);
+        Assert.Equal(1080 - 1 - PopupH, pos.Top);
+        AssertInsideBox(pos, 0, 0, 1920, 1080);
+    }
+
+    [Fact]
+    public void NegativeOriginMonitor_StaysOnThatMonitor()
+    {
+        var pos = PopupPlacement.Compute(-1536, 0, 0, 864, PopupW, PopupH, -1536, 0, 0, 864);
+
+        Assert.Equal(PopupW, pos.Width);
+        Assert.Equal(PopupH, pos.Height);
+        Assert.Equal(0 - 1 - PopupW, pos.Left);
+        Assert.Equal(864 - 1 - PopupH, pos.Top);
+        AssertInsideBox(pos, -1536, 0, 0, 864);
+    }
+
+    [Theory]
+    [InlineData(3, 1, 2)]
+    [InlineData(2, 1, 1)]
+    [InlineData(1, 1, 1)]
+    public void TinyBox_StaysInside_AndDropsTheInsetWhenItCannotFit(double room, double inset, double expected)
+    {
+        var pos = PopupPlacement.Compute(
+            10, 20, 10 + room, 20 + room, PopupW, PopupH, 0, 0, 4000, 4000, inset);
+
+        Assert.Equal(expected, pos.Width);
+        Assert.Equal(expected, pos.Height);
+        Assert.Equal(10, pos.Left);
+        Assert.Equal(20, pos.Top);
+        AssertInsideBox(pos, 10, 20, 10 + room, 20 + room);
+        if (room >= inset + 1)
+        {
+            Assert.Equal(10 + room - inset, pos.Left + pos.Width);
+            Assert.Equal(20 + room - inset, pos.Top + pos.Height);
+        }
+    }
+
+    [Fact]
+    public void InvertedExplorerRect_IsTreatedAsTheSameWindow()
+    {
+        var pos = PopupPlacement.Compute(600, 850, 100, 50, PopupW, PopupH, 0, 0, 1920, 1080);
+        var forward = PopupPlacement.Compute(100, 50, 600, 850, PopupW, PopupH, 0, 0, 1920, 1080);
+
+        Assert.Equal(forward, pos);
+    }
+
+    [Fact]
+    public void NonFinitePopupSize_FillsTheInsetBox()
+    {
+        var pos = PopupPlacement.Compute(0, 0, 800, 600, -5, double.NaN, 0, 0, 1920, 1080);
+
+        Assert.Equal(799, pos.Width);
+        Assert.Equal(599, pos.Height);
+        Assert.Equal(0, pos.Left);
+        Assert.Equal(0, pos.Top);
+        AssertInsideBox(pos, 0, 0, 800, 600);
+    }
+
+    [Fact]
+    public void NonFiniteExplorer_UsesTheWorkArea()
+    {
+        var pos = PopupPlacement.Compute(double.NaN, 0, 10, 10, PopupW, PopupH, 0, 0, 1920, 1080);
+
+        Assert.Equal(PopupW, pos.Width);
+        Assert.Equal(PopupH, pos.Height);
+        Assert.Equal(1920 - 1 - PopupW, pos.Left);
+        Assert.Equal(1080 - 1 - PopupH, pos.Top);
+    }
+
+    [Fact]
+    public void NonFiniteEverything_ReturnsAOnePixelBox()
+    {
+        var pos = PopupPlacement.Compute(
+            double.NaN, double.NaN, double.NaN, double.NaN,
+            PopupW, PopupH,
+            double.PositiveInfinity, 0, 10, 10);
+
+        Assert.Equal((0d, 0d, 1d, 1d), pos);
+    }
+
+    [Theory]
+    [InlineData(0, 900, 750)]
+    [InlineData(10, 890, 740)]
+    [InlineData(-4, 900, 750)]
+    [InlineData(double.NaN, 900, 750)]
+    public void Inset_PullsInFromBottomAndRight_OrIsIgnoredWhenNotPositive(double inset, double left, double top)
+    {
+        var pos = PopupPlacement.Compute(0, 0, 1000, 800, 100, 50, 0, 0, 1000, 800, inset);
+
+        Assert.Equal(100, pos.Width);
+        Assert.Equal(50, pos.Height);
+        Assert.Equal(left, pos.Left);
+        Assert.Equal(top, pos.Top);
+    }
+
+    [Fact]
+    public void MixedDpiSecondaryMonitor_StaysOnThatMonitor()
+    {
+        var pos = PopupPlacement.Compute(1536, 0, 4016, 1400, PopupW, PopupH, 1536, 0, 4096, 1440);
+
+        Assert.Equal(PopupW, pos.Width);
+        Assert.Equal(PopupH, pos.Height);
+        Assert.Equal(4016 - 1 - PopupW, pos.Left);
+        Assert.Equal(1400 - 1 - PopupH, pos.Top);
+        AssertInsideBox(pos, 1536, 0, 4016, 1400);
     }
 
     [Fact]
     public void PhysicalPlacement_Laptop150_UpperMonitor175_StaysOnLaptop()
     {
-        // Owner's real setup: laptop 1920x1200 @150% (work 0,0-1920,1128),
-        // upper monitor at (-304,-1440) @175%. Explorer maximized on the
-        // laptop => physical bottom-right ~1931,1139 (DWM border). The popup
-        // is DIP-sized (640x450) and must be scaled to 150% physical and stay
-        // inside the laptop work area. The old code fed physical numbers to
-        // Window.Left/Top, which WPF re-scaled by the popup's 175% monitor DPI
-        // => off-screen (2238,1185). Regression guard for dotnet/wpf#4127.
-        var (left, top, width, height) = PopupPlacement.ComputePhysical(
-            1931, 1139, PopupW, PopupH, 0, 0, 1920, 1128, 1.5);
+        // Laptop 1920x1200 @150% (work 0,0-1920,1128). Explorer's window rect
+        // overshoots that work area (DWM). The popup is scaled to 150% and
+        // must stay inside the visible overlap, 1px in from the bottom-right.
+        var pos = PopupPlacement.ComputePhysical(
+            -8, -8, 1931, 1139, PopupW, PopupH, 0, 0, 1920, 1128, 1.5);
 
-        Assert.Equal(960d, width);
-        Assert.Equal(675d, height);
-        Assert.True(left >= 0 && left + width <= 1920, $"left={left} w={width}");
-        Assert.True(top >= 0 && top + height <= 1128, $"top={top} h={height}");
+        Assert.Equal(960d, pos.Width);
+        Assert.Equal(675d, pos.Height);
+        Assert.Equal(1920 - 1 - 960d, pos.Left);
+        Assert.Equal(1128 - 1 - 675d, pos.Top);
+        AssertInsideBox(pos, 0, 0, 1920, 1128);
     }
 
     [Fact]
     public void PhysicalPlacement_UpperMonitor175_NegativeOrigin_StaysOnMonitor()
     {
-        // Explorer on the upper 175% monitor, whose work area has a negative
-        // origin: (-304,-1440)-(2256,-84). Physical inputs must clamp inside
-        // that rect, not past it.
-        var (left, top, width, height) = PopupPlacement.ComputePhysical(
-            2256, -84, PopupW, PopupH, -304, -1440, 2256, -84, 1.75);
+        var pos = PopupPlacement.ComputePhysical(
+            -304, -1440, 2256, -84, PopupW, PopupH, -304, -1440, 2256, -84, 1.75);
 
-        Assert.Equal(1120d, width);
-        Assert.Equal(788d, height);
-        Assert.True(left >= -304 && left + width <= 2256, $"left={left} w={width}");
-        Assert.True(top >= -1440 && top + height <= -84, $"top={top} h={height}");
+        Assert.Equal(1120d, pos.Width);
+        Assert.Equal(788d, pos.Height);
+        Assert.Equal(2256 - 1 - 1120d, pos.Left);
+        Assert.Equal(-84 - 1 - 788d, pos.Top);
+        AssertInsideBox(pos, -304, -1440, 2256, -84);
     }
 
     [Theory]
@@ -92,74 +277,39 @@ public sealed class PopupPlacementTests
     [InlineData(double.NegativeInfinity)]
     public void PhysicalPlacement_NonPositiveScale_FallsBackToFullSize(double scale)
     {
-        // A broken DPI readout must never zero-size or misplace the popup:
-        // non-positive/NaN scale falls back to 100% (identity).
-        var (left, top, width, height) = PopupPlacement.ComputePhysical(
-            1931, 1139, PopupW, PopupH, 0, 0, 1920, 1128, scale);
+        var pos = PopupPlacement.ComputePhysical(
+            0, 0, 1931, 1139, PopupW, PopupH, 0, 0, 1920, 1128, scale);
 
-        Assert.Equal(640d, width);
-        Assert.Equal(450d, height);
-        Assert.True(left >= 0 && left + width <= 1920, $"left={left} w={width}");
-        Assert.True(top >= 0 && top + height <= 1128, $"top={top} h={height}");
+        Assert.Equal(640d, pos.Width);
+        Assert.Equal(450d, pos.Height);
+        Assert.Equal(1920 - 1 - 640d, pos.Left);
+        Assert.Equal(1128 - 1 - 450d, pos.Top);
+        AssertInsideBox(pos, 0, 0, 1920, 1128);
     }
 
     [Fact]
-    public void ExplorerPastEdge_ClampsToWorkAreaEdge()
+    public void PhysicalPlacement_RoundsHalfToEven_AndInsetStaysOnePixel()
     {
-        // Maximized/fullscreen Explorer: anchor would overshoot the edge.
-        var pos = PopupPlacement.Compute(5000, 2000, PopupW, PopupH, 1536, 0, 4096, 1440);
-        Assert.Equal(4096 - PopupW, pos.Left);
-        Assert.Equal(1440 - PopupH, pos.Top);
-        AssertContained(pos, 1536, 0, 4096, 1440);
+        var pos = PopupPlacement.ComputePhysical(
+            0, 0, 2000, 2000, 641, 450, 0, 0, 2000, 2000, 0.5);
+
+        Assert.Equal(320d, pos.Width); // 320.5 rounds half to even
+        Assert.Equal(225d, pos.Height);
+        Assert.Equal(2000 - 1 - 320d, pos.Left);
     }
 
     [Fact]
-    public void NegativeOriginMonitor_StaysOnScreen()
+    public void PhysicalPlacement_ShortExplorer_ShrinksTheScaledHeight()
     {
-        // Laptop secondary to the LEFT of the external: work (-1536,0)-(0,864).
-        var pos = PopupPlacement.Compute(0, 864, PopupW, PopupH, -1536, 0, 0, 864);
-        AssertContained(pos, -1536, 0, 0, 864);
-    }
+        // 150% popup is 675px tall. A 400px-tall Explorer must shrink it
+        // and keep the bottom 1px inside the window.
+        var pos = PopupPlacement.ComputePhysical(
+            100, 100, 1600, 500, PopupW, PopupH, 0, 0, 1920, 1080, 1.5);
 
-    [Fact]
-    public void ExplorerNearTopLeft_PinsToWorkAreaOrigin()
-    {
-        var pos = PopupPlacement.Compute(100, 100, PopupW, PopupH, 0, 0, 1536, 864);
-        Assert.Equal(0, pos.Left);
-        Assert.Equal(0, pos.Top);
-    }
-
-    [Fact]
-    public void OversizedPopup_PinsToOrigin_NeverOverflowsBothSides()
-    {
-        // Work area smaller than the popup (tiny scaled display): pin origin.
-        var pos = PopupPlacement.Compute(400, 300, PopupW, PopupH, 0, 0, 500, 400);
-        Assert.Equal(0, pos.Left);
-        Assert.Equal(0, pos.Top);
-    }
-
-    [Fact]
-    public void PrimaryWorkAreaFallback_AnchorsLikeBefore()
-    {
-        // Same contract as the old SystemParameters.WorkArea fallback path.
-        var pos = PopupPlacement.Compute(1536, 864, PopupW, PopupH, 0, 0, 1536, 864);
-        Assert.Equal(1536 - PopupW - PopupPlacement.Margin, pos.Left);
-        Assert.Equal(864 - PopupH - PopupPlacement.Margin, pos.Top);
-    }
-
-    [Fact]
-    public void PhysicalPlacement_RoundsHalfToEven()
-    {
-        var (_, _, width, _) = PopupPlacement.ComputePhysical(
-            100, 100, 641, 450, 0, 0, 2000, 2000, 0.5);
-        Assert.Equal(320d, width); // 320.5 ToEven
-    }
-
-    [Fact]
-    public void Compute_NonZeroMargin_InsetsAnchor()
-    {
-        var pos = PopupPlacement.Compute(1000, 800, 100, 50, 0, 0, 1000, 800, margin: 10);
-        Assert.Equal(890, pos.Left);
-        Assert.Equal(740, pos.Top);
+        Assert.Equal(960d, pos.Width);
+        Assert.Equal(399d, pos.Height);
+        Assert.Equal(1600 - 1 - 960d, pos.Left);
+        Assert.Equal(100, pos.Top);
+        AssertInsideBox(pos, 100, 100, 1600, 500);
     }
 }

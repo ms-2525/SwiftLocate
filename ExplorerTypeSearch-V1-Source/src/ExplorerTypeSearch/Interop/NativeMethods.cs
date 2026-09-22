@@ -104,8 +104,39 @@ public static class NativeMethods
     public static extern bool SetWindowPos(
         IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 
+    public const uint SWP_NOSIZE = 0x0001;
+    public const uint SWP_NOMOVE = 0x0002;
     public const uint SWP_NOZORDER = 0x0004;
     public const uint SWP_NOACTIVATE = 0x0010;
+    public const int WM_WINDOWPOSCHANGING = 0x0046;
+
+    /// <summary>
+    /// Visible glass of a window, in the same physical pixels as
+    /// <see cref="GetWindowRect"/>. Succeeds with 0. The rect excludes the
+    /// invisible resize border, which sits outside the frame the user sees.
+    /// </summary>
+    public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmGetWindowAttribute(
+        IntPtr hwnd, int dwAttribute, out RECT pvAttribute, int cbAttribute);
+
+    /// <summary>
+    /// <c>WM_WINDOWPOSCHANGING</c> payload. The popup overwrites
+    /// <see cref="x"/>/<see cref="y"/>/<see cref="cx"/>/<see cref="cy"/> while
+    /// a search is open so a later WPF layout cannot shift it.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct WINDOWPOS
+    {
+        public IntPtr hwnd;
+        public IntPtr hwndInsertAfter;
+        public int x;
+        public int y;
+        public int cx;
+        public int cy;
+        public uint flags;
+    }
 
     public const int GWL_EXSTYLE = -20;
     public const int WS_EX_NOACTIVATE = 0x08000000;

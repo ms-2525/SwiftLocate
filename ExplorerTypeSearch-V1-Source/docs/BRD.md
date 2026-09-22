@@ -386,7 +386,7 @@ The current query must be visible in the popup.
 Searching/error/no-result state should be communicated subtly without disrupting typing.
 
 ### UX-009 — Position
-The popup should be positioned relative to the active Explorer window, near its lower-right area, while remaining on-screen.
+The popup sits inside the active Explorer window, 1px in from that window's bottom and right edges, and on the screen. A smaller window shrinks the popup; a larger window does not stretch it.
 
 ### UX-010 — Multi-monitor
 Popup positioning shall work on monitors with different DPI/scaling.
