@@ -24,6 +24,7 @@ public sealed class QuerySelectionTests : IDisposable
         public bool Visible { get; private set; }
         public string CurrentQuery = string.Empty;
         public bool QuerySelectionShown;
+        public readonly List<bool> SearchingLog = new();
 
         bool ISearchPopup.IsVisible => Visible;
         // Mirrors the real popup: ShowFor starts every session visually
@@ -39,7 +40,7 @@ public sealed class QuerySelectionTests : IDisposable
         public void ShowEngineUnavailable() { }
         public void SetEverythingStatus(EverythingHostStatus status) { }
         public void SetQuerySelection(bool selected) => QuerySelectionShown = selected;
-        public void SetSearching(bool searching) { }
+        public void SetSearching(bool searching) => SearchingLog.Add(searching);
         public void SetResults(IReadOnlyList<SearchResult> results, string query, bool truncated = false) { }
         public void SetError(string message) { }
         public void Hide() => Visible = false;
@@ -209,5 +210,60 @@ public sealed class QuerySelectionTests : IDisposable
 
         Assert.False(popup.QuerySelectionShown);
         Assert.Equal("q", popup.CurrentQuery);
+    }
+
+    [Fact]
+    public async Task ParkedEmpty_RefreshAsync_DoesNotSearch()
+    {
+        var search = new CountingSearch();
+        var popup = new SelectionPopup();
+        using var orch = new SearchOrchestrator(search, popup, new InlineInvoker());
+        await orch.StartSessionAsync(Hwnd, Folder, 'a');
+        int afterStart = search.Calls;
+        Assert.True(afterStart >= 1);
+
+        await orch.BackspaceAsync();
+        await orch.RefreshAsync();
+
+        Assert.True(orch.IsSessionActive);
+        Assert.True(popup.EmptyQueryShown);
+        Assert.Equal(afterStart, search.Calls);
+    }
+
+    [Fact]
+    public void SelectQuery_WhenParkedEmpty_Silent()
+    {
+        var popup = new SelectionPopup();
+        using var orch = StartSession(popup);
+        orch.BackspaceAsync();
+
+        orch.SelectQuery();
+
+        Assert.True(orch.IsSessionActive);
+        Assert.False(popup.QuerySelectionShown);
+    }
+
+    [Fact]
+    public async Task Dispatch_SetsSearchingTrueThenFalse()
+    {
+        var popup = new SelectionPopup();
+        using var orch = new SearchOrchestrator(
+            new InstantSearch(Folder, "alpha.txt"), popup, new InlineInvoker());
+        await orch.StartSessionAsync(Hwnd, Folder, 'a');
+
+        Assert.Equal(new[] { true, false }, popup.SearchingLog);
+    }
+
+    private sealed class CountingSearch : ISearchService
+    {
+        public int Calls;
+
+        public Task<IReadOnlyList<SearchResult>> SearchAsync(
+            string folder, string text, int maxResults, CancellationToken cancellationToken)
+        {
+            Calls++;
+            return Task.FromResult<IReadOnlyList<SearchResult>>(
+                new[] { new SearchResult("alpha.txt", Folder + "\\alpha.txt", false) });
+        }
     }
 }

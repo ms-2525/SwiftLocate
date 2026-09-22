@@ -125,4 +125,62 @@ public sealed class MatchHighlighterTests
         AssertParts(MatchHighlighter.MultiSplit("", ["annual"]), ("", false));
         AssertParts(MatchHighlighter.MultiSplit(null, ["annual"]), ("", false));
     }
+
+    [Fact]
+    public void AdjacentWords_NoGapPart()
+    {
+        var parts = MatchHighlighter.MultiSplit("ab", ["a", "b"]);
+
+        AssertParts(parts, ("a", true), ("b", true));
+        Assert.Equal("ab", Concat(parts));
+    }
+
+    [Fact]
+    public void GreedyConsume_LeavesUnmatchedTail()
+    {
+        var parts = MatchHighlighter.MultiSplit("aaa", ["aa"]);
+
+        AssertParts(parts, ("aa", true), ("a", false));
+    }
+
+    [Fact]
+    public void ShorterWord_HighlightsWhenItIsTheOnlyHit()
+    {
+        var parts = MatchHighlighter.MultiSplit("annual", ["ann"]);
+
+        AssertParts(parts, ("ann", true), ("ual", false));
+    }
+
+    [Fact]
+    public void WildcardWord_HighlightsWholeName_EngineAlreadyMatched()
+    {
+        var parts = MatchHighlighter.MultiSplit("Invoice.pdf", ["Inv*"]);
+
+        AssertParts(parts, ("Invoice.pdf", true));
+        Assert.Equal("Invoice.pdf", Concat(parts));
+    }
+
+    [Fact]
+    public void WildcardQuestion_HighlightsWholeName()
+    {
+        var parts = MatchHighlighter.MultiSplit("Inva", ["Inv?"]);
+
+        AssertParts(parts, ("Inva", true));
+    }
+
+    [Fact]
+    public void LiteralStillHighlightsSubstring_WhenNoWildcard()
+    {
+        var parts = MatchHighlighter.MultiSplit("my-invoice.pdf", ["inv"]);
+
+        AssertParts(parts, ("my-", false), ("inv", true), ("oice.pdf", false));
+    }
+
+    [Fact]
+    public void MixedWildcardAndLiteral_WholeName()
+    {
+        var parts = MatchHighlighter.MultiSplit("Invoice 2026.pdf", ["Inv*", "2026"]);
+
+        AssertParts(parts, ("Invoice 2026.pdf", true));
+    }
 }

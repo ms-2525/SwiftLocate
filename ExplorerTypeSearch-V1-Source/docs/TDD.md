@@ -456,7 +456,8 @@ names starting with the query first, then alphabetical
 
 V1:
 - case insensitive;
-- partial filename match;
+- partial filename match (a word without `*`/`?` is a contains match — `inv` finds `invoice` and `my-invoice`);
+- `*` / `?` in a word are Everything's own wildcards (unquoted in the SDK query). The app does not reimplement glob. Words without those characters stay partial (contains) matches — `inv` finds `invoice` and `my-invoice`;
 - regex off;
 - whole-word off;
 - file + folder results;

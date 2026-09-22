@@ -10,10 +10,12 @@ namespace ExplorerTypeSearch.Services;
 /// change here, never in XAML.
 /// Left-to-right greedy scan: at each position the LONGEST word that starts
 /// there wins (so words "ann"+"annual" highlight "annual" whole, never
-/// "ann"+"ual"); unmatched stretches become plain gap parts. Zero-length
-/// parts are never emitted. A name with no usable words (or no match)
-/// yields one plain part holding the whole name — highlighting can
-/// therefore never lie about what matched.
+/// "ann"+"ual"); unmatched stretches become plain gap parts. A wildcard
+/// word (<c>*</c>/<c>?</c>) lights the whole name — Everything already
+/// decided the row matches; we do not reimplement glob. Zero-length parts
+/// are never emitted. A name with no usable words (or no match) yields one
+/// plain part holding the whole name — highlighting can therefore never
+/// lie about what matched.
 /// </summary>
 public static class MatchHighlighter
 {
@@ -44,6 +46,14 @@ public static class MatchHighlighter
         }
         if (usable is null || usable.Count == 0)
             return [new NamePart(name, false)];
+
+        // A wildcard word covers the whole name (Everything already
+        // matched the row). Literal words then never need to split it.
+        foreach (string word in usable)
+        {
+            if (NameMatcher.ContainsWildcard(word))
+                return [new NamePart(name, true)];
+        }
 
         // Longest-first: first hit at a position is the longest match there.
         usable.Sort((a, b) => b.Length.CompareTo(a.Length));

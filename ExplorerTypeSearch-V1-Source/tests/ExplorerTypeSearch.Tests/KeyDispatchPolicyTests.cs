@@ -30,6 +30,19 @@ public sealed class KeyDispatchPolicyTests
         Assert.Equal('k', d.Character);
     }
 
+    [Theory]
+    [InlineData('*')]
+    [InlineData('?')]
+    public void Active_StarAndQuestion_AppendToQuery(char wildcard)
+    {
+        // Shift is transparent for printables (TDD §7.3): Shift+8 / Shift+/
+        // must extend the query so Everything can see * and ?.
+        var d = KeyDispatchPolicy.Decide(true, PlainPrintable(), Print(wildcard));
+
+        Assert.Equal(KeyIntent.AppendQuery, d.Intent);
+        Assert.Equal(wildcard, d.Character);
+    }
+
     [Fact]
     public void Idle_PrintableModified_Ignores()
     {
@@ -97,6 +110,14 @@ public sealed class KeyDispatchPolicyTests
     public void Idle_EscapeUnmodified_RoutesEscape_ConvergentCancel()
     {
         var d = KeyDispatchPolicy.Decide(false, Key(0x1B), NonPrint());
+
+        Assert.Equal(KeyIntent.Escape, d.Intent);
+    }
+
+    [Fact]
+    public void Active_EscapeUnmodified_RoutesEscape()
+    {
+        var d = KeyDispatchPolicy.Decide(true, Key(0x1B), NonPrint());
 
         Assert.Equal(KeyIntent.Escape, d.Intent);
     }
@@ -355,13 +376,38 @@ public sealed class KeyDispatchPolicyTests
     }
 
     [Theory]
-    [InlineData(0x25)] // Shift+Left arrives as Left: Shift is transparent by
-    [InlineData(0x27)] // design (TDD §7.3, KeyPress carries no Shift), so
-    public void Active_ShiftEditingKey_BehavesAsPlainKey(int vk) // Shift+arrows take the plain-key path here.
+    [InlineData(0x25)] // Left
+    [InlineData(0x27)] // Right
+    public void Active_ShiftEditingKey_BehavesAsPlainKey(int vk)
     {
-        var d = KeyDispatchPolicy.Decide(true, Key(vk), NonPrint());
+        // Shift is transparent (TDD §7.3): press-time Shift must still take
+        // the unmodified Left/Right path, never Ignore-as-modified.
+        var e = KeyboardEvent.FromVirtualKey(vk, shift: true);
+        var d = KeyDispatchPolicy.Decide(true, e, NonPrint());
 
         Assert.Equal(KeyIntent.ClearQuerySelection, d.Intent);
+    }
+
+    [Theory]
+    [InlineData(0x0D, KeyIntent.ActivateSelected)]
+    [InlineData(0x1B, KeyIntent.Escape)]
+    [InlineData(0x08, KeyIntent.Backspace)]
+    [InlineData(0x24, KeyIntent.SelectFirst)]
+    public void Active_ShiftSpecialKey_StillUnmodifiedIntent(int vk, KeyIntent intent)
+    {
+        var e = KeyboardEvent.FromVirtualKey(vk, shift: true);
+        var d = KeyDispatchPolicy.Decide(true, e, NonPrint());
+
+        Assert.Equal(intent, d.Intent);
+    }
+
+    [Fact]
+    public void Active_CtrlAltBackspace_Ignores_NotDeleteWord()
+    {
+        var e = KeyboardEvent.FromVirtualKey(0x08, ctrl: true, alt: true);
+        var d = KeyDispatchPolicy.Decide(true, e, Modified());
+
+        Assert.Equal(KeyIntent.Ignore, d.Intent);
     }
 
     [Theory]

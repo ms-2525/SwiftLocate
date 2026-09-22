@@ -38,6 +38,7 @@ public sealed class EverythingQueryBuilderTests
     public void CommonFilenameChars_StayBare()
     {
         Assert.Equal("parent:\"C:\\Test\\A\\\" my-file.pdf", EverythingQueryBuilder.Build(@"C:\Test\A", "my-file.pdf"));
+        Assert.Equal("parent:\"C:\\Test\\A\\\" my_file", EverythingQueryBuilder.Build(@"C:\Test\A", "my_file"));
     }
 
     [Fact]
@@ -65,10 +66,23 @@ public sealed class EverythingQueryBuilderTests
     }
 
     [Fact]
-    public void Wildcards_QuotedLiterally()
+    public void Wildcards_StayBare_SoEverythingTreatsThemAsHelpers()
     {
-        Assert.Equal("parent:\"C:\\Test\\A\\\" \"a*b\"", EverythingQueryBuilder.Build(@"C:\Test\A", "a*b"));
-        Assert.Equal("parent:\"C:\\Test\\A\\\" \"a?b\"", EverythingQueryBuilder.Build(@"C:\Test\A", "a?b"));
+        // * and ? are not legal in Windows names, so they are glob helpers
+        // (not literals). Quoting would make Everything search for the
+        // characters themselves and hide every real file.
+        Assert.Equal("parent:\"C:\\Test\\A\\\" a*b", EverythingQueryBuilder.Build(@"C:\Test\A", "a*b"));
+        Assert.Equal("parent:\"C:\\Test\\A\\\" a?b", EverythingQueryBuilder.Build(@"C:\Test\A", "a?b"));
+        Assert.Equal("parent:\"C:\\Test\\A\\\" *", EverythingQueryBuilder.Build(@"C:\Test\A", "*"));
+        Assert.Equal("parent:\"C:\\Test\\A\\\" Inv*", EverythingQueryBuilder.Build(@"C:\Test\A", "Inv*"));
+    }
+
+    [Fact]
+    public void WildcardPlusOtherOperator_StillQuoted()
+    {
+        // [ is still an Everything operator; quoting the whole word is the
+        // fail-closed path (wildcards in that same word become literals).
+        Assert.Equal("parent:\"C:\\Test\\A\\\" \"file[1]*\"", EverythingQueryBuilder.Build(@"C:\Test\A", "file[1]*"));
     }
 
     [Fact]
@@ -149,5 +163,62 @@ public sealed class EverythingQueryBuilderTests
         Assert.Equal(EverythingQueryBuilder.MaxWords, words.Count);
         Assert.Equal("w0", words[0]);
         Assert.Equal("w7", words[EverythingQueryBuilder.MaxWords - 1]);
+        Assert.Empty(EverythingQueryBuilder.Tokenize("\u0001\u0002"));
+        string exact = string.Join(" ", Enumerable.Range(0, EverythingQueryBuilder.MaxWords).Select(i => "w" + i));
+        Assert.Equal(EverythingQueryBuilder.MaxWords, EverythingQueryBuilder.Tokenize(exact).Count);
+    }
+
+    [Theory]
+    [InlineData("a+b", "\"a+b\"")]
+    [InlineData("a:b", "\"a:b\"")]
+    [InlineData("a!b", "\"a!b\"")]
+    [InlineData("a(b)", "\"a(b)\"")]
+    [InlineData("a{b}", "\"a{b}\"")]
+    [InlineData("a=b", "\"a=b\"")]
+    [InlineData("a,b", "\"a,b\"")]
+    [InlineData("a/b", "\"a/b\"")]
+    [InlineData("a&b", "\"a&b\"")]
+    [InlineData("a#b", "\"a#b\"")]
+    [InlineData("a@b", "\"a@b\"")]
+    [InlineData("a~b", "\"a~b\"")]
+    public void OperatorChars_AreQuotedLiterally(string text, string escaped)
+    {
+        Assert.Equal("parent:\"C:\\Test\\A\\\" " + escaped,
+            EverythingQueryBuilder.Build(@"C:\Test\A", text));
+    }
+
+    [Fact]
+    public void FolderTrailingForwardSlash_Normalized()
+    {
+        Assert.Equal(
+            EverythingQueryBuilder.Build(@"C:\Test\A", "invoice"),
+            EverythingQueryBuilder.Build(@"C:\Test\A/", "invoice"));
+    }
+
+    [Fact]
+    public void Build_DropsWordsBeyondMaxWords()
+    {
+        string many = string.Join(" ", Enumerable.Range(0, 10).Select(i => "w" + i));
+        string q = EverythingQueryBuilder.Build(@"C:\Test\A", many);
+        Assert.EndsWith("w7", q);
+        Assert.DoesNotContain("w8", q);
+        Assert.DoesNotContain("w9", q);
+    }
+
+    [Fact]
+    public void WhitespaceFolder_Throws()
+    {
+        Assert.Throws<ArgumentException>(() => EverythingQueryBuilder.Build("   ", "invoice"));
+        Assert.Throws<ArgumentException>(() => EverythingQueryBuilder.Build(null!, "invoice"));
+    }
+
+    [Fact]
+    public void NormalizeText_ControlInMiddle_BecomesSpace()
+    {
+        Assert.Equal("a b", EverythingQueryBuilder.NormalizeText("a\tb"));
+        Assert.Equal(new string('a', EverythingQueryBuilder.MaxQueryTextLength),
+            EverythingQueryBuilder.NormalizeText(new string('a', EverythingQueryBuilder.MaxQueryTextLength)));
+        Assert.Equal(new string('a', EverythingQueryBuilder.MaxQueryTextLength),
+            EverythingQueryBuilder.NormalizeText(new string('a', EverythingQueryBuilder.MaxQueryTextLength + 1)));
     }
 }

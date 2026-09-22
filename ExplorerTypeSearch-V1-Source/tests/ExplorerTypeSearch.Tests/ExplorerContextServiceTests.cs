@@ -20,6 +20,35 @@ public sealed class ExplorerContextServiceTests
     }
 
     [Fact]
+    public void GetForegroundRoot_Zero_ReturnsZero()
+    {
+        Assert.Equal(IntPtr.Zero, ExplorerContextService.GetForegroundRoot(IntPtr.Zero));
+    }
+
+    [Fact]
+    public void PrimeFromForeground_Zero_NeverThrows()
+    {
+        var svc = new ExplorerContextService();
+        var exception = Record.Exception(() => svc.PrimeFromForeground(IntPtr.Zero));
+        Assert.Null(exception);
+    }
+
+    [Fact]
+    public void ClassifyActiveContext_NeverThrows_AndAssignsOutParams()
+    {
+        var svc = new ExplorerContextService();
+        ExplorerContextKind kind = ExplorerContextKind.FileList;
+        IntPtr hwnd = new(1);
+        string folder = "sentinel";
+        var exception = Record.Exception(() =>
+            kind = svc.ClassifyActiveContext(out hwnd, out folder));
+        Assert.Null(exception);
+        Assert.True(Enum.IsDefined(kind));
+        _ = hwnd;
+        Assert.NotNull(folder);
+    }
+
+    [Fact]
     public void TryResolveFolder_BogusHwnd_ReturnsEmpty_NeverThrows()
     {
         var exception = Record.Exception(() =>

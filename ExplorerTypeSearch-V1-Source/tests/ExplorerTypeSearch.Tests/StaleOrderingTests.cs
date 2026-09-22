@@ -1191,6 +1191,9 @@ public sealed class StaleOrderingTests : IDisposable
 
         Assert.Empty(sync.Calls); // nothing highlighted → nothing to mirror
         Assert.Null(popup.SelectedResult);
+        Assert.Empty(popup.CurrentResults);
+        Assert.Equal("x", popup.LastQuery);
+        Assert.False(popup.EmptyQueryShown);
     }
 
     [Fact]

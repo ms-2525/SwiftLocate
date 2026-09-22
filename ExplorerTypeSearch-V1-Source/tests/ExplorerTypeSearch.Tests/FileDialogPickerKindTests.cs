@@ -84,11 +84,34 @@ public sealed class FileDialogPickerKindTests
     [Fact]
     public void Classify_DefaultTokens_NeverThrows()
     {
+        // Live SystemTokens overlay is locale-specific: only the never-throws
+        // contract is asserted here. English classification is pinned by Of().
         var exception = Record.Exception(() =>
-        {
-            FileDialogKind kind = FileDialogPickerKind.Classify("Open", "&Open");
-            Assert.Equal(FileDialogKind.Open, kind);
-        });
+            FileDialogPickerKind.Classify("Open", "&Open"));
         Assert.Null(exception);
+    }
+
+    [Fact]
+    public void SaveTitle_WithoutAs_IsSave()
+    {
+        Assert.Equal(FileDialogKind.Save, Of("Save", null));
+    }
+
+    [Fact]
+    public void ButtonOpen_WinsOverSaveAsTitle()
+    {
+        Assert.Equal(FileDialogKind.Open, Of("Save As", "&Open"));
+    }
+
+    [Fact]
+    public void HeadingOpenAndSave_PrefersOpen_BecauseOpenCheckedFirst()
+    {
+        Assert.Equal(FileDialogKind.Open, Of("Open and Save", null));
+    }
+
+    [Fact]
+    public void WhitespaceOnly_IsUnknown()
+    {
+        Assert.Equal(FileDialogKind.Unknown, Of("   ", "   "));
     }
 }

@@ -196,5 +196,185 @@ public sealed class SearchResultRankerTests
         Assert.Throws<ArgumentNullException>(() => SearchResultRanker.Cap(null!, 50));
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             SearchResultRanker.Cap([File("a.txt")], 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            SearchResultRanker.Cap([File("a.txt")], -1));
+    }
+
+    [Fact]
+    public void PhraseContainedNotPrefix_IsTier1_BeforeSameOrder()
+    {
+        // Tier 0 is prefix of the whole phrase; "x annual report.pdf" is
+        // contained (tier 1) and must still beat same-order non-phrase.
+        var shaped = SearchResultRanker.Shape(
+            [File("annual-x-report.pdf"), File("x annual report.pdf")],
+            ["annual", "report"], SearchMatchMode.And, 12);
+        Assert.Equal(["x annual report.pdf", "annual-x-report.pdf"],
+            shaped.Select(r => r.Name));
+    }
+
+    [Fact]
+    public void SameIgnoreCaseName_OrdinalTiebreakIsDeterministic()
+    {
+        var shaped = SearchResultRanker.Shape(
+            [File("apple.txt"), File("Apple.txt")], "app", 12);
+        // After ignore-case equality, ordinal puts 'A' (65) before 'a' (97).
+        Assert.Equal(["Apple.txt", "apple.txt"], shaped.Select(r => r.Name));
+    }
+
+    [Fact]
+    public void OverlappingRepeatedWord_IsAnyOrderNotSameOrder()
+    {
+        // "aaa" contains "aa" twice overlapping — InSameOrder advances
+        // non-overlapping, so the second "aa" fails → tier 3. "aa-aa" is
+        // same-order (tier 2) and must rank first.
+        var shaped = SearchResultRanker.Shape(
+            [File("aaa.txt"), File("aa-aa.txt")],
+            ["aa", "aa"], SearchMatchMode.And, 12);
+        Assert.Equal(["aa-aa.txt", "aaa.txt"], shaped.Select(r => r.Name));
+    }
+
+    [Fact]
+    public void MultiWord_NullWordsOrNegativeMax_Throws()
+    {
+        Assert.Throws<ArgumentException>(() =>
+            SearchResultRanker.Shape([File("a.txt")], null!, SearchMatchMode.And, 12));
+        Assert.Throws<ArgumentNullException>(() =>
+            SearchResultRanker.Shape(null!, ["a"], SearchMatchMode.And, 12));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            SearchResultRanker.Shape([File("a.txt")], ["a"], SearchMatchMode.And, -1));
+    }
+
+    [Fact]
+    public void UnknownMatchMode_TreatedAsAnd_DropsPartials()
+    {
+        var shaped = SearchResultRanker.Shape(
+            [File("annual-only.pdf"), File("annual report.pdf")],
+            ["annual", "report"], (SearchMatchMode)99, 12);
+        Assert.Single(shaped);
+        Assert.Equal("annual report.pdf", shaped[0].Name);
+    }
+
+    [Fact]
+    public void EmptyCandidates_ReturnsEmpty()
+    {
+        Assert.Empty(SearchResultRanker.Shape(
+            Array.Empty<SearchResult>(), "app", 12));
+        Assert.Empty(SearchResultRanker.Shape(
+            Array.Empty<SearchResult>(), ["app"], SearchMatchMode.And, 12));
+    }
+
+    [Fact]
+    public void Cap_VisibleCapOne_KeepsFirstAndFlagsTruncation()
+    {
+        var ranked = new[] { File("a.txt"), File("b.txt") };
+        var (items, truncated) = SearchResultRanker.Cap(ranked, 1);
+        Assert.True(truncated);
+        Assert.Single(items);
+        Assert.Equal("a.txt", items[0].Name);
+    }
+
+    [Fact]
+    public void MultiWord_RespectsMaxResults_KeepsBestRanked()
+    {
+        var candidates = new[]
+        {
+            File("zzz-annual.pdf"), File("annual report.pdf"), File("annual-a.pdf"),
+        };
+        var shaped = SearchResultRanker.Shape(
+            candidates, ["annual"], SearchMatchMode.And, 2);
+        Assert.Equal(["annual report.pdf", "annual-a.pdf"], shaped.Select(r => r.Name));
+    }
+
+    [Fact]
+    public void LiteralContains_Unchanged_WhenNoWildcard()
+    {
+        // Helper contract: no * / ? → today's contains match (separate
+        // word or stuck inside a longer name).
+        var shaped = SearchResultRanker.Shape(
+            [File("invoice.pdf"), File("my-invoice.txt"), File("INV 2026.pdf"), File("other.txt")],
+            "inv", 12);
+        Assert.Equal(["INV 2026.pdf", "invoice.pdf", "my-invoice.txt"],
+            shaped.Select(r => r.Name));
+    }
+
+    [Fact]
+    public void WildcardQuery_DoesNotLookForLiteralStarInTheName()
+    {
+        // If we Contains("Inv*"), every real file is dropped — Windows
+        // names cannot hold *. Everything already filtered the set.
+        var shaped = SearchResultRanker.Shape(
+            [File("Invoice.pdf"), File("other.txt")], "Inv*", 12);
+        Assert.Equal(["Invoice.pdf", "other.txt"], shaped.Select(r => r.Name));
+    }
+
+    [Fact]
+    public void WildcardQuery_DoesNotReimplementEverythingGlob()
+    {
+        // my-invoice would be excluded by Everything for Inv*; the ranker
+        // must not invent a second glob to drop it from a candidate list.
+        var shaped = SearchResultRanker.Shape(
+            [File("Inv"), File("Invoice.pdf"), File("my-invoice.txt")],
+            "Inv*", 12);
+        Assert.Equal(["Inv", "Invoice.pdf", "my-invoice.txt"], shaped.Select(r => r.Name));
+    }
+
+    [Fact]
+    public void BareStar_KeepsEveryName()
+    {
+        var shaped = SearchResultRanker.Shape(
+            [File("a.txt"), File("b.pdf")], "*", 12);
+        Assert.Equal(["a.txt", "b.pdf"], shaped.Select(r => r.Name));
+    }
+
+    [Fact]
+    public void WildcardAndLiteral_LiteralWordStillRequired()
+    {
+        var shaped = SearchResultRanker.Shape(
+            [File("Invoice.pdf"), File("Invoice 2026.pdf"), File("nope.txt")],
+            ["Inv*", "2026"], SearchMatchMode.And, 12);
+        Assert.Single(shaped);
+        Assert.Equal("Invoice 2026.pdf", shaped[0].Name);
+    }
+
+    [Fact]
+    public void FanOut_WildcardFirstWord_DoesNotPromoteLiteralOnlyHits()
+    {
+        // Engine lists: Inv* → Invoice.pdf; 2026 → report-2026.pdf.
+        // Vacuous NameMatcher.Matches(Inv*) would rank the 2026-only file
+        // as "all words". Provenance must keep Invoice.pdf first.
+        var invStar = new[] { File("Invoice.pdf") };
+        var y2026 = new[] { File("report-2026.pdf") };
+        var both = new[] { File("Invoice 2026.pdf") };
+        var shaped = SearchResultRanker.ShapeFromFanOut(
+            [invStar.Concat(both).ToList(), y2026.Concat(both).ToList()],
+            ["Inv*", "2026"], 12);
+        Assert.Equal(
+            ["Invoice 2026.pdf", "Invoice.pdf", "report-2026.pdf"],
+            shaped.Select(r => r.Name));
+    }
+
+    [Fact]
+    public void FanOut_Guards_RejectBadInput()
+    {
+        Assert.Throws<ArgumentNullException>(() =>
+            SearchResultRanker.ShapeFromFanOut(null!, ["a"], 12));
+        Assert.Throws<ArgumentException>(() =>
+            SearchResultRanker.ShapeFromFanOut([[File("a.txt")]], [], 12));
+        Assert.Throws<ArgumentException>(() =>
+            SearchResultRanker.ShapeFromFanOut([[File("a.txt")]], ["a", "b"], 12));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            SearchResultRanker.ShapeFromFanOut([[File("a.txt")]], ["a"], 0));
+    }
+
+    [Fact]
+    public void SingleWordWildcard_MatchesLegacyOverloadInBothModes()
+    {
+        var candidates = new[] { File("Inv"), File("Invoice.pdf"), File("my-invoice.txt") };
+        var legacy = SearchResultRanker.Shape(candidates, "Inv*", 12).Select(r => r.Name).ToList();
+        var and = SearchResultRanker.Shape(candidates, ["Inv*"], SearchMatchMode.And, 12).Select(r => r.Name).ToList();
+        var or = SearchResultRanker.Shape(candidates, ["Inv*"], SearchMatchMode.Or, 12).Select(r => r.Name).ToList();
+        Assert.Equal(["Inv", "Invoice.pdf", "my-invoice.txt"], legacy);
+        Assert.Equal(legacy, and);
+        Assert.Equal(legacy, or);
     }
 }

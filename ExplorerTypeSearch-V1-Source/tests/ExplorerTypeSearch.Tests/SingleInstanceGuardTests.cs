@@ -63,6 +63,13 @@ public sealed class SingleInstanceGuardTests
     }
 
     [Fact]
+    public void TryAcquire_WhitespaceName_FalseNullGuard()
+    {
+        Assert.False(SingleInstanceGuard.TryAcquire("   ", out var guard));
+        Assert.Null(guard);
+    }
+
+    [Fact]
     public void MutexName_IsLocalSessionScope()
     {
         Assert.StartsWith("Local\\", SingleInstanceGuard.MutexName, StringComparison.Ordinal);

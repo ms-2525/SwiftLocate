@@ -118,6 +118,8 @@ public sealed partial class SearchPopupRenderTests
                 popup.UpdateLayout();
                 var list = (ListBox)popup.FindName("ResultsList")!;
                 diag = $"items={list.Items.Count}, selected={list.SelectedIndex}";
+                if (list.Items.Count != 2 || list.SelectedIndex != 0)
+                    throw new InvalidOperationException(diag);
             }
             catch (Exception ex)
             {
@@ -337,14 +339,24 @@ public sealed partial class SearchPopupRenderTests
                 };
                 HighlightPartsBehavior.SetParts(text, parts);
                 int runs = text.Inlines.Count;
+                var runList = text.Inlines.OfType<Run>().ToList();
                 var roundTrip = HighlightPartsBehavior.GetParts(text);
+                var matchBrush = Application.Current!.TryFindResource("MatchHighlight") as Brush;
+                var primaryBrush = Application.Current.TryFindResource("PrimaryText") as Brush;
                 HighlightPartsBehavior.SetParts(text, null);
                 int afterClear = text.Inlines.Count;
                 var button = new System.Windows.Controls.Button();
                 HighlightPartsBehavior.SetParts(button, parts);
-                diag = $"runs={runs}, roundTrip={roundTrip?.Count}, afterClear={afterClear}";
+                diag = $"runs={runs}, roundTrip={roundTrip?.Count}, afterClear={afterClear}, " +
+                       $"t0={runList.ElementAtOrDefault(0)?.Text}, t1={runList.ElementAtOrDefault(1)?.Text}";
                 if (runs != 2 || roundTrip?.Count != 3 || afterClear != 0)
                     throw new InvalidOperationException(diag);
+                if (runList.Count != 2 || runList[0].Text != "app" || runList[1].Text != "le.txt")
+                    throw new InvalidOperationException(diag);
+                if (matchBrush is not null && !ReferenceEquals(runList[0].Foreground, matchBrush))
+                    throw new InvalidOperationException("match brush mismatch");
+                if (primaryBrush is not null && !ReferenceEquals(runList[1].Foreground, primaryBrush))
+                    throw new InvalidOperationException("primary brush mismatch");
             }
             catch (Exception ex)
             {
@@ -1951,6 +1963,242 @@ public sealed partial class SearchPopupRenderTests
                 popup.Hide();
                 PumpFor(TimeSpan.FromMilliseconds(900));
                 diag = "survived";
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
+    [Fact]
+    public void SetResults_MoveSelection_WrapsLastToFirst()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                popup = new SearchPopup();
+                popup.SetResults(
+                    new[]
+                    {
+                        new SearchResult("a.txt", "C:\\docs\\a.txt", false),
+                        new SearchResult("b.txt", "C:\\docs\\b.txt", false),
+                        new SearchResult("c.txt", "C:\\docs\\c.txt", false),
+                    },
+                    "x");
+                var list = (ListBox)popup.FindName("ResultsList")!;
+                list.Measure(new Size(500, 300));
+                list.Arrange(new Rect(0, 0, 500, 300));
+                list.UpdateLayout();
+                popup.MoveSelection(1);
+                popup.MoveSelection(1);
+                int atLast = list.SelectedIndex;
+                popup.MoveSelection(1);
+                int wrappedToFirst = list.SelectedIndex;
+                popup.MoveSelection(-1);
+                int wrappedToLast = list.SelectedIndex;
+                popup.SelectLast();
+                int selectLast = list.SelectedIndex;
+                popup.SelectFirst();
+                int selectFirst = list.SelectedIndex;
+                diag = $"last={atLast} wrap0={wrappedToFirst} wrapLast={wrappedToLast} " +
+                       $"end={selectLast} home={selectFirst} name={popup.SelectedResult?.Name}";
+                if (atLast != 2 || wrappedToFirst != 0 || wrappedToLast != 2
+                    || selectLast != 2 || selectFirst != 0
+                    || popup.SelectedResult?.Name != "a.txt")
+                    throw new InvalidOperationException(diag);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
+    [Fact]
+    public void SetQuerySelection_PaintsOsHighlight_AndRestoresTokenForeground()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                popup = new SearchPopup();
+                popup.SetQuery("apple");
+                var query = (TextBlock)popup.FindName("QueryText")!;
+                popup.SetQuerySelection(true);
+                bool selectedBg = ReferenceEquals(query.Background, SystemColors.HighlightBrush);
+                bool selectedFg = ReferenceEquals(query.Foreground, SystemColors.HighlightTextBrush);
+                popup.SetQuerySelection(false);
+                var token = Application.Current!.TryFindResource("QueryTextForeground") as Brush;
+                bool restoredFg = token is null || ReferenceEquals(query.Foreground, token)
+                    || Equals(query.Foreground, token);
+                bool bgCleared = query.ReadLocalValue(TextBlock.BackgroundProperty)
+                    == DependencyProperty.UnsetValue;
+                diag = $"selBg={selectedBg} selFg={selectedFg} restoredFg={restoredFg} bgCleared={bgCleared}";
+                if (!selectedBg || !selectedFg || !restoredFg || !bgCleared)
+                    throw new InvalidOperationException(diag);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
+    [Fact]
+    public void SetError_NeverShowsExceptionText_LeavesRows()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                var resources = Application.Current!.Resources;
+                popup = new SearchPopup();
+                popup.SetResults(
+                    new[] { new SearchResult("apple.txt", "C:\\docs\\apple.txt", false) },
+                    "app");
+                popup.SetError(@"C:\secret\path boom");
+                LayoutPopup(popup, resources);
+                var list = (ListBox)popup.FindName("ResultsList")!;
+                var status = (TextBlock)popup.FindName("StatusText")!;
+                string statusText = status.Text;
+                var host = (Border)popup.FindName("EmptyStateHost")!;
+                diag = $"items={list.Items.Count} status=[{statusText}] empty={host.Visibility}";
+                if (list.Items.Count != 1)
+                    throw new InvalidOperationException(diag);
+                if (statusText != "Search error")
+                    throw new InvalidOperationException(diag);
+                if (statusText.Contains("secret", StringComparison.OrdinalIgnoreCase)
+                    || statusText.Contains("boom", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException(diag);
+                if (host.Visibility != Visibility.Collapsed)
+                    throw new InvalidOperationException(diag);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
+    [Fact]
+    public void ShowFor_DefaultSession_BlankList_NotNoMatch()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                popup = new SearchPopup();
+                popup.ShowFor(IntPtr.Zero, @"C:\");
+                var list = (ListBox)popup.FindName("ResultsList")!;
+                var query = (TextBlock)popup.FindName("QueryText")!;
+                var status = (TextBlock)popup.FindName("StatusText")!;
+                var host = (Border)popup.FindName("EmptyStateHost")!;
+                string id = AutomationProperties.GetAutomationId(popup);
+                diag = $"visible={popup.IsSessionVisible} items={list.Items.Count} " +
+                       $"q=[{query.Text}] status=[{status.Text}] empty={host.Visibility} " +
+                       $"id=[{id}] hit={popup.IsHitTestVisible}";
+                if (!popup.IsSessionVisible || !popup.IsHitTestVisible)
+                    throw new InvalidOperationException(diag);
+                if (list.Items.Count != 0 || query.Text.Length != 0)
+                    throw new InvalidOperationException(diag);
+                if (status.Text == "No match found")
+                    throw new InvalidOperationException(diag);
+                if (id != "ExplorerTypeSearch.Popup")
+                    throw new InvalidOperationException(diag);
+                popup.Hide();
+                string hiddenId = AutomationProperties.GetAutomationId(popup);
+                if (popup.IsSessionVisible || popup.IsHitTestVisible || hiddenId.Length != 0)
+                    throw new InvalidOperationException($"after hide id=[{hiddenId}] vis={popup.IsSessionVisible}");
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
+    [Fact]
+    public void SetMatchMode_PaintsOrPill_DoesNotRaiseChange()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                popup = new SearchPopup();
+                int raised = 0;
+                popup.MatchModeChanged += (_, _) => raised++;
+                var pill = (TextBlock)popup.FindName("ModeTogglePillText")!;
+                popup.SetMatchMode(SearchMatchMode.Or);
+                string orText = pill.Text;
+                popup.SetMatchMode(SearchMatchMode.And);
+                string andText = pill.Text;
+                diag = $"or=[{orText}] and=[{andText}] raised={raised}";
+                if (!orText.Equals("OR", StringComparison.OrdinalIgnoreCase)
+                    || !andText.Equals("AND", StringComparison.OrdinalIgnoreCase)
+                    || raised != 0)
+                    throw new InvalidOperationException(diag);
             }
             catch (Exception ex)
             {

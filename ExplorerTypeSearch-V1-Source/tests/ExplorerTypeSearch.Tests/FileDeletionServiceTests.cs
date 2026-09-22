@@ -37,6 +37,24 @@ public sealed class FileDeletionServiceTests
 
         Assert.Equal(FileDeletionOutcome.Cancelled, outcome);
     }
+
+    [Fact]
+    public void Delete_InvalidPathChars_ReturnsFailed_NeverThrows()
+    {
+        var svc = new FileDeletionService();
+        char bad = Path.GetInvalidPathChars().First(c => c != '\0');
+        string path = @"C:\ets-bad" + bad + "name.txt";
+
+        FileDeletionOutcome outcome = FileDeletionOutcome.Deleted;
+        var exception = Record.Exception(() =>
+            outcome = svc.Delete(IntPtr.Zero, path, permanent: false));
+
+        Assert.Null(exception);
+        Assert.NotEqual(FileDeletionOutcome.Deleted, outcome);
+        Assert.True(
+            outcome is FileDeletionOutcome.Cancelled or FileDeletionOutcome.Failed,
+            $"outcome={outcome}");
+    }
 }
 
 /// <summary>

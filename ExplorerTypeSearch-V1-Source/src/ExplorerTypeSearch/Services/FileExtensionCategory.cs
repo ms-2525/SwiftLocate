@@ -60,7 +60,10 @@ public static class FileExtensionCategory
         if (isFolder)
             return "FOLDER";
         var ext = Path.GetExtension(fileName ?? string.Empty);
-        return ext.Length == 0 ? "FILE" : ext.TrimStart('.').ToUpperInvariant();
+        // Trailing-dot names ("file.") yield extension "." — never emit an
+        // empty pill (class contract: never returns empty strings).
+        string pill = ext.TrimStart('.').ToUpperInvariant();
+        return pill.Length == 0 ? "FILE" : pill;
     }
 
     /// <summary>

@@ -50,6 +50,37 @@ public sealed class EverythingQueryBuilderLiveTests : IDisposable
 
     [Fact]
     [Trait("Category", "Live")]
+    public async Task WildcardQueries_MatchLive_EverythingOwnsGlob()
+    {
+        if (!new LiveEverythingHostEnvironment().IsIpcUp())
+            Assert.Fail("ENVIRONMENT: Everything IPC is down — start Everything x64 and rerun live tests.");
+        Directory.CreateDirectory(_root);
+        await File.WriteAllTextAsync(Path.Combine(_root, "etsWcInv.txt"), "a");
+        await File.WriteAllTextAsync(Path.Combine(_root, "etsWcInvoice.txt"), "b");
+        await File.WriteAllTextAsync(Path.Combine(_root, "my-etsWcInv.txt"), "c");
+        await File.WriteAllTextAsync(Path.Combine(_root, "etsWqA.txt"), "d");
+        await File.WriteAllTextAsync(Path.Combine(_root, "etsWq.txt"), "e");
+        await File.WriteAllTextAsync(Path.Combine(_root, "etsWqAB.txt"), "f");
+
+        var service = new EverythingSearchService();
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+
+        bool indexed = await WaitForWildcardIndexAsync(service, cts.Token);
+        Assert.True(indexed, "ENVIRONMENT: Everything did not index the wildcard live fixture within 60s.");
+
+        var star = await service.SearchAsync(_root, "etsWcInv*", 10, cts.Token);
+        Assert.Contains(star, r => r.FullPath.EndsWith("etsWcInv.txt", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(star, r => r.FullPath.EndsWith("etsWcInvoice.txt", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(star, r => r.FullPath.EndsWith("my-etsWcInv.txt", StringComparison.OrdinalIgnoreCase));
+
+        var question = await service.SearchAsync(_root, "etsWq?.txt", 10, cts.Token);
+        Assert.Contains(question, r => r.FullPath.EndsWith("etsWqA.txt", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(question, r => r.FullPath.EndsWith("etsWq.txt", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(question, r => r.FullPath.EndsWith("etsWqAB.txt", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    [Trait("Category", "Live")]
     public async Task ParentScope_ExcludesSubfolders_UsersReportedBug()
     {
         // Fast environment gate (TEST-PLAN §9): fail immediately with the
@@ -87,6 +118,27 @@ public sealed class EverythingQueryBuilderLiveTests : IDisposable
             {
                 var results = await service.SearchAsync(_root, "etsScopeTop", 5, token);
                 if (results.Any(r => r.FullPath.EndsWith("etsScopeTop.txt", StringComparison.OrdinalIgnoreCase)))
+                    return true;
+            }
+            catch { }
+            await Task.Delay(1000, token);
+        }
+        return false;
+    }
+
+    private async Task<bool> WaitForWildcardIndexAsync(EverythingSearchService service, CancellationToken token)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(60);
+        while (DateTime.UtcNow < deadline)
+        {
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                var results = await service.SearchAsync(_root, "etsWcInv", 10, token);
+                bool hasInv = results.Any(r => r.FullPath.EndsWith("etsWcInv.txt", StringComparison.OrdinalIgnoreCase));
+                bool hasInvoice = results.Any(r => r.FullPath.EndsWith("etsWcInvoice.txt", StringComparison.OrdinalIgnoreCase));
+                bool hasEmbedded = results.Any(r => r.FullPath.EndsWith("my-etsWcInv.txt", StringComparison.OrdinalIgnoreCase));
+                if (hasInv && hasInvoice && hasEmbedded)
                     return true;
             }
             catch { }

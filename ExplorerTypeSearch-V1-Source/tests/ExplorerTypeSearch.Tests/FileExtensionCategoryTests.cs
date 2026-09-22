@@ -43,6 +43,133 @@ public sealed class FileExtensionCategoryTests
         Assert.Equal(expected, FileExtensionCategory.Classify(name, false));
     }
 
+    [Theory]
+    [InlineData("a.xls", FileCategory.Excel)]
+    [InlineData("a.xlsm", FileCategory.Excel)]
+    [InlineData("a.xlsb", FileCategory.Excel)]
+    [InlineData("a.xltx", FileCategory.Excel)]
+    [InlineData("a.xltm", FileCategory.Excel)]
+    [InlineData("a.xlt", FileCategory.Excel)]
+    [InlineData("a.xlam", FileCategory.Excel)]
+    [InlineData("a.xla", FileCategory.Excel)]
+    [InlineData("a.ods", FileCategory.Excel)]
+    [InlineData("a.fods", FileCategory.Excel)]
+    [InlineData("a.numbers", FileCategory.Excel)]
+    [InlineData("a.doc", FileCategory.Word)]
+    [InlineData("a.docm", FileCategory.Word)]
+    [InlineData("a.dotx", FileCategory.Word)]
+    [InlineData("a.dotm", FileCategory.Word)]
+    [InlineData("a.dot", FileCategory.Word)]
+    [InlineData("a.rtf", FileCategory.Word)]
+    [InlineData("a.pages", FileCategory.Word)]
+    [InlineData("a.ppt", FileCategory.PowerPoint)]
+    [InlineData("a.pptm", FileCategory.PowerPoint)]
+    [InlineData("a.potx", FileCategory.PowerPoint)]
+    [InlineData("a.potm", FileCategory.PowerPoint)]
+    [InlineData("a.pot", FileCategory.PowerPoint)]
+    [InlineData("a.ppsx", FileCategory.PowerPoint)]
+    [InlineData("a.ppsm", FileCategory.PowerPoint)]
+    [InlineData("a.pps", FileCategory.PowerPoint)]
+    [InlineData("a.odp", FileCategory.PowerPoint)]
+    [InlineData("a.log", FileCategory.Text)]
+    [InlineData("a.text", FileCategory.Text)]
+    [InlineData("a.rst", FileCategory.Text)]
+    [InlineData("a.markdown", FileCategory.Text)]
+    [InlineData("a.cpp", FileCategory.Code)]
+    [InlineData("a.c", FileCategory.Code)]
+    [InlineData("a.h", FileCategory.Code)]
+    [InlineData("a.hpp", FileCategory.Code)]
+    [InlineData("a.java", FileCategory.Code)]
+    [InlineData("a.py", FileCategory.Code)]
+    [InlineData("a.js", FileCategory.Code)]
+    [InlineData("a.ts", FileCategory.Code)]
+    [InlineData("a.jsx", FileCategory.Code)]
+    [InlineData("a.tsx", FileCategory.Code)]
+    [InlineData("a.css", FileCategory.Code)]
+    [InlineData("a.scss", FileCategory.Code)]
+    [InlineData("a.json", FileCategory.Code)]
+    [InlineData("a.xml", FileCategory.Code)]
+    [InlineData("a.yaml", FileCategory.Code)]
+    [InlineData("a.yml", FileCategory.Code)]
+    [InlineData("a.sql", FileCategory.Code)]
+    [InlineData("a.php", FileCategory.Code)]
+    [InlineData("a.rb", FileCategory.Code)]
+    [InlineData("a.go", FileCategory.Code)]
+    [InlineData("a.rs", FileCategory.Code)]
+    [InlineData("a.swift", FileCategory.Code)]
+    [InlineData("a.kt", FileCategory.Code)]
+    [InlineData("a.vue", FileCategory.Code)]
+    [InlineData("a.axaml", FileCategory.Code)]
+    [InlineData("a.png", FileCategory.Image)]
+    [InlineData("a.jpeg", FileCategory.Image)]
+    [InlineData("a.gif", FileCategory.Image)]
+    [InlineData("a.bmp", FileCategory.Image)]
+    [InlineData("a.webp", FileCategory.Image)]
+    [InlineData("a.ico", FileCategory.Image)]
+    [InlineData("a.tif", FileCategory.Image)]
+    [InlineData("a.tiff", FileCategory.Image)]
+    [InlineData("a.heic", FileCategory.Image)]
+    [InlineData("a.raw", FileCategory.Image)]
+    [InlineData("a.cr2", FileCategory.Image)]
+    [InlineData("a.nef", FileCategory.Image)]
+    [InlineData("a.arw", FileCategory.Image)]
+    [InlineData("a.wav", FileCategory.Audio)]
+    [InlineData("a.flac", FileCategory.Audio)]
+    [InlineData("a.aac", FileCategory.Audio)]
+    [InlineData("a.m4a", FileCategory.Audio)]
+    [InlineData("a.ogg", FileCategory.Audio)]
+    [InlineData("a.wma", FileCategory.Audio)]
+    [InlineData("a.opus", FileCategory.Audio)]
+    [InlineData("a.aiff", FileCategory.Audio)]
+    [InlineData("a.mkv", FileCategory.Video)]
+    [InlineData("a.avi", FileCategory.Video)]
+    [InlineData("a.mov", FileCategory.Video)]
+    [InlineData("a.wmv", FileCategory.Video)]
+    [InlineData("a.webm", FileCategory.Video)]
+    [InlineData("a.m4v", FileCategory.Video)]
+    [InlineData("a.mpeg", FileCategory.Video)]
+    [InlineData("a.mpg", FileCategory.Video)]
+    [InlineData("a.3gp", FileCategory.Video)]
+    [InlineData("a.flv", FileCategory.Video)]
+    [InlineData("a.rar", FileCategory.Archive)]
+    [InlineData("a.7z", FileCategory.Archive)]
+    [InlineData("a.tar", FileCategory.Archive)]
+    [InlineData("a.gz", FileCategory.Archive)]
+    [InlineData("a.bz2", FileCategory.Archive)]
+    [InlineData("a.xz", FileCategory.Archive)]
+    [InlineData("a.cab", FileCategory.Archive)]
+    [InlineData("a.iso", FileCategory.Archive)]
+    [InlineData("a.jar", FileCategory.Archive)]
+    [InlineData("a.war", FileCategory.Archive)]
+    [InlineData("a.msi", FileCategory.Executable)]
+    [InlineData("a.msix", FileCategory.Executable)]
+    [InlineData("a.appx", FileCategory.Executable)]
+    [InlineData("a.com", FileCategory.Executable)]
+    [InlineData("a.cmd", FileCategory.Executable)]
+    [InlineData("a.scr", FileCategory.Executable)]
+    [InlineData("a.sqlite", FileCategory.Database)]
+    [InlineData("a.sqlite3", FileCategory.Database)]
+    [InlineData("a.mdb", FileCategory.Database)]
+    [InlineData("a.accdb", FileCategory.Database)]
+    [InlineData("a.dbf", FileCategory.Database)]
+    [InlineData("a.sqlitedb", FileCategory.Database)]
+    [InlineData("a.mht", FileCategory.Web)]
+    [InlineData("a.webarchive", FileCategory.Web)]
+    [InlineData("a.sys", FileCategory.System)]
+    [InlineData("a.drv", FileCategory.System)]
+    [InlineData("a.ocx", FileCategory.System)]
+    [InlineData("a.cpl", FileCategory.System)]
+    [InlineData("a.inf", FileCategory.System)]
+    [InlineData("a.reg", FileCategory.System)]
+    [InlineData("a.ttf", FileCategory.Font)]
+    [InlineData("a.otf", FileCategory.Font)]
+    [InlineData("a.woff", FileCategory.Font)]
+    [InlineData("a.fon", FileCategory.Font)]
+    public void Classify_EveryMappedExtension(string name, FileCategory expected)
+    {
+        Assert.Equal(expected, FileExtensionCategory.Classify(name, false));
+    }
+
     [Fact]
     public void Classify_Folder_WinsOverExtension()
     {
@@ -73,6 +200,38 @@ public sealed class FileExtensionCategoryTests
     public void PillText_DerivesCaption(string? name, bool isFolder, string expected)
     {
         Assert.Equal(expected, FileExtensionCategory.PillText(name, isFolder));
+    }
+
+    [Fact]
+    public void TypeLabel_MarkdownLongExtension()
+    {
+        Assert.Equal("Markdown Document", FileExtensionCategory.TypeLabel("notes.markdown", false));
+    }
+
+    [Fact]
+    public void PillText_TrailingDot_IsFile_NeverEmpty()
+    {
+        Assert.Equal("FILE", FileExtensionCategory.PillText("file.", false));
+        Assert.False(string.IsNullOrEmpty(FileExtensionCategory.PillText("file.", false)));
+    }
+
+    [Fact]
+    public void NullName_FileVsFolder()
+    {
+        Assert.Equal("FILE", FileExtensionCategory.PillText(null, false));
+        Assert.Equal("FOLDER", FileExtensionCategory.PillText(null, true));
+        Assert.Equal("File", FileExtensionCategory.TypeLabel(null, false));
+        Assert.Equal("File folder", FileExtensionCategory.TypeLabel(null, true));
+        Assert.Equal(FileCategory.Folder, FileExtensionCategory.Classify(null, true));
+        Assert.Equal(FileCategory.Other, FileExtensionCategory.Classify(null, false));
+    }
+
+    [Fact]
+    public void Classify_WebsiteIsShortcut_TarGzUsesLastSuffix()
+    {
+        Assert.Equal(FileCategory.Shortcut, FileExtensionCategory.Classify("x.website", false));
+        Assert.Equal(FileCategory.Archive, FileExtensionCategory.Classify("a.tar.gz", false));
+        Assert.Equal("GZ", FileExtensionCategory.PillText("a.tar.gz", false));
     }
 
     [Theory]

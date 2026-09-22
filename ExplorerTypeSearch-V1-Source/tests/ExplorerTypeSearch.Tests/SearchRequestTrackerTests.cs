@@ -18,6 +18,32 @@ public sealed class SearchRequestTrackerTests
     }
 
     [Fact]
+    public void BeforeFirstNext_CurrentIsZero_AndIsCurrentZero()
+    {
+        var tracker = new SearchRequestTracker();
+        Assert.Equal(0, tracker.Current);
+        Assert.True(tracker.IsCurrent(0));
+        Assert.False(tracker.IsCurrent(1));
+    }
+
+    [Fact]
+    public void FirstNext_IsOne_ZeroBecomesStale()
+    {
+        var tracker = new SearchRequestTracker();
+        Assert.Equal(1, tracker.Next());
+        Assert.False(tracker.IsCurrent(0));
+        Assert.True(tracker.IsCurrent(1));
+    }
+
+    [Fact]
+    public void NegativeId_NeverCurrentAfterIssue()
+    {
+        var tracker = new SearchRequestTracker();
+        tracker.Next();
+        Assert.False(tracker.IsCurrent(-1));
+    }
+
+    [Fact]
     public void OlderRequestIsStaleOnceNewerIssued()
     {
         var tracker = new SearchRequestTracker();

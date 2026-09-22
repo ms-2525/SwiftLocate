@@ -66,12 +66,15 @@ public sealed class FileDialogNavigatorTests
     [Fact]
     public void ConsoleWindow_NeverNavigates_NeverThrows()
     {
-        // A real window with no dialog controls: no address band.
-        IntPtr console = NativeConsoleWindow();
-        if (console == IntPtr.Zero)
-            return;
+        // A real window with no dialog controls: no address band. Testhost
+        // often has no main window — desktop is a live HWND that is not a picker.
+        IntPtr hwnd = NativeConsoleWindow();
+        if (hwnd == IntPtr.Zero)
+            hwnd = NativeMethods.GetForegroundWindow();
+        if (hwnd == IntPtr.Zero)
+            hwnd = new IntPtr(0x7FFF0001);
         var exception = Record.Exception(() =>
-            Assert.False(_navigator.TryNavigate(console, Path.GetTempPath())));
+            Assert.False(_navigator.TryNavigate(hwnd, Path.GetTempPath())));
         Assert.Null(exception);
     }
 

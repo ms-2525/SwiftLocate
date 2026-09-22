@@ -171,6 +171,45 @@ public sealed class OptimisticRenderTests : IDisposable
     }
 
     [Fact]
+    public async Task ExtendingIntoWildcard_DoesNotLocallyDropContainsHits_EngineIsTheFilter()
+    {
+        // inv → invoice + my-invoice (contains). Typing * must NOT invent a
+        // local glob that drops my-invoice; Everything's reply is the filter.
+        var search = new GatedSearch();
+        var popup = new RecordingPopup();
+        using var orch = new SearchOrchestrator(search, popup, new InlineInvoker());
+
+        Task t0 = orch.StartSessionAsync(Hwnd, Folder, 'i');
+        search.Complete(0, Rows(
+            ("invoice.pdf", Folder + "\\invoice.pdf"),
+            ("my-invoice.txt", Folder + "\\my-invoice.txt")));
+        await t0;
+        Task t1 = orch.AppendQueryAsync('n');
+        search.Complete(1, Rows(
+            ("invoice.pdf", Folder + "\\invoice.pdf"),
+            ("my-invoice.txt", Folder + "\\my-invoice.txt")));
+        await t1;
+        Task t2 = orch.AppendQueryAsync('v');
+        search.Complete(2, Rows(
+            ("invoice.pdf", Folder + "\\invoice.pdf"),
+            ("my-invoice.txt", Folder + "\\my-invoice.txt")));
+        await t2;
+        Assert.Equal("inv", popup.LastQuery);
+        Assert.Equal(2, popup.CurrentResults.Count);
+
+        Task t3 = orch.AppendQueryAsync('*');
+        // No optimistic SetResults: the contains rows stay until Everything
+        // answers (LastQuery on this fake is only updated in SetResults).
+        Assert.Equal("inv", popup.LastQuery);
+        Assert.Equal(2, popup.CurrentResults.Count);
+
+        search.Complete(3, Rows(("invoice.pdf", Folder + "\\invoice.pdf")));
+        await t3;
+        Assert.Equal("inv*", popup.LastQuery);
+        Assert.Equal(new[] { "invoice.pdf" }, Names(popup.CurrentResults));
+    }
+
+    [Fact]
     public async Task ExtendingQuery_WithNoMatch_KeepsOldRows_NoFalseEmptyCard()
     {
         var search = new GatedSearch();

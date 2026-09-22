@@ -36,6 +36,7 @@ public sealed class ShellWindowLocatorTests
     [InlineData("Documents and 1 more tab - File Explorer", "Doc", false)]
     [InlineData("Doc and 1 more tab - File Explorer", "Documents", false)]
     [InlineData("Local Disk (C:) and 1 more tab - File Explorer", "Local Disk (C:)", true)]
+    [InlineData("Downloads extra", "Downloads", false)]
     public void TitleMatchesTab_PicksVisibleTabName(
         string? title, string? locationName, bool expected)
     {

@@ -297,7 +297,9 @@ public sealed partial class SearchPopupRenderTests
                 diag = $"windowId={windowId};scrollerNull={scrollerState is null}";
                 if (windowId != "ExplorerTypeSearch.FeaturesWindow")
                     throw new InvalidOperationException(diag);
-                if (!body1.Text.Contains("subfolders", StringComparison.Ordinal))
+                if (!body1.Text.Contains("subfolders", StringComparison.Ordinal)
+                    || !body1.Text.Contains("Inv*", StringComparison.Ordinal)
+                    || !body1.Text.Contains("?", StringComparison.Ordinal))
                     throw new InvalidOperationException($"body1=[{body1.Text}]");
                 if (!body2.Text.Contains("dialog", StringComparison.OrdinalIgnoreCase)
                     || !body2.Text.Contains("return", StringComparison.OrdinalIgnoreCase))

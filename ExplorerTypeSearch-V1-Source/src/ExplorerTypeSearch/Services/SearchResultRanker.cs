@@ -6,10 +6,12 @@ namespace ExplorerTypeSearch.Services;
 /// only sorts alphabetically, so a contains-match like "sapphire" can
 /// outrank the prefix match "apple" for query "app". This shaper runs on
 /// every result set before it reaches the popup:
-/// 1. Filter: keep only results whose FILE NAME contains the normalized
-///    query (case-insensitive). The SDK can match against full paths
-///    depending on version/syntax, so the name check is the ground truth
-///    that the contract "we search file names in this folder" holds.
+/// 1. Filter: keep only results whose FILE NAME matches the normalized
+///    query. Literal words are case-insensitive contains. Words with
+///    <c>*</c>/<c>?</c> pass through — Everything owns wildcard matching
+///    (see <see cref="NameMatcher"/>). The SDK can match literals against
+///    full paths depending on version/syntax, so the name check is the
+///    ground truth for those words.
 /// 2. Rank: names STARTING with the query first (the "app before sap"
 ///    rule), then everything else alphabetically (case-insensitive,
 ///    ordinal tiebreak for total determinism).
@@ -29,7 +31,9 @@ namespace ExplorerTypeSearch.Services;
 /// then alphabetical (case-insensitive, ordinal tiebreak — the same total
 /// determinism, so same-name file+folder collisions keep a stable pick).
 /// AND mode filters to tiers 0–3; single-word queries behave identically
-/// in both modes.
+/// in both modes. Per-word matching is <see cref="NameMatcher"/> (contains
+/// for literals; wildcard words are not re-filtered). Phrase tiers 0–1
+/// apply only when the phrase has no wildcards.
 /// </summary>
 public static class SearchResultRanker
 {
@@ -67,8 +71,8 @@ public static class SearchResultRanker
             throw new ArgumentOutOfRangeException(nameof(maxResults), "Must be positive.");
 
         return candidates
-            .Where(r => r.Name.Contains(normalizedQuery, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(r => r.Name.StartsWith(normalizedQuery, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+            .Where(r => NameMatcher.Matches(r.Name, normalizedQuery))
+            .OrderBy(r => PrefixBucket(r.Name, normalizedQuery))
             .ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(r => r.Name, StringComparer.Ordinal)
             .Take(maxResults)
@@ -112,32 +116,101 @@ public static class SearchResultRanker
             .ToList();
     }
 
+    /// <summary>
+    /// OR fan-out ranking when a word is a wildcard: membership in each
+    /// per-word SDK list is the match (Everything already globbed). Do not
+    /// use <see cref="NameMatcher.Matches"/> here — that treats every
+    /// wildcard word as matching every name and inverts tiers.
+    /// Tiers: in every list → first-word list only → any other list, then
+    /// alphabetical. <paramref name="perWord"/> is aligned with
+    /// <paramref name="words"/> (index 0 = first word).
+    /// </summary>
+    public static IReadOnlyList<SearchResult> ShapeFromFanOut(
+        IReadOnlyList<IReadOnlyList<SearchResult>> perWord,
+        IReadOnlyList<string> words,
+        int maxResults)
+    {
+        if (perWord is null) throw new ArgumentNullException(nameof(perWord));
+        if (words is null || words.Count == 0)
+            throw new ArgumentException("At least one word is required.", nameof(words));
+        if (perWord.Count != words.Count)
+            throw new ArgumentException("One result list per word is required.", nameof(perWord));
+        if (maxResults <= 0)
+            throw new ArgumentOutOfRangeException(nameof(maxResults), "Must be positive.");
+        if (words.Count > 31)
+            throw new ArgumentOutOfRangeException(nameof(words), "Too many words for fan-out ranking.");
+
+        var map = new Dictionary<string, (SearchResult Result, int Bits)>(
+            StringComparer.OrdinalIgnoreCase);
+        for (int w = 0; w < perWord.Count; w++)
+        {
+            var list = perWord[w];
+            if (list is null) continue;
+            int bit = 1 << w;
+            foreach (var r in list)
+            {
+                if (map.TryGetValue(r.FullPath, out var cur))
+                    map[r.FullPath] = (cur.Result, cur.Bits | bit);
+                else
+                    map[r.FullPath] = (r, bit);
+            }
+        }
+
+        int allBits = (1 << words.Count) - 1;
+        int firstBit = 1;
+        return map.Values
+            .Select(t =>
+            {
+                int tier = (t.Bits & allBits) == allBits ? 0
+                    : (t.Bits & firstBit) != 0 ? 1
+                    : 2;
+                return (t.Result, tier);
+            })
+            .OrderBy(t => t.tier)
+            .ThenBy(t => t.Result.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(t => t.Result.Name, StringComparer.Ordinal)
+            .Take(maxResults)
+            .Select(t => t.Result)
+            .ToList();
+    }
+
     /// <summary>Tier per the class table; -1 = filtered out.</summary>
     private static int TierOf(string name, IReadOnlyList<string> words, string phrase, bool orMode)
     {
-        if (name.StartsWith(phrase, StringComparison.OrdinalIgnoreCase))
+        if (!NameMatcher.ContainsWildcard(phrase)
+            && name.StartsWith(phrase, StringComparison.OrdinalIgnoreCase))
             return 0;
-        if (name.Contains(phrase, StringComparison.OrdinalIgnoreCase))
+        if (!NameMatcher.ContainsWildcard(phrase)
+            && name.Contains(phrase, StringComparison.OrdinalIgnoreCase))
             return 1;
         if (ContainsAll(name, words))
             return InSameOrder(name, words) ? 2 : 3;
         if (!orMode)
             return -1;
-        if (name.Contains(words[0], StringComparison.OrdinalIgnoreCase))
+        if (NameMatcher.Matches(name, words[0]))
             return 4;
         for (int i = 1; i < words.Count; i++)
         {
-            if (name.Contains(words[i], StringComparison.OrdinalIgnoreCase))
+            if (NameMatcher.Matches(name, words[i]))
                 return 5;
         }
         return -1;
     }
 
+    /// <summary>
+    /// Literal queries keep prefix-first ranking; wildcard queries are
+    /// already engine-filtered, so every survivor sits in the same bucket.
+    /// </summary>
+    private static int PrefixBucket(string name, string query) =>
+        NameMatcher.ContainsWildcard(query)
+            ? 0
+            : name.StartsWith(query, StringComparison.OrdinalIgnoreCase) ? 0 : 1;
+
     private static bool ContainsAll(string name, IReadOnlyList<string> words)
     {
         foreach (string word in words)
         {
-            if (!name.Contains(word, StringComparison.OrdinalIgnoreCase))
+            if (!NameMatcher.Matches(name, word))
                 return false;
         }
         return true;
@@ -152,6 +225,12 @@ public static class SearchResultRanker
         int from = 0;
         foreach (string word in words)
         {
+            if (NameMatcher.ContainsWildcard(word))
+            {
+                // Everything already applied this wildcard. Literal words
+                // still advance left-to-right so mixed queries keep order.
+                continue;
+            }
             int i = name.IndexOf(word, from, StringComparison.OrdinalIgnoreCase);
             if (i < 0)
                 return false;

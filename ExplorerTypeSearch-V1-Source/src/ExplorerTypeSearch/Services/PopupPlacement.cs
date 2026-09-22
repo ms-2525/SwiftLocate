@@ -66,7 +66,9 @@ public static class PopupPlacement
         double workBottomPx,
         double scale)
     {
-        if (!(scale > 0))
+        // Broken DPI readout (non-positive or non-finite) must never
+        // zero-size or Inf-size the popup: fall back to 100% identity.
+        if (!double.IsFinite(scale) || scale <= 0)
             scale = 1.0;
         double width = Math.Round(popupWidthDip * scale);
         double height = Math.Round(popupHeightDip * scale);

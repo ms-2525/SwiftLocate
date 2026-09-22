@@ -177,4 +177,64 @@ public sealed class FileListFocusPolicyTests
             FileListFocusPolicy.Steer.HandsOff,
             FileListFocusPolicy.Decide(IntPtr.Zero, IntPtr.Zero, ListDui, "DirectUIHWND", ListDui));
     }
+
+    [Fact]
+    public void Decide_ZeroTarget_NeverDone_Steers()
+    {
+        Assert.Equal(
+            FileListFocusPolicy.Steer.Steer,
+            FileListFocusPolicy.Decide(Frame, Frame, ListDui, "DirectUIHWND", IntPtr.Zero));
+    }
+
+    [Fact]
+    public void PickItemsView_ZeroHwnd_Skipped()
+    {
+        var nodes = new[]
+        {
+            Node(IntPtr.Zero, "DirectUIHWND", "SHELLDLL_DefView"),
+            Node(ListDui, "DirectUIHWND", "SHELLDLL_DefView"),
+        };
+
+        Assert.Equal(ListDui, FileListFocusPolicy.PickItemsView(nodes));
+    }
+
+    [Fact]
+    public void PickItemsView_FirstVisibleDefViewChild_Wins()
+    {
+        var first = new IntPtr(0x1);
+        var second = new IntPtr(0x2);
+        var nodes = new[]
+        {
+            Node(first, "DirectUIHWND", "SHELLDLL_DefView"),
+            Node(second, "SysListView32", "SHELLDLL_DefView"),
+        };
+
+        Assert.Equal(first, FileListFocusPolicy.PickItemsView(nodes));
+    }
+
+    [Fact]
+    public void Decide_EmptyFocusClass_Steers()
+    {
+        Assert.Equal(
+            FileListFocusPolicy.Steer.Steer,
+            FileListFocusPolicy.Decide(Frame, Frame, Edit, "", ListDui));
+        Assert.Equal(
+            FileListFocusPolicy.Steer.Steer,
+            FileListFocusPolicy.Decide(Frame, Frame, Edit, null!, ListDui));
+    }
+
+    [Fact]
+    public void IsItemsView_IsOrdinalCaseSensitive()
+    {
+        Assert.False(FileListFocusPolicy.IsItemsView("shelldll_defview", "DirectUIHWND"));
+        Assert.False(FileListFocusPolicy.IsItemsView("SHELLDLL_DefView", "directuihwnd"));
+    }
+
+    [Fact]
+    public void Decide_RichEdit_HandsOff_ContainsEdit()
+    {
+        Assert.Equal(
+            FileListFocusPolicy.Steer.HandsOff,
+            FileListFocusPolicy.Decide(Frame, Frame, Edit, "RICHEDIT50W", ListDui));
+    }
 }

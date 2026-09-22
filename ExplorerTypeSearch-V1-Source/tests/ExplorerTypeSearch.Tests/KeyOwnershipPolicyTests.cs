@@ -216,5 +216,25 @@ public sealed class KeyOwnershipPolicyTests
         Assert.True(KeyboardEvent.FromVirtualKey(0x08).IsBackspace);
         Assert.False(KeyboardEvent.FromVirtualKey(0x08).IsEnter);
         Assert.False(KeyboardEvent.FromVirtualKey(0x0D).IsBackspace);
+        Assert.Equal(0x24, KeyOwnershipPolicy.VkHome);
+        Assert.Equal(0x23, KeyOwnershipPolicy.VkEnd);
+        Assert.Equal(0x2E, KeyOwnershipPolicy.VkDelete);
+    }
+
+    [Theory]
+    [InlineData(0x2F, false)]
+    [InlineData(0x30, true)]  // '0'
+    [InlineData(0x38, true)]  // '8' — Shift+8 produces *
+    [InlineData(0x39, true)]  // '9'
+    [InlineData(0xBF, true)]  // OEM 2 — Shift+/ produces ?
+    [InlineData(0x3A, false)]
+    [InlineData(0x40, false)]
+    [InlineData(0x5B, false)]
+    [InlineData(0xE2, true)]  // OEM 102
+    [InlineData(0xE1, false)]
+    [InlineData(0xE3, false)]
+    public void IsSessionTypingKey_RangeEdges(int vk, bool expected)
+    {
+        Assert.Equal(expected, KeyOwnershipPolicy.IsSessionTypingKey(vk));
     }
 }

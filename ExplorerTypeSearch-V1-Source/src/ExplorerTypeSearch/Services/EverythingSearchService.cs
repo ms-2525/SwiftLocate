@@ -45,6 +45,10 @@ public sealed class EverythingSearchService : ISearchService
                 string search = EverythingQueryBuilder.Build(folder, text);
 
                 Native.Everything_SetSearchW(search);
+                // Name-only, same as Reset's default — set explicitly so a
+                // leftover SDK flag cannot search the path. Wildcards stay
+                // Everything's (* / ? unquoted in the builder).
+                Native.Everything_SetMatchPath(false);
                 Native.Everything_SetMatchCase(false);
                 Native.Everything_SetMatchWholeWord(false);
                 Native.Everything_SetRegex(false);
@@ -134,6 +138,9 @@ public sealed class EverythingSearchService : ISearchService
 
         [DllImport(Dll, CharSet = CharSet.Unicode)]
         public static extern void Everything_SetSearchW(string search);
+
+        [DllImport(Dll)]
+        public static extern void Everything_SetMatchPath(bool enabled);
 
         [DllImport(Dll)]
         public static extern void Everything_SetMatchCase(bool enabled);

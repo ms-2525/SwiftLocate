@@ -4,8 +4,8 @@ namespace ExplorerTypeSearch.Services;
 /// Single owner of Everything query construction (TDD §9.1).
 /// Previously inlined in <see cref="EverythingSearchService"/> as raw
 /// string concatenation — user text could break out of the query
-/// (a typed <c>"</c> terminated the folder scope; <c>* ? |</c> etc.
-/// changed match semantics).
+/// (a typed <c>"</c> terminated the folder scope; <c>| ! ( )</c> etc.
+/// changed match semantics). <c>*</c> and <c>?</c> stay unquoted as glob helpers.
 ///
 /// Contract (verified live against Everything 1.4.1 on 2026-09-10 with a
 /// probe fixture: current-folder file, same-token subfolder file,
@@ -23,9 +23,10 @@ namespace ExplorerTypeSearch.Services;
 /// <item>Simple tokens (<c>invoice</c>) stay bare — so existing live behavior
 /// for the common case is unchanged.</item>
 /// <item>A word containing Everything operator characters
-/// (space cannot occur inside a word; <c>" * ? | ! ( ) [ ] { } + - : ; &lt; &gt; = , / \ ' &amp; ^ % $ # @ ~</c>)
+/// (space cannot occur inside a word; <c>" | ! ( ) [ ] { } + - : ; &lt; &gt; = , / \ ' &amp; ^ % $ # @ ~</c>)
 /// is wrapped in <c>"..."</c> with inner <c>"</c> doubled to <c>""</c>,
-/// so it matches literally instead of altering the query.</item>
+/// so it matches literally instead of altering the query. <c>*</c> and
+/// <c>?</c> are NOT quoted — Everything already treats them as wildcards.</item>
 /// </list>
 /// Interior multi-space runs collapse to one separator (tokenization splits
 /// on whitespace runs), so pasted double spaces can never emit a fragile
@@ -47,7 +48,12 @@ public static class EverythingQueryBuilder
 
     // Note: '.', '-', '_' stay bare (safe in filenames, no operator meaning),
     // so common names like "my-file.pdf" keep the exact pre-builder query.
-    private const string OperatorChars = "\"*?|!()[]{}+:;<>_=,/\\'&^%$#@~";
+    // '_' stays bare (same as '.' and '-'): it has no Everything-operator
+    // meaning, so names like my_file keep the unquoted query.
+    // '*' and '?' stay bare on purpose (glob helpers; illegal in Windows
+    // names) — EscapeWord skips them even though they sit in this set for
+    // the "other operator in the same word" quoting path.
+    private const string OperatorChars = "\"*?|!()[]{}+:;<>=,/\\'&^%$#@~";
 
     /// <summary>
     /// Normalizes raw typed text to the literal the query (and the
@@ -121,8 +127,9 @@ public static class EverythingQueryBuilder
     }
 
     /// <summary>
-    /// Escapes ONE normalized word to match literally: bare unless it holds
-    /// an operator character, else <c>"..."</c> with inner quotes doubled.
+    /// Escapes ONE normalized word: bare unless it holds an operator
+    /// character other than <c>*</c>/<c>?</c>, else <c>"..."</c> with inner
+    /// quotes doubled. Wildcards stay unquoted so Everything can glob.
     /// Words never contain whitespace (the tokenizer split on it), so no
     /// phrase quoting happens here — AND semantics come from bare-space joining.
     /// </summary>
@@ -133,6 +140,8 @@ public static class EverythingQueryBuilder
         string doubled = word.Contains('"') ? word.Replace("\"", "\"\"") : word;
         foreach (char c in doubled)
         {
+            if (c is '*' or '?')
+                continue;
             if (OperatorChars.Contains(c))
                 return "\"" + doubled + "\"";
         }

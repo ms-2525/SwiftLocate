@@ -258,4 +258,100 @@ public sealed class SearchSettingsTests : IDisposable
             settings.Save(Path.Combine(_directory, $"bad{bad}.json")));
         Assert.Null(exception);
     }
+
+    [Theory]
+    [InlineData(double.PositiveInfinity, 1.0)]
+    [InlineData(double.NegativeInfinity, 1.0)]
+    [InlineData(0.665, 0.66)] // 66.5 → ToEven 66
+    [InlineData(0.675, 0.68)] // 67.5 → ToEven 68
+    public void NormalizePopupScale_NonFiniteAndMidpoint(double value, double expected)
+    {
+        Assert.Equal(expected, SearchSettings.NormalizePopupScale(value));
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("null")]
+    [InlineData("\"and\"")]
+    [InlineData("")]
+    public void Load_NonObjectOrEmptyJson_Defaults(string json)
+    {
+        string file = FilePath("non-object.json");
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(file, json);
+
+        var settings = SearchSettings.Load(file);
+        Assert.Equal(SearchMatchMode.And, settings.MatchMode);
+        Assert.Equal(SearchSettings.DefaultMaxResults, settings.MaxResults);
+        Assert.Equal(SearchSettings.DefaultPopupScale, settings.PopupScale);
+    }
+
+    [Fact]
+    public void Load_MatchMode_IsCaseInsensitive()
+    {
+        string file = FilePath("mode-case.json");
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(file, "{\"matchMode\":\"OR\"}");
+        Assert.Equal(SearchMatchMode.Or, SearchSettings.Load(file).MatchMode);
+
+        File.WriteAllText(file, "{\"matchMode\":\"And\"}");
+        Assert.Equal(SearchMatchMode.And, SearchSettings.Load(file).MatchMode);
+    }
+
+    [Fact]
+    public void Load_MaxResultsFractionalNumber_Defaults()
+    {
+        string file = FilePath("frac.json");
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(file, "{\"matchMode\":\"or\",\"maxResults\":20.5}");
+
+        var settings = SearchSettings.Load(file);
+        Assert.Equal(SearchMatchMode.Or, settings.MatchMode);
+        Assert.Equal(SearchSettings.DefaultMaxResults, settings.MaxResults);
+    }
+
+    [Fact]
+    public void Load_PopupScaleOverflowNumber_DefaultsTo100()
+    {
+        // JSON has no Infinity token; 1e309 parses as +∞ and must snap to 100%.
+        string file = FilePath("scale-inf.json");
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(file, "{\"popupScale\":1e309}");
+        Assert.Equal(SearchSettings.DefaultPopupScale, SearchSettings.Load(file).PopupScale);
+    }
+
+    [Fact]
+    public void Load_UnknownExtraKeys_Ignored_KnownKeysSurvive()
+    {
+        string file = FilePath("extra.json");
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(file,
+            "{\"matchMode\":\"or\",\"maxResults\":7,\"popupScale\":0.8,\"futureKey\":true}");
+
+        var settings = SearchSettings.Load(file);
+        Assert.Equal(SearchMatchMode.Or, settings.MatchMode);
+        Assert.Equal(7, settings.MaxResults);
+        Assert.Equal(0.8, settings.PopupScale);
+    }
+
+    [Fact]
+    public void DefaultPath_NeverThrows_EndsWithSettingsJson()
+    {
+        string path = SearchSettings.DefaultPath();
+        Assert.False(string.IsNullOrWhiteSpace(path));
+        Assert.EndsWith("settings.json", path, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ClampMaxResults_IntMinValue_IsMin()
+    {
+        Assert.Equal(SearchSettings.MinMaxResults, SearchSettings.ClampMaxResults(int.MinValue));
+    }
+
+    [Fact]
+    public void NextPresetPopupScale_AfterNonFinite_CyclesFrom100()
+    {
+        Assert.Equal(0.9, SearchSettings.NextPresetPopupScale(double.NaN));
+        Assert.Equal(0.9, SearchSettings.NextPresetPopupScale(double.PositiveInfinity));
+    }
 }

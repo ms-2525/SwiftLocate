@@ -177,6 +177,31 @@ public sealed class OrFanOutTests
     }
 
     [Fact]
+    public async Task OrMode_WildcardWord_RanksByEngineListNotVacuousMatch()
+    {
+        var both = File("Invoice 2026.pdf");
+        var search = new MapSearch(new Dictionary<string, IReadOnlyList<SearchResult>>
+        {
+            ["Inv*"] = new[] { File("Invoice.pdf"), both },
+            ["2026"] = new[] { File("report-2026.pdf"), both },
+        });
+        var popup = new RecordingPopup();
+        var sessions = new SearchOrchestrator(
+            search, popup, new InlineInvoker(),
+            settings: new SearchSettings { MatchMode = SearchMatchMode.Or });
+
+        await sessions.StartSessionAsync(new IntPtr(1), @"C:\Top\", 'I');
+        await TypeWordAsync(sessions, "nv* 2026");
+
+        Assert.Contains("Inv*", search.SeenTexts);
+        Assert.Contains("2026", search.SeenTexts);
+        var last = popup.Renders[^1];
+        Assert.Equal(
+            ["Invoice 2026.pdf", "Invoice.pdf", "report-2026.pdf"],
+            last.Names);
+    }
+
+    [Fact]
     public async Task RefreshAsync_RedispatchesLiveQuery_IdleIsSilent()
     {
         var search = new MapSearch(new Dictionary<string, IReadOnlyList<SearchResult>>());

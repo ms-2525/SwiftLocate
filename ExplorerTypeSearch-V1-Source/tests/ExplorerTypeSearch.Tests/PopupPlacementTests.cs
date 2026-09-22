@@ -88,6 +88,8 @@ public sealed class PopupPlacementTests
     [InlineData(0)]
     [InlineData(-1)]
     [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
     public void PhysicalPlacement_NonPositiveScale_FallsBackToFullSize(double scale)
     {
         // A broken DPI readout must never zero-size or misplace the popup:
@@ -143,5 +145,21 @@ public sealed class PopupPlacementTests
         var pos = PopupPlacement.Compute(1536, 864, PopupW, PopupH, 0, 0, 1536, 864);
         Assert.Equal(1536 - PopupW - PopupPlacement.Margin, pos.Left);
         Assert.Equal(864 - PopupH - PopupPlacement.Margin, pos.Top);
+    }
+
+    [Fact]
+    public void PhysicalPlacement_RoundsHalfToEven()
+    {
+        var (_, _, width, _) = PopupPlacement.ComputePhysical(
+            100, 100, 641, 450, 0, 0, 2000, 2000, 0.5);
+        Assert.Equal(320d, width); // 320.5 ToEven
+    }
+
+    [Fact]
+    public void Compute_NonZeroMargin_InsetsAnchor()
+    {
+        var pos = PopupPlacement.Compute(1000, 800, 100, 50, 0, 0, 1000, 800, margin: 10);
+        Assert.Equal(890, pos.Left);
+        Assert.Equal(740, pos.Top);
     }
 }

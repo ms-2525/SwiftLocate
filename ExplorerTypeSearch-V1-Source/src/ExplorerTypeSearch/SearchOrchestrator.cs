@@ -758,8 +758,10 @@ public sealed class SearchOrchestrator : IDisposable
     /// same UI tick as the typed echo. The engine result replaces it shortly
     /// after under the usual guards. Skipped (old rows stay) when: no base,
     /// folder changed, query shortened/edited (deletions keep stale rows
-    /// ~100ms rather than risk a false empty card), mode payload empty, or
-    /// nothing still matches (also no false empty card). Never mirrors the
+    /// ~100ms rather than risk a false empty card), a word contains
+    /// <c>*</c>/<c>?</c> (Everything owns glob — local reshape would keep
+    /// contains-hits), mode payload empty, or nothing still matches (also
+    /// no false empty card). Never mirrors the
     /// selection — the authoritative render owns the single post-paint
     /// mirror. Runs on the UI thread like every popup mutation (DispatchAsync
     /// calls it directly). Never throws.
@@ -779,6 +781,15 @@ public sealed class SearchOrchestrator : IDisposable
             var words = EverythingQueryBuilder.Tokenize(query);
             if (words.Count == 0)
                 return;
+            // Wildcard matching is Everything's. Re-shaping the last
+            // contains-set with Inv* would keep my-invoice and paint it as
+            // a glob hit. Leave the previous rows until the engine answers
+            // (same as the deletion/no-narrow path above).
+            foreach (string word in words)
+            {
+                if (NameMatcher.ContainsWildcard(word))
+                    return;
+            }
             var optimistic = ShapeForMode(_lastRows, words, _settings.MatchMode, _lastRows.Count);
             if (optimistic.Count == 0)
                 return;
@@ -833,6 +844,15 @@ public sealed class SearchOrchestrator : IDisposable
                     words.Select(word =>
                         _search.SearchAsync(folder, word, FanOutPerWordCap, fetchToken)))
                     .ConfigureAwait(false);
+                // A wildcard word is not a substring. Ranking must use
+                // which SDK list produced the row, not NameMatcher.Matches
+                // (that returns true for every name and inverts OR tiers).
+                foreach (string word in words)
+                {
+                    if (NameMatcher.ContainsWildcard(word))
+                        return SearchResultRanker.ShapeFromFanOut(
+                            perWord, words, EffectiveMaxResults + 1);
+                }
                 return SearchResultRanker.Shape(
                     MergeDistinct(perWord), words, SearchMatchMode.Or,
                     EffectiveMaxResults + 1);
