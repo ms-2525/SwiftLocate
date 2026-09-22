@@ -163,6 +163,14 @@ public sealed class SearchSettings
         return DefaultPopupScale;
     }
 
+    // SUBFOLDER-EXT: start — delete with the Subfolder feature
+    /// <summary>
+    /// Subfolder switch and slot share. Default off. The live search
+    /// wrapper does not follow a stored "on" until that switch exists.
+    /// </summary>
+    public SubfolderSearchOptions Subfolders { get; set; } = new();
+    // SUBFOLDER-EXT: end — delete with the Subfolder feature
+
     /// <summary>Production settings path. Never throws (falls back to temp).</summary>
     public static string DefaultPath()
     {
@@ -217,6 +225,9 @@ public sealed class SearchSettings
                 // keeps the default, so pre-size files render today's tree.
                 settings.PopupScale = popupScale;
             }
+            // SUBFOLDER-EXT: start — delete with the Subfolder feature
+            settings.Subfolders = SubfolderSearchOptions.Read(doc.RootElement);
+            // SUBFOLDER-EXT: end — delete with the Subfolder feature
             return settings;
         }
         catch
@@ -237,8 +248,12 @@ public sealed class SearchSettings
             string mode = MatchMode == SearchMatchMode.Or ? "or" : "and";
             // Serializer-built (never string-concatenated): same flat shape
             // {"matchMode","maxResults","popupScale"} the Load path parses.
-            File.WriteAllText(file, JsonSerializer.Serialize(
-                new { matchMode = mode, maxResults = MaxResults, popupScale = PopupScale }));
+            string json = JsonSerializer.Serialize(
+                new { matchMode = mode, maxResults = MaxResults, popupScale = PopupScale });
+            // SUBFOLDER-EXT: start — delete with the Subfolder feature
+            json = SubfolderSearchOptions.MergeSavedJson(json, Subfolders);
+            // SUBFOLDER-EXT: end — delete with the Subfolder feature
+            File.WriteAllText(file, json);
         }
         catch { }
     }

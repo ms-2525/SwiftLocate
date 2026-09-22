@@ -59,6 +59,7 @@ public static class AppLogEvents
     public const string ResultStale = "result.stale";
     public const string QueryCancelled = "query.cancelled";
     public const string EverythingError = "everything.error";
+    public const string EverythingQueryFailed = "everything.query.failed";
     public const string EverythingHost = "everything.host";
     public const string EverythingRestart = "everything.restart";
     public const string PopupShow = "popup.show";
@@ -419,6 +420,14 @@ public static class AppLogger
     public static void EverythingError(long sessionId, long requestId, int errorCode, string errorCategory) =>
         Enqueue(AppLogLevel.Error, AppLogCategories.Search, AppLogEvents.EverythingError,
             sessionId, requestId, $"code={errorCode};cat={errorCategory}");
+
+    /// <summary>
+    /// Deeper indexed query failed. The direct hits are still shown.
+    /// Category only — never the query or a path.
+    /// </summary>
+    public static void EverythingQueryFailed(string errorCategory) =>
+        Enqueue(AppLogLevel.Error, AppLogCategories.Search, AppLogEvents.EverythingQueryFailed,
+            null, null, $"group=deeper;cat={errorCategory}");
 
     /// <summary>
     /// Host status/start line. <paramref name="status"/> and

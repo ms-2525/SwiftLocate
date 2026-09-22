@@ -1071,6 +1071,41 @@ public sealed class StaleOrderingTests : IDisposable
     }
 
     [Fact]
+    public async Task MoveSelection_DeeperRow_HighlightsTheFirstSubfolder()
+    {
+        // Open folder Project, file DOC\Final-DOC\BRD: Explorer stays in
+        // Project and selects DOC, the first folder under it. A file that
+        // sits directly in DOC does the same. A direct child stays itself.
+        var search = new GatedFakeSearch();
+        var popup = new RecordingPopup();
+        var sync = new RecordingSync();
+        using var orch = OrchWithSync(search, popup, sync);
+
+        var direct = new SearchResult("notes.txt", FolderA + @"\notes.txt", false);
+        var inDoc = new SearchResult("BRD.docx", FolderA + @"\DOC\BRD.docx", false)
+        {
+            RelativeDir = @"DOC\"
+        };
+        var nested = new SearchResult(
+            "BRD.docx", FolderA + @"\DOC\Final-DOC\BRD.docx", false)
+        {
+            RelativeDir = @"DOC\Final-DOC\"
+        };
+
+        Task t = orch.StartSessionAsync(HwndA, FolderA, 'b');
+        search.CompleteWithResults(0, new[] { direct, inDoc, nested });
+        await t;
+
+        Assert.Equal(FolderA + @"\notes.txt", sync.Calls[0].Path);
+
+        orch.MoveSelection(1);
+        Assert.Equal(FolderA + @"\DOC", sync.Calls[1].Path);
+
+        orch.MoveSelection(1);
+        Assert.Equal(FolderA + @"\DOC", sync.Calls[2].Path);
+    }
+
+    [Fact]
     public async Task SelectFirst_JumpsToFirstResult_Mirrors()
     {
         // Home (owner requirement 2026-09-10): OUR first row highlights and

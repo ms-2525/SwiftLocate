@@ -125,6 +125,10 @@ public interface ISearchPopupChrome
     event EventHandler? StartOnLoginMenuOpening;
     event EventHandler? StartOnLoginClicked;
 
+    // SUBFOLDER-EXT: start — delete with the Subfolder feature
+    event EventHandler? SubfoldersToggled;
+    // SUBFOLDER-EXT: end — delete with the Subfolder feature
+
     /// <summary>
     /// Raised when the user clicks the Everything row (owner decision
     /// 2026-09-15: the row is the fast repair action; 2026-09-16: a stopped
@@ -139,6 +143,10 @@ public interface ISearchPopupChrome
     void SetMaxResults(int value);
     void SetPopupScale(double scale);
     void SetStartOnLogin(bool enabled);
+
+    // SUBFOLDER-EXT: start — delete with the Subfolder feature
+    void SetIncludeSubfolders(bool enabled, double share);
+    // SUBFOLDER-EXT: end — delete with the Subfolder feature
     void SetEverythingStatus(EverythingHostStatus status);
 
     /// <summary>

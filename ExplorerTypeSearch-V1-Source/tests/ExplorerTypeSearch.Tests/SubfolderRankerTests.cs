@@ -1,0 +1,158 @@
+using ExplorerTypeSearch.Services;
+using Xunit;
+
+namespace ExplorerTypeSearch.Tests;
+
+/// <summary>
+/// Deeper rows match on the file name and the extra path, and a direct
+/// child is never kept in the deeper group.
+/// </summary>
+public sealed class SubfolderRankerTests
+{
+    private const string Folder = @"C:\work\pdfs";
+
+    [Fact]
+    public void OwnerCase_RecentFinder_MatchesPathPlusName()
+    {
+        var rows = Rank("recent finder", SearchMatchMode.And, Finder());
+
+        var hit = Assert.Single(rows);
+        Assert.Equal("finder.pdf", hit.Name);
+        Assert.Equal(@"recent\new\", hit.RelativeDir);
+    }
+
+    [Fact]
+    public void RecentAlone_MatchesViaThePath()
+    {
+        var rows = Rank("recent", SearchMatchMode.And, Finder());
+
+        Assert.Equal("finder.pdf", Assert.Single(rows).Name);
+    }
+
+    [Fact]
+    public void Zzz_DoesNotMatch()
+    {
+        var rows = Rank("zzz", SearchMatchMode.And, Finder());
+
+        Assert.Empty(rows);
+    }
+
+    [Fact]
+    public void DirectChild_IsNotADeeperRow()
+    {
+        var direct = new SearchResult("a.pdf", Folder + @"\a.pdf", false);
+        var rows = Rank("a", SearchMatchMode.And, direct);
+
+        Assert.Empty(rows);
+        Assert.Equal("", SubfolderRanker.RelativeDirectory(Folder, direct.FullPath));
+    }
+
+    [Fact]
+    public void And_RequiresEveryWord_Or_KeepsAnyWord()
+    {
+        var file = Finder();
+        Assert.Empty(Rank("recent missing", SearchMatchMode.And, file));
+        Assert.Single(Rank("recent missing", SearchMatchMode.Or, file));
+        Assert.Single(Rank("finder", SearchMatchMode.Or, file));
+    }
+
+    [Fact]
+    public void PhraseInTheName_RanksAboveAPathOnlyOrderMatch()
+    {
+        var phrase = new SearchResult("recent finder.pdf", Folder + @"\old\recent finder.pdf", false);
+        var ordered = Finder();
+
+        var rows = Rank("recent finder", SearchMatchMode.And, ordered, phrase);
+
+        Assert.Equal("recent finder.pdf", rows[0].Name);
+        Assert.Equal("finder.pdf", rows[1].Name);
+    }
+
+    [Fact]
+    public void SameOrderAcrossPathAndName_RanksAboveAnyOrder()
+    {
+        var inOrder = Finder();
+        var swapped = new SearchResult("recent.pdf", Folder + @"\finder\recent.pdf", false);
+
+        var rows = Rank("recent finder", SearchMatchMode.And, swapped, inOrder);
+
+        Assert.Equal("finder.pdf", rows[0].Name);
+        Assert.Equal("recent.pdf", rows[1].Name);
+    }
+
+    [Fact]
+    public void Tie_IsAlphabetical()
+    {
+        var b = new SearchResult("b.pdf", Folder + @"\recent\b.pdf", false);
+        var a = new SearchResult("a.pdf", Folder + @"\recent\a.pdf", false);
+
+        var rows = Rank("recent", SearchMatchMode.And, b, a);
+
+        Assert.Equal(new[] { "a.pdf", "b.pdf" }, rows.Select(r => r.Name).ToArray());
+    }
+
+    [Theory]
+    [InlineData(20, 0.5, 0, 10, 10)]
+    [InlineData(20, 0.5, 4, 10, 10)]
+    [InlineData(21, 0.5, 21, 11, 10)]
+    [InlineData(5, 0.5, 5, 3, 2)]
+    [InlineData(1, 0.5, 1, 1, 0)]
+    [InlineData(20, 0, 20, 20, 0)]
+    [InlineData(20, 0, 15, 20, 5)]
+    [InlineData(20, 0, 0, 20, 20)]
+    [InlineData(20, 1.5, 0, 2, 18)]
+    [InlineData(20, -1, 3, 20, 17)]
+    public void Split_MatchesTheSpec(int max, double share, int directShown, int directCap, int subCap)
+    {
+        var split = SubfolderSearchOptions.Split(max, share, directShown);
+
+        Assert.Equal(directCap, split.DirectCap);
+        Assert.Equal(subCap, split.SubCap);
+    }
+
+    [Fact]
+    public void FanOutMerge_KeepsEveryDirectHitAboveEveryDeeperHit()
+    {
+        var deep = new SearchResult("finder.pdf", Folder + @"\recent\new\finder.pdf", false)
+        {
+            RelativeDir = @"recent\new\",
+        };
+        var wordRecent = new[]
+        {
+            new SearchResult("recent-notes.pdf", Folder + @"\recent-notes.pdf", false),
+            deep,
+        };
+        var wordFinder = new[]
+        {
+            new SearchResult("finder-old.pdf", Folder + @"\finder-old.pdf", false),
+            deep,
+        };
+
+        var merged = SubfolderRanker.MergeFanOut(
+            new[] { wordRecent, wordFinder },
+            new[] { "recent", "finder" },
+            share: 0.5,
+            maxResults: 20);
+
+        int lastDirect = -1;
+        int firstDeeper = int.MaxValue;
+        for (int i = 0; i < merged.Count; i++)
+        {
+            if (string.IsNullOrEmpty(merged[i].RelativeDir))
+                lastDirect = i;
+            else
+                firstDeeper = Math.Min(firstDeeper, i);
+        }
+        Assert.True(lastDirect < firstDeeper);
+        Assert.Equal(1, merged.Count(r => r.FullPath.EndsWith("finder.pdf", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    private static SearchResult Finder() =>
+        new("finder.pdf", Folder + @"\recent\new\finder.pdf", false);
+
+    private static IReadOnlyList<SearchResult> Rank(string text, SearchMatchMode mode, params SearchResult[] rows)
+    {
+        var words = EverythingQueryBuilder.Tokenize(text);
+        return SubfolderRanker.Shape(rows, Folder, words, mode, 20);
+    }
+}

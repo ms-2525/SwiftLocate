@@ -560,7 +560,9 @@ public sealed class SearchOrchestrator : IDisposable
 
     /// <summary>
     /// Mirrors one highlighted result into the session window's native
-    /// selection. Silent no-op when mirroring is disabled, idle, or there
+    /// selection. A direct child selects itself. A deeper row selects the
+    /// first folder under the open folder and leaves the window where it
+    /// is. Silent no-op when mirroring is disabled, idle, or there
     /// is no selection (empty list); sync failures are logged (Debug, no
     /// names/paths) and never surface — the popup stays authoritative.
     /// Callers must invoke on the UI thread (COM STA), which all call sites
@@ -573,7 +575,11 @@ public sealed class SearchOrchestrator : IDisposable
         bool ok = false;
         try
         {
-            ok = _sync.TrySelect(hwnd, selected.FullPath);
+            string path = selected.FullPath;
+            // SUBFOLDER-EXT: start — delete with the Subfolder feature
+            path = SubfolderMirror.Target(_folder, selected);
+            // SUBFOLDER-EXT: end — delete with the Subfolder feature
+            ok = _sync.TrySelect(hwnd, path);
         }
         catch
         {
@@ -790,6 +796,13 @@ public sealed class SearchOrchestrator : IDisposable
                 if (NameMatcher.ContainsWildcard(word))
                     return;
             }
+            // SUBFOLDER-EXT: start — delete with the Subfolder feature
+            foreach (var row in _lastRows)
+            {
+                if (!string.IsNullOrEmpty(row.RelativeDir))
+                    return;
+            }
+            // SUBFOLDER-EXT: end — delete with the Subfolder feature
             var optimistic = ShapeForMode(_lastRows, words, _settings.MatchMode, _lastRows.Count);
             if (optimistic.Count == 0)
                 return;
@@ -844,6 +857,14 @@ public sealed class SearchOrchestrator : IDisposable
                     words.Select(word =>
                         _search.SearchAsync(folder, word, FanOutPerWordCap, fetchToken)))
                     .ConfigureAwait(false);
+                // SUBFOLDER-EXT: start — delete with the Subfolder feature
+                if (SubfolderRanker.HasDeeperRow(perWord))
+                {
+                    return SubfolderRanker.MergeFanOut(
+                        perWord, words, _settings.Subfolders.SubfolderShare,
+                        EffectiveMaxResults + 1);
+                }
+                // SUBFOLDER-EXT: end — delete with the Subfolder feature
                 // A wildcard word is not a substring. Ranking must use
                 // which SDK list produced the row, not NameMatcher.Matches
                 // (that returns true for every name and inverts OR tiers).

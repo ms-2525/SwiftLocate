@@ -106,7 +106,7 @@
                                Foreground="{StaticResource PrimaryText}"
                                TextWrapping="Wrap"/>
                     <TextBlock x:Name="FeaturesBody1"
-                               Text="Start typing in an Explorer window and SwiftLocate lists the matching files from that folder. Only the current folder is searched — subfolders are not included. Typing inv still finds invoice. * means any characters (Inv* matches Inv and Invoice) and ? means exactly one character."
+                               Text="Start typing in an Explorer window and SwiftLocate lists the matching files from that folder. Only the current folder is searched until you turn on Include subfolders in the search menu. Off leaves subfolders out. Typing inv still finds invoice. * means any characters (Inv* matches Inv and Invoice) and ? means exactly one character."
                                FontSize="{StaticResource StatusFontSize}"
                                Foreground="{StaticResource SecondaryText}"
                                TextWrapping="Wrap"

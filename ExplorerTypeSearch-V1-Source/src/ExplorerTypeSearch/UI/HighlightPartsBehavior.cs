@@ -21,6 +21,19 @@ namespace ExplorerTypeSearch.UI;
 /// </summary>
 public static class HighlightPartsBehavior
 {
+    public static readonly DependencyProperty GapBrushProperty =
+        DependencyProperty.RegisterAttached(
+            "GapBrush",
+            typeof(System.Windows.Media.Brush),
+            typeof(HighlightPartsBehavior),
+            new PropertyMetadata(null, OnPartsChanged));
+
+    public static void SetGapBrush(DependencyObject element, System.Windows.Media.Brush? brush) =>
+        element.SetValue(GapBrushProperty, brush);
+
+    public static System.Windows.Media.Brush? GetGapBrush(DependencyObject element) =>
+        (System.Windows.Media.Brush?)element.GetValue(GapBrushProperty);
+
     public static readonly DependencyProperty PartsProperty =
         DependencyProperty.RegisterAttached(
             "Parts",
@@ -40,9 +53,10 @@ public static class HighlightPartsBehavior
         if (d is not TextBlock text)
             return;
         text.Inlines.Clear();
-        if (e.NewValue is not IReadOnlyList<MatchHighlighter.NamePart> parts)
+        if (GetParts(text) is not IReadOnlyList<MatchHighlighter.NamePart> parts)
             return;
-        var normal = text.TryFindResource("PrimaryText") as System.Windows.Media.Brush
+        var normal = GetGapBrush(text)
+            ?? text.TryFindResource("PrimaryText") as System.Windows.Media.Brush
             ?? System.Windows.SystemColors.ControlTextBrush;
         var match = text.TryFindResource("MatchHighlight") as System.Windows.Media.Brush
             ?? System.Windows.SystemColors.HighlightBrush;

@@ -149,6 +149,11 @@ public sealed class AppController : IDisposable
             SyncEverythingStatusUi();
         };
         _popup.StartOnLoginClicked += (_, _) => ToggleStartOnLogin();
+        // SUBFOLDER-EXT: start — delete with the Subfolder feature
+        _popup.SetIncludeSubfolders(
+            _settings.Subfolders.IncludeSubfolders, _settings.Subfolders.SubfolderShare);
+        _popup.SubfoldersToggled += (_, _) => ToggleSubfolders();
+        // SUBFOLDER-EXT: end — delete with the Subfolder feature
         // Everything row (owner decision 2026-09-15, extended 2026-09-16):
         // the row is the engine-repair action now — a running engine is
         // quietly restarted, a stopped one is started (explicit user click,
@@ -170,6 +175,17 @@ public sealed class AppController : IDisposable
         StartupShortcutService.Toggle();
         SyncStartOnLoginUi();
     }
+
+    // SUBFOLDER-EXT: start — delete with the Subfolder feature
+    private void ToggleSubfolders()
+    {
+        _settings.Subfolders.IncludeSubfolders = !_settings.Subfolders.IncludeSubfolders;
+        _settings.Save();
+        _popup.SetIncludeSubfolders(
+            _settings.Subfolders.IncludeSubfolders, _settings.Subfolders.SubfolderShare);
+        _ = _sessions.RefreshAsync();
+    }
+    // SUBFOLDER-EXT: end — delete with the Subfolder feature
 
     private void SyncStartOnLoginUi()
     {
@@ -269,6 +285,10 @@ public sealed class AppController : IDisposable
         var popup = new SearchPopup();
         var settings = SearchSettings.Load();
         var host = new EverythingHostService();
+        ISearchService search = new EverythingSearchService();
+        // SUBFOLDER-EXT: start — delete with the Subfolder feature
+        search = new SubfolderSearchDecorator(search, settings.Subfolders);
+        // SUBFOLDER-EXT: end — delete with the Subfolder feature
         return new AppController(
             dispatcher,
             new KeyboardHookService(),
@@ -276,7 +296,7 @@ public sealed class AppController : IDisposable
             new ForegroundWatcherService(),
             new ExplorerContextService(),
             new SearchOrchestrator(
-                new EverythingSearchService(),
+                search,
                 new SearchPopupAdapter(popup),
                 new DispatcherUiInvoker(dispatcher),
                 new ShellSelectionSync(dispatcher),

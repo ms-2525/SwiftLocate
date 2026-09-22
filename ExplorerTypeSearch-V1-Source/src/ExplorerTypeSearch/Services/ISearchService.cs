@@ -13,4 +13,16 @@ public interface ISearchService
 {
     Task<IReadOnlyList<SearchResult>> SearchAsync(
         string folder, string text, int maxResults, CancellationToken cancellationToken);
+
+    // SUBFOLDER-EXT: start — delete with the Subfolder feature
+    /// <summary>
+    /// Runs an already-built query and returns raw rows, no name ranking.
+    /// Default throws so fakes that only implement <see cref="SearchAsync"/>
+    /// stay valid. The deeper search treats that as a failed deeper query.
+    /// </summary>
+    Task<IReadOnlyList<SearchResult>> QueryCandidatesAsync(
+        string preparedQuery, int fetchLimit, bool matchPath, CancellationToken cancellationToken)
+        => Task.FromException<IReadOnlyList<SearchResult>>(
+            new NotSupportedException("Prepared queries are not available."));
+    // SUBFOLDER-EXT: end — delete with the Subfolder feature
 }

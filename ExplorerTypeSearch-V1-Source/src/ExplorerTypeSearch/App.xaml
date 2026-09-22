@@ -24,6 +24,10 @@
         <SolidColorBrush x:Key="SelectedBackground" Color="#333333"/>
         <SolidColorBrush x:Key="HoverBackground" Color="#2B2B2B"/>
         <SolidColorBrush x:Key="MatchHighlight" Color="#72B4FF"/>
+        <!-- SUBFOLDER-EXT: start — delete with the Subfolder feature -->
+        <SolidColorBrush x:Key="SubPathForeground" Color="#8DA2B8"/>
+        <sys:Double x:Key="SubPathFontSize">12</sys:Double>
+        <!-- SUBFOLDER-EXT: end — delete with the Subfolder feature -->
         <SolidColorBrush x:Key="QueryBarBackground" Color="#292929"/>
         <SolidColorBrush x:Key="QueryBarBorder" Color="#24FFFFFF"/>
         <SolidColorBrush x:Key="ScrollThumb" Color="#454545"/>

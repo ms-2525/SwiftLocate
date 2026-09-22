@@ -57,6 +57,14 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     public event EventHandler? StartOnLoginClicked;
 
     /// <summary>
+    /// Include-subfolders row. The popup only paints and raises the click.
+    /// The controller flips the saved choice and searches again.
+    /// </summary>
+    // SUBFOLDER-EXT: start — delete with the Subfolder feature
+    public event EventHandler? SubfoldersToggled;
+    // SUBFOLDER-EXT: end — delete with the Subfolder feature
+
+    /// <summary>
     /// Raised when the user clicks the Everything row (owner decision
     /// 2026-09-15: the row is the fast repair action; 2026-09-16: a stopped
     /// engine also starts from this click). The popup only dispatches; the
@@ -77,6 +85,11 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     // shape as the max-results slider above).
     private bool _suppressPopupSizeEcho;
     private bool _startOnLogin;
+    // SUBFOLDER-EXT: start — delete with the Subfolder feature
+    private bool _includeSubfolders;
+    private double _subfolderShare = SubfolderSearchOptions.DefaultShare;
+    // SUBFOLDER-EXT: end — delete with the Subfolder feature
+    private bool _fixingSelection;
     private bool _menuOpen;
     // Features readme pop (owner request): single live instance, owned by
     // this popup (centers on it, counts as own chrome for dismissal).
@@ -365,6 +378,19 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         StartOnLoginPillText.Text = _startOnLogin ? "ON" : "OFF";
     }
 
+    // SUBFOLDER-EXT: start — delete with the Subfolder feature
+    /// <summary>Paints the Include subfolders row from the saved choice.</summary>
+    public void SetIncludeSubfolders(bool enabled, double share)
+    {
+        _includeSubfolders = enabled;
+        _subfolderShare = SubfolderSearchOptions.NormalizeShare(share);
+        SubfoldersSubtitle.Text = _includeSubfolders
+            ? "ON · Click to turn off"
+            : "OFF · Click to turn on";
+        SubfoldersPillText.Text = _includeSubfolders ? "ON" : "OFF";
+    }
+    // SUBFOLDER-EXT: end — delete with the Subfolder feature
+
     /// <summary>
     /// Paints the lens stroke and the status-only Everything row from the
     /// host enum. No IPC, locate, or process start here.
@@ -584,6 +610,13 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     {
         StartOnLoginClicked?.Invoke(this, EventArgs.Empty);
     }
+
+    // SUBFOLDER-EXT: start — delete with the Subfolder feature
+    private void SubfoldersItem_Click(object sender, RoutedEventArgs e)
+    {
+        SubfoldersToggled?.Invoke(this, EventArgs.Empty);
+    }
+    // SUBFOLDER-EXT: end — delete with the Subfolder feature
 
     /// <summary>
     /// The live Features readme pop, or null when closed. Single instance
@@ -1086,6 +1119,11 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         var rows = results
             .Select((r, i) => new SearchResultViewModel(r, i + 1, words))
             .ToList();
+        int directCount = rows.Count;
+        int deeperCount = 0;
+        // SUBFOLDER-EXT: start — delete with the Subfolder feature
+        (rows, directCount, deeperCount) = BuildGroupedRows(results, words);
+        // SUBFOLDER-EXT: end — delete with the Subfolder feature
         ResultsList.ItemsSource = rows;
         // Text paints NOW (instant); icons wait for the typing pause —
         // rows render iconless until the trailing tick fills them.
@@ -1094,15 +1132,24 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         if (ResultsList.Items.Count > 0)
         {
             HideEmptyState();
-            ResultsList.SelectedIndex = 0;
+            SelectFirst();
             // Entrance motion once per session (empty → rows): updates paint
             // instantly, no per-keystroke shimmer (see PlayListEntrance).
             if (wasEmpty)
                 PlayListEntrance();
-            if (truncated)
-                SetTopResultsStatus(ResultsList.Items.Count);
-            else
-                SetResultCountStatus(ResultsList.Items.Count);
+            int shown = directCount + deeperCount;
+            bool paintedBoth = false;
+            // SUBFOLDER-EXT: start — delete with the Subfolder feature
+            if (SubfolderListText.ShowBothGroups(directCount, deeperCount))
+            {
+                SetBothGroupsStatus(directCount, deeperCount);
+                paintedBoth = true;
+            }
+            // SUBFOLDER-EXT: end — delete with the Subfolder feature
+            if (!paintedBoth && truncated)
+                SetTopResultsStatus(shown);
+            else if (!paintedBoth)
+                SetResultCountStatus(shown);
         }
         else
         {
@@ -1208,6 +1255,53 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         StatusText.Inlines.Add(new Run(count == 1 ? " result" : " results"));
     }
 
+    // SUBFOLDER-EXT: start — delete with the Subfolder feature
+    private (List<SearchResultViewModel> Rows, int Direct, int Deeper) BuildGroupedRows(
+        IReadOnlyList<SearchResult> results, IReadOnlyList<string> words)
+    {
+        int directCount = 0;
+        int deeperCount = 0;
+        foreach (var result in results)
+        {
+            if (string.IsNullOrEmpty(result.RelativeDir))
+                directCount++;
+            else
+                deeperCount++;
+        }
+        int subCap = SubfolderListText.DeeperCap(_maxResults, _subfolderShare, directCount);
+        var rows = new List<SearchResultViewModel>();
+        int number = 1;
+        bool dividerAdded = false;
+        foreach (var result in results)
+        {
+            if (!dividerAdded && deeperCount > 0 && !string.IsNullOrEmpty(result.RelativeDir))
+            {
+                rows.Add(SearchResultViewModel.Divider(SubfolderListText.Divider(deeperCount, subCap)));
+                dividerAdded = true;
+            }
+            rows.Add(new SearchResultViewModel(result, number, words));
+            number++;
+        }
+        return (rows, directCount, deeperCount);
+    }
+
+    private void SetBothGroupsStatus(int directCount, int deeperCount)
+    {
+        var weight = CountWeight();
+        StatusText.Inlines.Clear();
+        StatusText.Inlines.Add(new Run("Showing "));
+        StatusText.Inlines.Add(new Run(directCount.ToString()) { FontWeight = weight });
+        StatusText.Inlines.Add(new Run("+"));
+        StatusText.Inlines.Add(new Run(deeperCount.ToString())
+        {
+            FontWeight = weight,
+            FontStyle = FontStyles.Italic,
+        });
+        StatusText.Inlines.Add(new Run("="));
+        StatusText.Inlines.Add(new Run((directCount + deeperCount).ToString()) { FontWeight = weight });
+    }
+    // SUBFOLDER-EXT: end — delete with the Subfolder feature
+
     /// <summary>
     /// Overflow status (more ranked hits than the visible cap): same
     /// TextBlock and bold-digit chrome as <see cref="SetResultCountStatus"/>,
@@ -1270,14 +1364,38 @@ public partial class SearchPopup : Window, ISearchPopupChrome
 
     public void MoveSelection(int delta)
     {
-        if (ResultsList.Items.Count == 0) return;
-
-        int index = ResultsList.SelectedIndex + delta;
-        if (index < 0) index = ResultsList.Items.Count - 1;
-        if (index >= ResultsList.Items.Count) index = 0;
-
+        if (delta == 0 || ResultsList.Items.Count == 0)
+            return;
+        int index = ResultsList.SelectedIndex;
+        int step = delta < 0 ? -1 : 1;
+        for (int n = 0; n < Math.Abs(delta); n++)
+        {
+            int next = NextReal(index, step);
+            if (next < 0)
+                return;
+            index = next;
+        }
         ResultsList.SelectedIndex = index;
         ResultsList.ScrollIntoView(ResultsList.SelectedItem);
+    }
+
+    private int NextReal(int from, int step)
+    {
+        int count = ResultsList.Items.Count;
+        if (count == 0)
+            return -1;
+        int index = from;
+        for (int n = 0; n < count; n++)
+        {
+            index += step;
+            if (index < 0)
+                index = count - 1;
+            if (index >= count)
+                index = 0;
+            if (ResultsList.Items[index] is SearchResultViewModel vm && !vm.IsDivider)
+                return index;
+        }
+        return -1;
     }
 
     /// <summary>
@@ -1286,9 +1404,15 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     /// </summary>
     public void SelectFirst()
     {
-        if (ResultsList.Items.Count == 0) return;
-        ResultsList.SelectedIndex = 0;
-        ResultsList.ScrollIntoView(ResultsList.SelectedItem);
+        for (int i = 0; i < ResultsList.Items.Count; i++)
+        {
+            if (ResultsList.Items[i] is SearchResultViewModel vm && !vm.IsDivider)
+            {
+                ResultsList.SelectedIndex = i;
+                ResultsList.ScrollIntoView(ResultsList.SelectedItem);
+                return;
+            }
+        }
     }
 
     /// <summary>
@@ -1297,15 +1421,40 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     /// </summary>
     public void SelectLast()
     {
-        if (ResultsList.Items.Count == 0) return;
-        ResultsList.SelectedIndex = ResultsList.Items.Count - 1;
-        ResultsList.ScrollIntoView(ResultsList.SelectedItem);
+        for (int i = ResultsList.Items.Count - 1; i >= 0; i--)
+        {
+            if (ResultsList.Items[i] is SearchResultViewModel vm && !vm.IsDivider)
+            {
+                ResultsList.SelectedIndex = i;
+                ResultsList.ScrollIntoView(ResultsList.SelectedItem);
+                return;
+            }
+        }
     }
 
     public void ActivateSelected()
     {
-        if (ResultsList.SelectedItem is SearchResultViewModel vm)
+        if (ResultsList.SelectedItem is SearchResultViewModel vm && !vm.IsDivider)
             ResultActivated?.Invoke(this, vm.Result);
+    }
+
+    private void ResultsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_fixingSelection)
+            return;
+        if (ResultsList.SelectedItem is not SearchResultViewModel vm || !vm.IsDivider)
+            return;
+        _fixingSelection = true;
+        try
+        {
+            int next = NextReal(ResultsList.SelectedIndex, 1);
+            if (next >= 0)
+                ResultsList.SelectedIndex = next;
+        }
+        finally
+        {
+            _fixingSelection = false;
+        }
     }
 
     /// <summary>
@@ -1552,7 +1701,26 @@ public partial class SearchPopup : Window, ISearchPopupChrome
             Number = number;
             Words = words;
             Parts = MatchHighlighter.MultiSplit(Result.Name, Words);
+            PathParts = MatchHighlighter.MultiSplit(Result.RelativeDir, Words);
         }
+
+        private SearchResultViewModel(string dividerText)
+        {
+            IsDivider = true;
+            DividerText = dividerText;
+            Result = new SearchResult(string.Empty, string.Empty, false);
+            Words = Array.Empty<string>();
+            Parts = MatchHighlighter.MultiSplit(string.Empty, Words);
+            PathParts = Parts;
+        }
+
+        public static SearchResultViewModel Divider(string text) => new(text);
+
+        public bool IsDivider { get; }
+
+        public string DividerText { get; } = "";
+
+        public bool HasSubPath => !IsDivider && !string.IsNullOrEmpty(Result.RelativeDir);
 
         public SearchResult Result { get; }
 
@@ -1582,6 +1750,8 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         // the decision lives in the service, the Runs wiring in
         // HighlightPartsBehavior — this is data only.
         public IReadOnlyList<MatchHighlighter.NamePart> Parts { get; }
+
+        public IReadOnlyList<MatchHighlighter.NamePart> PathParts { get; }
 
         /// <summary>
         /// The icon Explorer itself shows for this row (registered type
@@ -1614,8 +1784,9 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         {
             try
             {
-                if (_icon is null)
-                    Icon = SystemFileIcons.Lookup(Result.Name, Result.FullPath, Result.IsFolder);
+                if (IsDivider || _icon is not null)
+                    return;
+                Icon = SystemFileIcons.Lookup(Result.Name, Result.FullPath, Result.IsFolder);
             }
             catch { }
         }

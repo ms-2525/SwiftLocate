@@ -106,7 +106,8 @@
                      BorderThickness="0"
                      Background="Transparent"
                       ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                      MouseDoubleClick="ResultsList_MouseDoubleClick">
+                      MouseDoubleClick="ResultsList_MouseDoubleClick"
+                     SelectionChanged="ResultsList_SelectionChanged">
                 <!-- Row states on the dark theme (preview.html): the SELECTED
                      row is #333333, a merely HOVERED row is #2B2B2B. Pinned
                      explicitly because this window never takes focus
@@ -150,7 +151,9 @@
                 </ListBox.ItemContainerStyle>
                 <ListBox.ItemTemplate>
                     <DataTemplate>
-                        <Grid Margin="{StaticResource RowGridMargin}"
+                        <Grid>
+                        <Grid x:Name="FileRow"
+                              Margin="{StaticResource RowGridMargin}"
                               MinHeight="{StaticResource ResultRowMinHeight}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="{StaticResource ResultIconColumnWidth}"/>
@@ -212,11 +215,23 @@
                                  whitespace-gap fault nor the TwoWay read-only
                                  fault can recur here by construction. Single
                                  line only (owner: compact rows, no meta). -->
-                            <TextBlock Grid.Column="1"
-                                       FontSize="{StaticResource ResultNameFontSize}"
-                                       TextTrimming="CharacterEllipsis"
-                                       VerticalAlignment="Center"
-                                       ui:HighlightPartsBehavior.Parts="{Binding Parts}"/>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock FontSize="{StaticResource ResultNameFontSize}"
+                                           TextTrimming="CharacterEllipsis"
+                                           VerticalAlignment="Center"
+                                           ui:HighlightPartsBehavior.Parts="{Binding Parts}"/>
+                                <!-- SUBFOLDER-EXT: start — delete with the Subfolder feature -->
+                                <TextBlock x:Name="SubPath"
+                                           Visibility="Collapsed"
+                                           FontSize="{StaticResource SubPathFontSize}"
+                                           FontStyle="Italic"
+                                           Foreground="{StaticResource SubPathForeground}"
+                                           TextTrimming="CharacterEllipsis"
+                                           AutomationProperties.AutomationId="ExplorerTypeSearch.SubPath"
+                                           ui:HighlightPartsBehavior.GapBrush="{StaticResource SubPathForeground}"
+                                           ui:HighlightPartsBehavior.Parts="{Binding PathParts}"/>
+                                <!-- SUBFOLDER-EXT: end — delete with the Subfolder feature -->
+                            </StackPanel>
                             <!-- Extension pill (preview.html .extension): the
                                  category colors resolve from App.xaml
                                  Pill*Background/Pill*Foreground tokens via
@@ -241,6 +256,23 @@
                                            HorizontalAlignment="Center"
                                            VerticalAlignment="Center"/>
                             </Border>
+                        </Grid>
+                        <!-- SUBFOLDER-EXT: start — delete with the Subfolder feature -->
+                        <Grid x:Name="DividerRow" Visibility="Collapsed" Margin="6,8,6,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Height="1" Background="{StaticResource QueryBarBorder}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <TextBlock Grid.Column="1"
+                                       Text="{Binding DividerText}"
+                                       FontSize="{StaticResource StatusFontSize}"
+                                       Foreground="{StaticResource HintText}"
+                                       AutomationProperties.AutomationId="ExplorerTypeSearch.SubfolderDivider"/>
+                            <Border Grid.Column="2" Height="1" Background="{StaticResource QueryBarBorder}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                        </Grid>
+                        <!-- SUBFOLDER-EXT: end — delete with the Subfolder feature -->
                         </Grid>
                         <DataTemplate.Triggers>
                             <DataTrigger Binding="{Binding Category}" Value="{x:Static svc:FileCategory.Excel}">
@@ -311,6 +343,15 @@
                                 <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillFontBackground}"/>
                                 <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillFontForeground}"/>
                             </DataTrigger>
+                            <!-- SUBFOLDER-EXT: start — delete with the Subfolder feature -->
+                            <DataTrigger Binding="{Binding HasSubPath}" Value="True">
+                                <Setter TargetName="SubPath" Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsDivider}" Value="True">
+                                <Setter TargetName="FileRow" Property="Visibility" Value="Collapsed"/>
+                                <Setter TargetName="DividerRow" Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                            <!-- SUBFOLDER-EXT: end — delete with the Subfolder feature -->
                         </DataTemplate.Triggers>
                     </DataTemplate>
                 </ListBox.ItemTemplate>
@@ -849,6 +890,53 @@
                                         </StackPanel>
                                     </MenuItem.Header>
                                 </MenuItem>
+                                <!-- SUBFOLDER-EXT: start — delete with the Subfolder feature -->
+                                <MenuItem x:Name="SubfoldersItem"
+                                          AutomationProperties.AutomationId="ExplorerTypeSearch.Subfolders"
+                                          AutomationProperties.Name="Include subfolders"
+                                          StaysOpenOnClick="True"
+                                          Click="SubfoldersItem_Click">
+                                    <MenuItem.Header>
+                                        <Grid MinWidth="{StaticResource MenuRowMinWidth}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <TextBlock x:Name="SubfoldersTitle"
+                                                           Text="Include subfolders"
+                                                           FontSize="{StaticResource ResultNameFontSize}"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{StaticResource PrimaryText}"/>
+                                                <TextBlock x:Name="SubfoldersSubtitle"
+                                                           Text="OFF · Click to turn on"
+                                                           FontSize="{StaticResource StatusFontSize}"
+                                                           Foreground="{StaticResource HintText}"
+                                                           Margin="{StaticResource MenuRowSubtitleMargin}"/>
+                                            </StackPanel>
+                                            <Border Grid.Column="1"
+                                                    MinWidth="{StaticResource PillMinWidth}"
+                                                    Height="{StaticResource PillHeight}"
+                                                    Padding="{StaticResource PillPadding}"
+                                                    Margin="{StaticResource MenuRowPillMargin}"
+                                                    Background="{StaticResource SelectedBackground}"
+                                                    BorderBrush="{StaticResource QueryBarBorder}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="{StaticResource SmallCornerRadius}"
+                                                    VerticalAlignment="Center">
+                                                <TextBlock x:Name="SubfoldersPillText"
+                                                           Text="OFF"
+                                                           FontSize="{StaticResource PillFontSize}"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{StaticResource PrimaryText}"
+                                                           HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center"
+                                                           AutomationProperties.AutomationId="ExplorerTypeSearch.SubfoldersToggle"/>
+                                            </Border>
+                                        </Grid>
+                                    </MenuItem.Header>
+                                </MenuItem>
+                                <!-- SUBFOLDER-EXT: end — delete with the Subfolder feature -->
                                 <!-- Popup size (owner request): same two-line +
                                      pill + slider chrome as the max-results
                                      row above. The slider picks ANY scale

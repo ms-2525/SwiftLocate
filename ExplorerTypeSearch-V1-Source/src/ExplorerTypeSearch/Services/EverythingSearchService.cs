@@ -43,70 +43,8 @@ public sealed class EverythingSearchService : ISearchService
                 // folder scope + literal-escaped user text. Never concatenate
                 // raw input here.
                 string search = EverythingQueryBuilder.Build(folder, text);
-
-                Native.Everything_SetSearchW(search);
-                // Name-only, same as Reset's default — set explicitly so a
-                // leftover SDK flag cannot search the path. Wildcards stay
-                // Everything's (* / ? unquoted in the builder).
-                Native.Everything_SetMatchPath(false);
-                Native.Everything_SetMatchCase(false);
-                Native.Everything_SetMatchWholeWord(false);
-                Native.Everything_SetRegex(false);
-                Native.Everything_SetMax((uint)Math.Max(maxResults, FetchLimit));
-                Native.Everything_SetOffset(0);
-                Native.Everything_SetSort(EVERYTHING_SORT_NAME_ASCENDING);
-                Native.Everything_SetRequestFlags(
-                    EVERYTHING_REQUEST_FILE_NAME |
-                    EVERYTHING_REQUEST_PATH |
-                    EVERYTHING_REQUEST_FULL_PATH_AND_FILE_NAME |
-                    EVERYTHING_REQUEST_ATTRIBUTES);
-
-                if (!Native.Everything_QueryW(true))
-                {
-                    throw new EverythingQueryException((int)Native.Everything_GetLastError());
-                }
-
-                uint count = Native.Everything_GetNumResults();
-                // Pre-sized: the native count is already capped by SetMax, so
-                // this capacity is exact and the list never regrows mid-loop.
-                var list = new List<SearchResult>((int)Math.Min(count, FetchLimit));
-
-                // One reusable buffer for all rows: the old code allocated a
-                // 32KB StringBuilder PER RESULT per keystroke (~3.2MB of
-                // short-lived garbage on every keystroke). 1024 covers every
-                // realistic Explorer path; the growth check below preserves
-                // exact behavior for pathological >1023-char paths.
-                var sb = new StringBuilder(1024);
-                for (uint i = 0; i < count; i++)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-
-                    sb.Clear();
-                    Native.Everything_GetResultFullPathNameW(i, sb, (uint)sb.Capacity);
-                    if (sb.Length >= sb.Capacity - 1)
-                    {
-                        // Possible truncation: regrow to the old 32KB budget
-                        // and re-read this row once so long paths stay exact.
-                        sb.EnsureCapacity(32768);
-                        sb.Clear();
-                        Native.Everything_GetResultFullPathNameW(i, sb, (uint)sb.Capacity);
-                    }
-
-                    var path = sb.ToString();
-                    if (string.IsNullOrWhiteSpace(path))
-                        continue;
-
-                    bool isFolder = Native.Everything_IsFolderResult(i);
-                    // Span trim: the old path.TrimEnd(...) allocated a throwaway
-                    // string for EVERY row even when nothing trailed.
-                    var nameSpan = Path.GetFileName(
-                        path.AsSpan().TrimEnd(Path.DirectorySeparatorChar));
-                    string name = nameSpan.IsEmpty ? path : nameSpan.ToString();
-                    if (string.IsNullOrEmpty(name))
-                        name = path;
-
-                    list.Add(new SearchResult(name, path, isFolder));
-                }
+                var list = QueryNative(
+                    search, Math.Max(maxResults, FetchLimit), matchPath: false, cancellationToken);
 
                 // Ground truth shaping (filter + tiered rank + cap):
                 // the SDK list is alphabetical and version-dependent, the
@@ -130,6 +68,92 @@ public sealed class EverythingSearchService : ISearchService
                 _gate.Release();
             }
         }, cancellationToken);
+    }
+
+    // SUBFOLDER-EXT: start — delete with the Subfolder feature
+    /// <summary>
+    /// Already-built query, same static gate as <see cref="SearchAsync"/>.
+    /// Rows are not name-ranked. <paramref name="matchPath"/> is true for
+    /// the deeper scope so a folder word can be returned for the client
+    /// ranker to accept or reject.
+    /// </summary>
+    public Task<IReadOnlyList<SearchResult>> QueryCandidatesAsync(
+        string preparedQuery, int fetchLimit, bool matchPath, CancellationToken cancellationToken)
+    {
+        return Task.Run(async () =>
+        {
+            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (string.IsNullOrWhiteSpace(preparedQuery))
+                    throw new ArgumentException("Prepared query must be non-empty.", nameof(preparedQuery));
+                int budget = Math.Clamp(fetchLimit, 1, FetchLimit);
+                return (IReadOnlyList<SearchResult>)QueryNative(
+                    preparedQuery, budget, matchPath, cancellationToken);
+            }
+            finally
+            {
+                try { Native.Everything_Reset(); } catch { }
+                _gate.Release();
+            }
+        }, cancellationToken);
+    }
+    // SUBFOLDER-EXT: end — delete with the Subfolder feature
+
+    private static List<SearchResult> QueryNative(
+        string search, int setMax, bool matchPath, CancellationToken cancellationToken)
+    {
+        Native.Everything_SetSearchW(search);
+        // Name-only unless the caller is collecting deeper path candidates.
+        // Wildcards stay Everything's (* / ? unquoted in the builder).
+        Native.Everything_SetMatchPath(matchPath);
+        Native.Everything_SetMatchCase(false);
+        Native.Everything_SetMatchWholeWord(false);
+        Native.Everything_SetRegex(false);
+        Native.Everything_SetMax((uint)setMax);
+        Native.Everything_SetOffset(0);
+        Native.Everything_SetSort(EVERYTHING_SORT_NAME_ASCENDING);
+        Native.Everything_SetRequestFlags(
+            EVERYTHING_REQUEST_FILE_NAME |
+            EVERYTHING_REQUEST_PATH |
+            EVERYTHING_REQUEST_FULL_PATH_AND_FILE_NAME |
+            EVERYTHING_REQUEST_ATTRIBUTES);
+
+        if (!Native.Everything_QueryW(true))
+            throw new EverythingQueryException((int)Native.Everything_GetLastError());
+
+        uint count = Native.Everything_GetNumResults();
+        var list = new List<SearchResult>((int)Math.Min(count, FetchLimit));
+        var sb = new StringBuilder(1024);
+        for (uint i = 0; i < count; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            sb.Clear();
+            Native.Everything_GetResultFullPathNameW(i, sb, (uint)sb.Capacity);
+            if (sb.Length >= sb.Capacity - 1)
+            {
+                sb.EnsureCapacity(32768);
+                sb.Clear();
+                Native.Everything_GetResultFullPathNameW(i, sb, (uint)sb.Capacity);
+            }
+
+            var path = sb.ToString();
+            if (string.IsNullOrWhiteSpace(path))
+                continue;
+
+            bool isFolder = Native.Everything_IsFolderResult(i);
+            var nameSpan = Path.GetFileName(
+                path.AsSpan().TrimEnd(Path.DirectorySeparatorChar));
+            string name = nameSpan.IsEmpty ? path : nameSpan.ToString();
+            if (string.IsNullOrEmpty(name))
+                name = path;
+
+            list.Add(new SearchResult(name, path, isFolder));
+        }
+
+        return list;
     }
 
     private static class Native
@@ -186,7 +210,15 @@ public sealed class EverythingSearchService : ISearchService
     }
 }
 
-public sealed record SearchResult(string Name, string FullPath, bool IsFolder);
+public sealed record SearchResult(string Name, string FullPath, bool IsFolder)
+{
+    /// <summary>
+    /// Folders underneath the open folder, with a trailing backslash
+    /// (for example <c>recent\new\</c>). Empty for a direct child and for
+    /// every row while subfolder search is off.
+    /// </summary>
+    public string RelativeDir { get; init; } = "";
+}
 
 /// <summary>
 /// Everything query failure carrying the native error code as data (no
