@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text;
 using System.Windows.Threading;
 using System.Drawing;
 using System.Windows.Forms;
@@ -39,6 +40,8 @@ public sealed class AppController : IDisposable
     private bool _trayMenuOpen;
     private readonly ToolStripMenuItem _startOnLoginItem;
     private readonly IEverythingHost _host;
+    private readonly Func<IntPtr, int, int, bool> _fileTypeClick;
+    private DispatcherTimer? _fileTypeTimer;
 
     public AppController(
         Dispatcher dispatcher,
@@ -51,7 +54,8 @@ public sealed class AppController : IDisposable
         SearchSettings? settings = null,
         DialogFolderSyncService? dialogSync = null,
         IFileDialogNavigator? dialogNavigator = null,
-        IEverythingHost? host = null)
+        IEverythingHost? host = null,
+        Func<IntPtr, int, int, bool>? fileTypeClick = null)
     {
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _keyboard = keyboard ?? throw new ArgumentNullException(nameof(keyboard));
@@ -64,8 +68,12 @@ public sealed class AppController : IDisposable
         _dialogSync = dialogSync ?? new DialogFolderSyncService();
         _dialogNavigator = dialogNavigator ?? new FileDialogNavigator();
         _dialogFollow = DialogFollowCoordinator.ForDispatcher(
-            _dialogSync, _dialogNavigator, _dispatcher);
+            _dialogSync, _dialogNavigator, _dispatcher,
+            hwnd => _sessions.IsSessionActive
+                && _sessions.SessionKind == SearchSessionKind.FilePicker
+                && _sessions.SessionHwnd == hwnd);
         _host = host ?? EverythingHostService.AlwaysReady;
+        _fileTypeClick = fileTypeClick ?? DialogFileType.IsChoiceClick;
 
         _trayIcon = LoadProductIcon(out _ownsTrayIcon);
         _tray = new NotifyIcon
@@ -289,6 +297,7 @@ public sealed class AppController : IDisposable
         // SUBFOLDER-EXT: start — delete with the Subfolder feature
         search = new SubfolderSearchDecorator(search, settings.Subfolders);
         // SUBFOLDER-EXT: end — delete with the Subfolder feature
+        var dialogs = new FileDialogNavigator();
         return new AppController(
             dispatcher,
             new KeyboardHookService(),
@@ -299,11 +308,13 @@ public sealed class AppController : IDisposable
                 search,
                 new SearchPopupAdapter(popup),
                 new DispatcherUiInvoker(dispatcher),
-                new ShellSelectionSync(dispatcher),
+                new SessionSelectionSync(new ShellSelectionSync(dispatcher), dialogs),
                 settings,
-                host),
+                host,
+                fileTypeCaption: DialogFileType.ReadCaption),
             popup,
             settings,
+            dialogNavigator: dialogs,
             host: host);
     }
 
@@ -610,6 +621,15 @@ public sealed class AppController : IDisposable
         // reading) belong to the session being used — not attention loss.
         if (IsClickOnOwnChrome(e.X, e.Y))
             return;
+        // The file-type box is how the owner changes which files are listed.
+        // That click stays inside the search: the list is searched again for
+        // the new type. Every other click still closes the search.
+        if (_sessions.SessionKind == SearchSessionKind.FilePicker
+            && _fileTypeClick(_sessions.SessionHwnd, e.X, e.Y))
+        {
+            ScheduleFileTypeRefresh();
+            return;
+        }
         if (SessionDismissalPolicy.ShouldDismissOnClick(true, false))
         {
             _sessions.OutsideClick();
@@ -637,8 +657,28 @@ public sealed class AppController : IDisposable
     /// </summary>
     private bool ShouldSwallowOnHookThread(KeyPress press)
     {
+        // Esc closes an Open or Save window. Swallow it while that search is
+        // the foreground window, even if focus has moved to the file-name box.
+        // The kind check is first so idle keys and Explorer Esc do no window read.
+        if (FilePickerKeyGate.IsPickerEscape(_sessions.IsSessionActive, _sessions.SessionKind, press)
+            && ForegroundIsSession())
+            return true;
         if (KeyOwnershipPolicy.Decide(press, _sessions.IsSessionActive) != KeyOwnership.SessionOwned)
             return false;
+        // File-name box, address bar, and buttons must receive the key.
+        // Win32 focus only — no UI Automation on the hook thread.
+        if (_sessions.SessionKind == SearchSessionKind.FilePicker
+            && !FilePickerProbe.FocusIsItemsView(_sessions.SessionHwnd))
+            return false;
+        return ForegroundIsSession();
+    }
+
+    /// <summary>
+    /// True when the session window is the foreground root. Fail-open
+    /// (false) when the root cannot be read. Two user32 reads, no COM.
+    /// </summary>
+    private bool ForegroundIsSession()
+    {
         // Read the HWND only AFTER the volatile active flag: StartSessionAsync
         // publishes the handle before setting active, CancelSession clears
         // active before the handle — a true read always pairs with the
@@ -657,6 +697,21 @@ public sealed class AppController : IDisposable
             foregroundRoot = IntPtr.Zero;
         }
         return SessionDismissalPolicy.IsForegroundOnSession(session, foregroundRoot);
+    }
+
+    /// <summary>
+    /// Closes the search. For an Open or Save search, puts the keyboard back
+    /// on the file list so the file that was showing keeps focus. Does not
+    /// change which file is selected and does not close the dialog.
+    /// </summary>
+    private void EndSearchOnEscape(long hookTimestamp)
+    {
+        bool picker = _sessions.SessionKind == SearchSessionKind.FilePicker;
+        IntPtr hwnd = _sessions.SessionHwnd;
+        _sessions.Escape(hookTimestamp);
+        if (!picker || hwnd == IntPtr.Zero)
+            return;
+        try { _dialogNavigator.FocusItemsView(hwnd); } catch { }
     }
 
     private void HandleKey(KeyboardEvent e)
@@ -684,7 +739,7 @@ public sealed class AppController : IDisposable
         // and window-cycling behavior. Idle Esc is a silent no-op inside.
         if (_sessions.IsSessionActive && e.IsEscape && !e.Ctrl && !e.Alt && !e.Win)
         {
-            _sessions.Escape(hookTimestamp);
+            EndSearchOnEscape(hookTimestamp);
             return;
         }
         // Fast path: active session + handled (non-Ignore) key + window
@@ -717,7 +772,8 @@ public sealed class AppController : IDisposable
                     _sessions.SessionHwnd,
                     ExplorerContextService.GetForegroundRoot(NativeMethods.GetForegroundWindow())) &&
                 _sessions.IsBoundToWindow(bindingNow) &&
-                _sessions.FolderBinding is string boundFolder)
+                _sessions.FolderBinding is string boundFolder &&
+                PickerFastPathStillValid())
             {
                 ExecuteDecision(fast, _sessions.SessionHwnd, boundFolder, hookTimestamp, bindingNow);
                 return;
@@ -737,7 +793,14 @@ public sealed class AppController : IDisposable
         IntPtr hwnd;
         string folder;
         SessionWindowBinding binding;
-        if (!_explorer.TryGetPrimedFileList(out hwnd, out folder, out binding))
+        string dialogFingerprint = string.Empty;
+        bool filePicker = TryReadFilePicker(out hwnd, out folder, out binding, out dialogFingerprint, out bool isDialog);
+        if (!filePicker && isDialog)
+        {
+            _sessions.ContextLost();
+            return;
+        }
+        if (!filePicker && !_explorer.TryGetPrimedFileList(out hwnd, out folder, out binding))
         {
             if (_explorer.ClassifyActiveContext(out hwnd, out folder) != ExplorerContextKind.FileList)
             {
@@ -748,9 +811,10 @@ public sealed class AppController : IDisposable
         }
         // Folder visit for dialog folder-follow (covers Ctrl+S-style flows
         // where the dialog opens without an Explorer foreground event in
-        // between). The per-keystroke fast path above skips this (same folder,
-        // already noted on the slow path that started the session).
-        _dialogSync.NoteExplorerFolder(folder);
+        // between). A dialog's own folder must not be recorded as the last
+        // Explorer folder. The per-keystroke fast path above skips this.
+        if (!filePicker)
+            _dialogSync.NoteExplorerFolder(folder);
 
         // TDD §6: a session is bound to one HWND + folder snapshot. A
         // keystroke classified FileList in a DIFFERENT window/folder ends the
@@ -760,6 +824,8 @@ public sealed class AppController : IDisposable
         // silently — the session searched a folder the user had left.
         if (_sessions.IsSessionActive && !_sessions.IsBoundTo(hwnd, folder))
             _sessions.ContextLost();
+        else if (filePicker)
+            _sessions.NoteDialogFingerprint(dialogFingerprint);
 
         // Routing table lives in ONE pure place (KeyDispatchPolicy,
         // unit-tested): this adapter only executes the decided intent.
@@ -772,7 +838,75 @@ public sealed class AppController : IDisposable
         // keystroke, not the session.
         var decision = KeyDispatchPolicy.Decide(
             _sessions.IsSessionActive, e, translated ?? e.Translate());
-        ExecuteDecision(decision, hwnd, folder, hookTimestamp, binding);
+        ExecuteDecision(
+            decision, hwnd, folder, hookTimestamp, binding,
+            filePicker ? SearchSessionKind.FilePicker : SearchSessionKind.Explorer,
+            dialogFingerprint);
+    }
+
+    /// <summary>
+    /// File-picker fast path stays on the snapped folder only while Win32
+    /// focus is still the file list and the address line has not changed.
+    /// Any doubt falls through to a fresh read.
+    /// </summary>
+    private bool PickerFastPathStillValid()
+    {
+        if (_sessions.SessionKind != SearchSessionKind.FilePicker)
+            return true;
+        if (!FilePickerProbe.FocusIsItemsView(_sessions.SessionHwnd))
+            return false;
+        string now = _dialogNavigator.ReadAddressFingerprint(_sessions.SessionHwnd);
+        return now.Length != 0
+            && now != "none"
+            && string.Equals(now, _sessions.DialogFingerprint, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Eligible Open/Save file list, or not a dialog. <paramref name="isDialog"/>
+    /// is true for every #32770 so a file-name box does not fall through into
+    /// Explorer classification. Never throws.
+    /// </summary>
+    private bool TryReadFilePicker(
+        out IntPtr hwnd, out string folder, out SessionWindowBinding binding,
+        out string fingerprint, out bool isDialog)
+    {
+        hwnd = IntPtr.Zero;
+        folder = string.Empty;
+        binding = default;
+        fingerprint = string.Empty;
+        isDialog = false;
+        try
+        {
+            IntPtr foreground = NativeMethods.GetForegroundWindow();
+            if (foreground == IntPtr.Zero)
+                return false;
+            IntPtr root = NativeMethods.GetRootWindow(foreground);
+            if (root == IntPtr.Zero)
+                root = foreground;
+            var cls = new StringBuilder(64);
+            if (NativeMethods.GetClassName(root, cls, cls.Capacity) <= 0
+                || !ExplorerContextClassifier.IsDialogRootClass(cls.ToString()))
+                return false;
+            isDialog = true;
+            FilePickerFacts facts = FilePickerProbe.Observe(root);
+            if (!FilePickerEligibility.IsEligible(facts))
+                return false;
+            folder = FilePickerFolder.TryRead(root);
+            if (folder.Length == 0)
+                return false;
+            hwnd = root;
+            var title = new StringBuilder(512);
+            string titleText = NativeMethods.GetWindowText(root, title, title.Capacity) > 0
+                ? title.ToString()
+                : string.Empty;
+            binding = new SessionWindowBinding(root, titleText, facts.FocusClass ?? string.Empty);
+            fingerprint = _dialogNavigator.ReadAddressFingerprint(root);
+            return fingerprint.Length != 0 && fingerprint != "none";
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -786,7 +920,9 @@ public sealed class AppController : IDisposable
     /// keystroke (primed or fresh) — passed in so session start never pays a
     /// second UIA read on the critical path.
     /// </summary>
-    private void ExecuteDecision(KeyDecision decision, IntPtr hwnd, string folder, long hookTimestamp, SessionWindowBinding binding)
+    private void ExecuteDecision(
+        KeyDecision decision, IntPtr hwnd, string folder, long hookTimestamp, SessionWindowBinding binding,
+        SearchSessionKind kind = SearchSessionKind.Explorer, string? dialogFingerprint = null)
     {
         switch (decision.Intent)
         {
@@ -795,7 +931,7 @@ public sealed class AppController : IDisposable
             // ignores it (the context gate ends the session on the next key).
             // Escape() is a silent no-op when idle, so idle Esc routes here too.
             case KeyIntent.Escape:
-                _sessions.Escape(hookTimestamp);
+                EndSearchOnEscape(hookTimestamp);
                 return;
 
             // IsSessionActive exactly tracks popup visibility (sole show path =
@@ -805,7 +941,7 @@ public sealed class AppController : IDisposable
                 // Captures the window triple so later fast paths can verify
                 // the session is still in the same window/folder/focus.
                 _ = _sessions.StartSessionAsync(
-                    hwnd, folder, decision.Character, binding, hookTimestamp);
+                    hwnd, folder, decision.Character, binding, hookTimestamp, kind, dialogFingerprint);
                 return;
 
             // Session consumes UNMODIFIED Backspace only (BRD FR-011: edit the
@@ -872,6 +1008,8 @@ public sealed class AppController : IDisposable
             // closes FIRST so the Shell confirm dialog takes focus.
             // Ctrl+Delete is NOT here: native no-op, dispatcher Ignores it.
             case KeyIntent.DeleteSelected:
+                if (_sessions.SessionKind == SearchSessionKind.FilePicker)
+                    return;
                 _ = _sessions.DeleteSelectedAsync(decision.Permanent);
                 return;
 
@@ -900,12 +1038,21 @@ public sealed class AppController : IDisposable
         var sessionId = _sessions.ActiveSessionId;
         var hwnd = _sessions.SessionHwnd;
         var sw = System.Diagnostics.Stopwatch.StartNew();
+        bool placeFinishesTheSession = false;
         try
         {
             bool exists = result.IsFolder
                 ? Directory.Exists(result.FullPath)
                 : File.Exists(result.FullPath);
-            var primary = ActivationPolicy.Primary(result.IsFolder, hwnd != IntPtr.Zero);
+            var primary = ActivationPolicy.Primary(
+                result.IsFolder, hwnd != IntPtr.Zero, _sessions.SessionKind);
+            if (primary == ActivationAction.PlaceInDialog)
+            {
+                // Keep the session until the write finishes so Quick Switch
+                // does not steer this dialog out from under the choice.
+                placeFinishesTheSession = BeginPlace(sessionId, hwnd, result, exists);
+                return;
+            }
             AppLogger.ActivationDecision(sessionId, primary.ToString(), result.IsFolder, exists);
             if (!exists)
                 return;
@@ -947,12 +1094,105 @@ public sealed class AppController : IDisposable
         }
         finally
         {
-            _sessions.CancelSession(SessionEndReasons.Activated);
+            if (!placeFinishesTheSession)
+                _sessions.CancelSession(SessionEndReasons.Activated);
         }
+    }
+
+    /// <summary>
+    /// File-picker Enter. True when a background write will end the session
+    /// after it finishes. False ends the session immediately and writes nothing.
+    /// Never calls <see cref="ExplorerSelectionService.OpenPath"/>.
+    /// </summary>
+    private bool BeginPlace(long sessionId, IntPtr hwnd, SearchResult result, bool exists)
+    {
+        string action = ActivationAction.PlaceInDialog.ToString();
+        AppLogger.ActivationDecision(sessionId, action, result.IsFolder, exists);
+        if (!exists || hwnd == IntPtr.Zero)
+        {
+            AppLogger.ActivationFailed(sessionId, action, "missing");
+            return false;
+        }
+        if (!_dialogNavigator.TryReserve(hwnd))
+        {
+            AppLogger.ActivationFailed(sessionId, action, "busy");
+            return false;
+        }
+        string path = result.FullPath;
+        bool folder = result.IsFolder;
+        try
+        {
+            _ = Task.Run(() =>
+            {
+                var placeSw = System.Diagnostics.Stopwatch.StartNew();
+                try
+                {
+                    bool ok = _dialogNavigator.TryPlaceReserved(hwnd, path, folder);
+                    if (ok)
+                        AppLogger.ActivationSuccess(sessionId, action, placeSw.ElapsedMilliseconds);
+                    else
+                        AppLogger.ActivationFailed(sessionId, action, "refused");
+                }
+                catch (Exception ex)
+                {
+                    try { _dialogNavigator.ReleasePlace(hwnd); } catch { }
+                    AppLogger.ActivationFailed(sessionId, action, AppLogger.ErrorCategory(ex));
+                }
+                finally
+                {
+                    try
+                    {
+                        _dispatcher.BeginInvoke(() =>
+                        {
+                            if (_sessions.IsSessionActive && _sessions.SessionHwnd == hwnd)
+                                _sessions.CancelSession(SessionEndReasons.PickerEnter);
+                        });
+                    }
+                    catch { }
+                }
+            });
+            return true;
+        }
+        catch
+        {
+            _dialogNavigator.ReleasePlace(hwnd);
+            AppLogger.ActivationFailed(sessionId, action, "refused");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The drop-down selection lands after this click. One short wait, then
+    /// re-read the box. A second click restarts the wait.
+    /// </summary>
+    private void ScheduleFileTypeRefresh()
+    {
+        if (_fileTypeTimer is null)
+        {
+            _fileTypeTimer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher)
+            {
+                Interval = TimeSpan.FromMilliseconds(280),
+            };
+            _fileTypeTimer.Tick += (_, _) =>
+            {
+                _fileTypeTimer.Stop();
+                try
+                {
+                    _ = _sessions.RefreshFileTypeAsync();
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Unexpected("file-type", AppLogger.ErrorCategory(ex));
+                }
+            };
+        }
+        _fileTypeTimer.Stop();
+        _fileTypeTimer.Start();
     }
 
     public void Dispose()
     {
+        try { _fileTypeTimer?.Stop(); } catch { }
         _sessions.Dispose();
         _keyboard.Dispose();
         _mouse.Dispose();

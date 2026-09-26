@@ -33,6 +33,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="ExplorerTypeSearch.Tests" />
     <EmbeddedResource Include="..\..\assets\app.ico" LogicalName="SwiftLocate.assets.app.ico" />
     <None Include="Native\Everything64.dll" Condition="Exists('Native\Everything64.dll')">
       <Link>Everything64.dll</Link>

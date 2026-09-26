@@ -11,6 +11,11 @@ public enum ActivationAction
     OpenWithShell,
     /// <summary>Last resort only: reveal via explorer.exe /select.</summary>
     RevealWithSelect,
+    /// <summary>
+    /// File-picker Enter: put the choice into that Open or Save window.
+    /// Never presses the button and never launches the file.
+    /// </summary>
+    PlaceInDialog,
 }
 
 /// <summary>
@@ -25,10 +30,15 @@ public static class ActivationPolicy
     /// Primary action. Folders bound to a live session window navigate in
     /// place; everything else opens via the shell immediately.
     /// </summary>
-    public static ActivationAction Primary(bool isFolder, bool haveSessionWindow) =>
-        isFolder && haveSessionWindow
+    public static ActivationAction Primary(
+        bool isFolder, bool haveSessionWindow, SearchSessionKind kind = SearchSessionKind.Explorer)
+    {
+        if (kind == SearchSessionKind.FilePicker)
+            return ActivationAction.PlaceInDialog;
+        return isFolder && haveSessionWindow
             ? ActivationAction.NavigateInExistingWindow
             : ActivationAction.OpenWithShell;
+    }
 
     /// <summary>
     /// Fallback when the primary action throws. Always reveal-with-select:

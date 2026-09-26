@@ -189,6 +189,52 @@ public static class ShellWindowLocator
     }
 
     /// <summary>
+    /// Folder behind a dialog's <c>SHELLDLL_DefView</c>, using the same
+    /// <c>QueryActiveShellView</c> → <c>IFolderView</c> →
+    /// <c>IPersistFolder2.GetCurFolder</c> chain as
+    /// <see cref="TryFolderFromActiveView"/>. The browser pointer comes
+    /// from <c>WM_GETISHELLBROWSER</c> and is not Release'd (the view owns
+    /// it). That pointer is only valid in the dialog's process: Notepad's
+    /// Open window returns 0, so this method returns empty and the caller
+    /// uses the address band. Empty on any failure. Never throws.
+    /// </summary>
+    public static string TryFolderFromDefView(IntPtr defView)
+    {
+        if (defView == IntPtr.Zero)
+            return string.Empty;
+        try
+        {
+            if (NativeMethods.GetWindowThreadProcessId(defView, out uint windowPid) == 0
+                || windowPid != (uint)Environment.ProcessId)
+                return string.Empty;
+
+            IntPtr sent = NativeMethods.SendMessageTimeout(
+                defView, WmGetIShellBrowser, IntPtr.Zero, IntPtr.Zero,
+                NativeMethods.SMTO_ABORTIFHUNG, NativeMethods.MessageTimeoutMs, out IntPtr browser);
+            if (sent == IntPtr.Zero || browser == IntPtr.Zero)
+                return string.Empty;
+
+            if (VTableQueryActiveShellView(browser, out IntPtr view) != 0 || view == IntPtr.Zero)
+                return string.Empty;
+            try
+            {
+                return PathFromShellView(view);
+            }
+            finally
+            {
+                Marshal.Release(view);
+            }
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    // WM_USER + 7. DefView returns its IShellBrowser* in-process only.
+    private const uint WmGetIShellBrowser = 0x0407;
+
+    /// <summary>
     /// Folder of <paramref name="window"/> via
     /// <c>QueryService(SID_STopLevelBrowser)</c> →
     /// <c>IShellBrowser.QueryActiveShellView</c> →

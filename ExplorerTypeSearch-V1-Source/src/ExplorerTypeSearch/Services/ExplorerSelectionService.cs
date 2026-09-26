@@ -342,7 +342,10 @@ public interface ISelectionSync
 /// highlight once, ~80ms after the burst ends. The popup stays authoritative
 /// (Enter opens the popup's own selection, never Explorer's), so a deferred
 /// mirror cannot mis-activate; the worst case is Explorer catching up a beat
-/// later. Tests substitute a recording fake and observe the orchestrator's
+/// later. A move that arrives while that update is still running is kept and
+/// applied after it, one quiet window later: the older update must not paint
+/// last, or the last row or two the user stopped on never appear in Explorer.
+/// Tests substitute a recording fake and observe the orchestrator's
 /// immediate call — this merging lives strictly inside the production sync.
 /// STA-only like all Shell COM: the timer fires on the owning dispatcher.
 /// Never throws.</summary>
@@ -352,16 +355,26 @@ public sealed class ShellSelectionSync : ISelectionSync, IDisposable
 
     private readonly Dispatcher _dispatcher;
     private readonly DispatcherTimer _timer;
+    private readonly Action<IntPtr, string> _mirror;
     private readonly object _gate = new();
     private IntPtr _hwnd;
     private string _path = string.Empty;
+    private int _mirroring;
     private bool _disposed;
 
     public ShellSelectionSync() : this(DefaultDispatcher()) { }
 
-    public ShellSelectionSync(Dispatcher? dispatcher)
+    public ShellSelectionSync(Dispatcher? dispatcher) : this(dispatcher, null) { }
+
+    /// <summary>
+    /// <paramref name="mirror"/> replaces the Explorer update. Tests use it
+    /// to prove a slow update does not leave an older file in place.
+    /// Production passes null and updates Explorer.
+    /// </summary>
+    internal ShellSelectionSync(Dispatcher? dispatcher, Action<IntPtr, string>? mirror)
     {
         _dispatcher = dispatcher ?? DefaultDispatcher();
+        _mirror = mirror ?? ((hwnd, path) => { ExplorerSelectionService.TrySyncSelection(hwnd, path); });
         _timer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher)
         {
             Interval = MergeWindow
@@ -419,19 +432,65 @@ public sealed class ShellSelectionSync : ISelectionSync, IDisposable
 
     private void Flush()
     {
-        IntPtr hwnd;
-        string path;
-        try { _timer.Stop(); } catch { }
-        lock (_gate)
-        {
-            hwnd = _hwnd;
-            path = _path;
-            _hwnd = IntPtr.Zero;
-            _path = string.Empty;
-        }
-        if (_disposed || hwnd == IntPtr.Zero || path.Length == 0)
+        // Shell COM pumps messages, so a later arrow can ask for a mirror
+        // while this one is still inside the update. A nested update would
+        // finish first and the older file would paint last. Leave the newer
+        // path stored; the running update rearms when it returns.
+        if (Interlocked.CompareExchange(ref _mirroring, 1, 0) != 0)
             return;
-        try { ExplorerSelectionService.TrySyncSelection(hwnd, path); } catch { }
+
+        try
+        {
+            IntPtr hwnd;
+            string path;
+            try { _timer.Stop(); } catch { }
+            lock (_gate)
+            {
+                hwnd = _hwnd;
+                path = _path;
+                _hwnd = IntPtr.Zero;
+                _path = string.Empty;
+            }
+            if (_disposed || hwnd == IntPtr.Zero || path.Length == 0)
+                return;
+            try { _mirror(hwnd, path); } catch { }
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _mirroring, 0);
+            Rearm();
+        }
+    }
+
+    /// <summary>
+    /// Starts one quiet window for a file chosen while a mirror was running.
+    /// Posted so it is not lost inside the timer tick that Shell COM pumped.
+    /// </summary>
+    private void Rearm()
+    {
+        try
+        {
+            if (_dispatcher.CheckAccess())
+                ArmTimerIfPending();
+            else
+                _dispatcher.BeginInvoke(ArmTimerIfPending);
+        }
+        catch { }
+    }
+
+    private void ArmTimerIfPending()
+    {
+        try
+        {
+            bool pending;
+            lock (_gate)
+                pending = !_disposed && _path.Length != 0;
+            if (!pending)
+                return;
+            _timer.Stop();
+            _timer.Start();
+        }
+        catch { }
     }
 
     /// <summary>
@@ -467,5 +526,57 @@ public sealed class ShellSelectionSync : ISelectionSync, IDisposable
                 _dispatcher.BeginInvoke(new Action(() => _timer.Stop()));
         }
         catch { }
+    }
+}
+
+/// <summary>
+/// One selection mirror. A File Explorer window uses
+/// <see cref="ShellSelectionSync"/>. An Open or Save window is not in
+/// Shell.Windows, so its highlight goes through
+/// <see cref="FileDialogNavigator"/> instead. Never throws.
+/// </summary>
+public sealed class SessionSelectionSync : ISelectionSync
+{
+    private readonly ShellSelectionSync _shell;
+    private readonly IFileDialogNavigator _dialogs;
+
+    public SessionSelectionSync(ShellSelectionSync shell, IFileDialogNavigator dialogs)
+    {
+        _shell = shell ?? throw new ArgumentNullException(nameof(shell));
+        _dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
+    }
+
+    public bool TrySelect(IntPtr hwnd, string fullPath)
+    {
+        try
+        {
+            if (IsDialog(hwnd))
+                return _dialogs.TryHighlight(hwnd, fullPath);
+        }
+        catch { }
+        return _shell.TrySelect(hwnd, fullPath);
+    }
+
+    public void CancelPending()
+    {
+        try { _shell.CancelPending(); } catch { }
+        try { _dialogs.CancelHighlight(); } catch { }
+    }
+
+    private static bool IsDialog(IntPtr hwnd)
+    {
+        try
+        {
+            if (hwnd == IntPtr.Zero)
+                return false;
+            var cls = new StringBuilder(32);
+            if (NativeMethods.GetClassName(hwnd, cls, cls.Capacity) <= 0)
+                return false;
+            return ExplorerContextClassifier.IsDialogRootClass(cls.ToString());
+        }
+        catch
+        {
+            return false;
+        }
     }
 }

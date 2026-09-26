@@ -29,7 +29,7 @@ After each ticket:
 
 - Search starts only when the file list of a native Open or Save window is active. The file-name box, address bar, file-type box, buttons, "Save changes?" boxes, and Properties never start a search.
 - Results are files directly in the folder that window is showing. The Include-subfolders switch does not apply here.
-- The popup stays inside the file picker's current window. Its largest size is the normal Explorer popup size. If the picker is smaller, the popup gets narrower and shorter until it fits. It sits flush at the picker's bottom-right. It does not stretch to fill a large picker. It does not resize the picker. If I move or resize the picker, the popup follows and still fits. Explorer's popup stays on today's rule: bottom-right of Explorer, kept on the screen.
+- The list inside an Open or Save window uses the same fit I already have when I resize File Explorer. That fit is the existing PopupPlacement module, applied by PositionNearExplorer, with the picker window as the host. One pixel in from the bottom and right. Shrink when the window is smaller. Do not stretch when it is larger. Stay inside the screen's work area. Do not write a second placement function. Do not change how Explorer itself is fitted. Do not resize the picker.
 - Enter on a file in Open highlights it. I still press Open.
 - Enter on a folder steps the window into that folder.
 - Enter on a file in Save puts that name in the file-name box. I still press Save.

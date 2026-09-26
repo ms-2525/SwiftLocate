@@ -98,6 +98,8 @@ public static class DialogSyncReasons
     public const string AlreadySynced = "already";
     public const string Unsupported = "unsupported";
     public const string MovedOn = "moved-on";
+    /// <summary>A search is open on this dialog, so Quick Switch must not steer it.</summary>
+    public const string SearchActive = "search";
 }
 
 /// <summary>
@@ -111,6 +113,8 @@ public static class SessionEndReasons
     public const string ForegroundLost = "foreground";
     public const string OutsideClick = "outside-click";
     public const string Deleted = "deleted";
+    /// <summary>Enter in a file-picker search ended the search without opening a file.</summary>
+    public const string PickerEnter = "picker-enter";
 }
 
 /// <summary>

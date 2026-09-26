@@ -1,10 +1,9 @@
 # File Dialog Search (Open / Save As) — End-to-End Spec (for AI agents)
 
-> **Status:** SPEC ONLY — no production code exists for this feature. Dialogs
-> remain deliberately fail-closed today: `ExplorerContextClassifier` returns
-> `ExplorerContextKind.Dialog` for `#32770`, which never starts a session.
-> This document is the implementation contract for a future agent; it does not
-> change current behaviour by itself.
+> **Status:** Implemented in this tree. `ExplorerContextClassifier` still
+> returns `ExplorerContextKind.Dialog` for `#32770` so the Explorer path
+> stays fail-closed. Dialog search is a separate Win32 path. Owner placement
+> override 2026-09-23: the Open/Save list does not fit inside the picker.
 >
 > **Authority:** additive to `docs/BRD.md` / `docs/TDD.md` / `docs/TEST-PLAN.md`,
 > subordinate to `AI_LEDGER.md` (architecture source of truth) and `AGENTS.md`
@@ -128,19 +127,16 @@ places the choice into the dialog without pressing its button.*
 26. As a user, I want all existing Quick Switch behaviour (dialog follows the
     last Explorer folder on return) to keep working unchanged whenever no
     search popup is open, so that neither feature regresses.
-27. As a user, I want match mode (AND/OR) and max results to apply in dialogs
-    exactly as configured. The configured popup size is the largest the dialog
-    popup may be. A file picker smaller than that size wins: the popup shrinks
-    to the picker. The Include-subfolders switch does not apply inside a dialog.
-28. As a user, I want the search popup to stay entirely inside the file
-    picker's current window. It sits in the picker's bottom-right corner, uses
-    the picker's width and height as its ceiling, and shrinks when the picker
-    is smaller than the normal popup. It does not stretch to fill a large
-    picker, and it does not change the picker's own size. Moving or resizing
-    the picker moves and resizes the popup with it, still inside. No part of
-    the popup draws on the desktop outside the picker. Explorer windows keep
-    their own placement: inside Explorer, 1px from its bottom and right,
-    shrunk when Explorer is smaller, also kept on the screen.
+27. As a user, I want match mode (AND/OR), max results, and the configured
+    popup size to apply in dialogs exactly as configured. The Include-subfolders
+    switch does not apply inside a dialog.
+28. As a user, I want the search list in an Open or Save window to stay in
+    one place: the right of the screen, resting on the top of the taskbar,
+    at that screen's DPI. Moving or resizing the file window does not move
+    or shrink the list. It shrinks only when it is larger than the screen's
+    work area, so it stays on screen. File Explorer search is unchanged and
+    still sits inside the Explorer window. The picker's own size is never
+    changed.
 29. As a user, I want an elevated dialog (running as administrator) to fail
     safely — no popup writes, no half-actions — if Windows blocks messaging,
     so that security boundaries are respected.
@@ -196,7 +192,11 @@ second copy.
 Fallback: the dialog's address band breadcrumb text (the `1001`
 `ToolbarWindow32` that `FileDialogNavigator.ReadAddressFingerprint` already
 reads). Display text may be localized/breadcrumb segments; use only when it
-resolves to an existing path.
+resolves to an existing path. The address edit (`41477`) is only a fallback
+when that breadcrumb names no folder. After a search steps into a folder,
+that edit can still show the old path once the user goes up; the breadcrumb
+is the folder on screen and wins. Shell and that address result still have
+to agree, or the read is empty.
 
 Until a route is proven live, dialogs stay fail-closed. The resolved folder
 must be normalized exactly like Explorer folders (full path, trailing slash
@@ -207,26 +207,21 @@ rules) and existence-gated.
 `SearchOrchestrator` gains a **session kind** (`Explorer` | `FilePicker`),
 captured at session start from the classified context. Everything else is
 reused unchanged: query authority, request tracker, per-request CTS, both
-stale guards, optimistic paint, ranking, popup `ShowFor`, settings reads.
+stale guards, optimistic paint, ranking, settings reads. The show call is
+`ShowForFilePicker`, not Explorer `ShowFor`.
 
 - A dialog session binds one dialog HWND + one folder snapshot, exactly like
   an Explorer session.
-- The popup anchors to the dialog HWND. Placement for a dialog is not the
-  Explorer placement. Explorer uses `PopupPlacement`: inside the Explorer
-  window, 1px from the bottom and right, shrunk to stay inside that window
-  and the work area. Do not put dialog-only rules into that function.
-- Dialog placement (owner decision, locked): one new pure function beside
-  `PopupPlacement`, same owner. Inputs are the dialog's window rectangle and
-  the configured popup size. The popup's largest size is that configured
-  size. The dialog rectangle is the ceiling: width and height shrink so
-  every edge of the popup is on or inside the dialog. Anchor is the dialog's
-  bottom-right, flush (no gap — the Explorer 1px inset does not apply here).
-  A large dialog does not stretch the popup. A tiny dialog never
-  yields a negative or off-dialog size; the popup stays inside even if only
-  a sliver fits. Move and resize of the dialog re-fit while the session is
-  open. The dialog's own size is never changed. High-DPI uses the same
-  physical-pixel path as Explorer, with the dialog rectangle instead of the
-  work area.
+- The popup uses that HWND only to choose the monitor (work area and DPI).
+  `PopupPlacement.ComputeTaskbarCorner` places the bottom-right on that
+  work area's bottom-right. The file window's rectangle is not read.
+  Moving or resizing the picker does not move the list. There is no 1px
+  inset. Shrink only when the scaled list is larger than the work area.
+- Explorer `Compute` / `ComputePhysical` / `PositionNearExplorer` stay the
+  File Explorer fit. Do not send a picker session through that fit, and do
+  not change those Explorer results to make a dialog pass.
+- A broken monitor read stays fail-closed the way Explorer placement
+  already does. The picker's own size is never changed.
 - **Folder identity in the fast path:** dialog titles do not change on folder
   navigation, so the Explorer continuity triple (HWND + title + focus class)
   is insufficient. For dialog sessions, the continuity check must include the
@@ -301,7 +296,29 @@ must **never** press IDOK / Open / Save.
   native-jump price as Explorer; the popup's selection stays authoritative).
 - Keys typed while the filename box has focus pass through untouched — this is
   the primary typing-safety contract and it outranks feature convenience.
-- Esc is the existing silent session end.
+- While the search is open, the highlighted row is selected in the dialog's
+  file list (the same idea as Explorer's selection mirror). Shell.Windows
+  does not contain the dialog, so `FileDialogNavigator` selects that name.
+- Esc closes only the search. It is swallowed (`FilePickerKeyGate`) because
+  the dialog would otherwise treat Esc as Cancel and close. The keyboard
+  returns to the file list, on the file that list was already showing.
+- After Enter steps into a folder, the keyboard returns to that folder's
+  file list so the next letter can start a search again. The file-name box
+  still does not start a search.
+- The file-type box filters the list, on Open and on Save. A caption such as
+  "PDF files (*.pdf)" or "Excel workbook (*.xlsx)" lists only those files.
+  "All files (*.*)", a caption with no pattern, or a pattern that is not a
+  simple extension lists every file. Folders stay in the list so a folder can
+  still be opened. Open reads combo 1136. A current Windows Save dialog does
+  not use that id; the type box is the combo whose caption contains the
+  pattern. The file-name box is not that combo. The same rule is part of the
+  Everything query (`DialogFileTypeFilter`) and applied again to the rows.
+  Changing the box while the search is open does not close the search; the
+  current query runs again for the new type. Explorer search ignores the box.
+- The full path of the folder being searched is shown in italics above the
+  search box, and wraps onto the next line when it does not fit. It changes
+  when the next search is for a different folder. Explorer search does not
+  show it.
 
 ### 4.7 Dismissal, rebind, lifecycle
 
@@ -363,8 +380,8 @@ must **never** press IDOK / Open / Save.
 ### 4.11 Settings and docs SSOT
 
 - No new persisted settings for this feature. Match mode, max results, and
-  popup scale apply unchanged, except that popup scale cannot push any edge
-  outside the file picker's window (D8). The Include-subfolders switch is
+  popup scale apply unchanged. A size change keeps the Open/Save list on
+  the work-area corner (D8). The Include-subfolders switch is
   ignored for dialog sessions: dialog search is direct children only.
 - When shipped: update `docs/BRD.md` (the "Quick-save/open" out-of-scope item
   and FR-002 "Explorer-only activation"), `docs/TDD.md` (context kinds,
@@ -396,7 +413,7 @@ must **never** press IDOK / Open / Save.
 | D5 | Eligible focus | Items view only (filename box always passes through) | Anywhere in dialog (rejected: breaks filename typing) |
 | D6 | Scope | Direct children of the dialog's shown folder only | Recursive (out of scope; see `docs/Subfolder-Search-Spec.md`) |
 | D7 | Dismissal on leaving the list vs staying | End session (existing attention-loss rule) | Keep session while dialog foreground, re-eligibility on return to list |
-| D8 | Popup vs the file picker window | Fit inside the picker's current width and height. Normal popup size is the maximum. Shrink to stay inside. Bottom-right, flush. Do not stretch to fill a large picker. Do not resize the picker. Explorer placement unchanged. Re-fit when the picker moves or resizes. | Clip to the monitor work area, same as Explorer (rejected: the popup hangs off a small Open/Save window) |
+| D8 | Popup vs the file picker window | Owner override 2026-09-23. `PopupPlacement.ComputeTaskbarCorner` places the Open/Save list at the bottom-right of the monitor work area that contains the picker (right edge, resting on a bottom taskbar), in physical pixels at that monitor's DPI. The picker rectangle is not an input. Shrink only when the list is larger than the work area. Explorer search still uses `Compute` / `PositionNearExplorer`. | Fitting or shrinking the list to the file window |
 
 Per `docs/Listary-Behaviour-Matrix.md` rules: do not claim Listary parity for
 any of these without live observation; owner decisions in this table outrank
@@ -478,8 +495,9 @@ Planned coverage:
 A future implementer can declare this feature complete only when all hold:
 
 1. Typing in the file list of a live Open dialog (Notepad fixture) shows the
-   popup anchored to the dialog, searching the dialog's shown folder, with the
-   same result ordering/highlighting as Explorer.
+   popup fitted by the existing `PopupPlacement` module to that dialog the
+   same way a resized Explorer window is fitted, searching the dialog's shown
+   folder, with the same result ordering/highlighting as Explorer.
 2. Typing in the filename box of Open and Save dialogs is untouched.
 3. Enter never launches the file's app and never presses Open/Save; the
    approved §6 behaviour for Open/Save × file/folder works; the dialog remains
@@ -515,7 +533,9 @@ A future implementer can declare this feature complete only when all hold:
   `DialogFolderSyncService` / `DialogFollowCoordinator` (Quick Switch, leave
   intact), `ExplorerContextClassifier` patterns (pure classification),
   `SearchOrchestrator` (session authority), `ActivationPolicy` (pure
-  activation), `PopupPlacement` (placement), `AppLogger` (closed vocabulary),
+  activation), `PopupPlacement` (Explorer fit and the Open/Save work-area
+  corner; do not add a second placement class),
+  `AppLogger` (closed vocabulary),
   `NativeMethods` (sole P/Invoke owner, all SendMessage-family calls
   ceilinged).
 - **New owner files (recommended, one concept each):** a thin dialog context

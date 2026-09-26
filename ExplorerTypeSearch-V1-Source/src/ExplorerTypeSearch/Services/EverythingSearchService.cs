@@ -30,7 +30,15 @@ public sealed class EverythingSearchService : ISearchService
     private const int FetchLimit = 100;
 
     public Task<IReadOnlyList<SearchResult>> SearchAsync(
-        string folder, string text, int maxResults, CancellationToken cancellationToken)
+        string folder, string text, int maxResults, CancellationToken cancellationToken) =>
+        SearchCore(folder, text, maxResults, null, cancellationToken);
+
+    public Task<IReadOnlyList<SearchResult>> SearchInFolderAsync(
+        string folder, string text, int maxResults, string fileTypeGroup, CancellationToken cancellationToken) =>
+        SearchCore(folder, text, maxResults, fileTypeGroup, cancellationToken);
+
+    private Task<IReadOnlyList<SearchResult>> SearchCore(
+        string folder, string text, int maxResults, string? fileTypeGroup, CancellationToken cancellationToken)
     {
         return Task.Run(async () =>
         {
@@ -41,8 +49,9 @@ public sealed class EverythingSearchService : ISearchService
 
                 // Query construction lives in ONE builder (unit-tested):
                 // folder scope + literal-escaped user text. Never concatenate
-                // raw input here.
-                string search = EverythingQueryBuilder.Build(folder, text);
+                // raw input here. A file-type group is appended only when it
+                // matches the closed grammar.
+                string search = EverythingQueryBuilder.Build(folder, text, fileTypeGroup);
                 var list = QueryNative(
                     search, Math.Max(maxResults, FetchLimit), matchPath: false, cancellationToken);
 

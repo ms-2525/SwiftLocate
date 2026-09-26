@@ -54,6 +54,24 @@ public sealed class DialogFollowCoordinatorTests : IDisposable
     }
 
     [Fact]
+    public void SearchOwnsTheDialog_DoesNotSteer()
+    {
+        var sync = new DialogFolderSyncService();
+        var nav = new RecordingNavigator { Result = true };
+        var probe = FakeProbe.ExplorerAndDialog(ExistingFolder());
+        var coord = new DialogFollowCoordinator(
+            sync, nav, probe, a => a(), a => a(), hwnd => hwnd == Dialog);
+
+        coord.Observe(Dialog);
+        probe.Foreground = Explorer;
+        coord.Observe(Explorer);
+        probe.Foreground = Dialog;
+        coord.Observe(Dialog);
+
+        Assert.Empty(nav.Navigations);
+    }
+
+    [Fact]
     public void UserMovedOn_AtIdle_SkipsNavigate()
     {
         var sync = new DialogFolderSyncService();

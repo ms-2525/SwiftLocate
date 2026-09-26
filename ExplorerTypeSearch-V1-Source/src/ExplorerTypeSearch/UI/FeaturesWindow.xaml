@@ -111,13 +111,13 @@
                                Foreground="{StaticResource SecondaryText}"
                                TextWrapping="Wrap"
                                Margin="0,2,0,12"/>
-                    <TextBlock Text="2 · File dialogs follow Explorer"
+                    <TextBlock Text="2 · Open and Save"
                                FontSize="{StaticResource ResultNameFontSize}"
                                FontWeight="SemiBold"
                                Foreground="{StaticResource PrimaryText}"
                                TextWrapping="Wrap"/>
                     <TextBlock x:Name="FeaturesBody2"
-                               Text="When you return to a file Open or Save dialog after visiting a folder in Explorer, it jumps to that folder, so you can pick files without navigating there again."
+                               Text="When you return to a file Open or Save dialog after visiting a folder in Explorer, it jumps to that folder. Typing in that dialog's file list searches the folder it is showing. The folder's full path is shown in italics above the search box. The list follows the file-type box: a chosen type lists only those files, and All files lists every file. Folders stay in the list so you can still open one. The list stays at the right of the screen, resting on the taskbar, and the highlighted file is also selected in the dialog. Enter highlights a file on Open, or fills the name on Save, and does not press the button. Esc closes the search and leaves the file window open. After Enter steps into a folder, typing in the list searches that folder."
                                FontSize="{StaticResource StatusFontSize}"
                                Foreground="{StaticResource SecondaryText}"
                                TextWrapping="Wrap"

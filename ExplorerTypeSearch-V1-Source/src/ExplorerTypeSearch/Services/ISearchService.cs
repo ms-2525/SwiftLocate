@@ -14,6 +14,17 @@ public interface ISearchService
     Task<IReadOnlyList<SearchResult>> SearchAsync(
         string folder, string text, int maxResults, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Same as <see cref="SearchAsync"/>, plus a file-type group from
+    /// <see cref="DialogFileTypeFilter"/>. The default ignores the group
+    /// so existing fakes stay valid; the orchestrator still drops rows
+    /// the group does not allow. Production includes the group in the
+    /// Everything query so the fetched rows are already that type.
+    /// </summary>
+    Task<IReadOnlyList<SearchResult>> SearchInFolderAsync(
+        string folder, string text, int maxResults, string fileTypeGroup, CancellationToken cancellationToken)
+        => SearchAsync(folder, text, maxResults, cancellationToken);
+
     // SUBFOLDER-EXT: start — delete with the Subfolder feature
     /// <summary>
     /// Runs an already-built query and returns raw rows, no name ranking.

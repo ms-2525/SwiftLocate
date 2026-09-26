@@ -10,7 +10,11 @@ In Open, Enter on a file highlights it in the list. Enter on a folder steps the 
 
 **Spec:** `docs/File-Dialog-Search-Spec.md` sections 4.4, 4.5, and decisions D1, D2, D3, D4. These four are locked. Grow the existing dialog navigator. Do not add a second writer for the same window.
 
-**Out of scope:** Subfolder search inside dialogs. Changing what Enter does in Explorer. Pressing Open, Save, or the default button.
+**Module:** Do not touch placement. The list still fits through `PopupPlacement` and `PositionNearExplorer` only. Do not add a placement function while wiring Enter.
+
+**How to build:** Follow `/clean-maintainable-code` and `/comprehensive-test-coverage` for this ticket. After the implementation is claimed done, run `/devils-advocate` on the diff and the test output, not on the summary. Write that review to the path in the last criterion. A Fix-first verdict blocks the next ticket. A Stop verdict ends the job.
+
+**Out of scope:** Subfolder search inside dialogs. Changing what Enter does in Explorer. Pressing Open, Save, or the default button. Changing the resize-fit module.
 
 - [ ] Open plus a file selects that file in the list and ends the session. Open plus a folder navigates into it and ends the session. Save plus a file writes only the file name into the file-name box and ends the session. Save plus a folder navigates and does not touch the file-name box.
 - [ ] Tests prove a dialog session never calls the Explorer open path and never sends the Open/Save button. Explorer Enter still opens the file as it does today.

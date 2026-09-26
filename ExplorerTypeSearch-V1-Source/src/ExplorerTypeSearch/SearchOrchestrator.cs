@@ -49,6 +49,9 @@ public sealed class SearchOrchestrator : IDisposable
     // result). Default is the real Shell service; tests inject a recording
     // fake. Production wires nothing — CreateDefault relies on the default.
     private readonly IFileDeleter _deleter;
+    // File-picker file-type caption. Null in tests and for Explorer: every
+    // file is shown. Production reads combo 1136. Never called for Explorer.
+    private readonly Func<IntPtr, string?>? _fileTypeCaption;
 
     private string _query = string.Empty;
     private string? _folder;
@@ -68,6 +71,11 @@ public sealed class SearchOrchestrator : IDisposable
     // cleared in CancelSession — the sole popup-hide path). Read by the hook
     // thread (via IsSessionActive) to decide key ownership; hence volatile.
     private volatile bool _sessionActive;
+    // 0 = Explorer, 1 = FilePicker. Written before _sessionActive becomes
+    // true and cleared after it becomes false, so a hook read of an active
+    // session always sees the kind that started it.
+    private volatile int _kindRaw;
+    private string _dialogFingerprint = string.Empty;
     // Monotonic session authority for log correlation: every session mints
     // one ID; all query/popup/activation events in its lifetime carry it,
     // so a session reads as one story in the log. Request IDs (per query)
@@ -92,11 +100,17 @@ public sealed class SearchOrchestrator : IDisposable
     private string _lastRowsQuery = string.Empty;
     private string? _lastRowsFolder;
     private bool _lastTruncated;
+    // File-type identity of the last painted list, and of the search now in
+    // flight. Empty means every file. A change skips the optimistic paint
+    // so a PDF list is not reshaped as if it were already "All files".
+    private string _lastRowsTypeKey = string.Empty;
+    private string _dispatchedTypeKey = string.Empty;
 
     public SearchOrchestrator(
         ISearchService search, ISearchPopup popup, IUiInvoker ui,
         ISelectionSync? sync = null, SearchSettings? settings = null,
-        IEverythingHost? host = null, IFileDeleter? deleter = null)
+        IEverythingHost? host = null, IFileDeleter? deleter = null,
+        Func<IntPtr, string?>? fileTypeCaption = null)
     {
         _search = search ?? throw new ArgumentNullException(nameof(search));
         _popup = popup ?? throw new ArgumentNullException(nameof(popup));
@@ -105,6 +119,7 @@ public sealed class SearchOrchestrator : IDisposable
         _settings = settings ?? new SearchSettings();
         _host = host ?? EverythingHostService.AlwaysReady;
         _deleter = deleter ?? new FileDeletionService();
+        _fileTypeCaption = fileTypeCaption;
     }
 
     /// <summary>True exactly while a session is active. Hook-thread safe.</summary>
@@ -112,6 +127,15 @@ public sealed class SearchOrchestrator : IDisposable
 
     /// <summary>Session HWND for folder activation. Zero when idle.</summary>
     public IntPtr SessionHwnd => _hwnd;
+
+    /// <summary>Explorer or file picker. Explorer when idle. Hook-thread safe.</summary>
+    public SearchSessionKind SessionKind => (SearchSessionKind)_kindRaw;
+
+    /// <summary>
+    /// Address-band fingerprint captured when a file-picker session started.
+    /// Empty for Explorer sessions. A change means the dialog changed folder.
+    /// </summary>
+    public string DialogFingerprint => _dialogFingerprint;
 
     /// <summary>Active session ID for activation logging. Zero when idle.</summary>
     public long ActiveSessionId => _activeSessionId;
@@ -160,11 +184,15 @@ public sealed class SearchOrchestrator : IDisposable
     /// </summary>
     public Task StartSessionAsync(
         IntPtr hwnd, string folder, char firstChar,
-        SessionWindowBinding binding = default, long hookTimestamp = 0)
+        SessionWindowBinding binding = default, long hookTimestamp = 0,
+        SearchSessionKind kind = SearchSessionKind.Explorer,
+        string? dialogFingerprint = null)
     {
         _hwnd = hwnd;
         _folder = folder;
         _windowBinding = binding;
+        _dialogFingerprint = dialogFingerprint ?? string.Empty;
+        _kindRaw = (int)kind;
         _query = firstChar.ToString();
         _querySelected = false;
         _sessionActive = true;
@@ -175,11 +203,19 @@ public sealed class SearchOrchestrator : IDisposable
         _lastRowsQuery = string.Empty;
         _lastRowsFolder = null;
         _lastTruncated = false;
+        _lastRowsTypeKey = string.Empty;
+        _dispatchedTypeKey = string.Empty;
         // keyMs here = hook→dispatcher→classification: the unlogged head of
         // perceived show latency (the slow verified path costs 100s of ms).
         long keyToStartMs = AppLogger.KeyMs(hookTimestamp);
-        AppLogger.SessionStart(_activeSessionId, nameof(ExplorerContextKind.FileList), hwnd, keyToStartMs);
-        _popup.ShowFor(hwnd, folder, hookTimestamp, _activeSessionId);
+        string contextName = kind == SearchSessionKind.FilePicker
+            ? nameof(SearchSessionKind.FilePicker)
+            : nameof(ExplorerContextKind.FileList);
+        AppLogger.SessionStart(_activeSessionId, contextName, hwnd, keyToStartMs);
+        if (kind == SearchSessionKind.FilePicker)
+            _popup.ShowForFilePicker(hwnd, folder, hookTimestamp, _activeSessionId);
+        else
+            _popup.ShowFor(hwnd, folder, hookTimestamp, _activeSessionId);
         // No host Probe here (perf): the controller checks once at startup
         // and the error path below re-checks only after a proven failure.
         // The lens keeps its startup paint until a render updates it.
@@ -400,6 +436,9 @@ public sealed class SearchOrchestrator : IDisposable
         // Idle Delete is fully silent (the key passes natively; the hidden
         // popup must not be touched on every system-wide press).
         if (!_sessionActive)
+            return;
+        // A file picker is for choosing a file. Delete must not remove one.
+        if (_kindRaw == (int)SearchSessionKind.FilePicker)
             return;
 
         AppLogger.KeyOwned(_activeSessionId, KeyOwnershipPolicy.VkDelete);
@@ -651,8 +690,21 @@ public sealed class SearchOrchestrator : IDisposable
         // forwarded to the popup and only the audit log was gated.
         if (!_sessionActive)
             return;
+        // File-picker Enter must reach the popup while the session kind is
+        // still FilePicker. The controller places the choice. Cancelling
+        // here first would make that path look like Explorer and open the file.
         AppLogger.KeyOwned(_activeSessionId, KeyOwnershipPolicy.VkReturn);
         _popup.ActivateSelected();
+    }
+
+    /// <summary>
+    /// Remembers a new address-band fingerprint for the open file-picker
+    /// session. No-op for Explorer sessions and when idle.
+    /// </summary>
+    public void NoteDialogFingerprint(string? fingerprint)
+    {
+        if (_sessionActive && _kindRaw == (int)SearchSessionKind.FilePicker)
+            _dialogFingerprint = fingerprint ?? string.Empty;
     }
 
     /// <summary>
@@ -677,6 +729,8 @@ public sealed class SearchOrchestrator : IDisposable
         bool wasActive = _sessionActive;
         long sessionId = _activeSessionId;
         _sessionActive = false;
+        _kindRaw = (int)SearchSessionKind.Explorer;
+        _dialogFingerprint = string.Empty;
         _activeSessionId = 0;
         _query = string.Empty;
         _querySelected = false;
@@ -689,6 +743,8 @@ public sealed class SearchOrchestrator : IDisposable
         _lastRowsQuery = string.Empty;
         _lastRowsFolder = null;
         _lastTruncated = false;
+        _lastRowsTypeKey = string.Empty;
+        _dispatchedTypeKey = string.Empty;
         _popup.Hide();
         // Log only real session ends: the context gate calls CancelSession on
         // EVERY non-FileList keystroke, which must stay silent when idle.
@@ -713,10 +769,28 @@ public sealed class SearchOrchestrator : IDisposable
         return DispatchAsync();
     }
 
+    /// <summary>
+    /// Re-runs the open file-picker query when the file-type box changed.
+    /// Silent when the box still says the same thing, or no search is open.
+    /// </summary>
+    public Task RefreshFileTypeAsync()
+    {
+        if (_disposed || !_sessionActive || _kindRaw != (int)SearchSessionKind.FilePicker)
+            return Task.CompletedTask;
+        if (string.IsNullOrWhiteSpace(_query))
+            return Task.CompletedTask;
+        var filter = CaptureFileType();
+        if (string.Equals(filter.Key, _dispatchedTypeKey, StringComparison.Ordinal))
+            return Task.CompletedTask;
+        return DispatchAsync();
+    }
+
     private Task DispatchAsync()
     {
         if (_folder is null || string.IsNullOrWhiteSpace(_query))
             return Task.CompletedTask;
+        var filter = CaptureFileType();
+        _dispatchedTypeKey = filter.Key;
 
         _searchCts?.Cancel();
         _searchCts?.Dispose();
@@ -741,7 +815,7 @@ public sealed class SearchOrchestrator : IDisposable
         // list synchronously (same tick as the typed echo), so result text
         // moves WITH the keypress; the engine fetch below replaces it with
         // the authoritative set ~100ms later. Never throws (pure shaping).
-        PaintOptimistic(folder, query, sessionId, requestId);
+        PaintOptimistic(folder, query, sessionId, requestId, filter);
         _popup.SetSearching(true);
 
         // OR fan-out: one single-word SDK call per word, merged + ranked
@@ -751,8 +825,26 @@ public sealed class SearchOrchestrator : IDisposable
         // with byte-identical behavior.
         var words = EverythingQueryBuilder.Tokenize(query);
         if (_settings.MatchMode == SearchMatchMode.Or && words.Count > 1)
-            return ExecuteFanOutAsync(folder, query, words, hwnd, sessionId, requestId, sw, token);
-        return ExecuteAsync(folder, query, hwnd, sessionId, requestId, sw, token);
+            return ExecuteFanOutAsync(folder, query, words, hwnd, sessionId, requestId, sw, token, filter);
+        return ExecuteAsync(folder, query, hwnd, sessionId, requestId, sw, token, filter);
+    }
+
+    /// <summary>
+    /// File-picker file-type box, read once per search. Explorer, and a
+    /// picker with no reader, shows every file. A failed read shows every file.
+    /// </summary>
+    private DialogFileTypeFilter CaptureFileType()
+    {
+        if (_kindRaw != (int)SearchSessionKind.FilePicker || _fileTypeCaption is null || _hwnd == IntPtr.Zero)
+            return DialogFileTypeFilter.ShowAll;
+        try
+        {
+            return DialogFileTypeFilter.Parse(_fileTypeCaption(_hwnd));
+        }
+        catch
+        {
+            return DialogFileTypeFilter.ShowAll;
+        }
     }
 
     /// <summary>
@@ -772,10 +864,16 @@ public sealed class SearchOrchestrator : IDisposable
     /// mirror. Runs on the UI thread like every popup mutation (DispatchAsync
     /// calls it directly). Never throws.
     /// </summary>
-    private void PaintOptimistic(string folder, string query, long sessionId, long requestId)
+    private void PaintOptimistic(
+        string folder, string query, long sessionId, long requestId, DialogFileTypeFilter filter)
     {
         try
         {
+            // A file-type change is not a narrower query. Leave the old rows
+            // until the new search paints, instead of pretending they already
+            // match the new type.
+            if (!string.Equals(filter.Key, _lastRowsTypeKey, StringComparison.Ordinal))
+                return;
             if (_lastRows.Count == 0 || _lastRowsQuery.Length == 0)
                 return;
             if (!string.Equals(folder, _lastRowsFolder, StringComparison.OrdinalIgnoreCase))
@@ -833,13 +931,45 @@ public sealed class SearchOrchestrator : IDisposable
     /// <see cref="EffectiveMaxResults"/>).</summary>
     private const int FanOutPerWordCap = 100;
 
+    /// <summary>
+    /// Explorer uses the composed search (subfolders when the switch is on).
+    /// A file picker always asks for direct children only.
+    /// </summary>
+    private async Task<IReadOnlyList<SearchResult>> SearchBoundAsync(
+        string folder, string text, int maxResults, DialogFileTypeFilter filter,
+        CancellationToken cancellationToken)
+    {
+        Task<IReadOnlyList<SearchResult>> pending;
+        if (_kindRaw == (int)SearchSessionKind.FilePicker
+            && _search is SubfolderSearchDecorator picker)
+        {
+            pending = filter.Restricts
+                ? picker.SearchDirectTypedAsync(
+                    folder, text, maxResults, filter.QueryGroup!, cancellationToken)
+                : picker.SearchDirectAsync(folder, text, maxResults, cancellationToken);
+        }
+        else if (filter.Restricts)
+        {
+            pending = _search.SearchInFolderAsync(
+                folder, text, maxResults, filter.QueryGroup!, cancellationToken);
+        }
+        else
+        {
+            pending = _search.SearchAsync(folder, text, maxResults, cancellationToken);
+        }
+
+        var rows = await pending.ConfigureAwait(false);
+        return filter.Keep(rows);
+    }
+
     private Task ExecuteAsync(
         string folder, string query, IntPtr hwnd,
-        long sessionId, long requestId, Stopwatch sw, CancellationToken token) =>
+        long sessionId, long requestId, Stopwatch sw, CancellationToken token,
+        DialogFileTypeFilter filter) =>
         RunGuardedAsync(
-            fetchToken => _search.SearchAsync(
-                folder, query, EffectiveMaxResults + 1, fetchToken),
-            query, hwnd, sessionId, requestId, sw, token);
+            fetchToken => SearchBoundAsync(
+                folder, query, EffectiveMaxResults + 1, filter, fetchToken),
+            query, hwnd, sessionId, requestId, sw, token, filter.Key);
 
     /// <summary>
     /// OR-mode fan-out: one single-word SDK call per word (concurrently
@@ -849,13 +979,14 @@ public sealed class SearchOrchestrator : IDisposable
     /// </summary>
     private Task ExecuteFanOutAsync(
         string folder, string query, IReadOnlyList<string> words, IntPtr hwnd,
-        long sessionId, long requestId, Stopwatch sw, CancellationToken token) =>
+        long sessionId, long requestId, Stopwatch sw, CancellationToken token,
+        DialogFileTypeFilter filter) =>
         RunGuardedAsync(
             async fetchToken =>
             {
                 var perWord = await Task.WhenAll(
                     words.Select(word =>
-                        _search.SearchAsync(folder, word, FanOutPerWordCap, fetchToken)))
+                        SearchBoundAsync(folder, word, FanOutPerWordCap, filter, fetchToken)))
                     .ConfigureAwait(false);
                 // SUBFOLDER-EXT: start — delete with the Subfolder feature
                 if (SubfolderRanker.HasDeeperRow(perWord))
@@ -878,7 +1009,7 @@ public sealed class SearchOrchestrator : IDisposable
                     MergeDistinct(perWord), words, SearchMatchMode.Or,
                     EffectiveMaxResults + 1);
             },
-            query, hwnd, sessionId, requestId, sw, token);
+            query, hwnd, sessionId, requestId, sw, token, filter.Key);
 
     /// <summary>
     /// Merges per-word result lists distinct by full path
@@ -913,7 +1044,8 @@ public sealed class SearchOrchestrator : IDisposable
     private async Task RunGuardedAsync(
         Func<CancellationToken, Task<IReadOnlyList<SearchResult>>> fetch,
         string query, IntPtr hwnd,
-        long sessionId, long requestId, Stopwatch sw, CancellationToken token)
+        long sessionId, long requestId, Stopwatch sw, CancellationToken token,
+        string typeKey)
     {
         try
         {
@@ -1007,7 +1139,7 @@ public sealed class SearchOrchestrator : IDisposable
             fetchSw.Stop();
             AppLogger.QueryFetch(sessionId, requestId, fetchSw.ElapsedMilliseconds);
             bool rendered = await RenderResultsAsync(
-                    shown, truncated, query, hwnd, sessionId, requestId)
+                    shown, truncated, query, hwnd, sessionId, requestId, typeKey)
                 .ConfigureAwait(false);
             if (!rendered)
             {
@@ -1071,7 +1203,7 @@ public sealed class SearchOrchestrator : IDisposable
     /// </summary>
     private async Task<bool> RenderResultsAsync(
         IReadOnlyList<SearchResult> results, bool truncated, string query, IntPtr hwnd,
-        long sessionId, long requestId)
+        long sessionId, long requestId, string typeKey)
     {
         bool rendered = await _ui.InvokeAsync(() =>
         {
@@ -1087,6 +1219,7 @@ public sealed class SearchOrchestrator : IDisposable
             _lastRowsQuery = query;
             _lastRowsFolder = _folder;
             _lastTruncated = truncated;
+            _lastRowsTypeKey = typeKey;
             return true;
         }).ConfigureAwait(false);
         if (rendered)

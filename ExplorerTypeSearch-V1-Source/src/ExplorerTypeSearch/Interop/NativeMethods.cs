@@ -256,6 +256,22 @@ public static class NativeMethods
     public static extern IntPtr SetFocus(IntPtr hWnd);
 
     /// <summary>
+    /// Brings a window's thread to the foreground. File-picker placement
+    /// uses it only while that dialog is already the foreground window,
+    /// so the file list can take keyboard focus inside it.
+    /// </summary>
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    /// <summary>
+    /// Virtual-key code for a character on the current layout, or -1 when
+    /// the character has no key. The high byte is the shift state.
+    /// </summary>
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern short VkKeyScan(char ch);
+
+    /// <summary>
     /// Joins two threads' input queues so one may set focus into the other's
     /// window (sole use: our dispatcher thread focusing Explorer's list).
     /// Attach, act, detach in a finally — a stranded attach merges input
@@ -322,6 +338,8 @@ public static class NativeMethods
     public const int DialogFileNameControlId = 1148;
     public const int DialogAddressBandId = 1001;
     public const int DialogAddressEditId = 41477;
+    /// <summary>File-type combo (cmb1). Not the file-name box.</summary>
+    public const int DialogFileTypeComboId = 1136;
     public const int WM_GETTEXT = 0x000D;
     public const int WM_SETTEXT = 0x000C;
 
@@ -348,6 +366,26 @@ public static class NativeMethods
     /// </summary>
     [DllImport("user32.dll")]
     public static extern IntPtr WindowFromPoint(POINT point);
+
+    /// <summary>
+    /// Drop-down list of a combo (file-type box). False when the combo
+    /// cannot be read. <paramref name="pcbi"/>.cbSize must be set by the caller.
+    /// </summary>
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetComboBoxInfo(IntPtr hwndCombo, ref COMBOBOXINFO pcbi);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct COMBOBOXINFO
+    {
+        public int cbSize;
+        public RECT rcItem;
+        public RECT rcButton;
+        public uint stateButton;
+        public IntPtr hwndCombo;
+        public IntPtr hwndItem;
+        public IntPtr hwndList;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct POINT { public int X, Y; }

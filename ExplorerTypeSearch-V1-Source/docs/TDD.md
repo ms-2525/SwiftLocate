@@ -233,9 +233,11 @@ rather than strand a session.
 
 Invariant:
 
-> A search session is always bound to one Explorer HWND and one folder snapshot.
+> A search session is always bound to one window HWND and one folder snapshot.
 
-If the active Explorer HWND changes, the old session must not continue searching the old folder.
+If the active window changes, the old session must not continue searching the old folder.
+
+A native Open or Save file list is a second session kind (`SearchSessionKind.FilePicker`). It binds that dialog and the folder the dialog is showing. Its list uses `PopupPlacement.ComputeTaskbarCorner`: the bottom-right of that monitor's work area, at that monitor's DPI. Enter places the choice in the dialog and does not press Open or Save. An Explorer session still uses the inside-the-window fit.
 
 ---
 
@@ -581,6 +583,10 @@ The visual design is intentionally approximate in the starter implementation. Fi
 
 # 12. Popup Positioning
 
+Shipped: File Explorer uses `PopupPlacement.Compute` / `ComputePhysical` through `SearchPopup.PositionNearExplorer` (inside the window, 1 physical pixel in from the bottom and right, shrink only). An Open or Save search uses `PopupPlacement.ComputeTaskbarCorner` through `SearchPopup.PositionOnTaskbar` (work-area bottom-right, no inset, the file window's rectangle is not read).
+
+Starter sketch, Explorer only:
+
 Use the active Explorer HWND rectangle.
 
 Initial target:
@@ -804,7 +810,7 @@ Also test:
 ## R1 — Global keyboard interception
 Mitigation:
 - minimal hook callback;
-- Explorer-only decision in dispatcher;
+- File Explorer file list, or a native Open/Save file list, decided in the dispatcher;
 - strict exclusion of text controls;
 - CallNextHookEx always.
 

@@ -97,6 +97,7 @@
                 <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
             <Grid Grid.Row="0">
@@ -442,12 +443,28 @@
             </StackPanel>
             </Grid>
 
+            <!-- File-picker folder. Hidden for Explorer (paths stay off the
+                 result rows). Wraps on a long path. Italics, above the box. -->
+            <TextBlock x:Name="FolderPath"
+                       Grid.Row="1"
+                       AutomationProperties.AutomationId="ExplorerTypeSearch.FolderPath"
+                       AutomationProperties.Name="Current folder"
+                       Visibility="Collapsed"
+                       FontStyle="Italic"
+                       FontSize="{StaticResource StatusFontSize}"
+                       Foreground="{StaticResource SubPathForeground}"
+                       TextWrapping="Wrap"
+                       TextTrimming="None"
+                       Margin="{StaticResource QueryBarMargin}"
+                       TextOptions.TextFormattingMode="Display"
+                       TextOptions.TextHintingMode="Fixed"/>
+
             <!-- Search bar (preview.html .search-box): dark rounded bar
                  carrying the lens, the typed query (display-only — the
                  session owns the keys, never a focusable TextBox; owner Q2)
                  and no clear button (clearing is a session keystroke, not a
                  popup click — a dead × would lie). -->
-            <Border Grid.Row="1"
+            <Border Grid.Row="2"
                     Height="{StaticResource QueryBarHeight}"
                     Margin="{StaticResource QueryBarMargin}"
                     Background="{StaticResource QueryBarBackground}"
@@ -1294,7 +1311,7 @@
                  the right. StatusText keeps its AutomationId — the
                  orchestrator contract is unchanged, only the placement
                  moved out of the query bar. -->
-            <Grid Grid.Row="2"
+            <Grid Grid.Row="3"
                   Margin="{StaticResource StatusBarMargin}"
                   VerticalAlignment="Center"
                   UseLayoutRounding="True">

@@ -25,6 +25,21 @@ public sealed class SubfolderSearchDecorator : ISearchService
         return SearchIncludingDeeperAsync(folder, text, maxResults, cancellationToken);
     }
 
+    /// <summary>
+    /// Direct children only, even when Include subfolders is on. File-picker
+    /// search uses this. Explorer search does not.
+    /// </summary>
+    public Task<IReadOnlyList<SearchResult>> SearchDirectAsync(
+        string folder, string text, int maxResults, CancellationToken cancellationToken) =>
+        _inner.SearchAsync(folder, text, maxResults, cancellationToken);
+
+    /// <summary>
+    /// Direct children of one file type. Does not search subfolders.
+    /// </summary>
+    public Task<IReadOnlyList<SearchResult>> SearchDirectTypedAsync(
+        string folder, string text, int maxResults, string fileTypeGroup, CancellationToken cancellationToken) =>
+        _inner.SearchInFolderAsync(folder, text, maxResults, fileTypeGroup, cancellationToken);
+
     private async Task<IReadOnlyList<SearchResult>> SearchIncludingDeeperAsync(
         string folder, string text, int maxResults, CancellationToken cancellationToken)
     {

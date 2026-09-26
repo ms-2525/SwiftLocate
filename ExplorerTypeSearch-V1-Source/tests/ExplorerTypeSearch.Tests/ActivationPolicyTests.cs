@@ -44,6 +44,20 @@ public sealed class ActivationPolicyTests
         Assert.Equal(ActivationAction.RevealWithSelect, ActivationPolicy.Fallback());
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void FilePicker_EnterPlacesInTheDialog(bool folder, bool window)
+    {
+        ActivationAction action = ActivationPolicy.Primary(folder, window, SearchSessionKind.FilePicker);
+        Assert.Equal(ActivationAction.PlaceInDialog, action);
+        Assert.NotEqual(ActivationAction.OpenWithShell, action);
+        Assert.NotEqual(ActivationAction.NavigateInExistingWindow, action);
+        Assert.NotEqual(ActivationAction.RevealWithSelect, action);
+    }
+
     [Fact]
     public void Contract_SelectIsNeverPrimary()
     {

@@ -1,12 +1,15 @@
 namespace ExplorerTypeSearch.Services;
 
 /// <summary>
-/// Sole popup-placement math owner. The popup sits inside the Explorer
-/// window, 1px in from that window's bottom and right edges, and also
-/// inside the monitor work area. A window smaller than the popup shrinks
-/// the popup; a larger window does not stretch it. Pure (every input shares
-/// one unit) so mixed-DPI conversion lives with the caller
-/// (<c>SearchPopup.PositionNearExplorer</c>).
+/// Sole popup-placement math owner. File Explorer uses
+/// <see cref="Compute"/>: inside the Explorer window, 1px in from that
+/// window's bottom and right edges, and also inside the monitor work area.
+/// A window smaller than the popup shrinks the popup; a larger window does
+/// not stretch it. An Open or Save search uses
+/// <see cref="ComputeTaskbarCorner"/>: the list's bottom-right rests on the
+/// work area's bottom-right. The file window's rectangle is not an input.
+/// Pure (every input shares one unit) so mixed-DPI conversion lives with
+/// the caller.
 /// </summary>
 public static class PopupPlacement
 {
@@ -96,6 +99,66 @@ public static class PopupPlacement
             width, height,
             workLeftPx, workTopPx, workRightPx, workBottomPx,
             EdgeInset);
+    }
+
+    /// <summary>
+    /// Physical-pixel placement for an Open or Save search. The popup's
+    /// bottom-right sits on the monitor work area's bottom-right: the right
+    /// edge of that screen, resting on the top of a bottom taskbar. The
+    /// file window is not an input, so moving or resizing it does not move
+    /// this result. Scales the DIP size the same way as
+    /// <see cref="ComputePhysical"/> (a non-positive or non-finite scale is
+    /// 100%; half-pixels round to even). Shrinks only when the scaled popup
+    /// is larger than the work area. No inset. A non-positive or non-finite
+    /// side is one physical pixel. When the work area is not finite, returns
+    /// a 1×1 box at the origin.
+    /// </summary>
+    public static (double Left, double Top, double Width, double Height) ComputeTaskbarCorner(
+        double popupWidthDip,
+        double popupHeightDip,
+        double workLeftPx,
+        double workTopPx,
+        double workRightPx,
+        double workBottomPx,
+        double scale)
+    {
+        if (!double.IsFinite(scale) || scale <= 0)
+            scale = 1.0;
+        if (!AllFinite(workLeftPx, workTopPx, workRightPx, workBottomPx))
+            return (0, 0, 1, 1);
+
+        Order(workLeftPx, workTopPx, workRightPx, workBottomPx,
+            out double left, out double top, out double right, out double bottom);
+        if (right <= left)
+            right = left + 1;
+        if (bottom <= top)
+            bottom = top + 1;
+
+        double width = ScaleToPixels(popupWidthDip, scale);
+        double height = ScaleToPixels(popupHeightDip, scale);
+        double roomW = right - left;
+        double roomH = bottom - top;
+        if (width > roomW)
+            width = roomW;
+        if (height > roomH)
+            height = roomH;
+        return (right - width, bottom - height, width, height);
+    }
+
+    /// <summary>
+    /// DIP side to physical pixels. A missing side is one pixel. A scale
+    /// that overflows is larger than any work area, so the caller clamps it.
+    /// </summary>
+    private static double ScaleToPixels(double dip, double scale)
+    {
+        if (!double.IsFinite(dip) || dip <= 0)
+            return 1;
+        double px = Math.Round(dip * scale);
+        if (!double.IsFinite(px))
+            return double.MaxValue;
+        if (px < 1)
+            return 1;
+        return px;
     }
 
     /// <summary>

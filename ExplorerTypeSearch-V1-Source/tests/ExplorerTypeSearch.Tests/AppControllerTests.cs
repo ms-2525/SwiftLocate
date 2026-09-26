@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
 using ExplorerTypeSearch;
+using ExplorerTypeSearch.Interop;
 using ExplorerTypeSearch.Services;
 using ExplorerTypeSearch.UI;
 using Xunit;
@@ -102,7 +103,8 @@ public sealed class AppControllerTests : IDisposable
 
     private static AppController BuildController(
         SearchOrchestrator sessions, SearchPopup popup, SearchSettings? settings = null,
-        IEverythingHost? host = null) =>
+        IEverythingHost? host = null,
+        Func<IntPtr, int, int, bool>? fileTypeClick = null) =>
         new(
             Dispatcher.CurrentDispatcher,
             new KeyboardHookService(),
@@ -112,7 +114,8 @@ public sealed class AppControllerTests : IDisposable
             sessions,
             popup,
             settings ?? new SearchSettings(),
-            host: host);
+            host: host,
+            fileTypeClick: fileTypeClick);
 
     private static SearchOrchestrator StartSession(VisibilityPopup popup)
     {
@@ -211,6 +214,50 @@ public sealed class AppControllerTests : IDisposable
         Assert.False(offWindowSwallow);
     }
 
+    [Fact]
+    public void HookSwallow_FilePickerEsc_IsKeptFromTheDialog()
+    {
+        // Explorer Esc still passes (Explorer already cancels type-ahead).
+        // The same Esc during an Open/Save search is swallowed, because the
+        // dialog would close. The session is bound to whatever window is in
+        // front during the test so the foreground gate can agree.
+        bool idleEsc = true;
+        bool explorerEsc = true;
+        bool pickerEsc = false;
+        bool hadForeground = false;
+        RunOnSta(() =>
+        {
+            var sessionPopup = new VisibilityPopup();
+            using var orch = new SearchOrchestrator(
+                new InstantSearch(Folder, "alpha.txt"), sessionPopup, new InlineInvoker());
+            using var controller = BuildController(orch, new SearchPopup());
+            idleEsc = SwallowKey(controller, 0x1B);
+            IntPtr foreground = NativeMethods.GetForegroundWindow();
+            IntPtr root = foreground == IntPtr.Zero
+                ? IntPtr.Zero
+                : NativeMethods.GetRootWindow(foreground);
+            hadForeground = root != IntPtr.Zero;
+            if (!hadForeground)
+                return;
+            orch.StartSessionAsync(root, Folder, 'a');
+            explorerEsc = SwallowKey(controller, 0x1B);
+            orch.CancelSession(SessionEndReasons.Esc);
+            orch.StartSessionAsync(root, Folder, 'a', kind: SearchSessionKind.FilePicker);
+            pickerEsc = SwallowKey(controller, 0x1B);
+            orch.CancelSession(SessionEndReasons.Esc);
+        }, out var error);
+
+        Assert.True(error is null, $"error=[{error}]");
+        Assert.False(idleEsc);
+        Assert.True(hadForeground, "The test needs a foreground window to prove Esc is swallowed.");
+        Assert.False(explorerEsc);
+        Assert.True(pickerEsc);
+    }
+
+    private static bool SwallowKey(AppController controller, int virtualKey) =>
+        (bool)SwallowMethod.Invoke(
+            controller, new object[] { new KeyPress(virtualKey, false, false, false) })!;
+
 
     [Fact]
     public void Click_WhenIdle_SilentNoOp()
@@ -294,6 +341,48 @@ public sealed class AppControllerTests : IDisposable
         Assert.True(menuWasOpen);
         Assert.True(ended);
         Assert.True(menuClosed, "dismissal must close the orphan lens menu");
+    }
+
+    [Fact]
+    public void Click_OnTheFileTypeBox_KeepsTheSearch_OtherClicksCloseIt()
+    {
+        bool kept = false;
+        bool ended = false;
+        RunOnSta(() =>
+        {
+            var sessionPopup = new VisibilityPopup();
+            using var orch = new SearchOrchestrator(
+                new InstantSearch(Folder, "alpha.txt"), sessionPopup, new InlineInvoker());
+            orch.StartSessionAsync(Hwnd, Folder, 'a', kind: SearchSessionKind.FilePicker);
+            using var controller = BuildController(
+                orch, new SearchPopup(), fileTypeClick: (_, x, _) => x == 42);
+            Click(controller, 42, 10);
+            kept = orch.IsSessionActive && sessionPopup.Visible;
+            Click(controller, 9, 9);
+            ended = !orch.IsSessionActive && !sessionPopup.Visible;
+        }, out var error);
+
+        Assert.True(error is null, $"error=[{error}]");
+        Assert.True(kept);
+        Assert.True(ended);
+    }
+
+    [Fact]
+    public void Click_WhileExplorerSearchIsOpen_StillClosesIt()
+    {
+        bool ended = false;
+        RunOnSta(() =>
+        {
+            var sessionPopup = new VisibilityPopup();
+            using var orch = StartSession(sessionPopup);
+            using var controller = BuildController(
+                orch, new SearchPopup(), fileTypeClick: (_, _, _) => true);
+            Click(controller, 42, 10);
+            ended = !orch.IsSessionActive && !sessionPopup.Visible;
+        }, out var error);
+
+        Assert.True(error is null, $"error=[{error}]");
+        Assert.True(ended);
     }
 
     [Fact]

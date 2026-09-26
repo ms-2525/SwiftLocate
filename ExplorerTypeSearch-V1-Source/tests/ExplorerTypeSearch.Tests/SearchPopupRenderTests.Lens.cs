@@ -234,6 +234,80 @@ public sealed partial class SearchPopupRenderTests
         Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
     }
 
+    /// <summary>
+    /// An Open or Save list rests flush on the work-area corner. A size
+    /// change keeps that corner. The next Explorer search uses the 1px inset.
+    /// </summary>
+    [Fact]
+    public void FilePicker_PopupRestsOnTheWorkAreaCorner()
+    {
+        Exception? error = null;
+        string diag = string.Empty;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                popup = new SearchPopup();
+                popup.ShowForFilePicker(IntPtr.Zero, "C:\\");
+                IntPtr hwnd = new System.Windows.Interop.WindowInteropHelper(popup).EnsureHandle();
+                if (hwnd == IntPtr.Zero)
+                    throw new InvalidOperationException("no HWND");
+                var work = WorkOf(IntPtr.Zero);
+                if (!ExplorerTypeSearch.Interop.NativeMethods.GetWindowRect(hwnd, out var placed))
+                    throw new InvalidOperationException("GetWindowRect failed");
+                diag = $"picker=({placed.Left},{placed.Top},{placed.Right},{placed.Bottom}) work=({work.Left},{work.Top},{work.Right},{work.Bottom})";
+                if (placed.Right != work.Right || placed.Bottom != work.Bottom)
+                    throw new InvalidOperationException("picker is not on the work-area corner: " + diag);
+
+                popup.SetPopupScale(0.9);
+                if (!ExplorerTypeSearch.Interop.NativeMethods.GetWindowRect(hwnd, out var scaled))
+                    throw new InvalidOperationException("GetWindowRect failed");
+                diag = $"scaled=({scaled.Right},{scaled.Bottom}) work=({work.Right},{work.Bottom})";
+                if (scaled.Right != work.Right || scaled.Bottom != work.Bottom)
+                    throw new InvalidOperationException("size change left the corner: " + diag);
+
+                popup.Hide();
+                popup.ShowFor(IntPtr.Zero, "C:\\");
+                if (!ExplorerTypeSearch.Interop.NativeMethods.GetWindowRect(hwnd, out var explorer))
+                    throw new InvalidOperationException("GetWindowRect failed");
+                diag = $"explorer=({explorer.Right},{explorer.Bottom}) work=({work.Right},{work.Bottom})";
+                if (explorer.Right != work.Right - 1 || explorer.Bottom != work.Bottom - 1)
+                    throw new InvalidOperationException("Explorer search left the 1px inset: " + diag);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
+    private static ExplorerTypeSearch.Interop.NativeMethods.RECT WorkOf(IntPtr hwnd)
+    {
+        IntPtr monitor = ExplorerTypeSearch.Interop.NativeMethods.MonitorFromWindow(
+            hwnd, ExplorerTypeSearch.Interop.NativeMethods.MONITOR_DEFAULTTONEAREST);
+        if (monitor == IntPtr.Zero)
+            monitor = ExplorerTypeSearch.Interop.NativeMethods.MonitorFromWindow(
+                IntPtr.Zero, ExplorerTypeSearch.Interop.NativeMethods.MONITOR_DEFAULTTOPRIMARY);
+        var info = new ExplorerTypeSearch.Interop.NativeMethods.MONITORINFO
+        {
+            cbSize = System.Runtime.InteropServices.Marshal.SizeOf<ExplorerTypeSearch.Interop.NativeMethods.MONITORINFO>(),
+        };
+        if (monitor == IntPtr.Zero
+            || !ExplorerTypeSearch.Interop.NativeMethods.GetMonitorInfo(monitor, ref info))
+            throw new InvalidOperationException("no monitor");
+        return info.rcWork;
+    }
+
     /// <summary>Features readme lens row (owner request): same two-line +
     /// pill chrome as its siblings, clickable (no hover tooltip anymore) —
     /// one click opens the scrollable FeaturesWindow pop carrying the

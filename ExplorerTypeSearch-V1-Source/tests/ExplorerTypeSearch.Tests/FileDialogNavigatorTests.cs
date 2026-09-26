@@ -85,6 +85,22 @@ public sealed class FileDialogNavigatorTests
     }
 
     [Fact]
+    public void HasAddressBand_ZeroHwnd_IsFalse_NeverThrows()
+    {
+        var exception = Record.Exception(() =>
+            Assert.False(FileDialogNavigator.HasAddressBand(IntPtr.Zero)));
+        Assert.Null(exception);
+    }
+
+    [Fact]
+    public void ReadKind_ZeroHwnd_IsUnknown_NeverThrows()
+    {
+        var exception = Record.Exception(() =>
+            Assert.Equal(FileDialogKind.Unknown, FileDialogNavigator.ReadKind(IntPtr.Zero)));
+        Assert.Null(exception);
+    }
+
+    [Fact]
     public void ReadAddressFingerprint_UnknownDialog_ReturnsNone()
     {
         var navigator = new FileDialogNavigator();

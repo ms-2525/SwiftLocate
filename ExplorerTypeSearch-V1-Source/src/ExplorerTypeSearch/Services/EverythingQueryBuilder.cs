@@ -79,7 +79,7 @@ public static class EverythingQueryBuilder
         return t;
     }
 
-    public static string Build(string folder, string text)
+    public static string Build(string folder, string text, string? fileTypeGroup = null)
     {
         if (string.IsNullOrWhiteSpace(folder))
             throw new ArgumentException("Folder must be a non-empty path.", nameof(folder));
@@ -93,9 +93,42 @@ public static class EverythingQueryBuilder
 
         var sb = new System.Text.StringBuilder();
         sb.Append("parent:\"").Append(normalizedFolder).Append('"');
+        // Only the closed file-type grammar. Anything else is ignored so a
+        // caption can never change the query into a search of every folder.
+        if (IsSafeTypeGroup(fileTypeGroup))
+            sb.Append(' ').Append(fileTypeGroup);
         foreach (string word in words)
             sb.Append(' ').Append(EscapeWord(word));
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// <c>&lt;ext:pdf;docx|folder:&gt;</c> only. Lower-case extensions,
+    /// grouped so the OR cannot escape the parent folder.
+    /// </summary>
+    internal static bool IsSafeTypeGroup(string? group)
+    {
+        if (string.IsNullOrEmpty(group) || group.Length > 600)
+            return false;
+        const string prefix = "<ext:";
+        const string suffix = "|folder:>";
+        if (!group.StartsWith(prefix, StringComparison.Ordinal)
+            || !group.EndsWith(suffix, StringComparison.Ordinal))
+            return false;
+        string body = group.Substring(prefix.Length, group.Length - prefix.Length - suffix.Length);
+        if (body.Length == 0 || body.Contains('|') || body.Contains('<') || body.Contains('>'))
+            return false;
+        foreach (string ext in body.Split(';'))
+        {
+            if (ext.Length is < 1 or > DialogFileTypeFilter.MaxExtensionLength)
+                return false;
+            foreach (char c in ext)
+            {
+                if (c is not ((>= 'a' and <= 'z') or (>= '0' and <= '9')))
+                    return false;
+            }
+        }
+        return true;
     }
 
     /// <summary>

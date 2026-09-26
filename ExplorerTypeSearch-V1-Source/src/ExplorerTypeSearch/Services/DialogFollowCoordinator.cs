@@ -83,6 +83,7 @@ public sealed class DialogFollowCoordinator
     private readonly IDialogFollowProbe _probe;
     private readonly Action<Action> _deferIdle;
     private readonly Action<Action> _runOffThread;
+    private readonly Func<IntPtr, bool>? _searchOwnsDialog;
     private IntPtr _lastExplorerHwnd;
 
     public DialogFollowCoordinator(
@@ -90,13 +91,15 @@ public sealed class DialogFollowCoordinator
         IFileDialogNavigator navigator,
         IDialogFollowProbe probe,
         Action<Action> deferIdle,
-        Action<Action> runOffThread)
+        Action<Action> runOffThread,
+        Func<IntPtr, bool>? searchOwnsDialog = null)
     {
         _sync = sync ?? throw new ArgumentNullException(nameof(sync));
         _navigator = navigator ?? throw new ArgumentNullException(nameof(navigator));
         _probe = probe ?? throw new ArgumentNullException(nameof(probe));
         _deferIdle = deferIdle ?? throw new ArgumentNullException(nameof(deferIdle));
         _runOffThread = runOffThread ?? throw new ArgumentNullException(nameof(runOffThread));
+        _searchOwnsDialog = searchOwnsDialog;
     }
 
     /// <summary>
@@ -106,13 +109,15 @@ public sealed class DialogFollowCoordinator
     public static DialogFollowCoordinator ForDispatcher(
         DialogFolderSyncService sync,
         IFileDialogNavigator navigator,
-        Dispatcher dispatcher) =>
+        Dispatcher dispatcher,
+        Func<IntPtr, bool>? searchOwnsDialog = null) =>
         new(
             sync,
             navigator,
             LiveDialogFollowProbe.Instance,
             a => dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, a),
-            a => { _ = Task.Run(a); });
+            a => { _ = Task.Run(a); },
+            searchOwnsDialog);
 
     public void Observe(IntPtr foregroundHwnd)
     {
@@ -180,6 +185,13 @@ public sealed class DialogFollowCoordinator
         IntPtr dialog = root;
         string recordedFolder = target;
         IntPtr explorerHwnd = _lastExplorerHwnd;
+        // A search open on this dialog owns the keyboard. Steering now would
+        // fight that search and can press Enter into the address bar.
+        if (_searchOwnsDialog?.Invoke(dialog) == true)
+        {
+            AppLogger.DialogSyncSkipped(DialogSyncReasons.SearchActive);
+            return;
+        }
         // COM half stays on the idle callback (STA-only Shell resolve +
         // foreground re-check); the steering half runs off-thread because
         // IFileDialogNavigator.TryNavigate blocks on bounded move-confirm

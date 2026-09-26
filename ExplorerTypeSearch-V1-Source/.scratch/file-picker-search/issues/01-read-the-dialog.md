@@ -8,6 +8,10 @@
 
 **Spec:** `ExplorerTypeSearch-V1-Source/docs/File-Dialog-Search-Spec.md` sections 4.1, 4.2, 5, and 8 (Phase 0). This ticket is the spike. No search session starts. Dialogs stay fail-closed.
 
+**Module:** Fitting the list inside a resized window is already `PopupPlacement`, applied by `PositionNearExplorer`. This ticket does not add placement code. A later ticket passes the picker window into that module. Do not start a second placement function.
+
+**How to build:** Follow `/clean-maintainable-code` and `/comprehensive-test-coverage` for this ticket. After the implementation is claimed done, run `/devils-advocate` on the diff and the test output, not on the summary. Write that review to the path in the last criterion. A Fix-first verdict blocks the next ticket. A Stop verdict ends the job.
+
 **Out of scope:** Showing the popup, fitting it to the dialog, Enter placing a file, Open/Save search the owner can type. Those are tickets 02 and 03.
 
 - [ ] The working tree at the start is the current app, including uncommitted work and the shipped subfolder search. Do not revert, stash, or clean it. Record the starting commit hash in the review file.

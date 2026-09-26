@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.IO;
 using System.Text;
+using System.Windows.Automation;
 using ExplorerTypeSearch.Interop;
 
 namespace ExplorerTypeSearch.Services;
@@ -12,13 +13,13 @@ namespace ExplorerTypeSearch.Services;
 /// tests substitute a recording fake to prove the controller only navigates
 /// on return, plus fail-closed facts below that run headless.
 /// <para/>
-/// Safety contract (load-bearing): the folder is committed only through the
-/// address bar, and only after the dialog is classified as a file picker
+/// Safety contract (load-bearing): a folder change is committed only through
+/// the address bar, and only after the dialog is classified as a file picker
 /// (title + IDOK caption) and the address edit actually has keyboard focus.
-/// The filename box and IDOK/Save are never touched. One Enter, never two
-/// (a SendMessage+PostMessage pair was two keypresses: the first navigated,
-/// the second hit Save). Anything unrecognized fails closed with false.
-/// Never throws.
+/// IDOK/Open/Save is never sent. One Enter, never two (a SendMessage+PostMessage
+/// pair was two keypresses: the first navigated, the second hit Save). The
+/// file-name box is written only when a Save search places a file. Anything
+/// unrecognized fails closed with false. Never throws.
 /// <para/>
 /// Steering shape (ThioJoe modern path): posted Alt+D at the picker HWND
 /// (localized accelerator from explorerframe.dll, fallback D — never
@@ -52,11 +53,58 @@ public interface IFileDialogNavigator
     /// Returns "none" when the band is missing or unreadable. Never throws.
     /// </summary>
     string ReadAddressFingerprint(IntPtr dialogHwnd);
+
+    /// <summary>
+    /// Takes this dialog's one write slot. False when the window is gone or
+    /// a write is already in progress. The caller must finish with
+    /// <see cref="TryPlaceReserved"/> or <see cref="ReleasePlace"/>.
+    /// </summary>
+    bool TryReserve(IntPtr dialogHwnd) => false;
+
+    /// <summary>
+    /// Places one choice into a dialog whose slot <see cref="TryReserve"/>
+    /// already holds, then releases the slot. False changes nothing that
+    /// can be avoided. Never throws.
+    /// </summary>
+    bool TryPlaceReserved(IntPtr dialogHwnd, string fullPath, bool isFolder) => false;
+
+    /// <summary>
+    /// Reserves and places on the calling thread. False when the dialog is
+    /// gone, not foreground, not a picker, busy, or the choice cannot be
+    /// shown. Never presses Open or Save. Never throws.
+    /// </summary>
+    bool TryPlace(IntPtr dialogHwnd, string fullPath, bool isFolder)
+    {
+        if (!TryReserve(dialogHwnd))
+            return false;
+        return TryPlaceReserved(dialogHwnd, fullPath, isFolder);
+    }
+
+    /// <summary>Drops a slot taken by <see cref="TryReserve"/> without writing.</summary>
+    void ReleasePlace(IntPtr dialogHwnd) { }
+
+    /// <summary>
+    /// Asks the dialog's file list to show <paramref name="fullPath"/>'s
+    /// name. Returns once the request is queued, not once the list has
+    /// moved. False when the name is not a single file or folder. Never
+    /// presses Open or Save. Never throws.
+    /// </summary>
+    bool TryHighlight(IntPtr dialogHwnd, string fullPath) => false;
+
+    /// <summary>Drops a highlight that has not been applied yet.</summary>
+    void CancelHighlight() { }
+
+    /// <summary>
+    /// Puts the keyboard on the file list without changing which file is
+    /// selected. False when the dialog is not in front or has no list.
+    /// Never throws.
+    /// </summary>
+    bool FocusItemsView(IntPtr dialogHwnd) => false;
 }
 
 /// <summary>Production <see cref="IFileDialogNavigator"/> over Win32 child
-/// windows: address-bar Enter only, after a picker-kind + focus gate.
-/// No UIA/COM: callable from any thread. Never throws.
+/// windows. Quick Switch is address-bar Enter only. A search Enter places
+/// one choice through the same gates. No UIA/COM. Never throws.
 /// </summary>
 public sealed class FileDialogNavigator : IFileDialogNavigator
 {
@@ -69,6 +117,49 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
     // commit the file). Static so test and prod instances share it.
     private static readonly ConcurrentDictionary<nint, byte> InFlight = new();
 
+    public bool TryReserve(IntPtr dialogHwnd)
+    {
+        try
+        {
+            if (dialogHwnd == IntPtr.Zero || !NativeMethods.IsWindow(dialogHwnd))
+                return false;
+            return InFlight.TryAdd((nint)dialogHwnd, 0);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public void ReleasePlace(IntPtr dialogHwnd)
+    {
+        try { InFlight.TryRemove((nint)dialogHwnd, out _); }
+        catch { }
+    }
+
+    public bool TryPlace(IntPtr dialogHwnd, string fullPath, bool isFolder)
+    {
+        if (!TryReserve(dialogHwnd))
+            return false;
+        return TryPlaceReserved(dialogHwnd, fullPath, isFolder);
+    }
+
+    public bool TryPlaceReserved(IntPtr dialogHwnd, string fullPath, bool isFolder)
+    {
+        try
+        {
+            return Place(dialogHwnd, fullPath, isFolder);
+        }
+        catch
+        {
+            return false;
+        }
+        finally
+        {
+            ReleasePlace(dialogHwnd);
+        }
+    }
+
     public bool TryNavigate(IntPtr dialogHwnd, string folder)
     {
         try
@@ -79,7 +170,7 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
                 return false;
             try
             {
-                return TryNavigateAddressBar(dialogHwnd, folder);
+                return TryNavigateAddressBar(dialogHwnd, folder, requireForeground: false);
             }
             finally
             {
@@ -99,7 +190,7 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
     /// Does not touch the filename box, so Save dialogs keep their typed
     /// name and IDOK is never sent.
     /// </summary>
-    private static bool TryNavigateAddressBar(IntPtr dialogHwnd, string folder)
+    private static bool TryNavigateAddressBar(IntPtr dialogHwnd, string folder, bool requireForeground)
     {
         try
         {
@@ -107,6 +198,8 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
             // picker. Must fail before injecting Alt+D (a console window
             // pumps WM_NULL and would otherwise eat the chord; a "Save
             // changes?" box is #32770 with an IDOK Save and no band).
+            if (requireForeground && !IsForeground(dialogHwnd))
+                return false;
             if (FindChild(dialogHwnd, NativeMethods.DialogAddressBandId, "ToolbarWindow32") == IntPtr.Zero
                 && FindAddressEdit(dialogHwnd) == IntPtr.Zero)
                 return false;
@@ -139,6 +232,8 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
             try
             {
                 SetDefId(dialogHwnd, NativeMethods.IDCANCEL);
+                if (requireForeground && !IsForeground(dialogHwnd))
+                    return false;
                 if (!SendAddressEnter(dialogHwnd))
                     return false;
                 if (!WaitForAddressMove(dialogHwnd, before, AddressMoveTimeoutMs))
@@ -147,7 +242,14 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
                 // closed even if the breadcrumb moved first.
                 if (!NativeMethods.IsWindow(dialogHwnd))
                     return false;
-                AppLogger.DialogSteerKind(dialogHwnd, DialogSteerKinds.AddressBar);
+                // Search Enter leaves the keyboard on the file list so the
+                // next letter can search the folder just opened. Quick Switch
+                // does not move the keyboard.
+                if (requireForeground)
+                    FocusItemsViewWhenReady(dialogHwnd);
+                // Search placement logs activation, not the Quick Switch steer line.
+                if (!requireForeground)
+                    AppLogger.DialogSteerKind(dialogHwnd, DialogSteerKinds.AddressBar);
                 return true;
             }
             finally
@@ -357,6 +459,38 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
                 return IntPtr.Zero;
             Thread.Sleep(25);
         }
+    }
+
+    /// <summary>
+    /// True when this window has the common-item address band (breadcrumb
+    /// toolbar 1001, or the expanded address edit 41477). The same presence
+    /// gate <see cref="PickerStillSafe"/> uses before any key. A console
+    /// window and a "Save changes?" box do not have it. Never throws.
+    /// </summary>
+    public static bool HasAddressBand(IntPtr dialogHwnd)
+    {
+        try
+        {
+            if (dialogHwnd == IntPtr.Zero || !NativeMethods.IsWindow(dialogHwnd))
+                return false;
+            return FindChild(dialogHwnd, NativeMethods.DialogAddressBandId, "ToolbarWindow32") != IntPtr.Zero
+                || FindChild(dialogHwnd, NativeMethods.DialogAddressEditId, "Edit") != IntPtr.Zero;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Open / Save / Unknown / NotPicker for a live window. Empty and dead
+    /// windows are Unknown, never a picker we will type into. Never throws.
+    /// </summary>
+    public static FileDialogKind ReadKind(IntPtr dialogHwnd)
+    {
+        if (dialogHwnd == IntPtr.Zero)
+            return FileDialogKind.Unknown;
+        return ClassifyPicker(dialogHwnd);
     }
 
     /// <summary>
@@ -704,6 +838,421 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
 
     /// <inheritdoc/>
     public string ReadAddressFingerprint(IntPtr dialogHwnd) => AddressFingerprint(dialogHwnd);
+
+    private readonly object _highlightGate = new();
+    private int _highlightGeneration;
+    private IntPtr _highlightHwnd;
+    private string _highlightName = string.Empty;
+
+    // One pause so a burst of arrow keys selects the file the user stopped
+    // on, not every row they passed. Same idea as the Explorer mirror.
+    private const int HighlightQuietMs = 80;
+
+    /// <inheritdoc/>
+    public bool TryHighlight(IntPtr dialogHwnd, string fullPath)
+    {
+        try
+        {
+            string? name = DialogListHighlight.BareName(fullPath);
+            if (name is null || !CanType(name))
+                return false;
+            if (dialogHwnd == IntPtr.Zero || !NativeMethods.IsWindow(dialogHwnd))
+                return false;
+            int generation;
+            lock (_highlightGate)
+            {
+                _highlightHwnd = dialogHwnd;
+                _highlightName = name;
+                generation = ++_highlightGeneration;
+            }
+            Task.Run(() => ApplyHighlight(generation));
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <inheritdoc/>
+    public void CancelHighlight()
+    {
+        try
+        {
+            lock (_highlightGate)
+            {
+                _highlightGeneration++;
+                _highlightName = string.Empty;
+                _highlightHwnd = IntPtr.Zero;
+            }
+        }
+        catch { }
+    }
+
+    /// <inheritdoc/>
+    public bool FocusItemsView(IntPtr dialogHwnd)
+    {
+        try
+        {
+            if (!IsForeground(dialogHwnd))
+                return false;
+            IntPtr list = FilePickerProbe.FindItemsView(dialogHwnd);
+            return list != IntPtr.Zero && FocusWindow(list);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private void ApplyHighlight(int generation)
+    {
+        try
+        {
+            Thread.Sleep(HighlightQuietMs);
+            IntPtr hwnd;
+            string name;
+            lock (_highlightGate)
+            {
+                if (generation != _highlightGeneration)
+                    return;
+                hwnd = _highlightHwnd;
+                name = _highlightName;
+            }
+            if (hwnd == IntPtr.Zero || name.Length == 0)
+                return;
+            if (InFlight.ContainsKey((nint)hwnd))
+                return;
+            if (!NativeMethods.IsWindow(hwnd) || !IsForeground(hwnd))
+                return;
+            SelectHighlighted(hwnd, name);
+        }
+        catch { }
+    }
+
+    // How long a search Enter waits for the new folder's file list to exist
+    // before giving the keyboard back. The place thread only — never the UI.
+    private const int ListReadyTimeoutMs = 1500;
+    private const int ListReadyPollMs = 40;
+
+    private static void FocusItemsViewWhenReady(IntPtr dialogHwnd)
+    {
+        try
+        {
+            var deadline = DateTime.UtcNow.AddMilliseconds(ListReadyTimeoutMs);
+            while (NativeMethods.IsWindow(dialogHwnd) && IsForeground(dialogHwnd))
+            {
+                IntPtr list = FilePickerProbe.FindItemsView(dialogHwnd);
+                if (list != IntPtr.Zero
+                    && FocusWindow(list)
+                    && FilePickerProbe.FocusIsItemsView(dialogHwnd))
+                    return;
+                if (DateTime.UtcNow >= deadline)
+                    return;
+                Thread.Sleep(ListReadyPollMs);
+            }
+        }
+        catch { }
+    }
+
+    // Selects one direct child in the dialog's own file list. Does not press
+    // Enter. ItemContainer reaches a row that is not on screen yet; a plain
+    // name walk covers a list that already realized its rows.
+    private static void SelectHighlighted(IntPtr dialogHwnd, string bareName)
+    {
+        IntPtr list = FilePickerProbe.FindItemsView(dialogHwnd);
+        if (list == IntPtr.Zero)
+            return;
+        AutomationElement? view = AutomationElement.FromHandle(list);
+        if (view is not null && TrySelectIn(view, bareName))
+            return;
+        IntPtr parent = NativeMethods.GetParent(list);
+        if (parent == IntPtr.Zero || parent == dialogHwnd)
+            return;
+        AutomationElement? host = AutomationElement.FromHandle(parent);
+        if (host is not null)
+            TrySelectIn(host, bareName);
+    }
+
+    private static bool TrySelectIn(AutomationElement root, string bareName)
+    {
+        try
+        {
+            if (root.TryGetCurrentPattern(ItemContainerPattern.Pattern, out object? containerObj)
+                && containerObj is ItemContainerPattern container)
+            {
+                AutomationElement? byProperty = container.FindItemByProperty(
+                    null, AutomationElement.NameProperty, bareName);
+                if (byProperty is not null && InvokeSelect(byProperty))
+                    return true;
+            }
+        }
+        catch { }
+
+        try
+        {
+            AutomationElement? exact = root.FindFirst(
+                TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.NameProperty, bareName));
+            if (exact is not null && InvokeSelect(exact))
+                return true;
+        }
+        catch { }
+
+        try
+        {
+            AutomationElementCollection items = root.FindAll(
+                TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem));
+            int count = Math.Min(items.Count, 200);
+            for (int i = 0; i < count; i++)
+            {
+                AutomationElement item = items[i];
+                if (DialogListHighlight.ItemNameMatches(item.Current.Name, bareName)
+                    && InvokeSelect(item))
+                    return true;
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    private static bool InvokeSelect(AutomationElement item)
+    {
+        try
+        {
+            if (!item.TryGetCurrentPattern(SelectionItemPattern.Pattern, out object? pattern)
+                || pattern is not SelectionItemPattern selection)
+                return false;
+            if (item.TryGetCurrentPattern(ScrollItemPattern.Pattern, out object? scrollObj)
+                && scrollObj is ScrollItemPattern scroll)
+            {
+                try { scroll.ScrollIntoView(); } catch { }
+            }
+            selection.Select();
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    // Search Enter. The caller already holds the in-flight slot. Repeats the
+    // gates at the last instant. Never sends IDOK. Never throws.
+    private static bool Place(IntPtr dialogHwnd, string fullPath, bool isFolder)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(fullPath))
+                return false;
+            bool exists = isFolder ? Directory.Exists(fullPath) : File.Exists(fullPath);
+            var kind = ClassifyPicker(dialogHwnd);
+            bool foreground = IsForeground(dialogHwnd);
+            bool alive = dialogHwnd != IntPtr.Zero && NativeMethods.IsWindow(dialogHwnd);
+            DialogPlaceKind action = DialogPlacePolicy.Decide(kind, isFolder, alive, foreground, exists);
+            if (action == DialogPlaceKind.NavigateFolder)
+                return TryNavigateAddressBar(dialogHwnd, fullPath, requireForeground: true);
+            string name = Path.GetFileName(fullPath);
+            if (action == DialogPlaceKind.WriteFileName)
+                return WriteFileName(dialogHwnd, name);
+            if (action == DialogPlaceKind.SelectFile)
+                return SelectFile(dialogHwnd, name);
+            return false;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool WriteFileName(IntPtr dialogHwnd, string name)
+    {
+        if (!DialogPlacePolicy.IsBareFileName(name))
+            return false;
+        if (!LastInstant(dialogHwnd, FileDialogKind.Save))
+            return false;
+        IntPtr edit = FindFileNameEdit(dialogHwnd);
+        if (!IsFileNameEdit(dialogHwnd, edit))
+            return false;
+        if (NativeMethods.SendMessageText(
+                edit, NativeMethods.WM_SETTEXT, IntPtr.Zero, new StringBuilder(name)) == 0)
+            return false;
+        if (!string.Equals(ReadEditText(edit), name, StringComparison.OrdinalIgnoreCase))
+            return false;
+        return NativeMethods.IsWindow(dialogHwnd) && LastInstant(dialogHwnd, FileDialogKind.Save);
+    }
+
+    // Proven on Notepad's Open window: posted virtual keys to the items view
+    // make that file the dialog's own selection, and the dialog itself copies
+    // the name into the file-name box. No Enter is posted, so Open is not pressed.
+    private static bool SelectFile(IntPtr dialogHwnd, string name)
+    {
+        if (!DialogPlacePolicy.IsBareFileName(name) || !CanType(name))
+            return false;
+        if (!LastInstant(dialogHwnd, FileDialogKind.Open))
+            return false;
+        IntPtr list = FilePickerProbe.FindItemsView(dialogHwnd);
+        if (list == IntPtr.Zero || !FocusWindow(list))
+            return false;
+        string previous = ReadEditText(FindFileNameEdit(dialogHwnd));
+        Thread.Sleep(TypeAheadQuietMs);
+        if (!LastInstant(dialogHwnd, FileDialogKind.Open))
+            return false;
+        foreach (char c in name)
+        {
+            if (!LastInstant(dialogHwnd, FileDialogKind.Open))
+                return false;
+            short vk = NativeMethods.VkKeyScan(c);
+            PostTypeKey(list, vk & 0xFF);
+            Thread.Sleep(TypeKeyGapMs);
+        }
+        if (WaitForFileName(dialogHwnd, name, FileNameSettleMs) && NativeMethods.IsWindow(dialogHwnd))
+            return true;
+        // The highlight did not land on this file. Put the file-name box
+        // back so Open cannot confirm some other name we brushed past.
+        IntPtr edit = FindFileNameEdit(dialogHwnd);
+        if (IsFileNameEdit(dialogHwnd, edit))
+        {
+            NativeMethods.SendMessageText(
+                edit, NativeMethods.WM_SETTEXT, IntPtr.Zero, new StringBuilder(previous ?? string.Empty));
+        }
+        return false;
+    }
+
+    private const int TypeKeyGapMs = 30;
+    private const int FileNameSettleMs = 1500;
+    // The dialog keeps the last letter typed in the list for about a second.
+    // The search swallows every letter after the first, so that leftover
+    // letter would make the highlight land on a different file. Wait it out
+    // once, then type the real name a single time.
+    private const int TypeAheadQuietMs = 1100;
+
+    private static bool CanType(string name)
+    {
+        foreach (char c in name)
+        {
+            if (NativeMethods.VkKeyScan(c) == -1)
+                return false;
+        }
+        return true;
+    }
+
+    private static bool WaitForFileName(IntPtr dialogHwnd, string name, int timeoutMs)
+    {
+        try
+        {
+            var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+            while (true)
+            {
+                if (!NativeMethods.IsWindow(dialogHwnd))
+                    return false;
+                IntPtr edit = FindFileNameEdit(dialogHwnd);
+                if (edit != IntPtr.Zero
+                    && string.Equals(ReadEditText(edit), name, StringComparison.OrdinalIgnoreCase))
+                    return true;
+                if (DateTime.UtcNow >= deadline)
+                    return false;
+                Thread.Sleep(40);
+            }
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void PostTypeKey(IntPtr hwnd, int vk)
+    {
+        try
+        {
+            NativeMethods.PostMessage(hwnd, NativeMethods.WM_KEYDOWN, (IntPtr)vk, (IntPtr)0x00000001);
+            NativeMethods.PostMessage(
+                hwnd, NativeMethods.WM_KEYUP, (IntPtr)vk, unchecked((IntPtr)(nint)unchecked((int)0xC0000001)));
+        }
+        catch { }
+    }
+
+    private static bool FocusWindow(IntPtr hwnd)
+    {
+        try
+        {
+            if (hwnd == IntPtr.Zero || !NativeMethods.IsWindow(hwnd))
+                return false;
+            uint current = NativeMethods.GetCurrentThreadId();
+            uint owner = NativeMethods.GetWindowThreadProcessId(hwnd, out _);
+            uint foreground = NativeMethods.GetWindowThreadProcessId(NativeMethods.GetForegroundWindow(), out _);
+            NativeMethods.AttachThreadInput(current, foreground, true);
+            NativeMethods.AttachThreadInput(current, owner, true);
+            try
+            {
+                NativeMethods.SetForegroundWindow(hwnd);
+                NativeMethods.SetFocus(hwnd);
+                return true;
+            }
+            finally
+            {
+                NativeMethods.AttachThreadInput(current, owner, false);
+                NativeMethods.AttachThreadInput(current, foreground, false);
+            }
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool IsForeground(IntPtr dialogHwnd) =>
+        dialogHwnd != IntPtr.Zero
+        && ExplorerContextService.GetForegroundRoot(NativeMethods.GetForegroundWindow()) == dialogHwnd;
+
+    private static bool LastInstant(IntPtr dialogHwnd, FileDialogKind expected)
+    {
+        try
+        {
+            if (!NativeMethods.IsWindow(dialogHwnd) || !IsForeground(dialogHwnd))
+                return false;
+            if (!IsDialogClass(dialogHwnd) || !HasAddressBand(dialogHwnd))
+                return false;
+            return ClassifyPicker(dialogHwnd) == expected;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    // 1148 Edit, or the modern Save file-name box (1001 Edit). Never the
+    // 1001 address toolbar and never the address edit 41477.
+    private static IntPtr FindFileNameEdit(IntPtr dialogHwnd)
+    {
+        IntPtr edit = FindChild(dialogHwnd, NativeMethods.DialogFileNameControlId, "Edit");
+        if (edit != IntPtr.Zero)
+            return edit;
+        return FindChild(dialogHwnd, NativeMethods.DialogAddressBandId, "Edit");
+    }
+
+    private static bool IsFileNameEdit(IntPtr dialogHwnd, IntPtr edit)
+    {
+        try
+        {
+            if (edit == IntPtr.Zero || !NativeMethods.IsWindow(edit))
+                return false;
+            if (!NativeMethods.IsChild(dialogHwnd, edit))
+                return false;
+            int id = NativeMethods.GetDlgCtrlID(edit);
+            string cls = ClassOf(edit);
+            if (id == NativeMethods.DialogAddressEditId)
+                return false;
+            if (id == NativeMethods.DialogFileNameControlId && cls == "Edit")
+                return true;
+            return id == NativeMethods.DialogAddressBandId && cls == "Edit";
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     // Static core of ReadAddressFingerprint (pollable from the move-confirm
     // loop without an instance). Reads ONLY a 1001 ToolbarWindow32 (the

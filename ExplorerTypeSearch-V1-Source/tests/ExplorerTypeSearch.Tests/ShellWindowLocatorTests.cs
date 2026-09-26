@@ -52,6 +52,14 @@ public sealed class ShellWindowLocatorTests
     }
 
     [Fact]
+    public void TryFolderFromDefView_Zero_ReturnsEmpty_NeverThrows()
+    {
+        var exception = Record.Exception(() =>
+            Assert.Equal(string.Empty, ShellWindowLocator.TryFolderFromDefView(IntPtr.Zero)));
+        Assert.Null(exception);
+    }
+
+    [Fact]
     public void TryActivateActiveView_ZeroHwnd_False_NeverThrows()
     {
         var exception = Record.Exception(() =>

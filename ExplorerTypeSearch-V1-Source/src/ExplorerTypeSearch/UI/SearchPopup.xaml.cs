@@ -116,6 +116,9 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     // drifts. Cleared on Hide; Zero outside a session (constructor/controller
     // paints must never move anything).
     private IntPtr _sessionExplorerHwnd = IntPtr.Zero;
+    // Open/Save sessions rest on the work-area corner. Explorer sessions
+    // stay inside the Explorer window. Cleared on Hide.
+    private bool _placeOnTaskbar;
     // Last size PositionNearExplorer applied, in DIPs. Zero until the first
     // fit. The notes card is capped to this when it is smaller than the
     // configured size, so a short Explorer window cannot leave the card
@@ -328,11 +331,11 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     /// same transform so the menu matches. At 100% both transforms are the
     /// shared identity — literally today's tree. Never raises
     /// <see cref="PopupSizeChanged"/> (controller-driven paint, same rule as
-    /// <see cref="SetMaxResults"/>). A mid-session pick re-anchors to the
-    /// session's Explorer window (same <see cref="PositionNearExplorer"/>
-    /// math as <see cref="ShowFor"/>, never a second anchor rule) so the
-    /// aligned right/bottom edges stay put while the top-left absorbs the
-    /// size change; outside a session nothing moves. Never throws: a
+    /// <see cref="SetMaxResults"/>). A mid-session pick re-anchors with the
+    /// same rule that showed the session: Explorer stays inside that window,
+    /// and an Open or Save list stays on the work-area corner. The
+    /// right/bottom edges stay put while the top-left absorbs the size
+    /// change; outside a session nothing moves. Never throws: a
     /// transform miss only leaves the new size unpainted, never breaks search.
     /// </summary>
     public void SetPopupScale(double scale)
@@ -366,7 +369,12 @@ public partial class SearchPopup : Window, ISearchPopupChrome
             MaxHeight = _basePopupMaxHeight * normalized;
             ClampFeaturesWindow();
             if (sizeChanged && _sessionVisible)
-                PositionNearExplorer(_sessionExplorerHwnd);
+            {
+                if (_placeOnTaskbar)
+                    PositionOnTaskbar(_sessionExplorerHwnd);
+                else
+                    PositionNearExplorer(_sessionExplorerHwnd);
+            }
         }
         catch { }
     }
@@ -756,11 +764,24 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         MaxResultsChanged?.Invoke(this, _maxResults);
     }
 
-    public void ShowFor(IntPtr explorerHwnd, string folder, long hookTimestamp = 0, long sessionId = 0)
+    public void ShowFor(IntPtr explorerHwnd, string folder, long hookTimestamp = 0, long sessionId = 0) =>
+        ShowSession(explorerHwnd, folder, hookTimestamp, sessionId, onTaskbar: false);
+
+    /// <summary>
+    /// Open or Save search. Same paint as <see cref="ShowFor"/>. The list
+    /// is placed on the work-area corner of the monitor that contains
+    /// <paramref name="dialogHwnd"/>, not inside that window.
+    /// </summary>
+    public void ShowForFilePicker(IntPtr dialogHwnd, string folder, long hookTimestamp = 0, long sessionId = 0) =>
+        ShowSession(dialogHwnd, folder, hookTimestamp, sessionId, onTaskbar: true);
+
+    private void ShowSession(
+        IntPtr explorerHwnd, string folder, long hookTimestamp, long sessionId, bool onTaskbar)
     {
         _warm = false;
         _sessionVisible = true;
         _sessionExplorerHwnd = explorerHwnd;
+        _placeOnTaskbar = onTaskbar;
         _searching = false;
         IsHitTestVisible = true;
         if (Opacity < 1)
@@ -772,8 +793,12 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         SetResults(Array.Empty<SearchResult>(), string.Empty);
         StatusText.Text = string.Empty;
         SetSearching(false);
+        SetFolderPath(folder, onTaskbar);
 
-        PositionNearExplorer(explorerHwnd);
+        if (onTaskbar)
+            PositionOnTaskbar(explorerHwnd);
+        else
+            PositionNearExplorer(explorerHwnd);
         // Cold detector (200ms-budget accounting): a warm HWND stays shown
         // off-screen, so IsVisible false here means this show pays HWND
         // creation + D3D rebuild + template inflation (500-800ms). Logged so
@@ -994,8 +1019,10 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     {
         _sessionVisible = false;
         _sessionExplorerHwnd = IntPtr.Zero;
+        _placeOnTaskbar = false;
         _pinPlacement = false;
         _searching = false;
+        SetFolderPath(null, false);
         DisarmFirstFrame();
         UpdateSearchingVisuals();
         InvalidateIconReveal();
@@ -1058,6 +1085,25 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     }
 
     public void SetQuery(string query) => QueryText.Text = query;
+
+    /// <summary>
+    /// Full folder path above the search box. File-picker sessions only.
+    /// Explorer leaves it hidden. A long path wraps at each separator.
+    /// </summary>
+    private void SetFolderPath(string? folder, bool show)
+    {
+        if (!show || string.IsNullOrWhiteSpace(folder))
+        {
+            FolderPath.Text = string.Empty;
+            FolderPath.Visibility = Visibility.Collapsed;
+            System.Windows.Automation.AutomationProperties.SetName(FolderPath, "Current folder");
+            return;
+        }
+        string path = folder.Trim();
+        FolderPath.Text = FolderPathText.ForDisplay(path);
+        System.Windows.Automation.AutomationProperties.SetName(FolderPath, path);
+        FolderPath.Visibility = Visibility.Visible;
+    }
 
     /// <summary>
     /// Parked empty-query state (see <c>ISearchPopup.ShowEmptyQuery</c>):
@@ -1589,8 +1635,9 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         => ActivateSelected();
 
     /// <summary>
-    /// Fits the popup inside Explorer, 1px in from the bottom and right,
-    /// and inside that monitor's work area. A smaller Explorer window
+    /// Fits the popup inside the Explorer window, 1px in from the bottom and
+    /// right, and inside that monitor's work area. Open and Save sessions
+    /// use <see cref="PositionOnTaskbar"/> instead. A smaller window
     /// shrinks the popup; the configured size is the maximum. All in
     /// PHYSICAL pixels via <see cref="MovePhysical"/>. Physical is the only
     /// unambiguous unit across monitors: WPF's <c>Window.Left/Top</c> are
@@ -1622,17 +1669,55 @@ public partial class SearchPopup : Window, ISearchPopupChrome
                 configuredW, configuredH,
                 info.rcWork.Left, info.rcWork.Top, info.rcWork.Right, info.rcWork.Bottom,
                 scale);
-            _pinLeft = (int)Math.Round(left);
-            _pinTop = (int)Math.Round(top);
-            _pinWidth = Math.Max(1, (int)Math.Round(width));
-            _pinHeight = Math.Max(1, (int)Math.Round(height));
-            _pinPlacement = true;
-            // Size the WPF tree, then put the HWND on the pin. The hook
-            // keeps that rect when the size change makes WPF move the window.
-            ApplyFittedSize(scale, configuredW, configuredH, _pinWidth, _pinHeight);
-            MovePhysical(_pinLeft, _pinTop, _pinWidth, _pinHeight);
+            HoldPin(left, top, width, height, scale, configuredW, configuredH);
         }
         catch { }
+    }
+
+    /// <summary>
+    /// Places an Open or Save list on the work-area corner of the monitor
+    /// that contains <paramref name="dialogHwnd"/>. That window's rectangle
+    /// is not read. DPI comes from the dialog. A missing monitor leaves the
+    /// popup where it is.
+    /// </summary>
+    private void PositionOnTaskbar(IntPtr dialogHwnd)
+    {
+        try
+        {
+            IntPtr monitor = NativeMethods.MonitorFromWindow(dialogHwnd, NativeMethods.MONITOR_DEFAULTTONEAREST);
+            if (monitor == IntPtr.Zero)
+                monitor = NativeMethods.MonitorFromWindow(IntPtr.Zero, NativeMethods.MONITOR_DEFAULTTOPRIMARY);
+            if (monitor == IntPtr.Zero || !TryMonitorInfo(monitor, out var info))
+                return;
+
+            double scale = TargetScale(dialogHwnd);
+            double configuredW = _basePopupWidth * _popupScale;
+            double configuredH = _basePopupHeight * _popupScale;
+            var (left, top, width, height) = PopupPlacement.ComputeTaskbarCorner(
+                configuredW, configuredH,
+                info.rcWork.Left, info.rcWork.Top, info.rcWork.Right, info.rcWork.Bottom,
+                scale);
+            HoldPin(left, top, width, height, scale, configuredW, configuredH);
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Remembers the physical rect, sizes the WPF tree to it, and moves the
+    /// HWND. The placement hook keeps this rect when WPF tries to move the
+    /// window afterwards.
+    /// </summary>
+    private void HoldPin(
+        double left, double top, double width, double height,
+        double scale, double configuredW, double configuredH)
+    {
+        _pinLeft = (int)Math.Round(left);
+        _pinTop = (int)Math.Round(top);
+        _pinWidth = Math.Max(1, (int)Math.Round(width));
+        _pinHeight = Math.Max(1, (int)Math.Round(height));
+        _pinPlacement = true;
+        ApplyFittedSize(scale, configuredW, configuredH, _pinWidth, _pinHeight);
+        MovePhysical(_pinLeft, _pinTop, _pinWidth, _pinHeight);
     }
 
     /// <summary>

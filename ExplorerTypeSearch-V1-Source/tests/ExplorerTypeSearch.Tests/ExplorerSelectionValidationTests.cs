@@ -1,3 +1,4 @@
+using System.Windows.Threading;
 using ExplorerTypeSearch.Services;
 using Xunit;
 
@@ -127,5 +128,157 @@ public sealed class ExplorerSelectionValidationTests
         {
             try { File.Delete(file); } catch { }
         }
+    }
+
+    [Fact]
+    public void SlowMirror_FileChosenWhileItRuns_IsTheOneThatStays()
+    {
+        RunOnSta(dispatcher =>
+        {
+            string first = Path.GetTempFileName();
+            string second = Path.GetTempFileName();
+            var seen = new List<string>();
+            try
+            {
+                ShellSelectionSync? sync = null;
+                sync = new ShellSelectionSync(dispatcher, (hwnd, path) =>
+                {
+                    if (path == first)
+                    {
+                        Assert.True(sync!.TrySelect(hwnd, second));
+                        // Shell COM pumps messages. A nested update used to
+                        // finish, then the older update painted last.
+                        Pump(TimeSpan.FromMilliseconds(150));
+                    }
+                    seen.Add(path);
+                });
+                Assert.True(sync.TrySelect(new IntPtr(0x51), first));
+                Assert.True(PumpUntil(() => seen.Count >= 1, TimeSpan.FromSeconds(2)));
+                Pump(TimeSpan.FromMilliseconds(250));
+                Assert.Equal(second, seen[^1]);
+            }
+            finally
+            {
+                TryDelete(first);
+                TryDelete(second);
+            }
+        });
+    }
+
+    [Fact]
+    public void BurstInsideTheQuietWindow_MirrorsOnlyTheLastFile()
+    {
+        RunOnSta(dispatcher =>
+        {
+            string first = Path.GetTempFileName();
+            string middle = Path.GetTempFileName();
+            string last = Path.GetTempFileName();
+            var seen = new List<string>();
+            try
+            {
+                using var sync = new ShellSelectionSync(dispatcher, (_, path) => seen.Add(path));
+                var hwnd = new IntPtr(0x52);
+                Assert.True(sync.TrySelect(hwnd, first));
+                Assert.True(sync.TrySelect(hwnd, middle));
+                Assert.True(sync.TrySelect(hwnd, last));
+                Assert.True(PumpUntil(() => seen.Count >= 1, TimeSpan.FromSeconds(2)));
+                Pump(TimeSpan.FromMilliseconds(250));
+                Assert.Equal(new[] { last }, seen);
+            }
+            finally
+            {
+                TryDelete(first);
+                TryDelete(middle);
+                TryDelete(last);
+            }
+        });
+    }
+
+    [Fact]
+    public void CancelDuringSlowMirror_DoesNotApplyTheNewerFile()
+    {
+        RunOnSta(dispatcher =>
+        {
+            string first = Path.GetTempFileName();
+            string second = Path.GetTempFileName();
+            var seen = new List<string>();
+            try
+            {
+                ShellSelectionSync? sync = null;
+                sync = new ShellSelectionSync(dispatcher, (hwnd, path) =>
+                {
+                    if (path == first)
+                    {
+                        Assert.True(sync!.TrySelect(hwnd, second));
+                        sync.CancelPending();
+                        Pump(TimeSpan.FromMilliseconds(150));
+                    }
+                    seen.Add(path);
+                });
+                Assert.True(sync.TrySelect(new IntPtr(0x53), first));
+                Assert.True(PumpUntil(() => seen.Count >= 1, TimeSpan.FromSeconds(2)));
+                Pump(TimeSpan.FromMilliseconds(250));
+                Assert.Equal(new[] { first }, seen);
+            }
+            finally
+            {
+                TryDelete(first);
+                TryDelete(second);
+            }
+        });
+    }
+
+    private static void RunOnSta(Action<Dispatcher> body)
+    {
+        Exception? error = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var dispatcher = Dispatcher.CurrentDispatcher;
+                body(dispatcher);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(8)), "Selection thread hung.");
+        Assert.True(error is null, error?.ToString());
+    }
+
+    private static bool PumpUntil(Func<bool> ready, TimeSpan timeout)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (sw.Elapsed < timeout)
+        {
+            if (ready())
+                return true;
+            Pump(TimeSpan.FromMilliseconds(30));
+        }
+        return ready();
+    }
+
+    private static void Pump(TimeSpan duration)
+    {
+        var frame = new DispatcherFrame();
+        var wake = new DispatcherTimer(DispatcherPriority.Background, Dispatcher.CurrentDispatcher)
+        {
+            Interval = duration,
+        };
+        wake.Tick += (_, _) =>
+        {
+            wake.Stop();
+            frame.Continue = false;
+        };
+        wake.Start();
+        Dispatcher.PushFrame(frame);
+    }
+
+    private static void TryDelete(string path)
+    {
+        try { File.Delete(path); } catch { }
     }
 }

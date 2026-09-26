@@ -70,6 +70,41 @@ public sealed class EverythingSearchServiceLiveTests : IDisposable
         Assert.Equal(Path.Combine(deep, file), hit.FullPath);
     }
 
+    [Fact]
+    [Trait("Category", "Live")]
+    public async Task FileTypeGroup_KeepsMatchingFilesAndFolders()
+    {
+        if (!new LiveEverythingHostEnvironment().IsIpcUp())
+            Assert.Fail("ENVIRONMENT: Everything IPC is down — start Everything x64 and rerun live tests.");
+
+        string folder = Path.Combine(_root, "ets-type");
+        Directory.CreateDirectory(Path.Combine(folder, "alpha-folder"));
+        await File.WriteAllTextAsync(Path.Combine(folder, "alpha.pdf"), "p");
+        await File.WriteAllTextAsync(Path.Combine(folder, "alpha.txt"), "t");
+
+        var service = new EverythingSearchService();
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        bool indexed = false;
+        var deadline = DateTime.UtcNow.AddSeconds(60);
+        while (DateTime.UtcNow < deadline)
+        {
+            var seen = await service.SearchAsync(folder, "alpha", 20, cts.Token);
+            if (seen.Any(row => row.Name.Equals("alpha.txt", StringComparison.OrdinalIgnoreCase)))
+            {
+                indexed = true;
+                break;
+            }
+            await Task.Delay(500, cts.Token);
+        }
+        Assert.True(indexed, "ENVIRONMENT: Everything did not index the file-type fixture within 60s.");
+
+        var filtered = await service.SearchInFolderAsync(
+            folder, "alpha", 20, "<ext:pdf|folder:>", cts.Token);
+        Assert.Contains(filtered, row => row.Name.Equals("alpha.pdf", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(filtered, row => row.IsFolder && row.Name.Equals("alpha-folder", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(filtered, row => row.Name.Equals("alpha.txt", StringComparison.OrdinalIgnoreCase));
+    }
+
     private static async Task<bool> WaitForIndexAsync(
         EverythingSearchService service, string folder, string sentinel, CancellationToken token)
     {

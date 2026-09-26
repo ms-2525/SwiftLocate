@@ -132,7 +132,10 @@ public static class KeyOwnershipPolicy
     ///    the ~80ms trailing selection mirror and could delete the wrong
     ///    file; swallowing-then-deleting guarantees the right file.
     /// 7. Everything else (Esc, Tab, PgUp/PgDn, F-keys…) → PASS. Esc is
-    ///    convergent (both sides cancel — swallowing buys nothing).
+    ///    convergent in Explorer (both sides cancel — swallowing buys
+    ///    nothing). An Open or Save search is the exception, and it is NOT
+    ///    decided here: <see cref="FilePickerKeyGate"/> swallows that Esc
+    ///    because the dialog would otherwise close.
     /// </summary>
     public static KeyOwnership Decide(KeyPress key, bool sessionActive)
     {

@@ -23,6 +23,15 @@ public interface ISearchPopup
     /// <paramref name="sessionId"/> correlates that first-frame line (0 = none).
     /// </summary>
     void ShowFor(IntPtr explorerHwnd, string folder, long hookTimestamp = 0, long sessionId = 0);
+
+    /// <summary>
+    /// Open or Save session. The list stays at the right of the dialog's
+    /// monitor, resting on the taskbar, at that monitor's DPI. The dialog
+    /// rectangle is not used. A fake that does not override this gets
+    /// <see cref="ShowFor"/>.
+    /// </summary>
+    void ShowForFilePicker(IntPtr dialogHwnd, string folder, long hookTimestamp = 0, long sessionId = 0)
+        => ShowFor(dialogHwnd, folder, hookTimestamp, sessionId);
     void SetQuery(string query);
     void SetSearching(bool searching);
 

@@ -312,4 +312,186 @@ public sealed class PopupPlacementTests
         Assert.Equal(100, pos.Top);
         AssertInsideBox(pos, 100, 100, 1600, 500);
     }
+
+    [Fact]
+    public void TaskbarCorner_RestsFlushOnTheWorkArea()
+    {
+        var pos = PopupPlacement.ComputeTaskbarCorner(PopupW, PopupH, 0, 0, 1920, 1080, 1);
+
+        Assert.Equal(PopupW, pos.Width);
+        Assert.Equal(PopupH, pos.Height);
+        Assert.Equal(1920d, pos.Left + pos.Width);
+        Assert.Equal(1080d, pos.Top + pos.Height);
+        AssertInsideBox(pos, 0, 0, 1920, 1080);
+    }
+
+    [Fact]
+    public void TaskbarCorner_DoesNotShrinkToAPickerSizedWindow()
+    {
+        var corner = PopupPlacement.ComputeTaskbarCorner(PopupW, PopupH, 0, 0, 1920, 1080, 1);
+        var fitted = PopupPlacement.Compute(10, 20, 200, 180, PopupW, PopupH, 0, 0, 1920, 1080);
+
+        Assert.Equal(PopupW, corner.Width);
+        Assert.Equal(PopupH, corner.Height);
+        Assert.True(fitted.Width < corner.Width);
+        Assert.True(fitted.Height < corner.Height);
+    }
+
+    [Fact]
+    public void TaskbarCorner_Scale150_UsesRoundedPhysicalSize()
+    {
+        var pos = PopupPlacement.ComputeTaskbarCorner(PopupW, PopupH, 0, 0, 1920, 1128, 1.5);
+
+        Assert.Equal(960d, pos.Width);
+        Assert.Equal(675d, pos.Height);
+        Assert.Equal(1920d, pos.Left + pos.Width);
+        Assert.Equal(1128d, pos.Top + pos.Height);
+    }
+
+    [Fact]
+    public void TaskbarCorner_RoundsHalfToEven_AndStaysFlush()
+    {
+        var pos = PopupPlacement.ComputeTaskbarCorner(641, 451, 0, 0, 2000, 2000, 0.5);
+
+        Assert.Equal(320d, pos.Width); // 320.5 rounds half to even
+        Assert.Equal(226d, pos.Height); // 225.5 rounds half to even
+        Assert.Equal(2000d, pos.Left + pos.Width);
+        Assert.Equal(2000d, pos.Top + pos.Height);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void TaskbarCorner_NonPositiveScale_FallsBackToFullSize(double scale)
+    {
+        var pos = PopupPlacement.ComputeTaskbarCorner(PopupW, PopupH, 0, 0, 1920, 1128, scale);
+
+        Assert.Equal(640d, pos.Width);
+        Assert.Equal(450d, pos.Height);
+        Assert.Equal(1920d, pos.Left + pos.Width);
+        Assert.Equal(1128d, pos.Top + pos.Height);
+    }
+
+    [Fact]
+    public void TaskbarCorner_HugeScale_FillsTheWorkArea()
+    {
+        var pos = PopupPlacement.ComputeTaskbarCorner(PopupW, PopupH, 10, 20, 1930, 1100, double.MaxValue);
+
+        Assert.Equal(10d, pos.Left);
+        Assert.Equal(20d, pos.Top);
+        Assert.Equal(1920d, pos.Width);
+        Assert.Equal(1080d, pos.Height);
+    }
+
+    [Fact]
+    public void TaskbarCorner_WiderThanTheScreen_ShrinksWidthOnly()
+    {
+        var pos = PopupPlacement.ComputeTaskbarCorner(3000, 100, 0, 0, 1920, 1080, 1);
+
+        Assert.Equal(0d, pos.Left);
+        Assert.Equal(980d, pos.Top);
+        Assert.Equal(1920d, pos.Width);
+        Assert.Equal(100d, pos.Height);
+    }
+
+    [Fact]
+    public void TaskbarCorner_TallerThanTheScreen_ShrinksHeightOnly()
+    {
+        var pos = PopupPlacement.ComputeTaskbarCorner(100, 4000, 0, 0, 1920, 1080, 1);
+
+        Assert.Equal(1820d, pos.Left);
+        Assert.Equal(0d, pos.Top);
+        Assert.Equal(100d, pos.Width);
+        Assert.Equal(1080d, pos.Height);
+    }
+
+    [Fact]
+    public void TaskbarCorner_ExactWorkArea_StaysFullSize()
+    {
+        var pos = PopupPlacement.ComputeTaskbarCorner(1920, 1080, 0, 0, 1920, 1080, 1);
+
+        Assert.Equal(0d, pos.Left);
+        Assert.Equal(0d, pos.Top);
+        Assert.Equal(1920d, pos.Width);
+        Assert.Equal(1080d, pos.Height);
+    }
+
+    [Fact]
+    public void TaskbarCorner_OnePixelPastTheWorkArea_ShrinksThatPixel()
+    {
+        var pos = PopupPlacement.ComputeTaskbarCorner(1921, 1081, 0, 0, 1920, 1080, 1);
+
+        Assert.Equal(0d, pos.Left);
+        Assert.Equal(0d, pos.Top);
+        Assert.Equal(1920d, pos.Width);
+        Assert.Equal(1080d, pos.Height);
+    }
+
+    [Theory]
+    [InlineData(0, 450)]
+    [InlineData(-5, 450)]
+    [InlineData(double.NaN, 450)]
+    [InlineData(640, 0)]
+    [InlineData(640, double.NaN)]
+    public void TaskbarCorner_NonPositiveSide_IsOnePixel(double width, double height)
+    {
+        var pos = PopupPlacement.ComputeTaskbarCorner(width, height, 0, 0, 1920, 1080, 1);
+
+        Assert.Equal(width > 0 && double.IsFinite(width) ? width : 1d, pos.Width);
+        Assert.Equal(height > 0 && double.IsFinite(height) ? height : 1d, pos.Height);
+        Assert.Equal(1920d, pos.Left + pos.Width);
+        Assert.Equal(1080d, pos.Top + pos.Height);
+    }
+
+    [Theory]
+    [InlineData(double.NaN, 0, 1920, 1080)]
+    [InlineData(0, double.PositiveInfinity, 1920, 1080)]
+    [InlineData(0, 0, double.NegativeInfinity, 1080)]
+    public void TaskbarCorner_NonFiniteWorkArea_IsAOnePixelBox(
+        double left, double top, double right, double bottom)
+    {
+        var pos = PopupPlacement.ComputeTaskbarCorner(PopupW, PopupH, left, top, right, bottom, 1);
+
+        Assert.Equal(0d, pos.Left);
+        Assert.Equal(0d, pos.Top);
+        Assert.Equal(1d, pos.Width);
+        Assert.Equal(1d, pos.Height);
+    }
+
+    [Fact]
+    public void TaskbarCorner_InvertedWorkArea_UsesTheOrderedCorner()
+    {
+        var pos = PopupPlacement.ComputeTaskbarCorner(100, 50, 1920, 1080, 0, 0, 1);
+
+        Assert.Equal(1820d, pos.Left);
+        Assert.Equal(1030d, pos.Top);
+        Assert.Equal(100d, pos.Width);
+        Assert.Equal(50d, pos.Height);
+    }
+
+    [Fact]
+    public void TaskbarCorner_ZeroAreaWorkArea_ExpandsToOnePixel()
+    {
+        var pos = PopupPlacement.ComputeTaskbarCorner(100, 50, 10, 20, 10, 20, 1);
+
+        Assert.Equal(10d, pos.Left);
+        Assert.Equal(20d, pos.Top);
+        Assert.Equal(1d, pos.Width);
+        Assert.Equal(1d, pos.Height);
+    }
+
+    [Fact]
+    public void TaskbarCorner_NegativeMonitorOrigin_StaysOnThatMonitor()
+    {
+        var pos = PopupPlacement.ComputeTaskbarCorner(PopupW, PopupH, -304, -1440, 2256, -84, 1.75);
+
+        Assert.Equal(1120d, pos.Width);
+        Assert.Equal(788d, pos.Height);
+        Assert.Equal(2256d, pos.Left + pos.Width);
+        Assert.Equal(-84d, pos.Top + pos.Height);
+        AssertInsideBox(pos, -304, -1440, 2256, -84);
+    }
 }

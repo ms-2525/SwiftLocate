@@ -37,9 +37,9 @@ Never block the whole run on docs lookup when local sources suffice.
 ## 4. ONE EXE RULE (build/run — never ask owner to run commands)
 
 1. Always build with: `dotnet build -p:Platform=x64 -warnaserror`. Always test with: `dotnet test -p:Platform=x64`. Never omit `Platform=x64`. Never use AnyCPU / default platform. Never `dotnet publish -p:PublishSingleFile=true` (deterministic WPF startup crash).
-2. After a code change, the ONLY exe the owner runs is: `src\ExplorerTypeSearch\bin\x64\Debug\net10.0-windows\win-x64\SwiftLocate.exe`. Do not copy it to Desktop, Downloads, another bin folder, or the repo root.
-3. Before rebuild/publish: stop EVERY running `SwiftLocate.exe` (tray icon → Exit, then `Get-Process` confirm). A locked exe leaves the owner on the OLD binary. After build, start THAT Debug path above (or `scripts\Build-Release.ps1` for a ship folder). Tell the owner which full path you started.
-4. These are NOT the owner app — never tell the owner to run them: `tests\...\bin\...\SwiftLocate.exe` (test host copy); any `bin\Debug\...` path WITHOUT `\x64\` (stale AnyCPU leftover). Do not launch them. Delete leftovers only with owner OK; never create new ones.
+2. The program now running, and the Startup shortcut, is `src\ExplorerTypeSearch\bin\Release\net10.0-windows\win-x64\publish\SwiftLocate.exe`. Do not copy it to Desktop, Downloads, another bin folder, or the repo root. `scripts\Rebuild-SwiftLocate.ps1` builds the Debug exe and deletes this publish folder. Do not run that script while this Release copy should stay.
+3. Before rebuild/publish: stop EVERY running `SwiftLocate.exe` (tray icon → Exit, then `Get-Process` confirm). A locked exe leaves the owner on the OLD binary. After a ship build, start the publish path in rule 2. Tell the owner which full path you started.
+4. These are NOT the owner app — never tell the owner to run them: `tests\...\bin\...\SwiftLocate.exe` (test host copy); any `bin\Debug\...` path WITHOUT `\x64\` (stale AnyCPU leftover). Do not launch them. Never create new copies. When the owner asks to rebuild and remove the others, run `scripts\Rebuild-SwiftLocate.ps1` (double-click `scripts\Rebuild-SwiftLocate.cmd`). It stops every running copy, builds the Debug exe above, starts that exe, and deletes every other `SwiftLocate.exe` under the project folder plus the folder that copy sits in. It does not publish.
 5. Release/ship: ONLY `scripts\Build-Release.ps1` (self-contained FOLDER). Do not invent a second publish directory.
 
 <!-- code-review-graph MCP tools -->
