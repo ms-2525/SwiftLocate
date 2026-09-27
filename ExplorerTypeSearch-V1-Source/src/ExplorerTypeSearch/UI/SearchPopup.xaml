@@ -954,6 +954,51 @@
                                     </MenuItem.Header>
                                 </MenuItem>
                                 <!-- SUBFOLDER-EXT: end — delete with the Subfolder feature -->
+                                <MenuItem x:Name="FolderPanelItem"
+                                          AutomationProperties.AutomationId="ExplorerTypeSearch.FolderPanelMenu"
+                                          AutomationProperties.Name="Folder panel"
+                                          StaysOpenOnClick="True"
+                                          Click="FolderPanelItem_Click">
+                                    <MenuItem.Header>
+                                        <Grid MinWidth="{StaticResource MenuRowMinWidth}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <TextBlock x:Name="FolderPanelTitle"
+                                                           Text="Folder panel"
+                                                           FontSize="{StaticResource ResultNameFontSize}"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{StaticResource PrimaryText}"/>
+                                                <TextBlock x:Name="FolderPanelSubtitle"
+                                                           Text="OFF · Click to turn on"
+                                                           FontSize="{StaticResource StatusFontSize}"
+                                                           Foreground="{StaticResource HintText}"
+                                                           Margin="{StaticResource MenuRowSubtitleMargin}"/>
+                                            </StackPanel>
+                                            <Border Grid.Column="1"
+                                                    MinWidth="{StaticResource PillMinWidth}"
+                                                    Height="{StaticResource PillHeight}"
+                                                    Padding="{StaticResource PillPadding}"
+                                                    Margin="{StaticResource MenuRowPillMargin}"
+                                                    Background="{StaticResource SelectedBackground}"
+                                                    BorderBrush="{StaticResource QueryBarBorder}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="{StaticResource SmallCornerRadius}"
+                                                    VerticalAlignment="Center">
+                                                <TextBlock x:Name="FolderPanelPillText"
+                                                           Text="OFF"
+                                                           FontSize="{StaticResource PillFontSize}"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{StaticResource PrimaryText}"
+                                                           HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center"
+                                                           AutomationProperties.AutomationId="ExplorerTypeSearch.FolderPanelToggle"/>
+                                            </Border>
+                                        </Grid>
+                                    </MenuItem.Header>
+                                </MenuItem>
                                 <!-- Popup size (owner request): same two-line +
                                      pill + slider chrome as the max-results
                                      row above. The slider picks ANY scale

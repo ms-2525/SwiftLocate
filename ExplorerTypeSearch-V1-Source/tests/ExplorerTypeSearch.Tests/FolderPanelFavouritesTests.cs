@@ -1,0 +1,151 @@
+using ExplorerTypeSearch.Services;
+using Xunit;
+
+namespace ExplorerTypeSearch.Tests;
+
+/// <summary>
+/// Favourites store rules: existing folders only, slash normalisation,
+/// duplicates ignored, append-at-end, reorder, remove, ordered load.
+/// Existence is injected; pure otherwise.
+/// </summary>
+public sealed class FolderPanelFavouritesTests
+{
+    private static readonly Func<string, bool> Exists =
+        path => path.Equals(@"C:\Real\One", StringComparison.OrdinalIgnoreCase)
+            || path.Equals(@"C:\Real\Two", StringComparison.OrdinalIgnoreCase)
+            || path.Equals(@"C:\", StringComparison.OrdinalIgnoreCase);
+
+    [Fact]
+    public void Empty_StartsEmpty()
+    {
+        var favourites = new FolderPanelFavourites();
+        Assert.Empty(favourites.Entries);
+        Assert.Empty(favourites.ToSaved());
+    }
+
+    [Fact]
+    public void TryAdd_ExistingFolder_Appends()
+    {
+        var favourites = new FolderPanelFavourites();
+
+        Assert.Equal(FolderPanelFavourites.AddResult.Added, favourites.TryAdd(@"C:\Real\One", Exists));
+        Assert.Equal(FolderPanelFavourites.AddResult.Added, favourites.TryAdd(@"C:\Real\Two", Exists));
+
+        Assert.Equal(new[] { @"C:\Real\One", @"C:\Real\Two" }, favourites.Entries);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(@"C:\Nope\Does-Not-Exist")]
+    [InlineData("relative\\path")]
+    public void TryAdd_WrongOrEmptyPath_IsInvalid(string? raw)
+    {
+        var favourites = new FolderPanelFavourites();
+
+        Assert.Equal(FolderPanelFavourites.AddResult.Invalid, favourites.TryAdd(raw, Exists));
+        Assert.Empty(favourites.Entries);
+    }
+
+    [Fact]
+    public void TryAdd_ForwardSlashes_Normalised()
+    {
+        var favourites = new FolderPanelFavourites();
+
+        Assert.Equal(FolderPanelFavourites.AddResult.Added,
+            favourites.TryAdd("C:/Real/One", Exists));
+        Assert.Equal(new[] { @"C:\Real\One" }, favourites.Entries);
+    }
+
+    [Fact]
+    public void TryAdd_Trims_And_StripsTrailingSeparator()
+    {
+        var favourites = new FolderPanelFavourites();
+
+        Assert.Equal(FolderPanelFavourites.AddResult.Added,
+            favourites.TryAdd(@"  C:\Real\One\  ", Exists));
+        Assert.Equal(new[] { @"C:\Real\One" }, favourites.Entries);
+    }
+
+    [Fact]
+    public void TryAdd_DriveRoot_KeepsSeparator()
+    {
+        var favourites = new FolderPanelFavourites();
+
+        Assert.Equal(FolderPanelFavourites.AddResult.Added, favourites.TryAdd(@"C:\", Exists));
+        Assert.Equal(new[] { @"C:\" }, favourites.Entries);
+    }
+
+    [Fact]
+    public void TryAdd_Duplicate_Ignored_CaseInsensitive()
+    {
+        var favourites = new FolderPanelFavourites();
+        favourites.TryAdd(@"C:\Real\One", Exists);
+
+        Assert.Equal(FolderPanelFavourites.AddResult.Duplicate,
+            favourites.TryAdd(@"c:\real\ONE", Exists));
+        Assert.Equal(new[] { @"C:\Real\One" }, favourites.Entries);
+    }
+
+    [Fact]
+    public void TryAdd_ThrowingExists_IsInvalid()
+    {
+        var favourites = new FolderPanelFavourites();
+
+        Assert.Equal(FolderPanelFavourites.AddResult.Invalid,
+            favourites.TryAdd(@"C:\Real\One", _ => throw new InvalidOperationException("disk down")));
+        Assert.Empty(favourites.Entries);
+    }
+
+    [Fact]
+    public void MoveUpDown_Reorder_DisabledAtEnds()
+    {
+        var favourites = new FolderPanelFavourites();
+        favourites.TryAdd(@"C:\Real\One", Exists);
+        favourites.TryAdd(@"C:\Real\Two", Exists);
+
+        Assert.False(favourites.MoveUp(@"C:\Real\One"));
+        Assert.False(favourites.MoveDown(@"C:\Real\Two"));
+        Assert.False(favourites.MoveUp(@"C:\Missing"));
+        Assert.False(favourites.MoveDown(null));
+
+        Assert.True(favourites.MoveDown(@"C:\Real\One"));
+        Assert.Equal(new[] { @"C:\Real\Two", @"C:\Real\One" }, favourites.Entries);
+
+        Assert.True(favourites.MoveUp(@"C:\Real\One"));
+        Assert.Equal(new[] { @"C:\Real\One", @"C:\Real\Two" }, favourites.Entries);
+    }
+
+    [Fact]
+    public void Remove_Deletes_MissingIsNoOp()
+    {
+        var favourites = new FolderPanelFavourites();
+        favourites.TryAdd(@"C:\Real\One", Exists);
+
+        Assert.False(favourites.Remove(@"C:\Missing"));
+        Assert.True(favourites.Remove(@"c:\real\one"));
+        Assert.Empty(favourites.Entries);
+    }
+
+    [Fact]
+    public void Load_SavedEntries_Cleaned_InOrder()
+    {
+        var favourites = new FolderPanelFavourites(new[]
+        {
+            @"C:\Real\One", "", "  ", null, @"C:\Real\One", @"C:\Real\Two",
+        });
+
+        Assert.Equal(new[] { @"C:\Real\One", @"C:\Real\Two" }, favourites.Entries);
+    }
+
+    [Fact]
+    public void Entries_AreASnapshot()
+    {
+        var favourites = new FolderPanelFavourites();
+        favourites.TryAdd(@"C:\Real\One", Exists);
+        favourites.Entries.ToList().Add(@"C:\HACK");
+
+        Assert.Equal(new[] { @"C:\Real\One" }, favourites.Entries);
+    }
+}

@@ -42,6 +42,13 @@ public sealed class AppController : IDisposable
     private readonly IEverythingHost _host;
     private readonly Func<IntPtr, int, int, bool> _fileTypeClick;
     private DispatcherTimer? _fileTypeTimer;
+    // Folder panel (Open/Save folder switcher): shown bottom-left of a
+    // picker's monitor while that dialog is in front. Null in tests that do
+    // not wire it — null means the feature is unreachable (off-mode proof).
+    private readonly FolderPanelController? _folderPanel;
+    // Settings-write seam: production saves to the user file; tests inject a
+    // counter so no handler can write the real settings.json.
+    private readonly Action _persistSettings;
 
     public AppController(
         Dispatcher dispatcher,
@@ -55,7 +62,9 @@ public sealed class AppController : IDisposable
         DialogFolderSyncService? dialogSync = null,
         IFileDialogNavigator? dialogNavigator = null,
         IEverythingHost? host = null,
-        Func<IntPtr, int, int, bool>? fileTypeClick = null)
+        Func<IntPtr, int, int, bool>? fileTypeClick = null,
+        FolderPanelController? folderPanel = null,
+        Action? persistSettings = null)
     {
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _keyboard = keyboard ?? throw new ArgumentNullException(nameof(keyboard));
@@ -74,6 +83,16 @@ public sealed class AppController : IDisposable
                 && _sessions.SessionHwnd == hwnd);
         _host = host ?? EverythingHostService.AlwaysReady;
         _fileTypeClick = fileTypeClick ?? DialogFileType.IsChoiceClick;
+        _persistSettings = persistSettings ?? (() => _settings.Save());
+        _folderPanel = folderPanel;
+        _folderPanel?.SetEnabled(_settings.FolderPanel.Enabled);
+        // One additive visit notification: every Explorer visit the existing
+        // rule records also feeds panel history (no second visit rule). The
+        // controller gates on its own switch — while OFF nothing is recorded
+        // or written (the OFF contract: with the panel off the app is
+        // today's app).
+        if (_folderPanel is not null)
+            _dialogSync.ExplorerVisitRecorded += folder => _folderPanel.OnExplorerVisit(folder);
 
         _trayIcon = LoadProductIcon(out _ownsTrayIcon);
         _tray = new NotifyIcon
@@ -109,7 +128,7 @@ public sealed class AppController : IDisposable
             if (mode == _settings.MatchMode)
                 return;
             _settings.MatchMode = mode;
-            _settings.Save();
+            PersistSettings();
             _ = _sessions.RefreshAsync();
         };
         // Result-limit menu (same concrete-popup rule as the match mode:
@@ -126,7 +145,7 @@ public sealed class AppController : IDisposable
                 return;
             }
             _settings.MaxResults = clamped;
-            _settings.Save();
+            PersistSettings();
             _popup.SetMaxResults(_settings.MaxResults);
             _ = _sessions.RefreshAsync();
         };
@@ -137,18 +156,7 @@ public sealed class AppController : IDisposable
         // repaints from the normalized setting afterwards so the pill can
         // never lie. 100% is today's exact tree.
         _popup.SetPopupScale(_settings.PopupScale);
-        _popup.PopupSizeChanged += (_, scale) =>
-        {
-            double normalized = SearchSettings.NormalizePopupScale(scale);
-            if (normalized == _settings.PopupScale)
-            {
-                _popup.SetPopupScale(normalized);
-                return;
-            }
-            _settings.PopupScale = normalized;
-            _settings.Save();
-            _popup.SetPopupScale(_settings.PopupScale);
-        };
+        _popup.PopupSizeChanged += (_, scale) => ApplyPopupScale(scale);
         // Start-on-login is NOT a settings.json key: the Startup-folder
         // shortcut is the source of truth (same rule as the tray tick).
         _popup.StartOnLoginMenuOpening += (_, _) =>
@@ -162,6 +170,11 @@ public sealed class AppController : IDisposable
             _settings.Subfolders.IncludeSubfolders, _settings.Subfolders.SubfolderShare);
         _popup.SubfoldersToggled += (_, _) => ToggleSubfolders();
         // SUBFOLDER-EXT: end — delete with the Subfolder feature
+        // Folder-panel row (same toggle shape as the subfolders row, placed
+        // right after it): flip the saved choice, repaint the pill, show or
+        // hide the panel. Pure view: no re-search.
+        _popup.SetFolderPanelEnabled(_settings.FolderPanel.Enabled);
+        _popup.FolderPanelToggled += (_, _) => ToggleFolderPanel();
         // Everything row (owner decision 2026-09-15, extended 2026-09-16):
         // the row is the engine-repair action now — a running engine is
         // quietly restarted, a stopped one is started (explicit user click,
@@ -184,16 +197,58 @@ public sealed class AppController : IDisposable
         SyncStartOnLoginUi();
     }
 
+    /// <summary>
+    /// Single settings-write funnel. Production is
+    /// <see cref="SearchSettings.Save()"/>; tests inject a recording action
+    /// so no handler can write the real user file. Fail-soft like the owner.
+    /// </summary>
+    private void PersistSettings()
+    {
+        try { _persistSettings(); } catch { }
+    }
+
+    /// <summary>
+    /// Popup-size change (slider or preset pill): persist, apply live, and
+    /// re-anchor the folder panel with the same shared scale. Pure view: no
+    /// re-search. 100% is today's exact tree.
+    /// </summary>
+    private void ApplyPopupScale(double scale)
+    {
+        double normalized = SearchSettings.NormalizePopupScale(scale);
+        if (normalized == _settings.PopupScale)
+        {
+            _popup.SetPopupScale(normalized);
+            return;
+        }
+        _settings.PopupScale = normalized;
+        PersistSettings();
+        _popup.SetPopupScale(_settings.PopupScale);
+        try { _folderPanel?.OnScaleChanged(); } catch { }
+    }
+
     // SUBFOLDER-EXT: start — delete with the Subfolder feature
     private void ToggleSubfolders()
     {
         _settings.Subfolders.IncludeSubfolders = !_settings.Subfolders.IncludeSubfolders;
-        _settings.Save();
+        PersistSettings();
         _popup.SetIncludeSubfolders(
             _settings.Subfolders.IncludeSubfolders, _settings.Subfolders.SubfolderShare);
         _ = _sessions.RefreshAsync();
     }
     // SUBFOLDER-EXT: end — delete with the Subfolder feature
+
+    /// <summary>
+    /// Flip the folder-panel switch, persist it, repaint the lens pill, and
+    /// show or hide the panel. A failed write must never leave the pill
+    /// lying, so the pill repaints from the saved value.
+    /// </summary>
+    private void ToggleFolderPanel()
+    {
+        _settings.FolderPanel.Enabled = !_settings.FolderPanel.Enabled;
+        PersistSettings();
+        _popup.SetFolderPanelEnabled(_settings.FolderPanel.Enabled);
+        try { _folderPanel?.SetEnabled(_settings.FolderPanel.Enabled); } catch { }
+    }
 
     private void SyncStartOnLoginUi()
     {
@@ -239,10 +294,8 @@ public sealed class AppController : IDisposable
                 _popup.ShowEngineRestarting();
                 if (await _host.RestartAsync())
                     await _sessions.RefreshAsync();
-                return;
             }
-
-            if (status == EverythingHostStatus.InstalledStopped)
+            else if (status == EverythingHostStatus.InstalledStopped)
             {
                 _popup.ShowEngineStarting();
                 var started = await _host.EnsureRunningAsync(
@@ -250,6 +303,11 @@ public sealed class AppController : IDisposable
                 if (started == EverythingHostStatus.Running)
                     await _sessions.RefreshAsync();
             }
+
+            // A failed restart, or an empty box that does not search again,
+            // leaves the transient sentence up. Repaint the real status.
+            // A search that did paint has already replaced that sentence.
+            _popup.SetEverythingStatus(_host.Probe());
         }
         catch (Exception ex)
         {
@@ -298,6 +356,40 @@ public sealed class AppController : IDisposable
         search = new SubfolderSearchDecorator(search, settings.Subfolders);
         // SUBFOLDER-EXT: end — delete with the Subfolder feature
         var dialogs = new FileDialogNavigator();
+        var dialogSync = new DialogFolderSyncService();
+        var panelHistory = new FolderPanelHistory(settings.FolderPanel.History);
+        var panelFavourites = new FolderPanelFavourites(settings.FolderPanel.Favourites);
+        void SyncPanelData()
+        {
+            try
+            {
+                settings.FolderPanel.History = panelHistory.ToSaved().ToList();
+                settings.FolderPanel.Favourites = panelFavourites.ToSaved().ToList();
+                settings.Save();
+            }
+            catch { }
+        }
+        // The panel window is created lazily on first show only: with the
+        // feature OFF no panel object exists at all (off-mode contract).
+        var folderPanel = new FolderPanelController(
+            () =>
+            {
+                var panelView = new FolderPanelWindow();
+                panelView.SetPanelScale(settings.PopupScale);
+                return panelView;
+            },
+            LiveFolderPanelProbe.Instance,
+            () => settings.PopupScale,
+            () => ExplorerFolderSource.ReadLiveAsync(),
+            dialogs,
+            panelHistory,
+            panelFavourites,
+            readClipboardText: () =>
+            {
+                try { return System.Windows.Clipboard.GetText(); }
+                catch { return null; }
+            },
+            persist: SyncPanelData);
         return new AppController(
             dispatcher,
             new KeyboardHookService(),
@@ -308,14 +400,16 @@ public sealed class AppController : IDisposable
                 search,
                 new SearchPopupAdapter(popup),
                 new DispatcherUiInvoker(dispatcher),
-                new SessionSelectionSync(new ShellSelectionSync(dispatcher), dialogs),
+                new SessionSelectionSync(dispatcher, dialogs),
                 settings,
                 host,
                 fileTypeCaption: DialogFileType.ReadCaption),
             popup,
             settings,
+            dialogSync: dialogSync,
             dialogNavigator: dialogs,
-            host: host);
+            host: host,
+            folderPanel: folderPanel);
     }
 
     public void Start()
@@ -366,7 +460,7 @@ public sealed class AppController : IDisposable
         {
             _mouse.Start(
                 e => _dispatcher.BeginInvoke(() => HandleMouseClick(e)),
-                () => _sessions.IsSessionActive);
+                () => _sessions.IsSessionActive || PanelOwnsKeyboard);
             _foreground.Start(
                 hwnd => _dispatcher.BeginInvoke(() => HandleForeground(hwnd)));
         }
@@ -492,6 +586,10 @@ public sealed class AppController : IDisposable
         {
             AppLogger.Unexpected("dialog-follow", AppLogger.ErrorCategory(ex));
         }
+        // Folder panel follows the same foreground event (observe-only; the
+        // panel controller shows/hides its own window). Never affects
+        // dismissal below. Disabled (or unwired) is a no-op by contract.
+        try { _folderPanel?.Observe(foregroundHwnd); } catch { }
         try { WarmForExplorer(foregroundHwnd); } catch { }
         if (!_sessions.IsSessionActive)
             return;
@@ -611,6 +709,16 @@ public sealed class AppController : IDisposable
     /// </summary>
     private void HandleMouseClick(MouseClickEvent e)
     {
+        // Folder panel owns the keyboard: a click on the panel belongs to
+        // it (the search-bar click acquires via the view event); any click
+        // elsewhere hands the keyboard back FIRST, then routes as today
+        // (so an outside click still ends a search exactly as before).
+        if (PanelOwnsKeyboard)
+        {
+            if (_folderPanel!.ContainsPoint(e.X, e.Y))
+                return;
+            try { _folderPanel.ReleaseKeyboard(); } catch { }
+        }
         if (!_sessions.IsSessionActive)
             return;
         if (e.Button != MouseButton.Left)
@@ -657,6 +765,17 @@ public sealed class AppController : IDisposable
     /// </summary>
     private bool ShouldSwallowOnHookThread(KeyPress press)
     {
+        // Folder panel owns the keyboard: swallow its keys while the
+        // picker's dialog (or the panel itself) is in front, so typing
+        // reaches the panel only — never the dialog, never a new search.
+        // Precedence over the session rules below; the dispatcher routes
+        // panel keys first too. Fail-open like every gate here.
+        if (PanelOwnsKeyboard
+            && FolderPanelKeyPolicy.DecideOnHook(
+                press, true, _folderPanel!.HasQueryText, _folderPanel.EditorOpen)
+                != FolderPanelKeyAction.PassThrough
+            && ForegroundIsPanelContext())
+            return true;
         // Esc closes an Open or Save window. Swallow it while that search is
         // the foreground window, even if focus has moved to the file-name box.
         // The kind check is first so idle keys and Explorer Esc do no window read.
@@ -700,6 +819,43 @@ public sealed class AppController : IDisposable
     }
 
     /// <summary>
+    /// True while the folder panel owns the keyboard (search-bar click with
+    /// the feature on). Null-safe: an unwired panel never owns anything —
+    /// the off-mode proof reads through this single property.
+    /// </summary>
+    private bool PanelOwnsKeyboard
+    {
+        get
+        {
+            try { return _folderPanel is not null && _folderPanel.OwnsKeyboard; }
+            catch { return false; }
+        }
+    }
+
+    /// <summary>
+    /// True when the panel's dialog (or the panel window itself) is the
+    /// foreground root. Fail-open (false) when unreadable. Two user32 reads,
+    /// no COM — same shape as <see cref="ForegroundIsSession"/>.
+    /// </summary>
+    private bool ForegroundIsPanelContext()
+    {
+        IntPtr foregroundRoot;
+        try
+        {
+            IntPtr foreground = NativeMethods.GetForegroundWindow();
+            foregroundRoot = foreground == IntPtr.Zero
+                ? IntPtr.Zero
+                : NativeMethods.GetRootWindow(foreground);
+        }
+        catch
+        {
+            foregroundRoot = IntPtr.Zero;
+        }
+        try { return _folderPanel is not null && _folderPanel.IsPanelContext(foregroundRoot); }
+        catch { return false; }
+    }
+
+    /// <summary>
     /// Closes the search. For an Open or Save search, puts the keyboard back
     /// on the file list so the file that was showing keeps focus. Does not
     /// change which file is selected and does not close the dialog.
@@ -728,6 +884,68 @@ public sealed class AppController : IDisposable
         // carry 0 and stay silent.
         if (hookTimestamp > 0)
             AppLogger.KeyDispatchWait(AppLogger.KeyMs(hookTimestamp));
+        // FOLDER-PANEL PATH (precedence over every session rule below): the
+        // panel owns the keyboard only after a search-bar click. Consumed
+        // keys go to the panel and reach nothing else; Release (Esc on empty
+        // text) hands the keyboard back and STILL routes the key as today;
+        // anything else falls through untouched. No-op while disabled (the
+        // property reads false for an unwired panel). Translate is sampled
+        // ONLY when the key could be a panel character (never for Esc/arrows/
+        // Enter/ignored keys — ToUnicode disturbs dead-key state, same rule
+        // as the session fast path's own single sample); a fall-through
+        // reuses that one sample below, never a second.
+        (char? Character, bool IsPrintable, bool IsModified)? translated = null;
+        if (PanelOwnsKeyboard)
+        {
+            FolderPanelKeyAction? keyed = FolderPanelKeyPolicy.DecideWithoutText(
+                true, _folderPanel!.HasQueryText, e, _folderPanel.EditorOpen);
+            if (keyed.HasValue)
+            {
+                switch (keyed.Value)
+                {
+                    case FolderPanelKeyAction.MoveUp:
+                        _folderPanel.MoveHighlight(-1);
+                        return;
+                    case FolderPanelKeyAction.MoveDown:
+                        _folderPanel.MoveHighlight(1);
+                        return;
+                    case FolderPanelKeyAction.Confirm:
+                        _folderPanel.ConfirmSelection();
+                        return;
+                    case FolderPanelKeyAction.ClearText:
+                        _folderPanel.ClearQuery();
+                        return;
+                    case FolderPanelKeyAction.CancelEditor:
+                        _folderPanel.CancelFavouriteEditor();
+                        return;
+                    case FolderPanelKeyAction.EditorBackspace:
+                        _folderPanel.BackspaceFavouriteEditor();
+                        return;
+                    case FolderPanelKeyAction.EditorClearAll:
+                        _folderPanel.ClearFavouriteEditor();
+                        return;
+                    case FolderPanelKeyAction.PasteFromClipboard:
+                        _folderPanel.PasteClipboardIntoEditor();
+                        return;
+                    case FolderPanelKeyAction.Release:
+                        try { _folderPanel.ReleaseKeyboard(); } catch { }
+                        break;
+                    default:
+                        break;
+                }
+            }
+            else
+            {
+                translated = e.Translate();
+                if (FolderPanelKeyPolicy.DecideChar(translated.Value)
+                    == FolderPanelKeyAction.AppendChar
+                    && translated.Value.Character.HasValue)
+                {
+                    _folderPanel.AppendChar(translated.Value.Character.Value);
+                    return;
+                }
+            }
+        }
         // ESC FAST PATH (hide budget): an unmodified Esc with a live session
         // ends it with ZERO verification — no ToUnicode, no policy routing,
         // no UIA focus read, no Shell COM. Dismissal is correct wherever
@@ -753,11 +971,12 @@ public sealed class AppController : IDisposable
         // NOTE: Translate (ToUnicode) runs ONLY here and on the FileList
         // slow path — never for idle/background keystrokes. ToUnicode can
         // disturb dead-key state, so calling it for keys we will ignore
-        // (e.g. typing in Notepad) would be a real regression.
-        (char? Character, bool IsPrintable, bool IsModified)? translated = null;
+        // (e.g. typing in Notepad) would be a real regression. A panel
+        // fall-through above already sampled once; reuse it (never sample
+        // twice for one press).
         if (_sessions.IsSessionActive)
         {
-            translated = e.Translate();
+            translated ??= e.Translate();
             var fast = KeyDispatchPolicy.Decide(true, e, translated.Value);
             // Captured once: the continuity triple for the verify below AND
             // the session binding if this key starts/continues work (one UIA
@@ -1087,8 +1306,13 @@ public sealed class AppController : IDisposable
                 }
                 catch (Exception ex)
                 {
+                    // Last resort refused too (file vanished after the
+                    // exists check, Explorer busy/closed). Fail soft: the
+                    // failure is fully logged with its error category, and
+                    // the finally below still ends the session. Rethrowing
+                    // here would escape to the dispatcher and kill the tray
+                    // app on one keystroke (Store policy 10.4.2).
                     AppLogger.ActivationFailed(sessionId, actionTaken, AppLogger.ErrorCategory(ex));
-                    throw;
                 }
             }
         }
@@ -1144,7 +1368,11 @@ public sealed class AppController : IDisposable
                     {
                         _dispatcher.BeginInvoke(() =>
                         {
-                            if (_sessions.IsSessionActive && _sessions.SessionHwnd == hwnd)
+                            // Only the search that pressed Enter. A newer
+                            // search on this same dialog must stay open.
+                            if (_sessions.IsSessionActive
+                                && _sessions.ActiveSessionId == sessionId
+                                && _sessions.SessionHwnd == hwnd)
                                 _sessions.CancelSession(SessionEndReasons.PickerEnter);
                         });
                     }
@@ -1193,6 +1421,7 @@ public sealed class AppController : IDisposable
     public void Dispose()
     {
         try { _fileTypeTimer?.Stop(); } catch { }
+        try { _folderPanel?.SetEnabled(false); } catch { }
         _sessions.Dispose();
         _keyboard.Dispose();
         _mouse.Dispose();

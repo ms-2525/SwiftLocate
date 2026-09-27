@@ -495,4 +495,30 @@ public sealed class AppLoggerTests : IDisposable
         });
         Assert.Null(exception);
     }
+
+    [Fact]
+    public void FileSink_UnwritablePrimary_FallsBackToFallbackDirectory()
+    {
+        // The MSIX shape: the primary (package folder) cannot be written;
+        // the sink must open in the fallback instead of giving up.
+        string fallback = Path.Combine(
+            Path.GetTempPath(), "ets-logfallback-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using (var sink = new AppLogFileSink("C:\\ets-unwritable-\0-dir", fallback))
+            {
+                sink.Emit(new AppLogEvent(
+                    DateTimeOffset.UtcNow, AppLogLevel.Information,
+                    AppLogCategories.App, AppLogEvents.AppStartup, null, null, "v=1"));
+            }
+
+            string path = Path.Combine(fallback, AppLogFileSink.FileName);
+            Assert.True(File.Exists(path), "fallback log.md must be created");
+            Assert.Contains("app.startup", File.ReadAllText(path));
+        }
+        finally
+        {
+            try { Directory.Delete(fallback, recursive: true); } catch { }
+        }
+    }
 }

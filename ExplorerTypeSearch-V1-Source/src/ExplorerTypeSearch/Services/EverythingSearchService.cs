@@ -51,6 +51,11 @@ public sealed class EverythingSearchService : ISearchService
                 // folder scope + literal-escaped user text. Never concatenate
                 // raw input here. A file-type group is appended only when it
                 // matches the closed grammar.
+                ParsedSearch parsed = EverythingQueryBuilder.Parse(text);
+                // Both kind words: list nothing. Do not ask Everything.
+                if (parsed.IsConflict)
+                    return Array.Empty<SearchResult>();
+
                 string search = EverythingQueryBuilder.Build(folder, text, fileTypeGroup);
                 var list = QueryNative(
                     search, Math.Max(maxResults, FetchLimit), matchPath: false, cancellationToken);
@@ -62,12 +67,8 @@ public sealed class EverythingSearchService : ISearchService
                 // words rank AND-style here — OR fan-out is orchestrated
                 // above (one single-word call per word) and re-ranked there,
                 // so this service never needs to know the user's mode.
-                var words = EverythingQueryBuilder.Tokenize(text);
-                if (words.Count == 0)
-                    throw new ArgumentException("Query text must be non-empty.", nameof(text));
-                if (words.Count == 1)
-                    return SearchResultRanker.Shape(list, words[0], maxResults);
-                return SearchResultRanker.Shape(list, words, SearchMatchMode.And, maxResults);
+                // A kind word alone has no name word: alphabetical of that kind.
+                return SearchResultRanker.ShapeParsed(list, parsed, maxResults);
             }
             finally
             {

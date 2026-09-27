@@ -391,7 +391,7 @@ The copy on this PC that matches a finished release is:
 
 `ExplorerTypeSearch-V1-Source\src\ExplorerTypeSearch\bin\Release\net10.0-windows\win-x64\publish\`
 
-The login shortcut should point at `SwiftLocate.exe` inside that folder. The test rebuild script (`scripts\Rebuild-SwiftLocate.ps1`, or the command file beside it) builds a different Debug copy and deletes other copies, including this publish folder. Do not run that script when you are trying to keep the released folder.
+The login shortcut should point at `SwiftLocate.exe` inside that folder. The rebuild script (`scripts\Rebuild-SwiftLocate.ps1`, or the command file beside it) stops the running program, publishes a fresh Release copy through `scripts\Build-Release.ps1`, retargets the login shortcut, deletes every other copy, and starts the new one. A fresh build now lands under `...\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\` and no longer matches the v4 download byte-for-byte — compare against the zip only before you rebuild.
 
 ### The number inside the program
 

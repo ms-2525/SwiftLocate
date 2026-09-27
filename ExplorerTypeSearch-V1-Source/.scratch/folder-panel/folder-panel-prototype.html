@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<!--
+  PROTOTYPE — throwaway. Not the real app.
+  Folder switcher panel (bottom-left of Open/Save dialogs) for SwiftLocate.
+  Visual tokens copied 1:1 from src/ExplorerTypeSearch/App.xaml + UI/SearchPopup.xaml.
+  Question this answers: does the 3-section folder panel (Open / Favourites / History)
+  with coloured folders and its own search bar feel right before we build it in WPF?
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PROTOTYPE — Folder panel (left corner of Open/Save)</title>
+<style>
+  :root{
+    /* --- SwiftLocate tokens (App.xaml, 1:1) --- */
+    --popup-bg-1:#282828; --popup-bg-2:#1B1B1B;          /* PopupBackground gradient */
+    --popup-border:rgba(255,255,255,0.141);              /* #24FFFFFF */
+    --primary:#F5F5F5; --query:#FFFFFF; --secondary:#B9B9B9; --muted:#858585; --hint:#777777;
+    --selected:#333333; --hover:#2B2B2B;
+    --querybar-bg:#292929; --querybar-border:rgba(255,255,255,0.141);
+    --subpath:#8DA2B8; --match:#72B4FF;
+    --brand-bg:rgba(114,180,255,0.16);                   /* #2972B4FF */
+    --pill-border:rgba(255,255,255,0.078);               /* #14FFFFFF */
+    --keycap-bg:#292929; --keycap-border:#454545; --keycap-text:#999999;
+    --thumb:#454545; --thumb-hover:#555555;
+    --danger:#FF7777;
+    /* --- new panel tokens (this feature) --- */
+    --folder-open:#F6D35A;                               /* same yellow as the Folder pill */
+    --folder-favourite:#F579B4;                          /* same pink as the Text pill */
+    --folder-history:#9AA0A6;                            /* neutral grey */
+    --popup-radius:7px; --bar-radius:11px; --small-radius:9px; --keycap-radius:4px;
+    --font:"Segoe UI","Segoe UI Variable Text",system-ui,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{background:#0d0e10;font-family:var(--font);color:var(--secondary);padding:18px 18px 40px}
+
+  .page-note{max-width:1240px;margin:0 auto 12px;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+  .page-note .badge{background:#3b2f10;color:#F6D35A;border:1px solid #6b571d;border-radius:5px;
+    font-size:11px;font-weight:600;letter-spacing:.4px;padding:3px 8px;text-transform:uppercase}
+  .page-note .title{color:var(--primary);font-size:15px;font-weight:600}
+  .page-note .sub{font-size:12px;color:var(--hint)}
+  .page-note .reset{margin-left:auto;background:transparent;border:1px solid #3a3a3a;color:var(--secondary);
+    font:inherit;font-size:12px;border-radius:7px;padding:5px 10px;cursor:pointer}
+  .page-note .reset:hover{border-color:#5a5a5a;color:var(--primary)}
+
+  /* ================= mock  screen  ================= */
+  .screen{position:relative;width:1240px;height:780px;margin:0 auto;border-radius:10px;overflow:hidden;
+    background:radial-gradient(1200px 600px at 70% 15%,#20304a 0%,#131a26 48%,#0b0f16 100%);
+    box-shadow:0 24px 70px rgba(0,0,0,.6);border:1px solid #1d222c}
+
+  /* --- mock Save As window (backdrop only, not part of the feature) --- */
+  .mock-dialog{position:absolute;top:40px;right:64px;width:660px;height:444px;background:#F9F9F9;color:#1B1B1B;
+    border:1px solid #D7D7D7;border-radius:8px;box-shadow:0 18px 50px rgba(0,0,0,.45);overflow:hidden;user-select:none}
+  .mock-titlebar{height:34px;background:#F3F3F3;border-bottom:1px solid #E5E5E5;display:flex;align-items:center;
+    padding:0 10px;font-size:12px;color:#444}
+  .mock-titlebar .mock-tag{margin-left:10px;font-size:10px;color:#9a9a9a;border:1px solid #ddd;border-radius:4px;padding:1px 6px}
+  .mock-titlebar .win-controls{margin-left:auto;display:flex;gap:14px;color:#666;font-size:12px}
+  .mock-address{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#FFF;border-bottom:1px solid #ECECEC}
+  .mock-address label{font-size:12px;color:#666;white-space:nowrap}
+  .mock-address .addr-box{flex:1;border:1px solid #E1E1E1;background:#FBFBFB;border-radius:4px;padding:4px 8px;
+    font-size:12px;color:#2b2b2b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:box-shadow .2s, border-color .2s}
+  .mock-address .addr-box.flash{border-color:#0078D4;box-shadow:0 0 0 2px rgba(0,120,212,.25)}
+  .mock-files{height:258px;padding:14px;display:grid;grid-template-columns:repeat(5,1fr);gap:14px 10px;align-content:start}
+  .mock-tile{display:flex;flex-direction:column;align-items:center;gap:6px}
+  .mock-tile .ico{width:44px;height:34px;border-radius:4px;background:#EFEFEF;border:1px solid #E0E0E0}
+  .mock-tile .ico.folder{background:#F6D35A;border-color:#E4BF3E}
+  .mock-tile .nm{font-size:10px;color:#555;max-width:96px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mock-footer{height:52px;border-top:1px solid #ECECEC;background:#FBFBFB;display:flex;align-items:center;gap:10px;padding:0 14px}
+  .mock-footer .fn-label{font-size:12px;color:#555}
+  .mock-footer .fn-box{flex:1;border:1px solid #DCDCDC;border-radius:4px;background:#fff;padding:5px 8px;font-size:12px;color:#999}
+  .mock-footer .btn{border:1px solid #D0D0D0;background:#FDFDFD;border-radius:4px;padding:5px 16px;font-size:12px;color:#333}
+  .mock-footer .btn.primary{background:#0067C0;border-color:#0067C0;color:#fff}
+  .watermark{position:absolute;right:14px;bottom:64px;font-size:10px;color:#b9b9b9}
+
+  .taskbar{position:absolute;left:0;right:0;bottom:0;height:40px;background:#1c1c1c;border-top:1px solid #2a2a2a;
+    display:flex;align-items:center;justify-content:center;gap:10px}
+  .taskbar .tb-dot{width:26px;height:26px;border-radius:6px;background:#2d2d2d}
+  .taskbar .tb-clock{position:absolute;right:14px;font-size:11px;color:#bbb;text-align:right;line-height:1.35}
+
+  /* ================= THE FEATURE: folder panel ================= */
+  .panel{position:absolute;left:0;bottom:40px;width:448px;height:315px;      /* 640x450 minus 30% both ways (owner request 2026-09-26), on the taskbar, left flush */
+    background:linear-gradient(135deg,var(--popup-bg-1),var(--popup-bg-2));
+    border:1px solid var(--popup-border);border-top-right-radius:var(--popup-radius);border-bottom-right-radius:var(--popup-radius);
+    border-left:none;box-shadow:0 14px 44px rgba(0,0,0,.55);
+    display:flex;flex-direction:column;padding:10px;                                     /* PopupPadding */
+    color:var(--primary);user-select:none}
+
+  /* search bar (QueryBar chrome, moved to the top of the panel) */
+  .panel-search{height:34px;background:var(--querybar-bg);border:1px solid var(--querybar-border);
+    border-radius:var(--bar-radius);display:flex;align-items:center;gap:8px;padding:0 10px;margin:6px 2px 0 2px;flex:none}
+  .panel-search svg{flex:none;opacity:.85}
+  .panel-search input{flex:1;height:100%;background:transparent;border:none;outline:none;color:var(--query);
+    font-family:var(--font);font-size:16px;caret-color:var(--match)}
+  .panel-search input::placeholder{color:var(--hint)}
+
+  .panel-scroll{flex:1;overflow-y:auto;overflow-x:hidden;margin-top:4px;display:flex;flex-direction:column;
+    scrollbar-width:thin;scrollbar-color:var(--thumb) transparent}
+  .panel-scroll::-webkit-scrollbar{width:8px}
+  .panel-scroll::-webkit-scrollbar-track{background:transparent}
+  .panel-scroll::-webkit-scrollbar-thumb{background:var(--thumb);border-radius:var(--small-radius)}
+  .panel-scroll::-webkit-scrollbar-thumb:hover{background:var(--thumb-hover)}
+
+  /* section header — same chrome as the "Subfolders · N of M" divider row */
+  .section{margin-bottom:2px}
+  .section-head{display:flex;align-items:center;gap:10px;margin:8px 6px 2px 6px}
+  .section-head .rule{flex:1;height:1px;background:var(--querybar-border)}
+  .section-head .label{font-size:11px;color:var(--hint);white-space:nowrap}
+  .section-head .label b{color:var(--hint);font-weight:700}
+  .star-btn{flex:none;width:26px;height:20px;display:inline-flex;align-items:center;justify-content:center;
+    background:transparent;border:1px solid var(--pill-border);border-radius:var(--small-radius);cursor:pointer;color:var(--muted)}
+  .star-btn:hover{color:var(--folder-favourite);border-color:var(--querybar-border);background:var(--hover)}
+  .star-btn:active{background:var(--selected)}
+
+  /* folder rows — same row chrome as the results list */
+  .row{display:flex;align-items:center;min-height:40px;padding:3px 10px;border-radius:var(--small-radius);cursor:pointer}
+  .row:hover{background:var(--hover)}
+  .row.selected{background:var(--selected)}
+  .row-icon{flex:none;width:36px;display:flex;align-items:center;justify-content:flex-start}
+  .section-open   .row-icon{color:var(--folder-open)}
+  .section-fav    .row-icon{color:var(--folder-favourite)}
+  .section-history .row-icon{color:var(--folder-history)}
+  .row-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+  .row-name{font-size:14px;color:var(--primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row-path{font-size:12px;font-style:italic;color:var(--subpath);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row-actions{flex:none;display:flex;align-items:center;gap:2px;margin-left:8px}
+  .icon-btn{width:22px;height:20px;display:inline-flex;align-items:center;justify-content:center;background:transparent;
+    border:1px solid transparent;border-radius:6px;cursor:pointer;color:var(--muted)}
+  .icon-btn:hover:not(:disabled){color:var(--primary);background:var(--hover);border-color:var(--pill-border)}
+  .icon-btn:active:not(:disabled){background:var(--selected)}
+  .icon-btn:disabled{opacity:.25;cursor:default}
+  .icon-btn.remove:hover{color:var(--danger)}
+
+  /* favourite add editor — opens when the ★ is clicked ("star asks for the path") */
+  .fav-editor{margin:2px 10px 4px 10px;border:1px solid var(--querybar-border);background:var(--querybar-bg);
+    border-radius:var(--small-radius);padding:2px 8px 6px 8px}
+  .fav-editor input{width:100%;height:32px;background:transparent;border:none;outline:none;color:var(--query);
+    font-family:var(--font);font-size:13px}
+  .fav-editor input::placeholder{color:var(--hint)}
+  .fav-editor .editor-hint{font-size:11px;color:var(--hint)}
+  .fav-editor .editor-hint.error{color:var(--danger)}
+
+  /* empty / no-match card — same chrome as the popup EmptyState card */
+  .empty-card{margin:auto;min-width:200px;max-width:420px;padding:12px 20px;background:var(--querybar-bg);
+    border:1px solid var(--querybar-border);border-radius:var(--bar-radius);color:var(--hint);font-size:14px;text-align:center}
+  .empty-card[hidden]{display:none}
+
+  /* footer — same hint strip as the search popup */
+  .panel-status{flex:none;display:flex;align-items:center;justify-content:space-between;margin:10px 14px 0 14px}
+  .status-count{font-size:11px;color:var(--hint)}
+  .status-count b{font-size:12px;color:var(--hint);font-weight:700}
+  .status-hints{display:flex;align-items:center;gap:13px}
+  .hint-group{display:flex;align-items:center;gap:5px}
+  .hint-label{font-size:11px;color:var(--hint)}
+  .keycap{min-width:22px;height:16px;padding:0 6px;background:var(--keycap-bg);border:1px solid var(--keycap-border);
+    border-radius:var(--keycap-radius);color:var(--keycap-text);display:inline-flex;align-items:center;justify-content:center;font-size:9px}
+  .keycap.icon{width:16px;min-width:16px;padding:0}
+  .brand-pill{height:20px;min-width:48px;padding:0 9px;background:var(--brand-bg);border:1px solid var(--pill-border);
+    border-radius:var(--small-radius);color:var(--match);font-size:11px;font-weight:600;display:inline-flex;align-items:center;justify-content:center}
+
+  /* toast — floats above the footer while a jump / add / remove happens */
+  .panel-toast{position:absolute;left:50%;bottom:44px;transform:translateX(-50%);max-width:560px;
+    background:var(--querybar-bg);border:1px solid var(--querybar-border);border-radius:var(--bar-radius);
+    padding:8px 14px;font-size:12px;color:var(--primary);box-shadow:0 8px 24px rgba(0,0,0,.5);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+  .panel-toast[hidden]{display:none}
+
+  /* ---- page help below the mock ---- */
+  .try{max-width:1240px;margin:16px auto 0;display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .try h3{color:var(--primary);font-size:13px;margin-bottom:6px}
+  .try ol{margin-left:18px;font-size:12.5px;line-height:1.75}
+  .try .legend{font-size:12.5px;line-height:1.9}
+  .try .legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+  .try code{background:#1b1d21;border:1px solid #2c2f35;border-radius:4px;padding:1px 5px;font-size:11.5px;color:#cfd6df}
+</style>
+</head>
+<body>
+
+<div class="page-note">
+  <span class="badge">Prototype</span>
+  <span class="title">Folder panel — bottom-left of Open/Save windows</span>
+  <span class="sub">throwaway preview · tokens copied from App.xaml · not the real app</span>
+  <button class="reset" onclick="location.reload()">Reset demo data</button>
+</div>
+
+<div class="screen">
+
+  <!-- backdrop only: the Open/Save window behind the panel -->
+  <div class="mock-dialog">
+    <div class="mock-titlebar"><span>Save As</span><span class="mock-tag">mock backdrop — your real window</span>
+      <span class="win-controls">&#8212;&nbsp;&#9723;&nbsp;&#10005;</span></div>
+    <div class="mock-address"><label>Address:</label><div class="addr-box" id="mockAddress">D:\Accounts\GST Returns\2026-27</div></div>
+    <div class="mock-files">
+      <div class="mock-tile"><div class="ico folder"></div><div class="nm">2026-27</div></div>
+      <div class="mock-tile"><div class="ico folder"></div><div class="nm">Notices</div></div>
+      <div class="mock-tile"><div class="ico folder"></div><div class="nm">Challans</div></div>
+      <div class="mock-tile"><div class="ico"></div><div class="nm">GSTR-3B Aug.xlsx</div></div>
+      <div class="mock-tile"><div class="ico"></div><div class="nm">GSTR-1 Aug.xlsx</div></div>
+      <div class="mock-tile"><div class="ico"></div><div class="nm">Reg-16.pdf</div></div>
+      <div class="mock-tile"><div class="ico"></div><div class="nm">Working.xlsx</div></div>
+      <div class="mock-tile"><div class="ico"></div><div class="nm">Notes.txt</div></div>
+      <div class="mock-tile"><div class="ico"></div><div class="nm">Report.docx</div></div>
+      <div class="mock-tile"><div class="ico"></div><div class="nm">Details.pdf</div></div>
+    </div>
+    <div class="mock-footer">
+      <span class="fn-label">File name:</span><div class="fn-box">GSTR-3B Aug.xlsx</div>
+      <span class="btn primary">Save</span><span class="btn">Cancel</span>
+    </div>
+    <div class="watermark">mock</div>
+  </div>
+
+  <div class="taskbar">
+    <div class="tb-dot"></div><div class="tb-dot"></div><div class="tb-dot"></div><div class="tb-dot"></div>
+    <div class="tb-clock">10:42 PM<br>26-09-2026</div>
+  </div>
+
+  <!-- ================= the real prototype: the folder panel ================= -->
+  <div class="panel" id="folder-panel" data-automationid="ExplorerTypeSearch.FolderPanel">
+
+    <div class="panel-search">
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+        <circle cx="6.8" cy="6.8" r="4.8" fill="none" stroke="#858585" stroke-width="1.5"/>
+        <path d="M10.4 10.4 L14 14" stroke="#858585" stroke-width="1.5" stroke-linecap="round"/>
+      </svg>
+      <input id="folder-search" data-automationid="ExplorerTypeSearch.FolderPanelQuery" type="text"
+             placeholder="Search folders — Open · Favourites · History" spellcheck="false" autocomplete="off">
+    </div>
+
+    <div class="panel-scroll" id="panel-scroll">
+      <div id="sections"></div>
+      <div class="empty-card" id="empty-card" hidden>No folders match</div>
+    </div>
+
+    <div class="panel-toast" id="panel-toast" hidden></div>
+
+    <div class="panel-status">
+      <span class="status-count"><b id="status-count">0</b> <span id="status-word">folders</span></span>
+      <span class="status-hints">
+        <span class="hint-group">
+          <span class="keycap icon"><svg width="9" height="8" viewBox="0 0 10 8"><path d="M1 6.5 L5 2.5 L9 6.5" fill="none" stroke="#999999" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          <span class="keycap icon"><svg width="9" height="8" viewBox="0 0 10 8"><path d="M1 1.5 L5 5.5 L9 1.5" fill="none" stroke="#999999" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          <span class="hint-label">move</span>
+        </span>
+        <span class="hint-group">
+          <span class="keycap icon"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M8.5 2 V5.5 H2.5 M4.7 3.3 L2.5 5.5 L4.7 7.7" fill="none" stroke="#999999" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          <span class="hint-label">jump</span>
+        </span>
+        <span class="hint-group"><span class="keycap">Esc</span><span class="hint-label">back</span></span>
+        <span class="brand-pill">SwiftLocate</span>
+      </span>
+    </div>
+  </div>
+</div>
+
+<div class="try">
+  <div>
+    <h3>How to try it</h3>
+    <ol>
+      <li>Click the panel's search bar (bottom-left) and type <code>gst</code> — only matching folders stay, in all three sections.</li>
+      <li>Press <code>&#8593;</code>/<code>&#8595;</code> to move, <code>Enter</code> to jump — the Save As window's <b>Address</b> (top-right) changes, and that folder moves to the top of History.</li>
+      <li>Click the <b>&#9733;</b> in the Favourites header, type or paste <code>C:\Users\mayan\Documents\Reports</code>, press <code>Enter</code>. <code>Esc</code> cancels. It also refuses broken paths.</li>
+      <li>On a favourite row: <b>&#9650;</b>/<b>&#9660;</b> reorder, <b>&#215;</b> removes.</li>
+      <li>Press <code>Esc</code> in the search bar — the keyboard hands back to the dialog (nothing is filtered away).</li>
+      <li>A folder can appear in more than one section — that is on purpose.</li>
+    </ol>
+  </div>
+  <div class="legend">
+    <h3>Folder colours</h3>
+    <div><i style="background:#F6D35A"></i><b style="color:#F5F5F5">Yellow</b> — open in Explorer right now (Open section)</div>
+    <div><i style="background:#F579B4"></i><b style="color:#F5F5F5">Pink</b> — your favourites (Favourites section)</div>
+    <div><i style="background:#9AA0A6"></i><b style="color:#F5F5F5">Grey</b> — recent history (History section)</div>
+    <h3 style="margin-top:12px">Notes</h3>
+    <div style="font-size:12.5px;line-height:1.8">
+      Every row shows the full path. The right-hand file search stays exactly as it is today —
+      this panel only ever answers the file-picker side (Open / Save). Yellow and pink reuse your
+      existing palette colours; grey is new. The real build will also show only the first Explorer
+      tab per window on Windows 11 until the known tabs limitation is fixed.
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  /* ---------- demo data (in memory only — prototype) ---------- */
+  var INITIAL = {
+    open: [
+      "C:\\Users\\mayan\\Desktop\\Accounts Work",
+      "C:\\Users\\mayan\\Documents\\GST Returns 2026-27",
+      "D:\\Clients\\Acme Corp\\Audit 2025-26",
+      "C:\\Users\\mayan\\Downloads"
+    ],
+    favourites: [
+      "C:\\Users\\mayan\\Documents\\Clients",
+      "D:\\Clients\\Acme Corp",
+      "C:\\Users\\mayan\\Desktop\\Invoices",
+      "D:\\Backups\\Tally"
+    ],
+    history: [
+      "C:\\Users\\mayan\\Documents\\GST Returns 2026-27",
+      "D:\\Clients\\Beta Traders",
+      "C:\\Users\\mayan\\Pictures\\Scans",
+      "C:\\Temp\\PDF Work",
+      "D:\\Bank Statements 2026",
+      "C:\\Users\\mayan\\Documents\\Invoices\\2026",
+      "E:\\Archive 2024-25",
+      "C:\\Users\\mayan\\Documents\\Clients",
+      "D:\\Clients\\Acme Corp\\Audit 2025-26",
+      "C:\\Users\\mayan\\OneDrive\\Tally Backup",
+      "D:\\Scans\\September",
+      "C:\\Users\\mayan\\Desktop"
+    ]
+  };
+
+  var state = {
+    open: [], favourites: [], history: [],
+    query: "",
+    selected: null,          /* key (lower-cased path) of the highlighted row */
+    editorOpen: false,
+    editorError: "",
+    focusAfterRender: null
+  };
+
+  function item(p){ return { path:p, name:nameOf(p), key:p.toLowerCase() }; }
+  function nameOf(p){
+    var s = p.replace(/[\\/]+$/,"");
+    var parts = s.split(/[\\/]/);
+    return parts[parts.length-1] || p;
+  }
+  function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+
+  function loadInitial(){
+    state.open = INITIAL.open.map(item);
+    state.favourites = INITIAL.favourites.map(item);
+    state.history = INITIAL.history.map(item);
+  }
+  loadInitial();
+
+  /* ---------- dom ---------- */
+  var panel = document.getElementById("folder-panel");
+  var search = document.getElementById("folder-search");
+  var scroll = document.getElementById("panel-scroll");
+  var sections = document.getElementById("sections");
+  var emptyCard = document.getElementById("empty-card");
+  var toastEl = document.getElementById("panel-toast");
+  var countEl = document.getElementById("status-count");
+  var countWordEl = document.getElementById("status-word");
+  var mockAddress = document.getElementById("mockAddress");
+
+  var toastTimer = null;
+  function toast(msg){
+    toastEl.textContent = msg;
+    toastEl.hidden = false;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ toastEl.hidden = true; }, 2400);
+  }
+
+  var FOLDER_SVG =
+    '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">' +
+    '<path fill="currentColor" d="M3 6.5A2.5 2.5 0 0 1 5.5 4h3.6c.7 0 1.36.28 1.85.78l.9.9c.23.24.56.37.9.37h6.75A2.5 2.5 0 0 1 22 8.55v8.95A2.5 2.5 0 0 1 19.5 20h-14A2.5 2.5 0 0 1 3 17.5v-11z"/></svg>';
+  var STAR_SVG =
+    '<svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true">' +
+    '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 3.6l2.5 5.1 5.6.8-4 3.9.9 5.6-5-2.6-5 2.6.9-5.6-4-3.9 5.6-.8z"/></svg>';
+  var CHEVRON_UP =
+    '<svg width="9" height="8" viewBox="0 0 10 8" aria-hidden="true"><path d="M1 6.5 L5 2.5 L9 6.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  var CHEVRON_DOWN =
+    '<svg width="9" height="8" viewBox="0 0 10 8" aria-hidden="true"><path d="M1 1.5 L5 5.5 L9 1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  var CROSS =
+    '<svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 1.5 L8.5 8.5 M8.5 1.5 L1.5 8.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
+
+  /* ---------- rendering ---------- */
+  function matchesQuery(it){
+    var q = state.query.trim().toLowerCase();
+    return !q || it.path.toLowerCase().indexOf(q) >= 0;
+  }
+
+  function actionsHtml(it, index, total){
+    return '<span class="row-actions">' +
+      '<button class="icon-btn" data-action="fav-up" data-key="' + esc(it.key) + '" title="Move up"' +
+        (index === 0 ? " disabled" : "") + '>' + CHEVRON_UP + '</button>' +
+      '<button class="icon-btn" data-action="fav-down" data-key="' + esc(it.key) + '" title="Move down"' +
+        (index === total - 1 ? " disabled" : "") + '>' + CHEVRON_DOWN + '</button>' +
+      '<button class="icon-btn remove" data-action="fav-remove" data-key="' + esc(it.key) + '" title="Remove from favourites">' + CROSS + '</button>' +
+      '</span>';
+  }
+
+  function rowHtml(it, opts, index, total){
+    var sel = state.selected === it.key ? " selected" : "";
+    return '<div class="row' + sel + '" data-key="' + esc(it.key) + '" data-path="' + esc(it.path) + '" title="' + esc(it.path) + '">' +
+      '<span class="row-icon">' + FOLDER_SVG + '</span>' +
+      '<span class="row-text">' +
+        '<span class="row-name">' + esc(it.name) + '</span>' +
+        '<span class="row-path">' + esc(it.path) + '</span>' +
+      '</span>' +
+      (opts.actions ? actionsHtml(it, index, total) : "") +
+      '</div>';
+  }
+
+  function editorHtml(){
+    return '<div class="fav-editor">' +
+      '<input id="fav-input" type="text" spellcheck="false" autocomplete="off" ' +
+        'placeholder="Type or paste a folder path (e.g. C:\\Users\\You\\Documents)">' +
+      '<div class="editor-hint' + (state.editorError ? " error" : "") + '" id="fav-editor-hint">' +
+        (state.editorError ? esc(state.editorError) : "Enter to add &#183; Esc to cancel") +
+      '</div></div>';
+  }
+
+  function sectionHtml(title, items, cls, opts){
+    var vis = items.filter(matchesQuery);
+    var show = vis.length > 0 || (opts && opts.editorOpen);
+    if (!show) return { html:"", visible:[] };
+    var count = state.query.trim() ? (vis.length + " of " + items.length) : String(items.length);
+    var html = '<div class="section ' + cls + '">';
+    html += '<div class="section-head"><span class="rule"></span>' +
+      '<span class="label">' + title + ' &#183; <b>' + count + '</b></span>' +
+      '<span class="rule"></span>';
+    if (opts && opts.star)
+      html += '<button class="star-btn" data-action="add-fav" title="Add a favourite folder" ' +
+        'data-automationid="ExplorerTypeSearch.FolderPanelFavouriteAdd" aria-label="Add a favourite folder">' + STAR_SVG + '</button>';
+    html += '</div>';
+    if (opts && opts.editorOpen) html += editorHtml();
+    for (var i = 0; i < vis.length; i++)
+      html += rowHtml(vis[i], opts || {}, i, vis.length);
+    html += '</div>';
+    return { html: html, visible: vis };
+  }
+
+  function render(){
+    var q = state.query.trim().toLowerCase();
+    var openVis = state.open.filter(matchesQuery);
+    var favVis = state.favourites.filter(matchesQuery);
+    var histVis = state.history.filter(matchesQuery);
+    var totalVisible = openVis.length + favVis.length + histVis.length;
+
+    /* keep selection valid before the DOM is rebuilt */
+    if (state.selected && !anyVisible(state.selected)){
+      state.selected = totalVisible ? firstKey() : null;
+    }
+    if (!state.selected && totalVisible) state.selected = firstKey();
+
+    var out = "";
+    out += sectionHtml("Open", state.open, "section-open", {}).html;
+    out += sectionHtml("Favourites", state.favourites, "section-fav", { star:true, editorOpen:state.editorOpen, actions:true }).html;
+    out += sectionHtml("History", state.history, "section-history", {}).html;
+    sections.innerHTML = out;
+
+    emptyCard.hidden = totalVisible > 0;
+    if (totalVisible === 0)
+      emptyCard.textContent = q ? ("No folders match \u201C" + state.query.trim() + "\u201D") : "No folders yet";
+
+    countEl.textContent = String(totalVisible);
+    countWordEl.textContent = q ? (totalVisible === 1 ? "match" : "matches") : (totalVisible === 1 ? "folder" : "folders");
+
+    if (state.focusAfterRender === "fav"){
+      var fi = document.getElementById("fav-input");
+      if (fi) { fi.focus(); fi.setSelectionRange(fi.value.length, fi.value.length); }
+    } else if (state.focusAfterRender === "search"){
+      search.focus();
+    }
+    state.focusAfterRender = null;
+
+    var selEl = sections.querySelector(".row.selected");
+    if (selEl) selEl.scrollIntoView({ block:"nearest" });
+  }
+
+  function anyVisible(key){
+    return state.open.some(function(i){ return i.key === key && matchesQuery(i); }) ||
+           state.favourites.some(function(i){ return i.key === key && matchesQuery(i); }) ||
+           state.history.some(function(i){ return i.key === key && matchesQuery(i); });
+  }
+  function firstKey(){
+    var all = state.open.filter(matchesQuery).concat(state.favourites.filter(matchesQuery), state.history.filter(matchesQuery));
+    return all.length ? all[0].key : null;
+  }
+  function pathByKey(key){
+    var all = state.open.concat(state.favourites, state.history);
+    for (var i = 0; i < all.length; i++) if (all[i].key === key) return all[i].path;
+    return null;
+  }
+
+  /* ---------- interactions ---------- */
+  function moveSelection(delta){
+    var rows = Array.prototype.slice.call(sections.querySelectorAll(".row[data-key]"));
+    if (!rows.length) return;
+    var idx = -1;
+    for (var i = 0; i < rows.length; i++) if (rows[i].dataset.key === state.selected){ idx = i; break; }
+    if (idx < 0) idx = delta > 0 ? -1 : 0;
+    var next = Math.max(0, Math.min(rows.length - 1, idx + delta));
+    state.selected = rows[next].dataset.key;
+    for (var j = 0; j < rows.length; j++) rows[j].classList.toggle("selected", j === next);
+    rows[next].scrollIntoView({ block:"nearest" });
+  }
+
+  function jump(path){
+    state.selected = path.toLowerCase();
+    mockAddress.textContent = path;
+    mockAddress.classList.add("flash");
+    setTimeout(function(){ mockAddress.classList.remove("flash"); }, 650);
+
+    /* a panel jump counts as a visit: move to the front of History (cap 20) */
+    var rest = state.history.filter(function(h){ return h.key !== path.toLowerCase(); });
+    state.history = [item(path)].concat(rest).slice(0, 20);
+
+    state.query = "";
+    search.value = "";
+    search.blur();
+    render();
+    toast("Dialog jumped to " + path);
+  }
+
+  function openEditor(){
+    state.editorOpen = true;
+    state.editorError = "";
+    state.focusAfterRender = "fav";
+    render();
+  }
+  function closeEditor(){
+    state.editorOpen = false;
+    state.editorError = "";
+    state.focusAfterRender = "search";
+    render();
+  }
+  function tryAddFav(){
+    var input = document.getElementById("fav-input");
+    if (!input) return;
+    var raw = input.value.trim();
+    var p = raw.replace(/\//g, "\\");
+    if (!p || /[<>"|?*]/.test(p) || p.indexOf("\\") < 0){
+      state.editorError = "Enter a full folder path, e.g. C:\\Users\\You\\Documents";
+      state.focusAfterRender = "fav";
+      render();
+      return;
+    }
+    var key = p.toLowerCase();
+    if (state.favourites.some(function(f){ return f.key === key; })){
+      state.editorOpen = false; state.editorError = ""; state.focusAfterRender = "search";
+      render();
+      toast("Already in favourites");
+      return;
+    }
+    state.favourites.push(item(p));
+    state.editorOpen = false; state.editorError = ""; state.focusAfterRender = "search";
+    render();
+    toast("Added to favourites: " + p);
+  }
+
+  function handleAction(action, key){
+    if (action === "add-fav"){ openEditor(); return; }
+    var i = -1;
+    for (var k = 0; k < state.favourites.length; k++) if (state.favourites[k].key === key){ i = k; break; }
+    if (i < 0) return;
+    if (action === "fav-up" && i > 0){
+      var a = state.favourites[i - 1]; state.favourites[i - 1] = state.favourites[i]; state.favourites[i] = a;
+    } else if (action === "fav-down" && i < state.favourites.length - 1){
+      var b = state.favourites[i + 1]; state.favourites[i + 1] = state.favourites[i]; state.favourites[i] = b;
+    } else if (action === "fav-remove"){
+      var removed = state.favourites.splice(i, 1)[0];
+      if (state.selected === removed.key) state.selected = null;
+      toast("Removed from favourites: " + removed.path);
+    } else { return; }
+    render();
+  }
+
+  /* search bar: typing filters; arrows/Enter/Esc drive the panel */
+  search.addEventListener("input", function(){
+    state.query = search.value;
+    state.selected = null;
+    render();
+  });
+  search.addEventListener("keydown", function(e){
+    if (e.key === "ArrowDown" || e.key === "ArrowUp"){
+      e.preventDefault();
+      moveSelection(e.key === "ArrowDown" ? 1 : -1);
+    } else if (e.key === "Enter"){
+      e.preventDefault();
+      if (state.selected){
+        var p = pathByKey(state.selected);
+        if (p) jump(p);
+      }
+    } else if (e.key === "Escape"){
+      e.preventDefault();
+      if (state.query){
+        state.query = ""; search.value = ""; state.selected = null; render();
+      } else {
+        search.blur();
+        toast("Keyboard handed back to the dialog");
+      }
+    }
+  });
+
+  /* delegated clicks: editor star, row actions, row jump */
+  scroll.addEventListener("click", function(e){
+    var btn = e.target.closest("[data-action]");
+    if (btn){
+      e.stopPropagation();
+      handleAction(btn.dataset.action, btn.dataset.key);
+      return;
+    }
+    var row = e.target.closest(".row[data-path]");
+    if (row) jump(row.dataset.path);
+  });
+
+  /* delegated keys inside the add-favourite editor */
+  scroll.addEventListener("keydown", function(e){
+    if (e.target.id !== "fav-input") return;
+    if (e.key === "Enter"){ e.preventDefault(); tryAddFav(); }
+    else if (e.key === "Escape"){ e.preventDefault(); closeEditor(); }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

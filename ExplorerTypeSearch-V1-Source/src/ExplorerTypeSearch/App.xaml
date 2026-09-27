@@ -28,6 +28,16 @@
         <SolidColorBrush x:Key="SubPathForeground" Color="#8DA2B8"/>
         <sys:Double x:Key="SubPathFontSize">12</sys:Double>
         <!-- SUBFOLDER-EXT: end — delete with the Subfolder feature -->
+        <!-- Folder panel (Open/Save folder switcher): 448x315 at 100% with a
+             34px search bar, bottom-left of the picker's monitor work area.
+             Yellow/pink reuse the existing Folder/Text pill foregrounds so
+             the palette stays one family; grey is new for History. -->
+        <sys:Double x:Key="FolderPanelWidth">448</sys:Double>
+        <sys:Double x:Key="FolderPanelHeight">315</sys:Double>
+        <sys:Double x:Key="FolderPanelSearchHeight">34</sys:Double>
+        <SolidColorBrush x:Key="FolderOpenForeground" Color="#F6D35A"/>
+        <SolidColorBrush x:Key="FolderFavouriteForeground" Color="#F579B4"/>
+        <SolidColorBrush x:Key="FolderHistoryForeground" Color="#9AA0A6"/>
         <SolidColorBrush x:Key="QueryBarBackground" Color="#292929"/>
         <SolidColorBrush x:Key="QueryBarBorder" Color="#24FFFFFF"/>
         <SolidColorBrush x:Key="ScrollThumb" Color="#454545"/>

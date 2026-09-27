@@ -20,9 +20,12 @@ public sealed class SubfolderSearchDecorator : ISearchService
     public Task<IReadOnlyList<SearchResult>> SearchAsync(
         string folder, string text, int maxResults, CancellationToken cancellationToken)
     {
+        ParsedSearch parsed = EverythingQueryBuilder.Parse(text);
+        if (parsed.IsConflict)
+            return Task.FromResult<IReadOnlyList<SearchResult>>(Array.Empty<SearchResult>());
         if (!_options.IncludeSubfolders)
-            return _inner.SearchAsync(folder, text, maxResults, cancellationToken);
-        return SearchIncludingDeeperAsync(folder, text, maxResults, cancellationToken);
+            return Kinded(_inner.SearchAsync(folder, text, maxResults, cancellationToken), parsed);
+        return SearchIncludingDeeperAsync(folder, text, maxResults, parsed, cancellationToken);
     }
 
     /// <summary>
@@ -30,44 +33,64 @@ public sealed class SubfolderSearchDecorator : ISearchService
     /// search uses this. Explorer search does not.
     /// </summary>
     public Task<IReadOnlyList<SearchResult>> SearchDirectAsync(
-        string folder, string text, int maxResults, CancellationToken cancellationToken) =>
-        _inner.SearchAsync(folder, text, maxResults, cancellationToken);
+        string folder, string text, int maxResults, CancellationToken cancellationToken)
+    {
+        ParsedSearch parsed = EverythingQueryBuilder.Parse(text);
+        if (parsed.IsConflict)
+            return Task.FromResult<IReadOnlyList<SearchResult>>(Array.Empty<SearchResult>());
+        return Kinded(_inner.SearchAsync(folder, text, maxResults, cancellationToken), parsed);
+    }
 
     /// <summary>
     /// Direct children of one file type. Does not search subfolders.
     /// </summary>
     public Task<IReadOnlyList<SearchResult>> SearchDirectTypedAsync(
-        string folder, string text, int maxResults, string fileTypeGroup, CancellationToken cancellationToken) =>
-        _inner.SearchInFolderAsync(folder, text, maxResults, fileTypeGroup, cancellationToken);
+        string folder, string text, int maxResults, string fileTypeGroup, CancellationToken cancellationToken)
+    {
+        ParsedSearch parsed = EverythingQueryBuilder.Parse(text);
+        if (parsed.IsConflict)
+            return Task.FromResult<IReadOnlyList<SearchResult>>(Array.Empty<SearchResult>());
+        return Kinded(
+            _inner.SearchInFolderAsync(folder, text, maxResults, fileTypeGroup, cancellationToken),
+            parsed);
+    }
 
     private async Task<IReadOnlyList<SearchResult>> SearchIncludingDeeperAsync(
-        string folder, string text, int maxResults, CancellationToken cancellationToken)
+        string folder, string text, int maxResults, ParsedSearch parsed, CancellationToken cancellationToken)
     {
         // Blank text must fail the way today's search fails, not as a new error.
-        if (EverythingQueryBuilder.Tokenize(text).Count == 0)
+        // A kind word alone is a real search (every folder, or every file).
+        if (!parsed.CanSearch)
             return await _inner.SearchAsync(folder, text, maxResults, cancellationToken)
                 .ConfigureAwait(false);
 
         var reserved = SubfolderSearchOptions.Split(maxResults, _options.SubfolderShare, 0);
-        var direct = await _inner.SearchAsync(
-            folder, text, reserved.DirectCap, cancellationToken).ConfigureAwait(false);
+        var direct = await Kinded(
+            _inner.SearchAsync(folder, text, reserved.DirectCap, cancellationToken),
+            parsed).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
 
         try
         {
             string query = SubfolderQueryBuilder.Build(folder, text);
+            // Match-path stays off. The query itself asks for the file name
+            // or a folder name under the open folder. One call, same budget.
             var raw = await _inner.QueryCandidatesAsync(
-                query, CandidateBudget, matchPath: true, cancellationToken).ConfigureAwait(false);
+                query, CandidateBudget, matchPath: false, cancellationToken).ConfigureAwait(false);
             if (raw is null)
                 throw new InvalidOperationException("deeper-shape");
             cancellationToken.ThrowIfCancellationRequested();
 
-            var words = EverythingQueryBuilder.Tokenize(text);
+            var words = parsed.Words;
             var final = SubfolderSearchOptions.Split(
                 maxResults, _options.SubfolderShare, direct.Count);
             // A multi-word call is AND. OR fan-out calls this once per word.
-            var deeper = SubfolderRanker.Shape(
-                raw, folder, words, SearchMatchMode.And, final.SubCap);
+            // A kind word alone keeps every deeper row of that kind.
+            var limited = parsed.Keep(raw);
+            var deeper = words.Count == 0
+                ? SubfolderRanker.ShapeAll(limited, folder, final.SubCap)
+                : SubfolderRanker.Shape(
+                    limited, folder, words, SearchMatchMode.And, final.SubCap);
             cancellationToken.ThrowIfCancellationRequested();
             return Combine(direct, deeper);
         }
@@ -83,6 +106,13 @@ public sealed class SubfolderSearchDecorator : ISearchService
     }
 
     private const int CandidateBudget = 100;
+
+    private static async Task<IReadOnlyList<SearchResult>> Kinded(
+        Task<IReadOnlyList<SearchResult>> pending, ParsedSearch parsed)
+    {
+        IReadOnlyList<SearchResult> rows = await pending.ConfigureAwait(false);
+        return parsed.Keep(rows);
+    }
 
     private static IReadOnlyList<SearchResult> Combine(
         IReadOnlyList<SearchResult> direct, IReadOnlyList<SearchResult> deeper)

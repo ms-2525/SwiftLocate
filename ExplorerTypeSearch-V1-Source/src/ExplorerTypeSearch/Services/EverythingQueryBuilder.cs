@@ -26,7 +26,10 @@ namespace ExplorerTypeSearch.Services;
 /// (space cannot occur inside a word; <c>" | ! ( ) [ ] { } + - : ; &lt; &gt; = , / \ ' &amp; ^ % $ # @ ~</c>)
 /// is wrapped in <c>"..."</c> with inner <c>"</c> doubled to <c>""</c>,
 /// so it matches literally instead of altering the query. <c>*</c> and
-/// <c>?</c> are NOT quoted — Everything already treats them as wildcards.</item>
+/// <c>?</c> are NOT quoted — Everything already treats them as wildcards.
+/// The typed kind words in <see cref="SearchKindWords"/> are removed
+/// first and emitted as Everything's own <c>folder:</c> or <c>file:</c>,
+/// not as a quoted name.</item>
 /// </list>
 /// Interior multi-space runs collapse to one separator (tokenization splits
 /// on whitespace runs), so pasted double spaces can never emit a fragile
@@ -87,20 +90,38 @@ public static class EverythingQueryBuilder
             throw new ArgumentException("Folder must not contain a quote character.", nameof(folder));
 
         string normalizedFolder = folder.TrimEnd('\\', '/') + "\\";
-        var words = Tokenize(text);
-        if (words.Count == 0)
-            throw new ArgumentException("Query text must be non-empty.", nameof(text));
+        ParsedSearch parsed = Parse(text);
+        if (!parsed.CanSearch)
+        {
+            throw new ArgumentException(
+                parsed.IsConflict
+                    ? "Query asks for both files and folders."
+                    : "Query text must be non-empty.",
+                nameof(text));
+        }
 
         var sb = new System.Text.StringBuilder();
         sb.Append("parent:\"").Append(normalizedFolder).Append('"');
         // Only the closed file-type grammar. Anything else is ignored so a
         // caption can never change the query into a search of every folder.
+        // file: still ANDs with this group, so folders in the group drop out.
+        // folder: ANDs with it too, so only folders remain.
         if (IsSafeTypeGroup(fileTypeGroup))
             sb.Append(' ').Append(fileTypeGroup);
-        foreach (string word in words)
+        if (parsed.Kind == SearchKind.Folders)
+            sb.Append(' ').Append(SearchKindWords.EngineFolder);
+        else if (parsed.Kind == SearchKind.Files)
+            sb.Append(' ').Append(SearchKindWords.EngineFile);
+        foreach (string word in parsed.Words)
             sb.Append(' ').Append(EscapeWord(word));
         return sb.ToString();
     }
+
+    /// <summary>
+    /// Kind words plus the name words. Same split as <see cref="Tokenize"/>.
+    /// Never throws: blank text is <see cref="SearchKind.Any"/> and no words.
+    /// </summary>
+    public static ParsedSearch Parse(string? text) => SearchKindWords.Parse(text);
 
     /// <summary>
     /// <c>&lt;ext:pdf;docx|folder:&gt;</c> only. Lower-case extensions,
@@ -132,32 +153,14 @@ public static class EverythingQueryBuilder
     }
 
     /// <summary>
-    /// Total word splitter over raw typed text: trim + control-chars-to-spaces
+    /// Name words in raw typed text: trim + control-chars-to-spaces
     /// + truncate (via <see cref="NormalizeText"/>) then split on whitespace
-    /// runs, capped at <see cref="MaxWords"/>. NEVER throws: blank or
-    /// unmatchable input yields an empty list (callers decide fail-fast vs
-    /// park). Single owner, so the SDK query, the ranker, and the highlight
-    /// can never disagree on what the words are.
+    /// runs, capped at <see cref="MaxWords"/>. Kind words are not name words.
+    /// NEVER throws: blank or unmatchable input yields an empty list
+    /// (callers decide fail-fast vs park). Single owner, so the SDK query,
+    /// the ranker, and the highlight can never disagree on what the words are.
     /// </summary>
-    public static IReadOnlyList<string> Tokenize(string? text)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-            return Array.Empty<string>();
-        string normalized;
-        try
-        {
-            normalized = NormalizeText(text);
-        }
-        catch (ArgumentException)
-        {
-            // Control-chars-only and friends: nothing matchable remains.
-            return Array.Empty<string>();
-        }
-        string[] parts = normalized.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length <= MaxWords)
-            return parts;
-        return parts[..MaxWords];
-    }
+    public static IReadOnlyList<string> Tokenize(string? text) => Parse(text).Words;
 
     /// <summary>
     /// Escapes ONE normalized word: bare unless it holds an operator

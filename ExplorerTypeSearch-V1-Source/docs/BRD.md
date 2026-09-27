@@ -147,7 +147,7 @@ As a user, if Everything stops or is unavailable, I want a clear recoverable err
 The application shall run primarily as a background/tray process.
 
 ### FR-002 — Where typing starts a search
-Type-to-search starts in a File Explorer file list, and in the file list of a native Open or Save window. It does not start in other applications, in the file-name box, in a confirmation box, or in Properties. The Open or Save list stays at the right of that screen, resting on the taskbar. Enter highlights a file on Open, or fills the file name on Save, and does not press Open or Save.
+Type-to-search starts in a File Explorer file list, and in the file list of a native Open or Save window. It does not start in other applications, in the file-name box, in a confirmation box, or in Properties. The Open or Save list stays at the right of that screen, resting on the taskbar. Enter on a file writes that name and presses Open or Save. Enter on a folder steps into it and does not press the button.
 
 ### FR-003 — Explorer identification
 The application shall identify Explorer windows using robust Windows APIs and shall not rely only on a window title.

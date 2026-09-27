@@ -89,6 +89,41 @@ public static class SubfolderRanker
     }
 
     /// <summary>
+    /// Kind word with no name: every deeper row, alphabetical. Direct
+    /// children stay out, same as <see cref="Shape"/>.
+    /// </summary>
+    public static IReadOnlyList<SearchResult> ShapeAll(
+        IEnumerable<SearchResult> candidates, string folder, int maxResults)
+    {
+        if (candidates is null)
+            throw new ArgumentNullException(nameof(candidates));
+        if (maxResults <= 0)
+            return Array.Empty<SearchResult>();
+
+        var scored = new List<SearchResult>();
+        foreach (SearchResult row in candidates)
+        {
+            if (row is null || string.IsNullOrEmpty(row.FullPath))
+                continue;
+            string relative = string.IsNullOrEmpty(row.RelativeDir)
+                ? RelativeDirectory(folder, row.FullPath)
+                : row.RelativeDir;
+            if (string.IsNullOrEmpty(relative))
+                continue;
+            scored.Add(string.IsNullOrEmpty(row.RelativeDir)
+                ? row with { RelativeDir = relative }
+                : row);
+        }
+
+        return scored
+            .OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(r => r.Name, StringComparer.Ordinal)
+            .ThenBy(r => r.FullPath, StringComparer.OrdinalIgnoreCase)
+            .Take(maxResults)
+            .ToList();
+    }
+
+    /// <summary>
     /// OR fan-out already searched one word at a time. Put every direct
     /// hit above every deeper hit, and keep one row per path.
     /// </summary>

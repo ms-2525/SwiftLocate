@@ -30,6 +30,7 @@ public static class AppLogCategories
     public const string Popup = "popup";
     public const string Activation = "activation";
     public const string Dialog = "dialog";
+    public const string Panel = "panel";
 }
 
 /// <summary>
@@ -83,6 +84,8 @@ public static class AppLogEvents
     public const string DialogCommit = "dialog.commit";
     public const string DialogSteer = "dialog.steer";
     public const string DialogVerify = "dialog.verify";
+    public const string PanelShow = "panel.show";
+    public const string PanelJump = "panel.jump";
     public const string ForegroundMoved = "foreground.moved";
     public const string Unexpected = "unexpected";
 }
@@ -660,6 +663,22 @@ public static class AppLogger
     public static void DialogVerifyResult(string beforeId, string afterId) =>
         Enqueue(AppLogLevel.Debug, AppLogCategories.Dialog, AppLogEvents.DialogVerify,
             null, null, $"before={beforeId};after={afterId};changed={!string.Equals(beforeId, afterId, StringComparison.Ordinal)}");
+
+    /// <summary>
+    /// The folder panel appeared for a picker. Counts only (open folders,
+    /// visible rows) — never folder paths. Information: appearances are rare
+    /// (dialog foreground moves), like dialog syncs.
+    /// </summary>
+    public static void PanelShown(int openCount, int visibleCount) =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.Panel, AppLogEvents.PanelShow,
+            null, null, $"open={openCount};visible={visibleCount}");
+
+    /// <summary>
+    /// A panel jump finished. Carries only success — never the folder.
+    /// </summary>
+    public static void PanelJumped(bool ok) =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.Panel, AppLogEvents.PanelJump,
+            null, null, $"ok={ok}");
 
     public static void Unexpected(string where, string errorCategory) =>
         Enqueue(AppLogLevel.Error, AppLogCategories.App, AppLogEvents.Unexpected,

@@ -1,0 +1,156 @@
+<Window x:Class="ExplorerTypeSearch.UI.FolderPanelWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="{StaticResource FolderPanelWidth}"
+        Height="{StaticResource FolderPanelHeight}"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        UseLayoutRounding="True"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextHintingMode="Fixed"
+        AutomationProperties.AutomationId="ExplorerTypeSearch.FolderPanel"
+        AutomationProperties.Name="Folder panel">
+    <Border x:Name="RootScaleHost"
+            Background="{StaticResource PopupBackground}"
+            BorderBrush="{StaticResource PopupBorder}"
+            BorderThickness="1"
+            CornerRadius="{StaticResource PopupCornerRadius}"
+            Padding="{StaticResource PopupPadding}">
+        <!-- ClearTypeHint goes BELOW the scaled RootScaleHost (same rule as
+             the search popup): layered windows disable ClearType, and this is
+             the first node under that intermediate. Backdrop = opaque
+             PopupBackground. -->
+        <Grid RenderOptions.ClearTypeHint="Enabled">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Search bar (top of the panel; real typing lands in ticket 02). -->
+            <Border x:Name="PanelSearchBar"
+                    Grid.Row="0"
+                    Height="{StaticResource FolderPanelSearchHeight}"
+                    Background="{StaticResource QueryBarBackground}"
+                    BorderBrush="{StaticResource QueryBarBorder}"
+                    BorderThickness="1"
+                    CornerRadius="{StaticResource QueryBarCornerRadius}"
+                    Padding="{StaticResource QueryBarPadding}"
+                    Margin="{StaticResource QueryBarMargin}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Path Grid.Column="0"
+                          Data="M10,10 m-7,0 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 M15.5,15.5 L21,21"
+                          Stroke="{StaticResource MutedText}"
+                          StrokeThickness="1.5"
+                          StrokeStartLineCap="Round"
+                          StrokeEndLineCap="Round"
+                          Width="16"
+                          Height="16"
+                          Stretch="Uniform"
+                          VerticalAlignment="Center"
+                          Margin="0,0,8,0"/>
+                    <TextBox x:Name="FolderPanelQuery"
+                             Grid.Column="1"
+                             AutomationProperties.AutomationId="ExplorerTypeSearch.FolderPanelQuery"
+                             AutomationProperties.Name="Filter folders"
+                             Background="Transparent"
+                             BorderThickness="0"
+                             Foreground="{StaticResource QueryTextForeground}"
+                             CaretBrush="{StaticResource MatchHighlight}"
+                             FontSize="{StaticResource QueryFontSize}"
+                             VerticalAlignment="Center"
+                             VerticalContentAlignment="Center"
+                             Focusable="False"
+                             IsReadOnly="True"
+                             IsReadOnlyCaretVisible="False"
+                             IsTabStop="False"/>
+                </Grid>
+            </Border>
+
+            <!-- Sections render here (Open / Favourites / History); the empty card shows meanwhile. -->
+            <Grid Grid.Row="1" Margin="2,4,2,0">
+                <ScrollViewer x:Name="FolderScroller"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="SectionsHost"
+                                AutomationProperties.AutomationId="ExplorerTypeSearch.FolderPanelList"
+                                AutomationProperties.Name="Folders"/>
+                </ScrollViewer>
+                <Border x:Name="PanelEmptyState"
+                        AutomationProperties.AutomationId="ExplorerTypeSearch.FolderPanelEmptyState"
+                        MinWidth="{StaticResource EmptyStateMinWidth}"
+                        Background="{StaticResource QueryBarBackground}"
+                        BorderBrush="{StaticResource QueryBarBorder}"
+                        BorderThickness="1"
+                        CornerRadius="{StaticResource QueryBarCornerRadius}"
+                        Padding="{StaticResource EmptyStatePadding}"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center">
+                    <TextBlock x:Name="PanelEmptyText"
+                               Text="No folders yet"
+                               Foreground="{StaticResource HintText}"
+                               FontSize="{StaticResource ResultNameFontSize}"
+                               TextAlignment="Center"
+                               TextWrapping="Wrap"/>
+                </Border>
+            </Grid>
+
+            <!-- Footer: count + product pill (same chrome as the search popup). -->
+            <Grid Grid.Row="2" Margin="{StaticResource StatusBarMargin}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0"
+                           x:Name="PanelCountText"
+                           VerticalAlignment="Center">
+                    <Run x:Name="PanelStatusCount"
+                         Text="0"
+                         FontSize="{StaticResource StatusCountFontSize}"
+                         FontWeight="{StaticResource StatusCountFontWeight}"
+                         Foreground="{StaticResource HintText}"/>
+                    <Run x:Name="PanelStatusWord"
+                         Text=" folders"
+                         FontSize="{StaticResource StatusFontSize}"
+                         Foreground="{StaticResource HintText}"/>
+                </TextBlock>
+                <TextBlock Grid.Column="0"
+                           x:Name="PanelFooterMessage"
+                           FontSize="{StaticResource StatusFontSize}"
+                           Foreground="{StaticResource PrimaryText}"
+                           VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis"
+                           Visibility="Collapsed"/>
+                <StackPanel Grid.Column="2"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center">
+                    <Border MinWidth="{StaticResource PillMinWidth}"
+                            Height="{StaticResource PillHeight}"
+                            Padding="{StaticResource PillPadding}"
+                            Background="{StaticResource BrandPillBackground}"
+                            BorderBrush="{StaticResource PillBorder}"
+                            BorderThickness="1"
+                            CornerRadius="{StaticResource SmallCornerRadius}"
+                            VerticalAlignment="Center">
+                        <TextBlock Text="{StaticResource ProductDisplayName}"
+                                   FontSize="{StaticResource PillFontSize}"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource MatchHighlight}"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"/>
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

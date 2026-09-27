@@ -1,9 +1,10 @@
 namespace ExplorerTypeSearch.Services;
 
 /// <summary>
-/// Recursive Everything scope for one folder. The text is today's direct
-/// query with the <c>parent:</c> prefix removed, so escaping and word
-/// splitting stay in <see cref="EverythingQueryBuilder"/>.
+/// One recursive Everything query for a folder. Same escaping and kind
+/// words as the direct search. Each name word matches the file name or a
+/// folder name underneath the open folder. The open folder's own name is
+/// the scope, not a match. Still one query: no second deeper search.
 /// </summary>
 public static class SubfolderQueryBuilder
 {
@@ -13,6 +14,91 @@ public static class SubfolderQueryBuilder
         const string ParentPrefix = "parent:";
         if (!direct.StartsWith(ParentPrefix, StringComparison.Ordinal))
             throw new InvalidOperationException("Direct query did not start with the parent scope.");
-        return direct[ParentPrefix.Length..];
+        string body = direct[ParentPrefix.Length..];
+        ParsedSearch parsed = EverythingQueryBuilder.Parse(text);
+        if (parsed.Words.Count == 0)
+            return body;
+
+        string root = folder.TrimEnd('\\', '/') + "\\";
+        var tokens = SplitTokens(body);
+        if (tokens.Count < parsed.Words.Count + 1)
+            throw new InvalidOperationException("Deeper query lost a name word.");
+
+        var sb = new System.Text.StringBuilder();
+        int nameAt = tokens.Count - parsed.Words.Count;
+        for (int i = 0; i < nameAt; i++)
+        {
+            if (i > 0)
+                sb.Append(' ');
+            sb.Append(tokens[i]);
+        }
+        for (int w = 0; w < parsed.Words.Count; w++)
+        {
+            sb.Append(' ');
+            sb.Append('<').Append(tokens[nameAt + w]).Append(" | ");
+            sb.Append(PathUnderFolder(root, parsed.Words[w]));
+            sb.Append('>');
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// Everything <c>path:</c> limited to text under <paramref name="root"/>.
+    /// The root itself is the fixed prefix, so its name cannot satisfy the word.
+    /// </summary>
+    private static string PathUnderFolder(string root, string word)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append("path:\"").Append(root).Append('*');
+        foreach (char c in word)
+        {
+            if (c == '"')
+                sb.Append("\"\"");
+            else
+                sb.Append(c);
+        }
+        sb.Append("*\"");
+        return sb.ToString();
+    }
+
+    private static List<string> SplitTokens(string body)
+    {
+        var tokens = new List<string>();
+        var sb = new System.Text.StringBuilder();
+        bool quote = false;
+        int angle = 0;
+        for (int i = 0; i < body.Length; i++)
+        {
+            char c = body[i];
+            if (c == '"')
+            {
+                sb.Append(c);
+                if (quote && i + 1 < body.Length && body[i + 1] == '"')
+                {
+                    sb.Append('"');
+                    i++;
+                }
+                else
+                    quote = !quote;
+                continue;
+            }
+            if (!quote && c == '<')
+                angle++;
+            if (!quote && c == ' ' && angle == 0)
+            {
+                if (sb.Length > 0)
+                {
+                    tokens.Add(sb.ToString());
+                    sb.Clear();
+                }
+                continue;
+            }
+            if (!quote && c == '>' && angle > 0)
+                angle--;
+            sb.Append(c);
+        }
+        if (sb.Length > 0)
+            tokens.Add(sb.ToString());
+        return tokens;
     }
 }

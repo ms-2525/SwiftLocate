@@ -1,5 +1,6 @@
 using System.IO;
 using ExplorerTypeSearch.Services;
+using Windows.ApplicationModel;
 using Xunit;
 
 namespace ExplorerTypeSearch.Tests;
@@ -85,6 +86,25 @@ public sealed class StartupShortcutServiceTests : IDisposable
             StartupShortcutService.ShortcutFileName,
             StartupShortcutService.ShortcutPath,
             StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData(StartupTaskState.Disabled, true, false)]
+    [InlineData(StartupTaskState.Enabled, false, true)]
+    [InlineData(StartupTaskState.DisabledByUser, false, false)]
+    [InlineData(StartupTaskState.DisabledByPolicy, false, false)]
+    public void PackagedSwitchMapping_OnlyPlainStatesToggle(
+        StartupTaskState state, bool expectEnable, bool expectDisable)
+    {
+        Assert.Equal(expectEnable, StartupShortcutService.ShouldEnable(state));
+        Assert.Equal(expectDisable, StartupShortcutService.ShouldDisable(state));
+    }
+
+    [Fact]
+    public void PackagedTaskId_IsPinned()
+    {
+        // The MSIX manifest must declare this exact TaskId (packaging task).
+        Assert.Equal("SwiftLocateStartup", StartupShortcutService.PackagedTaskId);
     }
 
     private static string ReadShortcutTarget(string lnkPath)

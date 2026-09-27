@@ -171,6 +171,12 @@ public sealed class SearchSettings
     public SubfolderSearchOptions Subfolders { get; set; } = new();
     // SUBFOLDER-EXT: end — delete with the Subfolder feature
 
+    /// <summary>
+    /// Folder-panel switch. Default off. The panel controller shows nothing
+    /// until this switch exists as on.
+    /// </summary>
+    public FolderPanelSettings FolderPanel { get; set; } = new();
+
     /// <summary>Production settings path. Never throws (falls back to temp).</summary>
     public static string DefaultPath()
     {
@@ -228,6 +234,7 @@ public sealed class SearchSettings
             // SUBFOLDER-EXT: start — delete with the Subfolder feature
             settings.Subfolders = SubfolderSearchOptions.Read(doc.RootElement);
             // SUBFOLDER-EXT: end — delete with the Subfolder feature
+            settings.FolderPanel = FolderPanelSettings.Read(doc.RootElement);
             return settings;
         }
         catch
@@ -253,6 +260,7 @@ public sealed class SearchSettings
             // SUBFOLDER-EXT: start — delete with the Subfolder feature
             json = SubfolderSearchOptions.MergeSavedJson(json, Subfolders);
             // SUBFOLDER-EXT: end — delete with the Subfolder feature
+            json = FolderPanelSettings.MergeSavedJson(json, FolderPanel);
             File.WriteAllText(file, json);
         }
         catch { }

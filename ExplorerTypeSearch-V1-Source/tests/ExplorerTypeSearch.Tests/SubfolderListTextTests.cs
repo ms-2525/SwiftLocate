@@ -31,7 +31,7 @@ public sealed class SubfolderListTextTests
     [Fact]
     public void DeeperCap_UsesTheSameSplitAsSearch()
     {
-        Assert.Equal(10, SubfolderListText.DeeperCap(20, 0.5, 10));
-        Assert.Equal(5, SubfolderListText.DeeperCap(20, 0, 15));
+        Assert.Equal(20, SubfolderListText.DeeperCap(20, 0.5, 10));
+        Assert.Equal(25, SubfolderListText.DeeperCap(25, 0.5, 13));
     }
 }

@@ -65,6 +65,12 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     // SUBFOLDER-EXT: end — delete with the Subfolder feature
 
     /// <summary>
+    /// Folder-panel row. The popup only paints and raises the click.
+    /// The controller flips the saved choice and shows/hides the panel.
+    /// </summary>
+    public event EventHandler? FolderPanelToggled;
+
+    /// <summary>
     /// Raised when the user clicks the Everything row (owner decision
     /// 2026-09-15: the row is the fast repair action; 2026-09-16: a stopped
     /// engine also starts from this click). The popup only dispatches; the
@@ -89,12 +95,20 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     private bool _includeSubfolders;
     private double _subfolderShare = SubfolderSearchOptions.DefaultShare;
     // SUBFOLDER-EXT: end — delete with the Subfolder feature
+    private bool _folderPanelEnabled;
     private bool _fixingSelection;
     private bool _menuOpen;
     // Features readme pop (owner request): single live instance, owned by
     // this popup (centers on it, counts as own chrome for dismissal).
     // Nulled on Closed so the next click builds a fresh one.
     private FeaturesWindow? _featuresWindow;
+    private double _featuresDesignMinWidth;
+    private double _featuresDesignMinHeight;
+    private bool _featuresDesignMinCaptured;
+    private bool _engineSentenceShown;
+    private string? _statusBeforeEngine;
+    private bool _emptyBeforeEngine;
+    private string? _emptyTextBeforeEngine;
     // Popup size (owner request: 65–100% uniform scale of the whole popup
     // AND the lens menu, picked from the lens menu slider row). Base
     // geometry is captured once from the App.xaml tokens so 100% is today's
@@ -128,12 +142,8 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     // Physical rect the open popup must keep. WPF reapplies Window.Left/Top
     // (still the off-screen warm place) after a height change and scales
     // that by the monitor DPI, which shoved the shrunk panel outside
-    // Explorer. While this is set, WM_WINDOWPOSCHANGING writes the rect back.
-    private bool _pinPlacement;
-    private int _pinLeft;
-    private int _pinTop;
-    private int _pinWidth;
-    private int _pinHeight;
+    // Explorer. See WindowPlacementPin (sole owner of the move + pin rule).
+    private readonly WindowPlacementPin _placementPin = new();
     // First-frame timing (log.md end-to-end show cost): ShowFor stores the
     // starting keystroke's hook-thread Stopwatch stamp + session id and arms
     // a one-shot CompositionTarget.Rendering tick. popup.show fires when
@@ -413,12 +423,23 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     }
     // SUBFOLDER-EXT: end — delete with the Subfolder feature
 
+    /// <summary>Paints the Folder panel row from the saved choice.</summary>
+    public void SetFolderPanelEnabled(bool enabled)
+    {
+        _folderPanelEnabled = enabled;
+        FolderPanelSubtitle.Text = _folderPanelEnabled
+            ? "ON · Click to turn off"
+            : "OFF · Click to turn on";
+        FolderPanelPillText.Text = _folderPanelEnabled ? "ON" : "OFF";
+    }
+
     /// <summary>
     /// Paints the lens stroke and the status-only Everything row from the
     /// host enum. No IPC, locate, or process start here.
     /// </summary>
     public void SetEverythingStatus(EverythingHostStatus status)
     {
+        RestoreAfterEngineSentence();
         bool running = EverythingHostService.IsRunning(status);
         var brush = TryFindResource(running ? "EngineStatusRunning" : "EngineStatusStopped")
             as System.Windows.Media.Brush
@@ -440,6 +461,7 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     /// </summary>
     public void ShowEngineRestarting()
     {
+        RememberBeforeEngineSentence();
         StatusText.Text = RestartStatus;
         if (ResultsList.Items.Count == 0)
             ShowEmptyState(RestartStatus);
@@ -453,10 +475,44 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     /// </summary>
     public void ShowEngineStarting()
     {
+        RememberBeforeEngineSentence();
         StatusText.Text = StartStatus;
         if (ResultsList.Items.Count == 0)
             ShowEmptyState(StartStatus);
         UpdateSearchingVisuals();
+    }
+
+    /// <summary>
+    /// Keeps the footer that was on screen before a restart or start
+    /// sentence, so a failed attempt can put it back. A second sentence
+    /// does not overwrite that saved footer with itself.
+    /// </summary>
+    private void RememberBeforeEngineSentence()
+    {
+        if (_engineSentenceShown)
+            return;
+        _statusBeforeEngine = StatusText.Text;
+        _emptyBeforeEngine = _emptyStateShown;
+        _emptyTextBeforeEngine = EmptyStateText.Text;
+        _engineSentenceShown = true;
+    }
+
+    /// <summary>
+    /// Puts the footer back when it is still the restart or start sentence.
+    /// A search that already repainted the footer is left alone.
+    /// </summary>
+    private void RestoreAfterEngineSentence()
+    {
+        if (!_engineSentenceShown)
+            return;
+        _engineSentenceShown = false;
+        if (StatusText.Text is not (RestartStatus or StartStatus))
+            return;
+        StatusText.Text = string.IsNullOrEmpty(_statusBeforeEngine) ? IdleStatus : _statusBeforeEngine;
+        if (_emptyBeforeEngine)
+            ShowEmptyState(string.IsNullOrEmpty(_emptyTextBeforeEngine) ? IdleStatus : _emptyTextBeforeEngine!);
+        else
+            HideEmptyState();
     }
 
     /// <summary>
@@ -641,6 +697,15 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     // SUBFOLDER-EXT: end — delete with the Subfolder feature
 
     /// <summary>
+    /// Folder-panel toggle (StaysOpenOnClick, same as the subfolders row):
+    /// the menu stays open so the repainted ON/OFF pill is visible in place.
+    /// </summary>
+    private void FolderPanelItem_Click(object sender, RoutedEventArgs e)
+    {
+        FolderPanelToggled?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
     /// The live Features readme pop, or null when closed. Single instance
     /// (see <c>FeaturesItem_Click</c>); the dismissal guards read it too.
     /// </summary>
@@ -701,6 +766,12 @@ public partial class SearchPopup : Window, ISearchPopupChrome
             // Intended DIP geometry (theme base × scale): Window.Width/Height
             // sync to the physical-pixel move, so they are not a reliable
             // source on mixed-DPI hosts; the scale math is deterministic.
+            if (!_featuresDesignMinCaptured)
+            {
+                _featuresDesignMinWidth = window.MinWidth;
+                _featuresDesignMinHeight = window.MinHeight;
+                _featuresDesignMinCaptured = true;
+            }
             double inset = FindDoubleResource("FeaturesCardInset", 12) * 2;
             double popupWidth = _basePopupWidth * _popupScale;
             double popupHeight = _basePopupHeight * _popupScale;
@@ -708,8 +779,16 @@ public partial class SearchPopup : Window, ISearchPopupChrome
                 popupWidth = Math.Min(popupWidth, _fittedWidthDip);
             if (_fittedHeightDip > 0)
                 popupHeight = Math.Min(popupHeight, _fittedHeightDip);
-            window.MaxWidth = Math.Max(window.MinWidth, popupWidth - inset);
-            window.MaxHeight = Math.Max(window.MinHeight, popupHeight - inset);
+            double capW = Math.Max(160, popupWidth - inset);
+            double capH = Math.Max(120, popupHeight - inset);
+            window.MinWidth = Math.Min(_featuresDesignMinWidth, capW);
+            window.MinHeight = Math.Min(_featuresDesignMinHeight, capH);
+            window.MaxWidth = Math.Max(window.MinWidth, capW);
+            window.MaxHeight = Math.Max(window.MinHeight, capH);
+            if (window.Width > window.MaxWidth)
+                window.Width = window.MaxWidth;
+            if (window.Height > window.MaxHeight)
+                window.Height = window.MaxHeight;
         }
         catch { }
     }
@@ -1020,7 +1099,7 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         _sessionVisible = false;
         _sessionExplorerHwnd = IntPtr.Zero;
         _placeOnTaskbar = false;
-        _pinPlacement = false;
+        _placementPin.Unpin();
         _searching = false;
         SetFolderPath(null, false);
         DisarmFirstFrame();
@@ -1188,7 +1267,7 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         int deeperCount = 0;
         // SUBFOLDER-EXT: start — delete with the Subfolder feature
         (rows, directCount, deeperCount) = BuildGroupedRows(results, words);
-        // SUBFOLDER-EXT: end — delete with the Subfolder feature
+            // SUBFOLDER-EXT: end — delete with the Subfolder feature
         ResultsList.ItemsSource = rows;
         // Text paints NOW (instant); icons wait for the typing pause —
         // rows render iconless until the trailing tick fills them.
@@ -1632,14 +1711,24 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     }
 
     private void ResultsList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
-        => ActivateSelected();
+    {
+        // A double-click on the scrollbar, the blank area, or the subfolder
+        // divider must not open the highlighted file.
+        if (e.OriginalSource is not DependencyObject source)
+            return;
+        if (ItemsControl.ContainerFromElement(ResultsList, source) is not ListBoxItem item)
+            return;
+        if (item.DataContext is not SearchResultViewModel vm || vm.IsDivider)
+            return;
+        ActivateSelected();
+    }
 
     /// <summary>
     /// Fits the popup inside the Explorer window, 1px in from the bottom and
     /// right, and inside that monitor's work area. Open and Save sessions
     /// use <see cref="PositionOnTaskbar"/> instead. A smaller window
     /// shrinks the popup; the configured size is the maximum. All in
-    /// PHYSICAL pixels via <see cref="MovePhysical"/>. Physical is the only
+    /// PHYSICAL pixels via <see cref="WindowPlacementPin.MovePhysical"/>. Physical is the only
     /// unambiguous unit across monitors: WPF's <c>Window.Left/Top</c> are
     /// 1/96" logical and get re-scaled by the window's current monitor DPI,
     /// which put the popup off-screen once the mixed-DPI second monitor was
@@ -1711,13 +1800,13 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         double left, double top, double width, double height,
         double scale, double configuredW, double configuredH)
     {
-        _pinLeft = (int)Math.Round(left);
-        _pinTop = (int)Math.Round(top);
-        _pinWidth = Math.Max(1, (int)Math.Round(width));
-        _pinHeight = Math.Max(1, (int)Math.Round(height));
-        _pinPlacement = true;
-        ApplyFittedSize(scale, configuredW, configuredH, _pinWidth, _pinHeight);
-        MovePhysical(_pinLeft, _pinTop, _pinWidth, _pinHeight);
+        int leftPx = (int)Math.Round(left);
+        int topPx = (int)Math.Round(top);
+        int widthPx = Math.Max(1, (int)Math.Round(width));
+        int heightPx = Math.Max(1, (int)Math.Round(height));
+        _placementPin.Pin(leftPx, topPx, widthPx, heightPx);
+        ApplyFittedSize(scale, configuredW, configuredH, widthPx, heightPx);
+        WindowPlacementPin.MovePhysical(this, leftPx, topPx, widthPx, heightPx);
     }
 
     /// <summary>
@@ -1742,44 +1831,20 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     }
 
     /// <summary>
-    /// While a search is open, reject any move or size that is not the pin.
-    /// Installed once, from <see cref="OnSourceInitialized"/>.
-    /// </summary>
-    private IntPtr OnPlacementChanging(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
-    {
-        if (msg != NativeMethods.WM_WINDOWPOSCHANGING || !_pinPlacement || lParam == IntPtr.Zero)
-            return IntPtr.Zero;
-        try
-        {
-            var pos = Marshal.PtrToStructure<NativeMethods.WINDOWPOS>(lParam);
-            pos.x = _pinLeft;
-            pos.y = _pinTop;
-            pos.cx = _pinWidth;
-            pos.cy = _pinHeight;
-            pos.flags &= ~(NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOMOVE);
-            Marshal.StructureToPtr(pos, lParam, false);
-        }
-        catch { }
-        return IntPtr.Zero;
-    }
-
-    /// <summary>
     /// Writes the fitted size onto the WPF window so the results list
     /// reflows and <see cref="MinHeight"/> cannot force the window back
     /// outside Explorer. An unshrunk fit keeps the exact configured DIP
     /// size (100% stays 640×450). DIP size is applied before
-    /// <see cref="MovePhysical"/>, which owns the real screen rect.
+    /// <see cref="WindowPlacementPin.MovePhysical"/>, which owns the real
+    /// screen rect. The fit rule itself is <see cref="PopupPlacement.FitDip"/>
+    /// (same owner as the folder panel).
     /// </summary>
     private void ApplyFittedSize(
         double scale, double configuredWidth, double configuredHeight,
         double physicalWidth, double physicalHeight)
     {
-        if (!double.IsFinite(scale) || scale <= 0)
-            scale = 1;
-        double fullW = Math.Round(configuredWidth * scale);
-        double fullH = Math.Round(configuredHeight * scale);
-        double dipW = physicalWidth + 0.5 >= fullW ? configuredWidth : physicalWidth / scale;
-        double dipH = physicalHeight + 0.5 >= fullH ? configuredHeight : physicalHeight / scale;
+        double dipW = PopupPlacement.FitDip(configuredWidth, scale, physicalWidth);
+        double dipH = PopupPlacement.FitDip(configuredHeight, scale, physicalHeight);
         if (!double.IsFinite(dipW) || !double.IsFinite(dipH) || dipW <= 0 || dipH <= 0)
             return;
 
@@ -1824,29 +1889,10 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         catch { return false; }
     }
 
-    /// <summary>
-    /// Moves the popup to a physical screen rect. The first move lands it on
-    /// the target monitor (raising WM_DPICHANGED so WPF adopts that monitor's
-    /// DPI); the second applies the final rect with the adopted scale — the
-    /// WPF-team workaround for mixed-DPI positioning (dotnet/wpf#4127). Uses
-    /// <c>SWP_NOACTIVATE | SWP_NOZORDER</c> so the NOACTIVATE/topmost contract
-    /// is preserved.
-    /// </summary>
-    private void MovePhysical(int left, int top, int width, int height)
-    {
-        IntPtr hwnd = new WindowInteropHelper(this).EnsureHandle();
-        if (hwnd == IntPtr.Zero)
-            return;
-        const uint flags = NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE;
-        NativeMethods.SetWindowPos(hwnd, IntPtr.Zero, left + 1, top, width, height, flags);
-        NativeMethods.SetWindowPos(hwnd, IntPtr.Zero, left, top, width, height, flags);
-    }
-
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        if (PresentationSource.FromVisual(this) is HwndSource source)
-            source.AddHook(OnPlacementChanging);
+        _placementPin.Attach(this);
         ApplyClickThrough(!_sessionVisible);
     }
 

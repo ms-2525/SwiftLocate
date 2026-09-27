@@ -228,6 +228,161 @@ public sealed class ExplorerSelectionValidationTests
         });
     }
 
+    [Fact]
+    public void Dialog_SlowHighlight_LastFileIsTheOneThatStays()
+    {
+        RunOnSta(dispatcher =>
+        {
+            string first = Path.GetTempFileName();
+            string last = Path.GetTempFileName();
+            var dialog = new HoldingDialogHighlight();
+            try
+            {
+                using var sync = new SessionSelectionSync(dispatcher, dialog, _ => true);
+                var hwnd = new IntPtr(0x32770);
+                Assert.True(sync.TrySelect(hwnd, first));
+                Assert.True(PumpUntil(() => dialog.Started.Count >= 1, TimeSpan.FromSeconds(2)));
+                Assert.True(sync.TrySelect(hwnd, last));
+                Pump(TimeSpan.FromMilliseconds(200));
+                Assert.False(dialog.Overlapped);
+                Assert.Equal(new[] { first }, dialog.Started);
+                dialog.FinishOpen();
+                Pump(TimeSpan.FromMilliseconds(250));
+                Assert.False(dialog.Overlapped);
+                Assert.Equal(new[] { first, last }, dialog.Started);
+            }
+            finally
+            {
+                dialog.FinishOpen();
+                TryDelete(first);
+                TryDelete(last);
+            }
+        });
+    }
+
+    [Fact]
+    public void Dialog_Burst_HighlightsOnlyTheLastFile()
+    {
+        RunOnSta(dispatcher =>
+        {
+            string first = Path.GetTempFileName();
+            string middle = Path.GetTempFileName();
+            string last = Path.GetTempFileName();
+            var dialog = new HoldingDialogHighlight();
+            try
+            {
+                using var sync = new SessionSelectionSync(dispatcher, dialog, _ => true);
+                var hwnd = new IntPtr(0x72);
+                Assert.True(sync.TrySelect(hwnd, first));
+                Assert.True(sync.TrySelect(hwnd, middle));
+                Assert.True(sync.TrySelect(hwnd, last));
+                Assert.True(PumpUntil(() => dialog.Started.Count >= 1, TimeSpan.FromSeconds(2)));
+                Pump(TimeSpan.FromMilliseconds(250));
+                Assert.Equal(new[] { last }, dialog.Started);
+            }
+            finally
+            {
+                dialog.FinishOpen();
+                TryDelete(first);
+                TryDelete(middle);
+                TryDelete(last);
+            }
+        });
+    }
+
+    [Fact]
+    public void Dialog_CancelDuringSlowHighlight_DoesNotApplyTheNewerFile()
+    {
+        RunOnSta(dispatcher =>
+        {
+            string first = Path.GetTempFileName();
+            string newer = Path.GetTempFileName();
+            var dialog = new HoldingDialogHighlight();
+            try
+            {
+                using var sync = new SessionSelectionSync(dispatcher, dialog, _ => true);
+                var hwnd = new IntPtr(0x73);
+                Assert.True(sync.TrySelect(hwnd, first));
+                Assert.True(PumpUntil(() => dialog.Started.Count >= 1, TimeSpan.FromSeconds(2)));
+                Assert.True(sync.TrySelect(hwnd, newer));
+                sync.CancelPending();
+                dialog.FinishOpen();
+                Pump(TimeSpan.FromMilliseconds(250));
+                Assert.Equal(new[] { first }, dialog.Started);
+            }
+            finally
+            {
+                dialog.FinishOpen();
+                TryDelete(first);
+                TryDelete(newer);
+            }
+        });
+    }
+
+    [Fact]
+    public void ExplorerWindow_DoesNotPaintTheDialogList()
+    {
+        RunOnSta(dispatcher =>
+        {
+            string file = Path.GetTempFileName();
+            var dialog = new HoldingDialogHighlight();
+            try
+            {
+                using var sync = new SessionSelectionSync(dispatcher, dialog, _ => false);
+                Assert.True(sync.TrySelect(new IntPtr(0x11), file));
+                Pump(TimeSpan.FromMilliseconds(200));
+                Assert.Empty(dialog.Started);
+            }
+            finally
+            {
+                TryDelete(file);
+            }
+        });
+    }
+
+    [Fact]
+    public void Dialog_BlankOrMissingTarget_DoesNotPaint()
+    {
+        RunOnSta(dispatcher =>
+        {
+            string file = Path.GetTempFileName();
+            var dialog = new HoldingDialogHighlight();
+            try
+            {
+                using var sync = new SessionSelectionSync(dispatcher, dialog, _ => true);
+                Assert.False(sync.TrySelect(IntPtr.Zero, file));
+                Assert.False(sync.TrySelect(new IntPtr(0x74), "   "));
+                Assert.False(sync.TrySelect(
+                    new IntPtr(0x74),
+                    Path.Combine(Path.GetTempPath(), "ets-sync-missing-" + Guid.NewGuid().ToString("N"))));
+                Pump(TimeSpan.FromMilliseconds(200));
+                Assert.Empty(dialog.Started);
+            }
+            finally
+            {
+                TryDelete(file);
+            }
+        });
+    }
+
+    [Fact]
+    public void ApplyHighlight_GoneWindow_StillFinishes()
+    {
+        string file = Path.GetTempFileName();
+        try
+        {
+            var finished = false;
+            new FileDialogNavigator().ApplyHighlight(IntPtr.Zero, file, () => finished = true);
+            Assert.True(finished);
+            Assert.False(new FileDialogNavigator().TryHighlight(IntPtr.Zero, file));
+            Assert.False(new FileDialogNavigator().TryHighlight(new IntPtr(0x75), " "));
+        }
+        finally
+        {
+            TryDelete(file);
+        }
+    }
+
     private static void RunOnSta(Action<Dispatcher> body)
     {
         Exception? error = null;
@@ -280,5 +435,40 @@ public sealed class ExplorerSelectionValidationTests
     private static void TryDelete(string path)
     {
         try { File.Delete(path); } catch { }
+    }
+
+    /// <summary>
+    /// Stands in for the Open/Save list. The first paint stays open until
+    /// <see cref="FinishOpen"/>, the way a slow file-list update does.
+    /// </summary>
+    private sealed class HoldingDialogHighlight : IFileDialogNavigator
+    {
+        private Action? _open;
+
+        public List<string> Started { get; } = new();
+
+        public bool Overlapped { get; private set; }
+
+        public bool TryNavigate(IntPtr dialogHwnd, string folder) => false;
+
+        public string ReadAddressFingerprint(IntPtr dialogHwnd) => "none";
+
+        public void ApplyHighlight(IntPtr dialogHwnd, string fullPath, Action completed)
+        {
+            if (_open is not null)
+                Overlapped = true;
+            Started.Add(fullPath);
+            if (Started.Count == 1)
+                _open = completed;
+            else
+                completed();
+        }
+
+        public void FinishOpen()
+        {
+            Action? done = _open;
+            _open = null;
+            done?.Invoke();
+        }
     }
 }

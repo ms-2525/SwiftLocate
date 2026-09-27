@@ -106,7 +106,7 @@
                                Foreground="{StaticResource PrimaryText}"
                                TextWrapping="Wrap"/>
                     <TextBlock x:Name="FeaturesBody1"
-                               Text="Start typing in an Explorer window and SwiftLocate lists the matching files from that folder. Only the current folder is searched until you turn on Include subfolders in the search menu. Off leaves subfolders out. Typing inv still finds invoice. * means any characters (Inv* matches Inv and Invoice) and ? means exactly one character."
+                               Text="Start typing in an Explorer window and SwiftLocate lists the matching files from that folder. Only the current folder is searched until you turn on Include subfolders in the search menu. Off leaves subfolders out. Typing inv still finds invoice. * means any characters (Inv* matches Inv and Invoice) and ? means exactly one character. Type folder: to list only folders, or file: to list only files. Either word can sit anywhere. On its own, folder: lists every folder and file: lists every file. Both words together list nothing."
                                FontSize="{StaticResource StatusFontSize}"
                                Foreground="{StaticResource SecondaryText}"
                                TextWrapping="Wrap"
@@ -117,7 +117,7 @@
                                Foreground="{StaticResource PrimaryText}"
                                TextWrapping="Wrap"/>
                     <TextBlock x:Name="FeaturesBody2"
-                               Text="When you return to a file Open or Save dialog after visiting a folder in Explorer, it jumps to that folder. Typing in that dialog's file list searches the folder it is showing. The folder's full path is shown in italics above the search box. The list follows the file-type box: a chosen type lists only those files, and All files lists every file. Folders stay in the list so you can still open one. The list stays at the right of the screen, resting on the taskbar, and the highlighted file is also selected in the dialog. Enter highlights a file on Open, or fills the name on Save, and does not press the button. Esc closes the search and leaves the file window open. After Enter steps into a folder, typing in the list searches that folder."
+                               Text="When you return to a file Open or Save dialog after visiting a folder in Explorer, it jumps to that folder. Typing in that dialog's file list searches the folder it is showing. The folder's full path is shown in italics above the search box. The list follows the file-type box: a chosen type lists only those files, and All files lists every file. Folders stay in the list so you can still open one. folder: lists only folders. file: lists only files and still follows the file-type box. The list stays at the right of the screen, resting on the taskbar, and the highlighted file is also selected in the dialog. Enter on a file writes that name and presses Open or Save. Enter on a folder steps into it. Esc closes the search and leaves the file window open. After Enter steps into a folder, typing in the list searches that folder."
                                FontSize="{StaticResource StatusFontSize}"
                                Foreground="{StaticResource SecondaryText}"
                                TextWrapping="Wrap"

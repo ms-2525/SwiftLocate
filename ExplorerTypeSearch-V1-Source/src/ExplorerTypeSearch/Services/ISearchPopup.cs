@@ -139,6 +139,12 @@ public interface ISearchPopupChrome
     // SUBFOLDER-EXT: end — delete with the Subfolder feature
 
     /// <summary>
+    /// Folder-panel row. The popup only paints and raises the click.
+    /// The controller flips the saved choice and shows/hides the panel.
+    /// </summary>
+    event EventHandler? FolderPanelToggled;
+
+    /// <summary>
     /// Raised when the user clicks the Everything row (owner decision
     /// 2026-09-15: the row is the fast repair action; 2026-09-16: a stopped
     /// engine also starts from this click). The popup only dispatches; the
@@ -156,6 +162,7 @@ public interface ISearchPopupChrome
     // SUBFOLDER-EXT: start — delete with the Subfolder feature
     void SetIncludeSubfolders(bool enabled, double share);
     // SUBFOLDER-EXT: end — delete with the Subfolder feature
+    void SetFolderPanelEnabled(bool enabled);
     void SetEverythingStatus(EverythingHostStatus status);
 
     /// <summary>

@@ -253,13 +253,13 @@ public sealed class SubfolderSearchDecoratorTests
             SubfolderQueryBuilder.Build(@"C:\My Documents", "file[1] café"),
             inner.PreparedQuery);
         Assert.False(inner.PreparedQuery!.StartsWith("parent:", StringComparison.Ordinal));
-        Assert.True(inner.PreparedMatchPath);
+        Assert.False(inner.PreparedMatchPath);
     }
 
     [Theory]
-    [InlineData(20, 0.5, 10)]
-    [InlineData(21, 0.5, 11)]
-    [InlineData(20, 0.0, 20)]
+    [InlineData(20, 0.5, 20)]
+    [InlineData(21, 0.5, 21)]
+    [InlineData(25, 0.5, 25)]
     public async Task On_DirectSearchUsesTheReservedSlotCount(int maxResults, double share, int directCap)
     {
         var inner = new RecordingSearch();
@@ -273,6 +273,95 @@ public sealed class SubfolderSearchDecoratorTests
         await decorator.SearchAsync(@"C:\pdfs", "a", maxResults, CancellationToken.None);
 
         Assert.Equal(directCap, inner.MaxResults);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BothKindWords_DoNotSearch(bool include)
+    {
+        var inner = new RecordingSearch
+        {
+            Results = new[] { new SearchResult("a.pdf", @"C:\pdfs\a.pdf", false) },
+        };
+        var decorator = new SubfolderSearchDecorator(
+            inner, new SubfolderSearchOptions { IncludeSubfolders = include });
+
+        var results = await decorator.SearchAsync(
+            @"C:\pdfs",
+            SearchKindWords.Folder + " " + SearchKindWords.File,
+            20,
+            CancellationToken.None);
+
+        Assert.Empty(results);
+        Assert.Equal(0, inner.Calls);
+        Assert.Equal(0, inner.PreparedCalls);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task On_KindWord_KeepsOnlyThatKind_DirectAndDeeper(bool folders)
+    {
+        string word = folders ? SearchKindWords.Folder : SearchKindWords.File;
+        var directFolder = new SearchResult("Docs", @"C:\pdfs\Docs", true);
+        var directFile = new SearchResult("notes.txt", @"C:\pdfs\notes.txt", false);
+        var deeperFolder = new SearchResult("Old", @"C:\pdfs\archive\Old", true);
+        var deeperFile = new SearchResult("old.txt", @"C:\pdfs\archive\old.txt", false);
+        var inner = new RecordingSearch
+        {
+            Results = new[] { directFolder, directFile },
+            Prepared = new[] { directFolder, directFile, deeperFolder, deeperFile },
+        };
+        var decorator = new SubfolderSearchDecorator(
+            inner, new SubfolderSearchOptions { IncludeSubfolders = true });
+
+        var results = await decorator.SearchAsync(@"C:\pdfs", word, 20, CancellationToken.None);
+
+        Assert.Equal(1, inner.Calls);
+        Assert.Equal(1, inner.PreparedCalls);
+        Assert.Equal(SubfolderQueryBuilder.Build(@"C:\pdfs", word), inner.PreparedQuery);
+        Assert.All(results, row => Assert.Equal(folders, row.IsFolder));
+        Assert.Contains(results, row => row.Name == (folders ? "Docs" : "notes.txt"));
+        Assert.Contains(results, row => row.Name == (folders ? "Old" : "old.txt"));
+        if (folders)
+            Assert.Equal(@"archive\", results.Single(row => row.Name == "Old").RelativeDir);
+        else
+            Assert.Equal(@"archive\", results.Single(row => row.Name == "old.txt").RelativeDir);
+    }
+
+    [Fact]
+    public async Task Off_KindWord_FiltersTheDirectList()
+    {
+        var inner = new RecordingSearch
+        {
+            Results = new[]
+            {
+                new SearchResult("Docs", @"C:\pdfs\Docs", true),
+                new SearchResult("notes.txt", @"C:\pdfs\notes.txt", false),
+            },
+        };
+        var decorator = new SubfolderSearchDecorator(inner, new SubfolderSearchOptions());
+
+        var results = await decorator.SearchAsync(
+            @"C:\pdfs", SearchKindWords.Folder, 20, CancellationToken.None);
+
+        Assert.Equal(1, inner.Calls);
+        Assert.Equal(0, inner.PreparedCalls);
+        Assert.Equal("Docs", Assert.Single(results).Name);
+    }
+
+    [Fact]
+    public async Task DirectConflict_DoesNotAskTheInnerService()
+    {
+        var inner = new RecordingSearch();
+        var decorator = new SubfolderSearchDecorator(inner, new SubfolderSearchOptions());
+        string text = SearchKindWords.Folder + SearchKindWords.File;
+
+        Assert.Empty(await decorator.SearchDirectAsync(@"C:\pdfs", text, 20, CancellationToken.None));
+        Assert.Empty(await decorator.SearchDirectTypedAsync(
+            @"C:\pdfs", text, 20, "<ext:pdf|folder:>", CancellationToken.None));
+        Assert.Equal(0, inner.Calls);
     }
 
     private static int IndexOf(IReadOnlyList<SearchResult> results, string name)

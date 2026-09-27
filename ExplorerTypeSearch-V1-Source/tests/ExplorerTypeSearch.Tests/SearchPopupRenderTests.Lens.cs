@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -373,10 +374,14 @@ public sealed partial class SearchPopupRenderTests
                     throw new InvalidOperationException(diag);
                 if (!body1.Text.Contains("subfolders", StringComparison.Ordinal)
                     || !body1.Text.Contains("Inv*", StringComparison.Ordinal)
-                    || !body1.Text.Contains("?", StringComparison.Ordinal))
+                    || !body1.Text.Contains("?", StringComparison.Ordinal)
+                    || !body1.Text.Contains("folder:", StringComparison.Ordinal)
+                    || !body1.Text.Contains("file:", StringComparison.Ordinal))
                     throw new InvalidOperationException($"body1=[{body1.Text}]");
                 if (!body2.Text.Contains("dialog", StringComparison.OrdinalIgnoreCase)
-                    || !body2.Text.Contains("return", StringComparison.OrdinalIgnoreCase))
+                    || !body2.Text.Contains("return", StringComparison.OrdinalIgnoreCase)
+                    || !body2.Text.Contains("folder:", StringComparison.Ordinal)
+                    || !body2.Text.Contains("file:", StringComparison.Ordinal))
                     throw new InvalidOperationException($"body2=[{body2.Text}]");
                 if (!body3.Text.Contains("Lite", StringComparison.Ordinal)
                     || !body3.Text.Contains("Service", StringComparison.Ordinal)
@@ -529,6 +534,10 @@ public sealed partial class SearchPopupRenderTests
                     throw new InvalidOperationException("Restart feedback must not touch rows: " + diag);
                 if (status.Text != sentence || cardHost.Visibility != Visibility.Collapsed)
                     throw new InvalidOperationException(diag);
+                popup.SetEverythingStatus(EverythingHostStatus.Running);
+                diag += $";restored=[{status.Text}]";
+                if (status.Text == sentence)
+                    throw new InvalidOperationException("A finished restart must leave the sentence: " + diag);
 
                 // Transient by contract: the next search render repaints.
                 popup.SetResults(Array.Empty<SearchResult>(), "a");
@@ -550,6 +559,46 @@ public sealed partial class SearchPopupRenderTests
         thread.Start();
         Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
         Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
+    [Fact]
+    public void FeaturesCard_ShrinksInsideASmallPopup()
+    {
+        Exception? error = null;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                popup = new SearchPopup();
+                popup.ShowFor(IntPtr.Zero, "C:\\");
+                typeof(SearchPopup).GetField("_fittedWidthDip", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(popup, 300d);
+                typeof(SearchPopup).GetField("_fittedHeightDip", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(popup, 180d);
+                var item = (MenuItem)popup.FindName("FeaturesItem")!;
+                item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                var card = (Window)typeof(SearchPopup).GetProperty(
+                    "ActiveFeaturesWindow", BindingFlags.Instance | BindingFlags.Public)!
+                    .GetValue(popup)!;
+                if (card.MaxWidth > 300 || card.MaxHeight > 180 || card.Width > card.MaxWidth || card.Height > card.MaxHeight)
+                    throw new InvalidOperationException(
+                        $"card {card.Width:0}x{card.Height:0} max {card.MaxWidth:0}x{card.MaxHeight:0}");
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
+        Assert.Null(error);
     }
 
 }

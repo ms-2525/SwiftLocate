@@ -146,4 +146,10 @@ Suggested proof before any code returns: STA probe that prints, for one frame, e
 | `Services/DialogFolderSyncService` | Quick Switch; not a tab picker |
 | This file | Research + parked next spike |
 
+---
+
+## Folder panel note (2026-09-26, no live re-check yet)
+
+The panel's Open section (`Services/ExplorerFolderSource`) enumerates `Shell.Windows` rows as reported — one row per entry, path from `LocationURL` via the shared `ExplorerContextService.FileUrlToPath`, existence-gated. It does **not** rewrite the window locator and does no title matching, so the same Mode A/B reality applies: on Mode B (the common shape) only the first tab per window is visible to the panel, exactly like Quick Switch. This was recorded from the code contract, not from a live tab run — the live Open/Save proving run is still outstanding (locked session), and a tab-2-vs-panel check belongs in that run, not in a locator rewrite here.
+
 Ledger debt #9 points here.

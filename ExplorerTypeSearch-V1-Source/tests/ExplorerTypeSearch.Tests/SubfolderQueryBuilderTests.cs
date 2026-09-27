@@ -10,19 +10,17 @@ namespace ExplorerTypeSearch.Tests;
 public sealed class SubfolderQueryBuilderTests
 {
     [Theory]
-    [InlineData(@"C:\pdfs", "finder", "\"C:\\pdfs\\\" finder")]
-    [InlineData(@"C:\My Documents", "annual report", "\"C:\\My Documents\\\" annual report")]
-    [InlineData(@"C:\pdfs", "say \"hi\"", "\"C:\\pdfs\\\" say \"\"\"hi\"\"\"")]
-    [InlineData(@"C:\pdfs", "a*b", "\"C:\\pdfs\\\" a*b")]
-    [InlineData(@"C:\pdfs", "a?b", "\"C:\\pdfs\\\" a?b")]
-    [InlineData(@"C:\pdfs", "file[1]", "\"C:\\pdfs\\\" \"file[1]\"")]
-    [InlineData(@"C:\pdfs", "caf\u00e9", "\"C:\\pdfs\\\" caf\u00e9")]
+    [InlineData(@"C:\pdfs", "finder", "\"C:\\pdfs\\\" <finder | path:\"C:\\pdfs\\*finder*\">")]
+    [InlineData(@"C:\My Documents", "annual report", "\"C:\\My Documents\\\" <annual | path:\"C:\\My Documents\\*annual*\"> <report | path:\"C:\\My Documents\\*report*\">")]
+    [InlineData(@"C:\pdfs", "say \"hi\"", "\"C:\\pdfs\\\" <say | path:\"C:\\pdfs\\*say*\"> <\"\"\"hi\"\"\" | path:\"C:\\pdfs\\*\"\"hi\"\"*\">")]
+    [InlineData(@"C:\pdfs", "a*b", "\"C:\\pdfs\\\" <a*b | path:\"C:\\pdfs\\*a*b*\">")]
+    [InlineData(@"C:\pdfs", "a?b", "\"C:\\pdfs\\\" <a?b | path:\"C:\\pdfs\\*a?b*\">")]
+    [InlineData(@"C:\pdfs", "file[1]", "\"C:\\pdfs\\\" <\"file[1]\" | path:\"C:\\pdfs\\*file[1]*\">")]
+    [InlineData(@"C:\pdfs", "caf\u00e9", "\"C:\\pdfs\\\" <caf\u00e9 | path:\"C:\\pdfs\\*caf\u00e9*\">")]
     public void RecursiveScope_ReusesTodaysEscaping(string folder, string text, string expected)
     {
         Assert.Equal(expected, SubfolderQueryBuilder.Build(folder, text));
-        Assert.Equal(
-            "parent:" + expected,
-            EverythingQueryBuilder.Build(folder, text));
+        Assert.StartsWith("parent:", EverythingQueryBuilder.Build(folder, text), StringComparison.Ordinal);
     }
 
     [Fact]

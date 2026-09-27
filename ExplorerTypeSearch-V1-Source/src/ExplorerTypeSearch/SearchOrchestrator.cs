@@ -152,6 +152,22 @@ public sealed class SearchOrchestrator : IDisposable
     public int EffectiveMaxResults => SearchSettings.ClampMaxResults(_settings.MaxResults);
 
     /// <summary>
+    /// Include subfolders gives the open folder and the subfolders each
+    /// their own full limit. A file-picker search stays one list.
+    /// </summary>
+    private bool SeparateSubfolderSlots =>
+        _kindRaw != (int)SearchSessionKind.FilePicker
+        && _settings.Subfolders.IncludeSubfolders;
+
+    /// <summary>Rows to ask for. One list still fetches one extra so "top N" can light.</summary>
+    private int DispatchFetchCount =>
+        SeparateSubfolderSlots ? EffectiveMaxResults : EffectiveMaxResults + 1;
+
+    /// <summary>Rows the popup may keep. Two groups may show both full limits.</summary>
+    private int DispatchShownCap =>
+        SeparateSubfolderSlots ? EffectiveMaxResults * 2 : EffectiveMaxResults;
+
+    /// <summary>
     /// True when a session is active AND bound to this HWND + folder (TDD §6
     /// invariant: a session is always bound to one HWND and one folder
     /// snapshot). The controller ends + rebinds the session when this is
@@ -822,10 +838,16 @@ public sealed class SearchOrchestrator : IDisposable
         // below under the SAME request guards. No OR-query syntax is ever
         // emitted (no parser gamble), and ISearchService never learns the
         // mode. AND — and any single word — stays on the single-call path
-        // with byte-identical behavior.
-        var words = EverythingQueryBuilder.Tokenize(query);
-        if (_settings.MatchMode == SearchMatchMode.Or && words.Count > 1)
-            return ExecuteFanOutAsync(folder, query, words, hwnd, sessionId, requestId, sw, token, filter);
+        // with byte-identical behavior. A kind word travels with each word.
+        // Both kind words list nothing and do not fan out.
+        ParsedSearch parsed = EverythingQueryBuilder.Parse(query);
+        if (!parsed.IsConflict
+            && _settings.MatchMode == SearchMatchMode.Or
+            && parsed.Words.Count > 1)
+        {
+            return ExecuteFanOutAsync(
+                folder, query, parsed.Kind, parsed.Words, hwnd, sessionId, requestId, sw, token, filter);
+        }
         return ExecuteAsync(folder, query, hwnd, sessionId, requestId, sw, token, filter);
     }
 
@@ -869,6 +891,13 @@ public sealed class SearchOrchestrator : IDisposable
     {
         try
         {
+            // Both kind words list nothing, even when the line got shorter.
+            ParsedSearch parsed = EverythingQueryBuilder.Parse(query);
+            if (parsed.IsConflict)
+            {
+                _popup.SetResults(Array.Empty<SearchResult>(), query, false);
+                return;
+            }
             // A file-type change is not a narrower query. Leave the old rows
             // until the new search paints, instead of pretending they already
             // match the new type.
@@ -882,18 +911,6 @@ public sealed class SearchOrchestrator : IDisposable
                 return;
             if (!query.StartsWith(_lastRowsQuery, StringComparison.OrdinalIgnoreCase))
                 return;
-            var words = EverythingQueryBuilder.Tokenize(query);
-            if (words.Count == 0)
-                return;
-            // Wildcard matching is Everything's. Re-shaping the last
-            // contains-set with Inv* would keep my-invoice and paint it as
-            // a glob hit. Leave the previous rows until the engine answers
-            // (same as the deletion/no-narrow path above).
-            foreach (string word in words)
-            {
-                if (NameMatcher.ContainsWildcard(word))
-                    return;
-            }
             // SUBFOLDER-EXT: start — delete with the Subfolder feature
             foreach (var row in _lastRows)
             {
@@ -901,7 +918,33 @@ public sealed class SearchOrchestrator : IDisposable
                     return;
             }
             // SUBFOLDER-EXT: end — delete with the Subfolder feature
-            var optimistic = ShapeForMode(_lastRows, words, _settings.MatchMode, _lastRows.Count);
+            IEnumerable<SearchResult> pool = parsed.Kind switch
+            {
+                SearchKind.Folders => _lastRows.Where(row => row.IsFolder),
+                SearchKind.Files => _lastRows.Where(row => !row.IsFolder),
+                _ => _lastRows,
+            };
+            if (parsed.Words.Count == 0)
+            {
+                if (parsed.Kind == SearchKind.Any)
+                    return;
+                var unnamed = SearchResultRanker.ShapeAll(pool, _lastRows.Count);
+                if (unnamed.Count == 0)
+                    return;
+                _popup.SetResults(unnamed, query, _lastTruncated);
+                AppLogger.ResultOptimistic(sessionId, requestId, _lastRows.Count, unnamed.Count);
+                return;
+            }
+            // Wildcard matching is Everything's. Re-shaping the last
+            // contains-set with Inv* would keep my-invoice and paint it as
+            // a glob hit. Leave the previous rows until the engine answers
+            // (same as the deletion/no-narrow path above).
+            foreach (string word in parsed.Words)
+            {
+                if (NameMatcher.ContainsWildcard(word))
+                    return;
+            }
+            var optimistic = ShapeForMode(pool, parsed.Words, _settings.MatchMode, _lastRows.Count);
             if (optimistic.Count == 0)
                 return;
             _popup.SetResults(optimistic, query, _lastTruncated);
@@ -939,6 +982,10 @@ public sealed class SearchOrchestrator : IDisposable
         string folder, string text, int maxResults, DialogFileTypeFilter filter,
         CancellationToken cancellationToken)
     {
+        ParsedSearch parsed = EverythingQueryBuilder.Parse(text);
+        if (parsed.IsConflict)
+            return Array.Empty<SearchResult>();
+
         Task<IReadOnlyList<SearchResult>> pending;
         if (_kindRaw == (int)SearchSessionKind.FilePicker
             && _search is SubfolderSearchDecorator picker)
@@ -959,7 +1006,7 @@ public sealed class SearchOrchestrator : IDisposable
         }
 
         var rows = await pending.ConfigureAwait(false);
-        return filter.Keep(rows);
+        return filter.Keep(parsed.Keep(rows));
     }
 
     private Task ExecuteAsync(
@@ -968,7 +1015,7 @@ public sealed class SearchOrchestrator : IDisposable
         DialogFileTypeFilter filter) =>
         RunGuardedAsync(
             fetchToken => SearchBoundAsync(
-                folder, query, EffectiveMaxResults + 1, filter, fetchToken),
+                folder, query, DispatchFetchCount, filter, fetchToken),
             query, hwnd, sessionId, requestId, sw, token, filter.Key);
 
     /// <summary>
@@ -978,7 +1025,7 @@ public sealed class SearchOrchestrator : IDisposable
     /// the single-call path, so partial completions can never render.
     /// </summary>
     private Task ExecuteFanOutAsync(
-        string folder, string query, IReadOnlyList<string> words, IntPtr hwnd,
+        string folder, string query, SearchKind kind, IReadOnlyList<string> words, IntPtr hwnd,
         long sessionId, long requestId, Stopwatch sw, CancellationToken token,
         DialogFileTypeFilter filter) =>
         RunGuardedAsync(
@@ -986,14 +1033,15 @@ public sealed class SearchOrchestrator : IDisposable
             {
                 var perWord = await Task.WhenAll(
                     words.Select(word =>
-                        SearchBoundAsync(folder, word, FanOutPerWordCap, filter, fetchToken)))
+                        SearchBoundAsync(
+                            folder, SearchKindWords.Scope(kind, word), FanOutPerWordCap, filter, fetchToken)))
                     .ConfigureAwait(false);
                 // SUBFOLDER-EXT: start — delete with the Subfolder feature
                 if (SubfolderRanker.HasDeeperRow(perWord))
                 {
                     return SubfolderRanker.MergeFanOut(
                         perWord, words, _settings.Subfolders.SubfolderShare,
-                        EffectiveMaxResults + 1);
+                        DispatchFetchCount);
                 }
                 // SUBFOLDER-EXT: end — delete with the Subfolder feature
                 // A wildcard word is not a substring. Ranking must use
@@ -1003,11 +1051,11 @@ public sealed class SearchOrchestrator : IDisposable
                 {
                     if (NameMatcher.ContainsWildcard(word))
                         return SearchResultRanker.ShapeFromFanOut(
-                            perWord, words, EffectiveMaxResults + 1);
+                            perWord, words, DispatchFetchCount);
                 }
                 return SearchResultRanker.Shape(
                     MergeDistinct(perWord), words, SearchMatchMode.Or,
-                    EffectiveMaxResults + 1);
+                    DispatchFetchCount);
             },
             query, hwnd, sessionId, requestId, sw, token, filter.Key);
 
@@ -1135,7 +1183,7 @@ public sealed class SearchOrchestrator : IDisposable
             }
 
             var (shown, truncated) = SearchResultRanker.Cap(
-                results, EffectiveMaxResults);
+                results, DispatchShownCap);
             fetchSw.Stop();
             AppLogger.QueryFetch(sessionId, requestId, fetchSw.ElapsedMilliseconds);
             bool rendered = await RenderResultsAsync(

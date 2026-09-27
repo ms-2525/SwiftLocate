@@ -80,6 +80,60 @@ public static class SearchResultRanker
     }
 
     /// <summary>
+    /// Kind word with no name: alphabetical, already limited to that kind.
+    /// </summary>
+    public static IReadOnlyList<SearchResult> ShapeAll(
+        IEnumerable<SearchResult> candidates, int maxResults)
+    {
+        if (candidates is null)
+            throw new ArgumentNullException(nameof(candidates));
+        if (maxResults <= 0)
+            throw new ArgumentOutOfRangeException(nameof(maxResults), "Must be positive.");
+
+        return candidates
+            .Where(r => r is not null)
+            .OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(r => r.Name, StringComparer.Ordinal)
+            .Take(maxResults)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Name rank after the kind word has dropped the other kind.
+    /// A conflict lists nothing. A kind word alone is alphabetical.
+    /// </summary>
+    public static IReadOnlyList<SearchResult> ShapeParsed(
+        IEnumerable<SearchResult> candidates, ParsedSearch parsed, int maxResults)
+    {
+        if (candidates is null)
+            throw new ArgumentNullException(nameof(candidates));
+        if (parsed.IsConflict)
+            return Array.Empty<SearchResult>();
+
+        var kept = new List<SearchResult>();
+        foreach (SearchResult row in candidates)
+        {
+            if (row is null)
+                continue;
+            if (parsed.Kind == SearchKind.Folders && !row.IsFolder)
+                continue;
+            if (parsed.Kind == SearchKind.Files && row.IsFolder)
+                continue;
+            kept.Add(row);
+        }
+
+        if (parsed.Words.Count == 0)
+        {
+            if (parsed.Kind == SearchKind.Any)
+                throw new ArgumentException("Query text must be non-empty.", nameof(parsed));
+            return ShapeAll(kept, maxResults);
+        }
+        if (parsed.Words.Count == 1)
+            return Shape(kept, parsed.Words[0], maxResults);
+        return Shape(kept, parsed.Words, SearchMatchMode.And, maxResults);
+    }
+
+    /// <summary>
     /// Multi-word shaping over tokenized words (see class tiers). Pure
     /// function over data — fully unit-testable, no Everything/COM/UI. <paramref name="words"/> must be
     /// non-empty (use <see cref="EverythingQueryBuilder.Tokenize"/>);

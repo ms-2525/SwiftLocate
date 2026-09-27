@@ -69,7 +69,8 @@ public sealed class OrFanOutTests
             _current = results;
             Renders.Add((results.Count, query, results.Select(r => r.Name).ToArray()));
         }
-        public void SetError(string message) { }
+        public string? Error { get; private set; }
+        public void SetError(string message) => Error = message;
         public void Hide() => IsVisible = false;
         public void MoveSelection(int delta) { }
         public void SelectFirst() { }
@@ -174,6 +175,56 @@ public sealed class OrFanOutTests
         Assert.Equal("annual report", search.SeenTexts[^1]);
         Assert.All(search.SeenTexts, t => Assert.StartsWith(t, "annual report"));
         Assert.DoesNotContain("report", search.SeenTexts);
+    }
+
+    [Fact]
+    public async Task OrMode_KindWord_StaysOnEachWord_AndDropsTheOtherKind()
+    {
+        string annual = SearchKindWords.Scope(SearchKind.Files, "annual");
+        string report = SearchKindWords.Scope(SearchKind.Files, "report");
+        var search = new MapSearch(new Dictionary<string, IReadOnlyList<SearchResult>>
+        {
+            [annual] = new[]
+            {
+                File("annual.pdf"),
+                new SearchResult("annual-notes", @"C:\Top\annual-notes", true),
+            },
+            [report] = new[] { File("report.pdf") },
+        });
+        var popup = new RecordingPopup();
+        var sessions = new SearchOrchestrator(
+            search, popup, new InlineInvoker(),
+            settings: new SearchSettings { MatchMode = SearchMatchMode.Or });
+
+        await sessions.StartSessionAsync(new IntPtr(1), @"C:\Top\", 'f');
+        await TypeWordAsync(sessions, "ile: annual report");
+
+        Assert.Contains(annual, search.SeenTexts);
+        Assert.Contains(report, search.SeenTexts);
+        var last = popup.Renders[^1];
+        Assert.Contains("annual.pdf", last.Names);
+        Assert.Contains("report.pdf", last.Names);
+        Assert.DoesNotContain("annual-notes", last.Names);
+        Assert.Null(popup.Error);
+    }
+
+    [Fact]
+    public async Task BothKindWords_ListNothing_AndDoNotSearch()
+    {
+        string conflict = SearchKindWords.Folder + " " + SearchKindWords.File;
+        var search = new MapSearch(new Dictionary<string, IReadOnlyList<SearchResult>>
+        {
+            [conflict] = new[] { File("should-not-show.pdf") },
+        });
+        var popup = new RecordingPopup();
+        var sessions = new SearchOrchestrator(search, popup, new InlineInvoker());
+
+        await sessions.StartSessionAsync(new IntPtr(1), @"C:\Top\", 'f');
+        await TypeWordAsync(sessions, "older: file:");
+
+        Assert.DoesNotContain(conflict, search.SeenTexts);
+        Assert.Empty(popup.Renders[^1].Names);
+        Assert.Null(popup.Error);
     }
 
     [Fact]

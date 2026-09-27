@@ -41,26 +41,25 @@ As dialog**, typing a printable character shows the existing search popup,
 anchored to the dialog, searching the **dialog's currently shown folder —
 direct children only** (same scope, ranking, and popup as Explorer sessions).
 The user refines the query, navigates results, and presses Enter; Enter
-**places the choice into the dialog**:
+**places the choice and, for a file, presses the dialog's button**:
 
-- **Open, file** → the file is selected in the dialog's list; the user presses
-  Open themselves.
-- **Open, folder** → the dialog navigates into that folder.
-- **Save As, file** → the file name is written into the dialog's filename box
-  (so Save overwrites that file); the user presses Save themselves.
-  *(This one behaviour is a deliberate amendment of the current "filename box
-  is never programmed" rule — see §6 decision register.)*
+- **Open, file** → the exact file name is written into the file-name box, then
+  Open is pressed once.
+- **Open, folder** → the dialog navigates into that folder. Open is not pressed.
+- **Save As, file** → the exact file name is written into the file-name box,
+  then Save is pressed once.
 - **Save As, folder** → the dialog navigates into that folder; the filename
-  box is not touched.
+  box is not touched. Save is not pressed.
 
-**Enter never presses Open/Save/IDOK and never launches the file's own
-application** (no `ShellExecute`). Esc, foreground loss, click-away, and
-focus leaving the list end the session exactly as they do in Explorer. Typing
-in the filename box, the address bar, the file-type box, or any other dialog
-control passes through completely untouched.
+**Enter never launches the file's own application** (no `ShellExecute`).
+Folder steering and the address-bar Enter still never send IDOK. Esc,
+foreground loss, click-away, and focus leaving the list end the session
+exactly as they do in Explorer. Typing in the filename box, the address bar,
+the file-type box, or any other dialog control passes through completely
+untouched.
 
 In one line: *search the dialog's shown folder with the existing popup; Enter
-places the choice into the dialog without pressing its button.*
+on a file writes that name and presses Open or Save.*
 
 ## 3. User Stories
 
@@ -80,17 +79,17 @@ places the choice into the dialog without pressing its button.*
    predictable.
 7. As a user, I want Esc to close the search and leave the dialog exactly as
    it was, so that cancelling search is never destructive.
-8. As a user in an Open dialog, I want Enter on a file result to select that
-   file in the dialog list, so that I can press Open to complete the action.
+8. As a user in an Open dialog, I want Enter on a file result to open that
+   file, so that I do not have to press Open myself.
 9. As a user in an Open dialog, I want Enter on a folder result to make the
    dialog navigate into that folder, so that folder choice is one keystroke.
-10. As a user in a Save As dialog, I want Enter on an existing file to put the
-    file's name in the filename box, so that Save overwrites it.
+10. As a user in a Save As dialog, I want Enter on an existing file to press
+    Save for that file.
 11. As a user in a Save As dialog, I want Enter on a folder result to navigate
     the dialog into that folder without changing my typed file name, so that
     choosing a location never changes what I am saving.
-12. As a user, I want Enter to never trigger the dialog's Open/Save button, so
-    that search can never commit a file behind my back.
+12. As a user, I want Enter on a folder to step into that folder without
+    pressing Open or Save, so that choosing a folder does not commit a file.
 13. As a user, I want typing while the filename box has focus to stay in the
     filename box, so that naming a file is never hijacked by search.
 14. As a user, I want typing in the address bar, file-type box, or on buttons
@@ -236,8 +235,9 @@ stale guards, optimistic paint, ranking, settings reads. The show call is
 ### 4.4 Activation (Enter / double-click)
 
 Dialog sessions must **never** call `ExplorerSelectionService.OpenPath` /
-`ShellExecute` (that launches the file's app and bypasses the dialog), and
-must **never** press IDOK / Open / Save.
+`ShellExecute` (that launches the file's app and bypasses the dialog).
+A file Enter writes the exact name, then posts one click on IDOK. A folder
+Enter still never presses IDOK.
 
 - Extend the pure `ActivationPolicy` to take the session kind and return a new
   action (`PlaceInDialog`). Pure, unit-tested, no OS.
@@ -247,21 +247,13 @@ must **never** press IDOK / Open / Save.
   filename denylist, default-button parking). A second owner for the same
   Win32 surface is prohibited; grow this one, or extract one shared dialog
   interop owner if the file becomes unwieldy.
-- Behaviour by kind (recommended; owner sign-off in §6):
-  - **Open + file:** select the file in the dialog's shell view using the same
-    exclusive-select flags as the Explorer mirror
-    (`SELECT|DESELECTOTHERS|ENSUREVISIBLE|FOCUSED`); no navigation is needed
-    because the file is a direct child of the shown folder by construction.
-    End the session.
-  - **Open + folder:** navigate the dialog into the folder via the existing
-    address-bar steer (default button parked on Cancel for that Enter), then
-    end the session. Never press Open.
-  - **Save + file:** write the file name into the dialog's filename box
-    (`1001`/`1148` Edit), optionally also selecting it in the list. End the
-    session. This is the **single deliberate amendment** of the "filename box
-    is never programmed" rule — activation-only, Save-only, behind all gates
-    in 4.5.
-  - **Save + folder:** navigate into the folder; never touch the filename box.
+- Behaviour by kind (owner override: a file Enter presses the button):
+  - **Open or Save + file:** write the exact file name into the file-name box
+    (`1148` Edit or combo, or the Save `1001` Edit). Read it back. Only then
+    post one `BM_CLICK` on IDOK. The name is text, not keystrokes, so a
+    character that needs Shift is not lost. End the session.
+  - **Open or Save + folder:** navigate via the address-bar steer (default
+    button parked on Cancel for that Enter). Never press Open or Save.
 - Every write repeats the gates at the last instant; any doubt fails closed
   and ends the session without writing. Session always ends on activation.
 - **Option B (fallback):** if the owner rejects the Save filename write, Save
@@ -275,9 +267,10 @@ must **never** press IDOK / Open / Save.
    abandoned — Quick Switch learned this: a blind Enter lands in the wrong
    place).
 3. One in-flight write per HWND (the existing static in-flight lock pattern).
-4. IDOK / Open / Save is never sent, ever. During any programmed Enter the
-   default button is parked on Cancel for the duration (existing technique).
-5. Filename box is written only on Save activation, only after gates 1–4, and
+4. IDOK is posted once, only after a file name was written and read back as
+   that same name. Folder steering and the address-bar Enter never send it.
+   During those Enters the default button stays parked on Cancel.
+5. The filename box is written only for a file Enter, after gates 1–3, and
    never by folder steering.
 6. Any failure logs once, fails closed, and ends the session; no retries.
 
@@ -390,9 +383,10 @@ must **never** press IDOK / Open / Save.
 
 ## 5. Hard Safety Invariants (do not violate)
 
-1. Never press Open / Save / IDOK, in any code path, for any reason.
+1. Press Open / Save / IDOK only as the one posted click after a file Enter
+   has written that exact name. Never on a folder, and never from the address bar.
 2. Never `ShellExecute` / `OpenPath` a result from a dialog session.
-3. Never program the filename box outside Save activation gated by 4.5.
+3. Never program the filename box except that file Enter, gated by 4.5.
 4. Never start a dialog session when focus is not in the dialog's items view.
 5. Never use UIA for dialog bottom-pane focus decisions.
 6. Never let a stale folder drive a dialog search (fingerprint or re-resolve).
@@ -499,9 +493,9 @@ A future implementer can declare this feature complete only when all hold:
    same way a resized Explorer window is fitted, searching the dialog's shown
    folder, with the same result ordering/highlighting as Explorer.
 2. Typing in the filename box of Open and Save dialogs is untouched.
-3. Enter never launches the file's app and never presses Open/Save; the
-   approved §6 behaviour for Open/Save × file/folder works; the dialog remains
-   open and the user completes the action.
+3. Enter never launches the file's app by itself. Enter on a file writes the
+   name and presses Open or Save. Enter on a folder steps in and leaves the
+   dialog open.
 4. Address bar, file-type box, buttons, and `?` confirmation boxes never
    trigger the popup; Properties/custom dialogs never trigger it.
 5. Esc, foreground loss, and click-away dismiss exactly as in Explorer; the
@@ -518,7 +512,7 @@ A future implementer can declare this feature complete only when all hold:
 | Risk | Why | Mitigation |
 |---|---|---|
 | Win internals fragility | `WM_GETISHELLBROWSER`/vtable chain is undocumented-adjacent and can shift across Windows builds | Phase 0 spike; fail closed; reuse the proven `ShellWindowLocator` chain patterns; live tests in suite |
-| Accidental Save | Enter/Alt+D inside another app's dialog is high-consequence | IDOK never sent; default parked on Cancel; picker re-check at last instant; in-flight lock |
+| Accidental Save | Enter/Alt+D inside another app's dialog is high-consequence | Address-bar Enter never sends IDOK and parks the default button on Cancel. A file Enter clicks IDOK only after the file-name box reads back that name. Picker re-check at the last instant; in-flight lock |
 | Focus theft / typing hijack | A popup that grabs keys from the filename box is worse than no feature | Items-view-only eligibility; filename box always passes through; F-006 closed first |
 | Undiscoverable in Save As | Save dialogs often open with the filename box focused | Phase 0 observation; if so, document "click the list first" and reconsider an owner-approved trigger; never hijack the box |
 | Elevated dialogs | UIPI silently blocks messages | Detect failed writes, fail closed, log once, never elevate |

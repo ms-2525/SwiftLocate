@@ -11,6 +11,7 @@
 - Implementation: `ExplorerTypeSearch-V1-Source/` is the only folder agents edit; `ExplorerTypeSearch-V1-Source.zip` is a frozen snapshot — never edit
 - Product contracts: `ExplorerTypeSearch-V1-Source/docs/BRD.md` (+ 2026-09-10 owner deltas) / `docs/TDD.md` / `docs/TEST-PLAN.md` (authority; root v2.0 docs are superseded context)
 - Lifecycle owner + flow: `AppController` coordinates KeyboardHook → ExplorerContext → SearchOrchestrator → EverythingSearch → SearchPopup → ExplorerSelection; dialog folder-follow execution is `DialogFollowCoordinator`; the lens-menu Everything row quietly restarts the engine via EverythingHostService (detail: nested ledger)
+- Open/Save Folder panel (default OFF): contract `ExplorerTypeSearch-V1-Source/docs/Folder-Panel-Spec.md`; implementation/state owned by the nested ledger (tickets 01–04 Clear; ticket 05 live proving outstanding). With the panel off the app creates nothing and writes nothing new.
 - Detailed code map: `ExplorerTypeSearch-V1-Source/AI_LEDGER.md` (read before touching that folder)
 
 ## Shared/Reusable modules (name — purpose — location)

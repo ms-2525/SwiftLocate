@@ -2,7 +2,14 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- Windows 10 2004 TFM floor so the Windows.ApplicationModel
+         projection (packaged StartupTask, MSIX Start-on-login) is available.
+         The app still targets Windows 10 1809+ at runtime
+         (SupportedOSPlatformVersion), matching the manifest's supportedOS
+         list. NOTE: this moved the build output folder from
+         net10.0-windows to net10.0-windows10.0.19041.0. -->
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>

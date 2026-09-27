@@ -60,10 +60,8 @@ public sealed class DialogPlacePolicyTests
     {
         if (!alive || !foreground || !exists)
             return DialogPlaceKind.Refuse;
-        if (kind == FileDialogKind.Open)
-            return isFolder ? DialogPlaceKind.NavigateFolder : DialogPlaceKind.SelectFile;
-        if (kind == FileDialogKind.Save)
-            return isFolder ? DialogPlaceKind.NavigateFolder : DialogPlaceKind.WriteFileName;
+        if (kind == FileDialogKind.Open || kind == FileDialogKind.Save)
+            return isFolder ? DialogPlaceKind.NavigateFolder : DialogPlaceKind.CommitFile;
         return DialogPlaceKind.Refuse;
     }
 }

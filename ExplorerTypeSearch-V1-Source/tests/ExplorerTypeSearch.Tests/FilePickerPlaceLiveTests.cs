@@ -9,9 +9,9 @@ using Xunit;
 namespace ExplorerTypeSearch.Tests;
 
 /// <summary>
-/// Notepad Open highlights a file and stays open. Notepad Save writes the
-/// file name, and stepping into a folder leaves that name alone. Neither
-/// button is pressed.
+/// Notepad Open writes the file name and presses Open. Notepad Save writes
+/// the file name and presses Save. A folder steps in and does not press
+/// the button.
 /// </summary>
 [Collection("LiveDialogSerial")]
 public sealed class FilePickerPlaceLiveTests
@@ -62,11 +62,14 @@ public sealed class FilePickerPlaceLiveTests
             // onto a different file. 'z' alone would choose zulu-other.txt.
             NativeMethods.PostMessage(list, NativeMethods.WM_KEYDOWN, (IntPtr)0x5A, (IntPtr)0x00000001);
             NativeMethods.PostMessage(list, NativeMethods.WM_KEYUP, (IntPtr)0x5A, unchecked((IntPtr)(nint)unchecked((int)0xC0000001)));
-            Assert.True(nav.TryPlace(dialog, alpha, false), "Open did not highlight the file.");
-            Assert.Equal("alpha-proof.txt", ReadFileName(dialog));
-            Assert.NotEqual("zulu-other.txt", ReadFileName(dialog));
-            Assert.True(NativeMethods.IsWindow(dialog));
-            Assert.Equal("Open", Title(dialog));
+            Assert.True(nav.TryPlace(dialog, alpha, false), "Open did not accept the file.");
+            Assert.True(
+                WaitUntil(
+                    () => !NativeMethods.IsWindow(dialog)
+                        && Title(notepad).Contains("alpha-proof", StringComparison.OrdinalIgnoreCase),
+                    TimeSpan.FromSeconds(6)),
+                "Open did not open alpha-proof.txt.");
+            Assert.DoesNotContain("zulu-other", Title(notepad), StringComparison.OrdinalIgnoreCase);
             Assert.Equal("x", File.ReadAllText(alpha));
             KillIfNew(notepad, beforePids);
             notepad = IntPtr.Zero;
@@ -158,22 +161,23 @@ public sealed class FilePickerPlaceLiveTests
             Focus(dialog);
             Assert.True(nav.TryNavigate(dialog, folder), "Could not open the test folder in Save.");
             Focus(dialog);
-            Assert.True(nav.TryPlace(dialog, alpha, false), "Save did not fill the file-name box.");
-            Assert.Equal("alpha-proof.txt", ReadFileName(dialog));
-            Assert.True(NativeMethods.IsWindow(dialog));
-            Assert.Contains("Save", Title(dialog), StringComparison.OrdinalIgnoreCase);
-
-            Focus(dialog);
             Assert.True(nav.TryPlace(dialog, inner, true), "Save did not step into the folder.");
             Assert.True(
                 FilePickerProbe.FocusIsItemsView(dialog),
                 "After stepping into a folder the file list did not keep the keyboard.");
-            Assert.Equal("alpha-proof.txt", ReadFileName(dialog));
             Assert.Contains("inner", ReadToolbar(dialog), StringComparison.OrdinalIgnoreCase);
             Assert.True(NativeMethods.IsWindow(dialog));
-            Assert.Contains("Save", Title(dialog), StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(IntPtr.Zero, WaitExtraWindow(pid, notepad, dialog, TimeSpan.FromMilliseconds(400)));
+
+            Focus(dialog);
+            Assert.True(nav.TryPlace(dialog, alpha, false), "Save did not accept the file.");
+            IntPtr confirm = WaitExtraWindow(pid, notepad, dialog, TimeSpan.FromSeconds(5));
+            if (confirm != IntPtr.Zero)
+                Decline(confirm);
+            Assert.True(
+                confirm != IntPtr.Zero || !NativeMethods.IsWindow(dialog),
+                "Save did not press the button.");
             Assert.Equal("x", File.ReadAllText(alpha));
-            Assert.False(File.Exists(Path.Combine(inner, "alpha-proof.txt")));
             KillIfNew(notepad, beforePids);
             notepad = IntPtr.Zero;
         }
@@ -337,6 +341,31 @@ public sealed class FilePickerPlaceLiveTests
         return IntPtr.Zero;
     }
 
+    // A Save of a file that is already there asks before replacing it. That
+    // question is another window of Notepad, not the Save window itself.
+    private static IntPtr WaitExtraWindow(uint pid, IntPtr notepad, IntPtr saveDialog, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow.Add(timeout);
+        while (DateTime.UtcNow < deadline)
+        {
+            IntPtr found = IntPtr.Zero;
+            EnumWindows((hwnd, _) =>
+            {
+                if (!IsWindowVisible(hwnd) || hwnd == notepad || hwnd == saveDialog)
+                    return true;
+                NativeMethods.GetWindowThreadProcessId(hwnd, out uint owner);
+                if (owner != pid)
+                    return true;
+                found = hwnd;
+                return false;
+            }, IntPtr.Zero);
+            if (found != IntPtr.Zero)
+                return found;
+            Thread.Sleep(50);
+        }
+        return IntPtr.Zero;
+    }
+
     private static IntPtr WaitDialog(uint pid, string titlePart, TimeSpan timeout)
     {
         var deadline = DateTime.UtcNow.Add(timeout);
@@ -379,6 +408,15 @@ public sealed class FilePickerPlaceLiveTests
             NativeMethods.AttachThreadInput(current, owner, false);
             NativeMethods.AttachThreadInput(current, foreground, false);
         }
+    }
+
+    // No on a classic message box, and the same No on a task dialog.
+    private static void Decline(IntPtr question)
+    {
+        IntPtr no = NativeMethods.GetDlgItem(question, 7);
+        if (no != IntPtr.Zero)
+            PostMessage(no, NativeMethods.BM_CLICK, IntPtr.Zero, IntPtr.Zero);
+        PostMessage(question, 0x0466, (IntPtr)7, IntPtr.Zero);
     }
 
     private static void Close(IntPtr hwnd)

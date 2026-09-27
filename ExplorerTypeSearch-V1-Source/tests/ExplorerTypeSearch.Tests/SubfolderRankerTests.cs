@@ -92,17 +92,17 @@ public sealed class SubfolderRankerTests
     }
 
     [Theory]
-    [InlineData(20, 0.5, 0, 10, 10)]
-    [InlineData(20, 0.5, 4, 10, 10)]
-    [InlineData(21, 0.5, 21, 11, 10)]
-    [InlineData(5, 0.5, 5, 3, 2)]
-    [InlineData(1, 0.5, 1, 1, 0)]
-    [InlineData(20, 0, 20, 20, 0)]
-    [InlineData(20, 0, 15, 20, 5)]
-    [InlineData(20, 0, 0, 20, 20)]
-    [InlineData(20, 1.5, 0, 2, 18)]
-    [InlineData(20, -1, 3, 20, 17)]
-    public void Split_MatchesTheSpec(int max, double share, int directShown, int directCap, int subCap)
+    [InlineData(20, 0.5, 0, 20, 20)]
+    [InlineData(20, 0.5, 4, 20, 20)]
+    [InlineData(21, 0.5, 21, 21, 21)]
+    [InlineData(5, 0.5, 5, 5, 5)]
+    [InlineData(1, 0.5, 1, 1, 1)]
+    [InlineData(20, 0, 20, 20, 20)]
+    [InlineData(20, 0, 15, 20, 20)]
+    [InlineData(25, 0.5, 13, 25, 25)]
+    [InlineData(20, 1.5, 0, 20, 20)]
+    [InlineData(20, -1, 3, 20, 20)]
+    public void Split_GivesEachGroupTheFullLimit(int max, double share, int directShown, int directCap, int subCap)
     {
         var split = SubfolderSearchOptions.Split(max, share, directShown);
 

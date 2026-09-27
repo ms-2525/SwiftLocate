@@ -237,7 +237,7 @@ Invariant:
 
 If the active window changes, the old session must not continue searching the old folder.
 
-A native Open or Save file list is a second session kind (`SearchSessionKind.FilePicker`). It binds that dialog and the folder the dialog is showing. Its list uses `PopupPlacement.ComputeTaskbarCorner`: the bottom-right of that monitor's work area, at that monitor's DPI. Enter places the choice in the dialog and does not press Open or Save. An Explorer session still uses the inside-the-window fit.
+A native Open or Save file list is a second session kind (`SearchSessionKind.FilePicker`). It binds that dialog and the folder the dialog is showing. Its list uses `PopupPlacement.ComputeTaskbarCorner`: the bottom-right of that monitor's work area, at that monitor's DPI. Enter on a file writes that name and posts one click on Open or Save. Enter on a folder steps into it and does not press the button. An Explorer session still uses the inside-the-window fit.
 
 ---
 

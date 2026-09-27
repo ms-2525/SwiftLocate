@@ -146,6 +146,66 @@ public static class PopupPlacement
     }
 
     /// <summary>
+    /// Physical-pixel placement for the folder panel beside an Open or Save
+    /// search. The panel's bottom-LEFT sits on the monitor work area's
+    /// bottom-left: the left edge of that screen, resting on the top of a
+    /// bottom taskbar — mirroring <see cref="ComputeTaskbarCorner"/> (the
+    /// search list keeps the bottom-right). Same DPI rounding, no inset,
+    /// shrinks only when larger than the work area. The file window's
+    /// rectangle is not an input. A non-positive or non-finite side is one
+    /// physical pixel. When the work area is not finite, returns a 1×1 box
+    /// at the origin.
+    /// </summary>
+    public static (double Left, double Top, double Width, double Height) ComputeTaskbarBottomLeft(
+        double popupWidthDip,
+        double popupHeightDip,
+        double workLeftPx,
+        double workTopPx,
+        double workRightPx,
+        double workBottomPx,
+        double scale)
+    {
+        if (!double.IsFinite(scale) || scale <= 0)
+            scale = 1.0;
+        if (!AllFinite(workLeftPx, workTopPx, workRightPx, workBottomPx))
+            return (0, 0, 1, 1);
+
+        Order(workLeftPx, workTopPx, workRightPx, workBottomPx,
+            out double left, out double top, out double right, out double bottom);
+        if (right <= left)
+            right = left + 1;
+        if (bottom <= top)
+            bottom = top + 1;
+
+        double width = ScaleToPixels(popupWidthDip, scale);
+        double height = ScaleToPixels(popupHeightDip, scale);
+        double roomW = right - left;
+        double roomH = bottom - top;
+        if (width > roomW)
+            width = roomW;
+        if (height > roomH)
+            height = roomH;
+        return (left, bottom - height, width, height);
+    }
+
+    /// <summary>
+    /// Fitted DIP side for a physical rect: the configured DIP size when the
+    /// physical rect is not smaller (half-pixel tolerance), else the physical
+    /// side converted back through the same scale — so a window clamped to a
+    /// small work area fits its CONTENT, not only its HWND. Same rule for
+    /// the search popup and the folder panel. A non-positive or non-finite
+    /// scale counts as 100%. A non-finite result flows through so the caller
+    /// can fall back.
+    /// </summary>
+    public static double FitDip(double configuredDip, double scale, double physicalPx)
+    {
+        if (!double.IsFinite(scale) || scale <= 0)
+            scale = 1.0;
+        double full = Math.Round(configuredDip * scale);
+        return physicalPx + 0.5 >= full ? configuredDip : physicalPx / scale;
+    }
+
+    /// <summary>
     /// DIP side to physical pixels. A missing side is one pixel. A scale
     /// that overflows is larger than any work area, so the caller clamps it.
     /// </summary>

@@ -494,4 +494,46 @@ public sealed class PopupPlacementTests
         Assert.Equal(-84d, pos.Top + pos.Height);
         AssertInsideBox(pos, -304, -1440, 2256, -84);
     }
+
+    [Fact]
+    public void FitDip_RoomForTheFullSize_KeepsTheConfiguredDip()
+    {
+        // 640 DIP at 150% is 960 physical; a rect that big keeps 640.
+        Assert.Equal(640d, PopupPlacement.FitDip(640, 1.5, 960));
+        Assert.Equal(640d, PopupPlacement.FitDip(640, 1.5, 1200));
+    }
+
+    [Fact]
+    public void FitDip_ClampedRect_ConvertsThePhysicalSideBackThroughTheScale()
+    {
+        // 640 DIP at 150% shrunk to 300 physical reflows as 200 DIP.
+        Assert.Equal(200d, PopupPlacement.FitDip(640, 1.5, 300));
+        // At 100% the physical side IS the DIP side.
+        Assert.Equal(300d, PopupPlacement.FitDip(448, 1.0, 300));
+    }
+
+    [Fact]
+    public void FitDip_HalfPixelBoundary_AtFullKeepsConfigured_BelowConverts()
+    {
+        // 959.5 + 0.5 >= 960: the half-pixel tolerance keeps the DIP size.
+        Assert.Equal(640d, PopupPlacement.FitDip(640, 1.5, 959.5));
+        // One physical pixel lower is a genuine clamp: 959 / 1.5 DIP.
+        Assert.Equal(959d / 1.5, PopupPlacement.FitDip(640, 1.5, 959), 10);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    public void FitDip_NonPositiveOrNonFiniteScale_Uses100Percent(double scale)
+    {
+        Assert.Equal(300d, PopupPlacement.FitDip(448, scale, 300));
+    }
+
+    [Fact]
+    public void FitDip_NonFinitePhysical_FlowsThrough_ForTheCallerToFallBack()
+    {
+        Assert.False(double.IsFinite(PopupPlacement.FitDip(448, 1.5, double.NaN)));
+    }
 }

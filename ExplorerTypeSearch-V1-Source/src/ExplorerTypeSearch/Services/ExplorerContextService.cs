@@ -469,7 +469,13 @@ public sealed class ExplorerContextService
         }
     }
 
-    private static string FileUrlToPath(string url)
+    /// <summary>
+    /// Shell <c>LocationURL</c> to filesystem path (<c>file:///C:/…</c> →
+    /// local path; anything else passes through for the caller's existence
+    /// gate). Single owner of this conversion — the folder panel's Explorer
+    /// enumeration reuses it instead of a second copy. Never throws.
+    /// </summary>
+    internal static string FileUrlToPath(string url)
     {
         if (url.StartsWith("file:///", StringComparison.OrdinalIgnoreCase))
         {

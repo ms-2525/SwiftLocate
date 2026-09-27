@@ -345,17 +345,19 @@ public interface ISelectionSync
 /// later. A move that arrives while that update is still running is kept and
 /// applied after it, one quiet window later: the older update must not paint
 /// last, or the last row or two the user stopped on never appear in Explorer.
+/// The mirror reports when its paint has finished. Explorer finishes before
+/// the call returns. An Open/Save list paints on its own thread and reports
+/// later — the next row waits for that report, which is the same rule.
 /// Tests substitute a recording fake and observe the orchestrator's
 /// immediate call — this merging lives strictly inside the production sync.
-/// STA-only like all Shell COM: the timer fires on the owning dispatcher.
-/// Never throws.</summary>
+/// The timer fires on the owning dispatcher. Never throws.</summary>
 public sealed class ShellSelectionSync : ISelectionSync, IDisposable
 {
     private static readonly TimeSpan MergeWindow = TimeSpan.FromMilliseconds(80);
 
     private readonly Dispatcher _dispatcher;
     private readonly DispatcherTimer _timer;
-    private readonly Action<IntPtr, string> _mirror;
+    private readonly SelectionMirrorWork _mirror;
     private readonly object _gate = new();
     private IntPtr _hwnd;
     private string _path = string.Empty;
@@ -364,23 +366,46 @@ public sealed class ShellSelectionSync : ISelectionSync, IDisposable
 
     public ShellSelectionSync() : this(DefaultDispatcher()) { }
 
-    public ShellSelectionSync(Dispatcher? dispatcher) : this(dispatcher, null) { }
+    public ShellSelectionSync(Dispatcher? dispatcher) : this(dispatcher, (Action<IntPtr, string>?)null) { }
 
     /// <summary>
-    /// <paramref name="mirror"/> replaces the Explorer update. Tests use it
-    /// to prove a slow update does not leave an older file in place.
-    /// Production passes null and updates Explorer.
+    /// <paramref name="mirror"/> replaces the Explorer update and is finished
+    /// when it returns. Tests use it to prove a slow update does not leave
+    /// an older file in place. Production passes null and updates Explorer.
     /// </summary>
     internal ShellSelectionSync(Dispatcher? dispatcher, Action<IntPtr, string>? mirror)
+        : this(dispatcher, mirror is null ? null : Adapt(mirror))
+    {
+    }
+
+    /// <summary>
+    /// <paramref name="mirror"/> replaces the paint. Call the completion
+    /// when the paint has finished, including when it finishes after this
+    /// delegate returns. A newer row is held until that call.
+    /// </summary>
+    internal ShellSelectionSync(Dispatcher? dispatcher, SelectionMirrorWork? mirror)
     {
         _dispatcher = dispatcher ?? DefaultDispatcher();
-        _mirror = mirror ?? ((hwnd, path) => { ExplorerSelectionService.TrySyncSelection(hwnd, path); });
+        _mirror = mirror ?? PaintExplorer;
         _timer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher)
         {
             Interval = MergeWindow
         };
         _timer.Tick += (_, _) => Flush();
     }
+
+    private static void PaintExplorer(IntPtr hwnd, string path, Action completed)
+    {
+        try { ExplorerSelectionService.TrySyncSelection(hwnd, path); }
+        finally { Signal(completed); }
+    }
+
+    private static SelectionMirrorWork Adapt(Action<IntPtr, string> mirror) =>
+        (hwnd, path, completed) =>
+        {
+            try { mirror(hwnd, path); }
+            finally { Signal(completed); }
+        };
 
     private static Dispatcher DefaultDispatcher()
     {
@@ -432,34 +457,46 @@ public sealed class ShellSelectionSync : ISelectionSync, IDisposable
 
     private void Flush()
     {
-        // Shell COM pumps messages, so a later arrow can ask for a mirror
-        // while this one is still inside the update. A nested update would
-        // finish first and the older file would paint last. Leave the newer
-        // path stored; the running update rearms when it returns.
+        // A later arrow can ask for a mirror while this one is still
+        // painting. Leave the newer path stored. The running paint rearms
+        // when IT finishes, not when this method returns: an Open/Save
+        // paint outlives the call, and finishing early let the previous
+        // file cover the last row.
         if (Interlocked.CompareExchange(ref _mirroring, 1, 0) != 0)
             return;
 
-        try
+        IntPtr hwnd;
+        string path;
+        try { _timer.Stop(); } catch { }
+        lock (_gate)
         {
-            IntPtr hwnd;
-            string path;
-            try { _timer.Stop(); } catch { }
-            lock (_gate)
-            {
-                hwnd = _hwnd;
-                path = _path;
-                _hwnd = IntPtr.Zero;
-                _path = string.Empty;
-            }
-            if (_disposed || hwnd == IntPtr.Zero || path.Length == 0)
-                return;
-            try { _mirror(hwnd, path); } catch { }
+            hwnd = _hwnd;
+            path = _path;
+            _hwnd = IntPtr.Zero;
+            _path = string.Empty;
         }
-        finally
+        if (_disposed || hwnd == IntPtr.Zero || path.Length == 0)
         {
+            Interlocked.Exchange(ref _mirroring, 0);
+            return;
+        }
+
+        var finished = 0;
+        void Finish()
+        {
+            if (Interlocked.Exchange(ref finished, 1) != 0)
+                return;
             Interlocked.Exchange(ref _mirroring, 0);
             Rearm();
         }
+
+        try { _mirror(hwnd, path, Finish); }
+        catch { Finish(); }
+    }
+
+    private static void Signal(Action? completed)
+    {
+        try { completed?.Invoke(); } catch { }
     }
 
     /// <summary>
@@ -530,37 +567,69 @@ public sealed class ShellSelectionSync : ISelectionSync, IDisposable
 }
 
 /// <summary>
-/// One selection mirror. A File Explorer window uses
-/// <see cref="ShellSelectionSync"/>. An Open or Save window is not in
-/// Shell.Windows, so its highlight goes through
-/// <see cref="FileDialogNavigator"/> instead. Never throws.
+/// Paints one highlighted path. Call <paramref name="completed"/> when the
+/// paint has finished, even if that is after the delegate returns.
 /// </summary>
-public sealed class SessionSelectionSync : ISelectionSync
+internal delegate void SelectionMirrorWork(IntPtr hwnd, string path, Action completed);
+
+/// <summary>
+/// One selection mirror for File Explorer and for an Open or Save window.
+/// Both wait in <see cref="ShellSelectionSync"/>. Explorer then paints with
+/// Shell <c>SelectItem</c>. An Open or Save window is not in Shell.Windows,
+/// so the same wait paints through <see cref="IFileDialogNavigator"/> instead.
+/// Never throws.
+/// </summary>
+public sealed class SessionSelectionSync : ISelectionSync, IDisposable
 {
     private readonly ShellSelectionSync _shell;
-    private readonly IFileDialogNavigator _dialogs;
 
-    public SessionSelectionSync(ShellSelectionSync shell, IFileDialogNavigator dialogs)
+    public SessionSelectionSync(Dispatcher dispatcher, IFileDialogNavigator dialogs)
+        : this(dispatcher, dialogs, null)
     {
-        _shell = shell ?? throw new ArgumentNullException(nameof(shell));
-        _dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
+    }
+
+    /// <summary>
+    /// <paramref name="isDialog"/> overrides the window-class check. Tests
+    /// pass a fixed answer so they do not need a real Open dialog.
+    /// </summary>
+    internal SessionSelectionSync(
+        Dispatcher dispatcher,
+        IFileDialogNavigator dialogs,
+        Func<IntPtr, bool>? isDialog)
+    {
+        if (dialogs is null)
+            throw new ArgumentNullException(nameof(dialogs));
+        var route = isDialog ?? IsDialog;
+        _shell = new ShellSelectionSync(dispatcher, (hwnd, path, done) =>
+        {
+            if (!route(hwnd))
+            {
+                try { ExplorerSelectionService.TrySyncSelection(hwnd, path); }
+                finally { Signal(done); }
+                return;
+            }
+
+            try { dialogs.ApplyHighlight(hwnd, path, done); }
+            catch { Signal(done); }
+        });
     }
 
     public bool TrySelect(IntPtr hwnd, string fullPath)
     {
-        try
-        {
-            if (IsDialog(hwnd))
-                return _dialogs.TryHighlight(hwnd, fullPath);
-        }
-        catch { }
-        return _shell.TrySelect(hwnd, fullPath);
+        try { return _shell.TrySelect(hwnd, fullPath); }
+        catch { return false; }
     }
 
     public void CancelPending()
     {
         try { _shell.CancelPending(); } catch { }
-        try { _dialogs.CancelHighlight(); } catch { }
+    }
+
+    public void Dispose() => _shell.Dispose();
+
+    private static void Signal(Action? completed)
+    {
+        try { completed?.Invoke(); } catch { }
     }
 
     private static bool IsDialog(IntPtr hwnd)

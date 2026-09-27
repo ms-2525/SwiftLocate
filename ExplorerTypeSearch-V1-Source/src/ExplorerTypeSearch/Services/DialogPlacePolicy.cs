@@ -7,10 +7,11 @@ namespace ExplorerTypeSearch.Services;
 public enum DialogPlaceKind
 {
     Refuse,
-    /// <summary>Open + file: highlight that file in the list.</summary>
-    SelectFile,
-    /// <summary>Save + file: write only the file name into the file-name box.</summary>
-    WriteFileName,
+    /// <summary>
+    /// Open or Save + file: write the file name, then press that window's
+    /// button once.
+    /// </summary>
+    CommitFile,
     /// <summary>Open or Save + folder: step the window into that folder.</summary>
     NavigateFolder,
 }
@@ -31,10 +32,8 @@ public static class DialogPlacePolicy
     {
         if (!windowAlive || !foreground || !targetExists)
             return DialogPlaceKind.Refuse;
-        if (kind == FileDialogKind.Open)
-            return isFolder ? DialogPlaceKind.NavigateFolder : DialogPlaceKind.SelectFile;
-        if (kind == FileDialogKind.Save)
-            return isFolder ? DialogPlaceKind.NavigateFolder : DialogPlaceKind.WriteFileName;
+        if (kind == FileDialogKind.Open || kind == FileDialogKind.Save)
+            return isFolder ? DialogPlaceKind.NavigateFolder : DialogPlaceKind.CommitFile;
         return DialogPlaceKind.Refuse;
     }
 

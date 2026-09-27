@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace ExplorerTypeSearch.Services;
 
 /// <summary>
-/// Saved subfolder-search choices. Default off, half the result slots.
+/// Saved subfolder-search choices. Default off. Each group gets the full Max results count.
 /// The nested settings shape is <c>{"include":bool,"share":double}</c>.
 /// While both values are the factory default the key is omitted, so a
 /// save still writes today's three-key file. Old files with no key load
@@ -11,10 +11,10 @@ namespace ExplorerTypeSearch.Services;
 /// </summary>
 public sealed class SubfolderSearchOptions
 {
-    /// <summary>Half the visible slots, the spec default.</summary>
+    /// <summary>Saved share. It no longer divides the list.</summary>
     public const double DefaultShare = 0.5;
 
-    /// <summary>Overflow mode: deeper rows use only leftover slots.</summary>
+    /// <summary>Lowest saved share. The list no longer uses leftover slots.</summary>
     public const double MinShare = 0;
 
     /// <summary>Spec ceiling. Above this clamps here.</summary>
@@ -47,25 +47,18 @@ public sealed class SubfolderSearchOptions
     public readonly record struct SubfolderSplit(int DirectCap, int SubCap);
 
     /// <summary>
-    /// Slot split. Share above zero reserves <c>floor(max * share)</c>
-    /// deeper slots. Share zero gives deeper rows only the slots the
-    /// direct group did not use.
+    /// Each group gets the full <paramref name="maxResults"/> count.
+    /// A setting of 25 is 25 in the open folder and 25 from subfolders.
+    /// <paramref name="share"/> and <paramref name="directShown"/> stay in
+    /// the signature so callers do not change; they no longer divide the list.
     /// </summary>
     public static SubfolderSplit Split(int maxResults, double share, int directShown)
     {
+        _ = share;
+        _ = directShown;
         if (maxResults < 0)
             maxResults = 0;
-        if (directShown < 0)
-            directShown = 0;
-        double normalized = NormalizeShare(share);
-        if (normalized == 0)
-        {
-            int used = Math.Min(directShown, maxResults);
-            return new SubfolderSplit(maxResults, maxResults - used);
-        }
-
-        int subCap = (int)Math.Floor(maxResults * normalized);
-        return new SubfolderSplit(maxResults - subCap, subCap);
+        return new SubfolderSplit(maxResults, maxResults);
     }
 
     /// <summary>True when a save must not add the nested key.</summary>

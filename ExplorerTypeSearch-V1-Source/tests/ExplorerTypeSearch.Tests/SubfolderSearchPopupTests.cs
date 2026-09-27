@@ -78,7 +78,7 @@ public sealed class SubfolderSearchPopupTests
             if (!DeeperCountIsItalic(popup))
                 throw new InvalidOperationException("deeper count is not italic");
 
-            var divider = FindText(popup, "Subfolders · 1 of 10");
+            var divider = FindText(popup, "Subfolders · 1 of 20");
             if (divider is null)
                 throw new InvalidOperationException("divider missing");
             if (AutomationProperties.GetAutomationId(divider) != "ExplorerTypeSearch.SubfolderDivider")

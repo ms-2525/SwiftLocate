@@ -653,12 +653,17 @@ public sealed class AppControllerTests : IDisposable
             var status = (TextBlock)popup.FindName("StatusText")!;
             // Prod path: the lens menu only exists while the popup is shown.
             popup.ShowFor(IntPtr.Zero, "C:\\");
+            host.RestartGate = new TaskCompletionSource<bool>();
             item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            painted = status.Text == "Restarting Everything…";
+            host.RestartGate.SetResult(true);
+            for (int i = 0; i < 5; i++)
+                Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
 
             restarted = host.Restarts == 1;
-            painted = status.Text == "Restarting Everything…";
             menuClosed = !popup.IsMenuOpen;
-            diag = $"restarts={host.Restarts} status=[{status.Text}] menuOpen={popup.IsMenuOpen}";
+            diag = $"restarts={host.Restarts} during=[{painted}] status=[{status.Text}] menuOpen={popup.IsMenuOpen}";
+            painted = painted && status.Text != "Restarting Everything…";
         }, out var error);
 
         Assert.True(error is null, $"error=[{error}] diag=[{diag}]");
@@ -691,11 +696,16 @@ public sealed class AppControllerTests : IDisposable
             var item = (MenuItem)popup.FindName("EverythingStatusItem")!;
             var status = (TextBlock)popup.FindName("StatusText")!;
             popup.ShowFor(IntPtr.Zero, "C:\\");
+            host.StartGate = new TaskCompletionSource<EverythingHostStatus>();
             item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            painted = status.Text == "Starting Everything…";
+            host.StartGate.SetResult(EverythingHostStatus.Running);
+            for (int i = 0; i < 5; i++)
+                Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
 
             started = host.Ensures == 1 && host.Restarts == 0;
-            painted = status.Text == "Starting Everything…";
-            diag = $"ensures={host.Ensures} restarts={host.Restarts} status=[{status.Text}]";
+            diag = $"ensures={host.Ensures} restarts={host.Restarts} during=[{painted}] status=[{status.Text}]";
+            painted = painted && status.Text != "Starting Everything…";
         }, out var error);
 
         Assert.True(error is null, $"error=[{error}] diag=[{diag}]");
@@ -745,6 +755,8 @@ public sealed class AppControllerTests : IDisposable
         public int Ensures;
         public bool RestartAccepted = true;
         public EverythingHostStatus ProbeStatus = EverythingHostStatus.Running;
+        public TaskCompletionSource<bool>? RestartGate;
+        public TaskCompletionSource<EverythingHostStatus>? StartGate;
 
         public EverythingHostStatus Probe() => ProbeStatus;
 
@@ -752,13 +764,17 @@ public sealed class AppControllerTests : IDisposable
             EverythingStartTrigger trigger, CancellationToken cancellationToken)
         {
             Ensures++;
-            return Task.FromResult(EverythingHostStatus.Running);
+            return StartGate is null
+                ? Task.FromResult(EverythingHostStatus.Running)
+                : StartGate.Task;
         }
 
         public Task<bool> RestartAsync()
         {
             Restarts++;
-            return Task.FromResult(RestartAccepted);
+            return RestartGate is null
+                ? Task.FromResult(RestartAccepted)
+                : RestartGate.Task;
         }
     }
 

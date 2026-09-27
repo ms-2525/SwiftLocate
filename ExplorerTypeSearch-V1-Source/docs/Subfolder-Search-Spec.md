@@ -30,11 +30,9 @@
    Example: current folder `...\pdfs\`, file
    `...\pdfs\recent\new\finder.pdf`, query `recent finder` with AND →
    MUST match (`recent` hits the relative dir, `finder` hits the file name).
-5. **Split:** reserved 50/50 of `MaxResults` by default — e.g. limit 20 →
-   up to 10 direct + up to 10 subfolder. The 50% is a **single tunable
-   constant** (`SubfolderShare`), changeable to `0` for overflow mode:
-   `0` = no reservation; direct fills up to `MaxResults` first, subfolder
-   rows show **only in leftover slots**.
+5. **Split:** each group gets the full `MaxResults`. A limit of 25 is up
+   to 25 in the open folder and up to 25 from subfolders. `SubfolderShare`
+   is still saved and no longer divides the list.
 6. **Modularity:** the feature is removable by deleting its files plus its
    clearly-marked integration regions, **without touching the existing
    code path** (OFF = single direct-children query, today's exact behavior).
@@ -89,12 +87,10 @@
     → all-words-in-order (across name+path) → all-words-any-order →
     (OR partials), then alphabetical. **Direct group always renders above
     the subfolder group** regardless of tier.
-- **Split math** (single owner: `SubfolderSearchOptions`):
-  `subCap = floor(MaxResults * SubfolderShare)`,
-  `directCap = MaxResults - subCap`, with `SubfolderShare` default `0.5`,
-  range `[0, 0.9]`. `Share = 0` = overflow mode: direct takes up to
-  `MaxResults`, subfolder fills only `MaxResults - directShown` leftover
-  slots. Fetch budget per group = 100 (existing `FetchLimit`), then
+- **Split math** (single owner: `SubfolderSearchOptions.Split`):
+  `directCap = MaxResults` and `subCap = MaxResults`. A limit of 25 shows
+  up to 25 direct rows and up to 25 subfolder rows. Saved share does not
+  divide that. Fetch budget per group = 100 (existing `FetchLimit`), then
   group-rank, then group-cap, then concatenate.
 - Escaping/tokenizing: reuse `EverythingQueryBuilder.Tokenize` + per-word
   escaping (single word source — never a second tokenizer).
@@ -177,6 +173,5 @@ No other file references `Subfolder*` after step 2 (enforced by grep in tests).
 - ON: owner fixture `pdfs\` + `recent finder` returns direct hits, divider
   (`Subfolders · N of M`), `recent\new\finder.pdf` with muted semi-italic
   relative path (no arrow); status reads `Showing A+B=N` with `B`
-  semi-italic; 20-limit shows ≤10+≤10; `Share=0` shows subfolder only in
-  leftover slots.
+  semi-italic; a 25-limit shows up to 25 direct and up to 25 subfolder.
 - Removal procedure executed once on a branch with green build/tests.

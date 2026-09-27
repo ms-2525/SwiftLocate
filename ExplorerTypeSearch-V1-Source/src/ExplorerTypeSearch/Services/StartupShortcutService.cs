@@ -1,15 +1,20 @@
 using System.IO;
 using System.Runtime.InteropServices;
+using Windows.ApplicationModel;
 
 namespace ExplorerTypeSearch.Services;
 
 /// <summary>
-/// "Start on login" = exactly one shortcut (<c>SwiftLocate.lnk</c>) in the
-/// user's Startup folder. The shortcut FILE is the single source of truth:
-/// it exists → both the tray tick and the lens-menu ON pill are on.
-/// Nothing is mirrored into settings.json, so if the user hand-deletes the
-/// file via <c>shell:startup</c>, both menus self-correct the next time
-/// they open.
+/// "Start on login" owner with two backends. Unpackaged (zip/portable/dev):
+/// exactly one shortcut (<c>SwiftLocate.lnk</c>) in the user's Startup
+/// folder. The shortcut FILE is the single source of truth: it exists →
+/// both the tray tick and the lens-menu ON pill are on. Nothing is mirrored
+/// into settings.json, so if the user hand-deletes the file via
+/// <c>shell:startup</c>, both menus self-correct the next time they open.
+/// Packaged (MSIX/Store): the real Startup folder is private to the package,
+/// so the official <see cref="StartupTask"/> API drives the manifest's
+/// <c>windows.startupTask</c> declaration instead (see
+/// <see cref="PackagedTaskId"/>).
 /// <para/>
 /// Shortcut creation uses the WScript.Shell COM object (same mechanism
 /// Explorer's own "Create shortcut" uses). The target is
@@ -23,21 +28,55 @@ public static class StartupShortcutService
 {
     public const string ShortcutFileName = "SwiftLocate.lnk";
 
+    /// <summary>
+    /// TaskId the MSIX manifest's <c>windows.startupTask</c> extension must
+    /// declare (packaging task); the packaged backend reads/writes this one.
+    /// </summary>
+    public const string PackagedTaskId = "SwiftLocateStartup";
+
     /// <summary>%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup</summary>
     private static string StartupFolder =>
         Environment.GetFolderPath(Environment.SpecialFolder.Startup);
 
     public static string ShortcutPath => Path.Combine(StartupFolder, ShortcutFileName);
 
-    /// <summary>True when the startup shortcut exists (= "Start on login" is on).</summary>
-    public static bool IsEnabled => File.Exists(ShortcutPath);
+    /// <summary>
+    /// True when "Start on login" is on through the active backend: the
+    /// packaged StartupTask under MSIX, else the shortcut FILE.
+    /// </summary>
+    public static bool IsEnabled
+    {
+        get
+        {
+            if (PackageIdentity.IsPackaged())
+                return PackagedState() == StartupTaskState.Enabled;
+            return File.Exists(ShortcutPath);
+        }
+    }
 
-    /// <summary>Tick on → remove the shortcut; tick off → create it.</summary>
-    public static bool Toggle() => IsEnabled ? Disable() : Enable();
+    /// <summary>Tick on → off; tick off → on, through the active backend.</summary>
+    public static bool Toggle()
+    {
+        if (PackageIdentity.IsPackaged())
+            return PackagedToggle();
+        return IsEnabled ? Disable() : Enable();
+    }
 
-    public static bool Enable() => Enable(StartupFolder, Environment.ProcessPath);
+    /// <summary>Turn "Start on login" on through the active backend.</summary>
+    public static bool Enable()
+    {
+        if (PackageIdentity.IsPackaged())
+            return PackagedSet(enable: true);
+        return Enable(StartupFolder, Environment.ProcessPath);
+    }
 
-    public static bool Disable() => Disable(StartupFolder);
+    /// <summary>Turn "Start on login" off through the active backend.</summary>
+    public static bool Disable()
+    {
+        if (PackageIdentity.IsPackaged())
+            return PackagedSet(enable: false);
+        return Disable(StartupFolder);
+    }
 
     /// <summary>
     /// Write (or rewrite) the one <c>SwiftLocate.lnk</c>. Re-calling while
@@ -94,6 +133,81 @@ public static class StartupShortcutService
             return false;
         }
     }
+
+    // ---- Packaged (MSIX) backend -------------------------------------
+    // A packaged app cannot write the real user Startup folder; Windows
+    // provides StartupTask instead. The broker calls are local AppModel
+    // operations (milliseconds) awaited inline, exactly like the unpackaged
+    // WScript.Shell write below, so the ON/OFF pill always paints from the
+    // real state. Everything here is fail-soft: a failure logs and reports
+    // OFF; the caller repaints from IsEnabled.
+
+    /// <summary>Current packaged startup state; Disabled on any failure.</summary>
+    private static StartupTaskState PackagedState()
+    {
+        try
+        {
+            return PackagedTask().State;
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("startup-shortcut", AppLogger.ErrorCategory(ex));
+            return StartupTaskState.Disabled;
+        }
+    }
+
+    /// <summary>
+    /// Flip the packaged task: a plain Disabled may be enabled (Windows may
+    /// still answer DisabledByUser when the user owns it in Task Manager),
+    /// a plain Enabled may be disabled; user/policy states stay untouched.
+    /// </summary>
+    private static bool PackagedToggle()
+    {
+        try
+        {
+            var task = PackagedTask();
+            if (ShouldDisable(task.State))
+                task.Disable();
+            else if (ShouldEnable(task.State))
+                _ = task.RequestEnableAsync().AsTask().GetAwaiter().GetResult();
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("startup-shortcut", AppLogger.ErrorCategory(ex));
+            return false;
+        }
+        return PackagedState() == StartupTaskState.Enabled;
+    }
+
+    /// <summary>Set the packaged task on/off where the state allows it.</summary>
+    private static bool PackagedSet(bool enable)
+    {
+        try
+        {
+            var task = PackagedTask();
+            if (enable && ShouldEnable(task.State))
+                _ = task.RequestEnableAsync().AsTask().GetAwaiter().GetResult();
+            else if (!enable && ShouldDisable(task.State))
+                task.Disable();
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("startup-shortcut", AppLogger.ErrorCategory(ex));
+            return false;
+        }
+        return PackagedState() == StartupTaskState.Enabled;
+    }
+
+    /// <summary>Packaged switch mapping: only a plain Disabled can turn on.</summary>
+    internal static bool ShouldEnable(StartupTaskState state) =>
+        state == StartupTaskState.Disabled;
+
+    /// <summary>Packaged switch mapping: only a plain Enabled can turn off.</summary>
+    internal static bool ShouldDisable(StartupTaskState state) =>
+        state == StartupTaskState.Enabled;
+
+    private static StartupTask PackagedTask() =>
+        StartupTask.GetAsync(PackagedTaskId).AsTask().GetAwaiter().GetResult();
 
     private static bool TryWriteShortcut(string lnkPath, string exePath)
     {

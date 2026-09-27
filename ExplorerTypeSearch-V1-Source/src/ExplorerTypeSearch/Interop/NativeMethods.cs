@@ -151,6 +151,8 @@ public static class NativeMethods
     // IDOK. DM_SETDEFID parks the default button on Cancel around that
     // Enter so a leaked key cannot Save/Open.
     public const uint WM_COMMAND = 0x0111;
+    /// <summary>Press a button. Posted, so a confirm dialog cannot trap the caller.</summary>
+    public const uint BM_CLICK = 0x00F5;
     public const uint WM_USER = 0x0400;
     public const uint WM_NULL = 0x0000;
     public const uint WM_SETFOCUS = 0x0007;
@@ -333,8 +335,9 @@ public static class NativeMethods
     // (tests assert the typed name was left alone; production never writes
     // it). A 1001 Edit is the filename box on modern Save dialogs, not the
     // address band. Expanded address edit is 41477 (explorerframe). IDOK
-    // (1) is the Save/Open button — never posted, never clicked; caption
-    // is only read to classify the picker.
+    // (1) is the Save/Open button. Address-bar Enter never clicks it.
+    // A search Enter on a file posts one BM_CLICK after that exact name
+    // is in the file-name box. The caption is also read to classify the picker.
     public const int DialogFileNameControlId = 1148;
     public const int DialogAddressBandId = 1001;
     public const int DialogAddressEditId = 41477;

@@ -306,7 +306,13 @@ public static class ShellWindowLocator
             return false;
         char dash = windowTitle[n + 1];
         if (dash == '-' || dash == '\u2013' || dash == '\u2014')
-            return true;
+        {
+            // The rest must be the Explorer ending itself. "Q3" must not win
+            // the title "Q3 - final - File Explorer".
+            var rest = windowTitle.AsSpan(n + 2).Trim();
+            if (rest.Equals("File Explorer", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
         // Win11 multi-tab: remainder is "and N more tab(s)[- File Explorer]".
         // StartsWith + this clause is an exact name match (LocationName
         // length is pinned); "Doc" cannot win "Documents and 1 more tab".

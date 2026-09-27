@@ -33,6 +33,16 @@ public sealed class DialogFolderSyncService
     private sealed record DialogSyncState(long ExplorerVersionAtFirstSeen, string LastSyncedFolder);
 
     /// <summary>
+    /// Raised once per recorded Explorer visit (after <see
+    /// cref="NoteExplorerFolder"/> validates and stores the folder; carries
+    /// the normalized path). The ONE additive notification the folder-panel
+    /// history reuses — no second visit rule lives anywhere. Raised outside
+    /// the lock (subscribers persist to disk); never throws past subscribers
+    /// (a throwing subscriber is swallowed so visits keep working).
+    /// </summary>
+    public event Action<string>? ExplorerVisitRecorded;
+
+    /// <summary>
     /// Last visited Explorer folder. Empty when none is known yet.
     /// </summary>
     public string LastExplorerFolder
@@ -53,18 +63,22 @@ public sealed class DialogFolderSyncService
     /// </summary>
     public bool NoteExplorerFolder(string? folder)
     {
+        string normalized;
         try
         {
-            if (!TryNormalizeExisting(folder, out string normalized))
+            if (!TryNormalizeExisting(folder, out normalized))
                 return false;
             lock (_gate)
             {
                 _lastExplorerFolder = normalized;
                 _explorerVersion++;
-                return true;
             }
         }
         catch { return false; }
+        // Outside the lock: subscribers persist (disk IO) and must never
+        // block or break the visit itself.
+        try { ExplorerVisitRecorded?.Invoke(normalized); } catch { }
+        return true;
     }
 
     /// <summary>

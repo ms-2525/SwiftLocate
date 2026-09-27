@@ -50,6 +50,72 @@ public sealed class FilePickerPlaceControllerTests : IDisposable
         Run(fileExists: false, isFolder: false, kind: SearchSessionKind.Explorer, expectPlace: false);
     }
 
+    [Fact]
+    public void FilePicker_SlowPlace_DoesNotCloseTheNextSearch()
+    {
+        Exception? error = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                TestApplication.Ensure();
+                string folder = Path.Combine(Path.GetTempPath(), "ets-place-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(folder);
+                string target = Path.Combine(folder, "alpha.txt");
+                File.WriteAllText(target, "x");
+                var nav = new SlowPlaceNavigator();
+                var orch = new SearchOrchestrator(
+                    new InstantSearch(@"C:\Work", "a.txt"), new PlacePopup(), new InlineInvoker());
+                AppController? controller = null;
+                try
+                {
+                    orch.StartSessionAsync(Hwnd, @"C:\Work", 'a', kind: SearchSessionKind.FilePicker)
+                        .GetAwaiter().GetResult();
+                    long first = orch.ActiveSessionId;
+                    controller = new AppController(
+                        Dispatcher.CurrentDispatcher,
+                        new KeyboardHookService(),
+                        new MouseHookService(),
+                        new ForegroundWatcherService(),
+                        new ExplorerContextService(),
+                        orch,
+                        new SearchPopup(),
+                        dialogNavigator: nav);
+                    typeof(AppController).GetMethod(
+                        "ActivateResult",
+                        System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                        .Invoke(controller, new object[] { new SearchResult("alpha.txt", target, false) });
+                    Assert.True(nav.Entered.Wait(TimeSpan.FromSeconds(3)));
+                    orch.CancelSession(SessionEndReasons.Esc);
+                    orch.StartSessionAsync(Hwnd, @"C:\Work", 'b', kind: SearchSessionKind.FilePicker)
+                        .GetAwaiter().GetResult();
+                    long second = orch.ActiveSessionId;
+                    Assert.NotEqual(first, second);
+                    nav.Release.Set();
+                    for (int i = 0; i < 10; i++)
+                        Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
+                    Assert.True(orch.IsSessionActive);
+                    Assert.Equal(second, orch.ActiveSessionId);
+                }
+                finally
+                {
+                    nav.Release.Set();
+                    controller?.Dispose();
+                    try { Directory.Delete(folder, true); } catch { }
+                }
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(20)), "The place test hung.");
+        if (error is not null)
+            throw error;
+    }
+
     private static void Run(bool fileExists, bool isFolder, SearchSessionKind kind, bool expectPlace)
     {
         Exception? error = null;
@@ -163,6 +229,21 @@ public sealed class FilePickerPlaceControllerTests : IDisposable
             Path = fullPath;
             IsFolder = isFolder;
             Placed.Set();
+            return true;
+        }
+    }
+
+    private sealed class SlowPlaceNavigator : IFileDialogNavigator
+    {
+        public readonly ManualResetEventSlim Entered = new(false);
+        public readonly ManualResetEventSlim Release = new(false);
+        public bool TryNavigate(IntPtr dialogHwnd, string folder) => false;
+        public string ReadAddressFingerprint(IntPtr dialogHwnd) => "none";
+        public bool TryReserve(IntPtr dialogHwnd) => dialogHwnd != IntPtr.Zero;
+        public bool TryPlaceReserved(IntPtr dialogHwnd, string fullPath, bool isFolder)
+        {
+            Entered.Set();
+            Release.Wait(TimeSpan.FromSeconds(5));
             return true;
         }
     }
