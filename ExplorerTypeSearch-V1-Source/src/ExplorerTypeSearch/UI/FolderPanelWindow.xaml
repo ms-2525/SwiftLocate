@@ -49,17 +49,65 @@
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <Path Grid.Column="0"
-                          Data="M10,10 m-7,0 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 M15.5,15.5 L21,21"
-                          Stroke="{StaticResource MutedText}"
-                          StrokeThickness="1.5"
-                          StrokeStartLineCap="Round"
-                          StrokeEndLineCap="Round"
-                          Width="16"
-                          Height="16"
-                          Stretch="Uniform"
-                          VerticalAlignment="Center"
-                          Margin="0,0,8,0"/>
+                    <!-- Lens options button: same single-glyph vector lens as
+                         the search popup (ring + handle as ONE stroked Path),
+                         same EngineStatus stroke rule (green = Running). Click
+                         opens the SHARED lens menu — this view never owns menu
+                         rows. Menu-only: never acquires the filter keyboard. -->
+                    <Button x:Name="PanelOptionsButton"
+                            AutomationProperties.AutomationId="ExplorerTypeSearch.FolderPanelOptions"
+                            AutomationProperties.Name="Search options"
+                            Grid.Column="0"
+                            VerticalAlignment="Center"
+                            Margin="0,0,8,0"
+                            ToolTip="Search options — click to change"
+                            Focusable="False"
+                            Cursor="Hand"
+                            Click="PanelOptionsButton_Click">
+                        <Button.Style>
+                            <Style TargetType="{x:Type Button}">
+                                <Setter Property="Background" Value="Transparent"/>
+                                <Setter Property="BorderThickness" Value="0"/>
+                                <Setter Property="Padding" Value="2"/>
+                                <Setter Property="Foreground" Value="{StaticResource MutedText}"/>
+                                <Setter Property="Cursor" Value="Hand"/>
+                                <Setter Property="Focusable" Value="False"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="{x:Type Button}">
+                                            <Border Background="{TemplateBinding Background}"
+                                                    CornerRadius="{StaticResource SmallCornerRadius}"
+                                                    Padding="{TemplateBinding Padding}"
+                                                    SnapsToDevicePixels="True">
+                                                <ContentPresenter HorizontalAlignment="Center"
+                                                                  VerticalAlignment="Center"/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter Property="Background" Value="{StaticResource HoverBackground}"/>
+                                                </Trigger>
+                                                <Trigger Property="IsPressed" Value="True">
+                                                    <Setter Property="Background" Value="{StaticResource SelectedBackground}"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </Button.Style>
+                        <Path x:Name="PanelOptionsIcon"
+                              Width="16" Height="16"
+                              Stretch="None"
+                              Data="M7.2,3.1 A4.1,4.1 0 1,0 7.2,11.3 A4.1,4.1 0 1,0 7.2,3.1 Z M10.3,10.3 L14.4,14.4"
+                              Stroke="{StaticResource EngineStatusStopped}"
+                              StrokeThickness="2"
+                              StrokeStartLineCap="Round"
+                              StrokeEndLineCap="Round"
+                              StrokeLineJoin="Round"
+                              Fill="Transparent"
+                              SnapsToDevicePixels="True"
+                              UseLayoutRounding="True"/>
+                    </Button>
                     <!-- Same drawn caret as the search popup: this window
                          never takes focus, so a TextBox caret never appears.
                          The box stays only as wide as the typed text so the

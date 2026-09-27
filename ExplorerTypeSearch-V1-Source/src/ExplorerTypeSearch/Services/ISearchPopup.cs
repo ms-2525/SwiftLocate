@@ -173,6 +173,15 @@ public interface ISearchPopupChrome
     void SetEverythingStatus(EverythingHostStatus status);
 
     /// <summary>
+    /// Opens the lens options menu from the folder panel's lens button.
+    /// Same menu instance the search popup's lens button owns — the panel
+    /// only dispatches, never owns menu rows. Anchored to the mouse cursor
+    /// (the click is on the panel, not the popup) so it works even while the
+    /// search popup is hidden. Never throws.
+    /// </summary>
+    void OpenOptionsMenu();
+
+    /// <summary>
     /// Restart feedback (owner decision 2026-09-15): paints the transient
     /// "Restarting Everything…" sentence in the footer and, when the list is
     /// empty, on the idle/no-match card. The controller paints this BEFORE

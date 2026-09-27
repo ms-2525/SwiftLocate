@@ -74,6 +74,17 @@ public interface IFolderPanelView
     /// </summary>
     event EventHandler? SearchBoxClicked;
     /// <summary>
+    /// Raised when the lens options button in the search bar is clicked.
+    /// Menu-only: never acquires the keyboard. The controller forwards to
+    /// the shared lens menu (owned by the search popup).
+    /// </summary>
+    event EventHandler? OptionsClicked;
+    /// <summary>
+    /// Paints the lens button from the Everything host status (same
+    /// green/red rule as the search popup's lens). Never throws.
+    /// </summary>
+    void SetOptionsStatus(EverythingHostStatus status);
+    /// <summary>
     /// Raised when a folder row is clicked: the controller jumps the dialog
     /// (same navigation as Quick Switch). Carries the row's full path.
     /// </summary>
@@ -410,6 +421,10 @@ public sealed class FolderPanelController
                 if (_view is null)
                     throw new InvalidOperationException("Folder panel view factory returned null.");
                 _view.SearchBoxClicked += (_, _) => AcquireKeyboard();
+                _view.OptionsClicked += (_, _) =>
+                {
+                    try { OptionsClicked?.Invoke(this, EventArgs.Empty); } catch { }
+                };
                 _view.FolderRowActivated += path =>
                 {
                     try { _ = JumpAsync(path); } catch { }
@@ -420,6 +435,7 @@ public sealed class FolderPanelController
                 _view.FavouriteRemoveRequested += RemoveFavourite;
                 _view.PanelHeightChanged += OnPanelHeightChanged;
                 try { _view.SetBaseHeight(EffectivePanelHeightDip()); } catch { }
+                try { _view.SetOptionsStatus(_optionsStatus); } catch { }
             }
             return _view;
         }
@@ -478,6 +494,31 @@ public sealed class FolderPanelController
 
     /// <summary>Feature switch, painted from settings by the controller.</summary>
     public bool Enabled { get; private set; }
+
+    /// <summary>
+    /// Raised when the panel's lens button is clicked. The view never opens
+    /// a menu itself — AppController shows the shared lens menu. Never throws
+    /// past the subscriber.
+    /// </summary>
+    public event EventHandler? OptionsClicked;
+
+    private EverythingHostStatus _optionsStatus = EverythingHostStatus.NotInstalled;
+
+    /// <summary>
+    /// Paints the panel lens button from the Everything host status (same
+    /// green/red rule as the search popup's lens). Stored for lazy-created
+    /// views; no-op past the paint. Never throws.
+    /// </summary>
+    public void SetOptionsStatus(EverythingHostStatus status)
+    {
+        try
+        {
+            _optionsStatus = status;
+            if (_view is not null)
+                _view.SetOptionsStatus(status);
+        }
+        catch { }
+    }
 
     /// <summary>
     /// Flips the switch. Turning off hides a visible panel immediately

@@ -775,6 +775,42 @@ public sealed class FolderPanelAppRoutingTests : IDisposable
     }
 
     [Fact]
+    public void PanelOptionsClick_OpensSharedLensMenu_WithoutAcquiringKeyboard()
+    {
+        // The panel lens button dispatches to the ONE lens menu owned by the
+        // search popup: the click opens that menu and never takes the filter
+        // keyboard.
+        bool opened = false;
+        bool owning = true;
+        RunOnSta(() =>
+        {
+            var scope = new Scope();
+            var sessionPopup = new SessionPopup();
+            using var orch = new SearchOrchestrator(
+                new InstantSearch(@"C:\PanelRoute", "alpha.txt"), sessionPopup, new InlineInvoker());
+            var settings = new SearchSettings();
+            settings.FolderPanel.Enabled = true;
+            var popup = new SearchPopup();
+            using var controller = BuildController(orch, popup, scope.Panel, settings);
+            scope.Panel.SetEnabled(true);
+            scope.Panel.Observe(new IntPtr(0xF07D));
+            if (scope.Created != 1)
+                throw new InvalidOperationException("panel view was not created");
+
+            scope.View.RaiseOptionsClicked();
+
+            var lensButton = (Button)popup.FindName("ModeButton")!;
+            opened = lensButton.ContextMenu.IsOpen;
+            owning = scope.Panel.OwnsKeyboard;
+            try { lensButton.ContextMenu.IsOpen = false; } catch { }
+        }, out var error);
+
+        Assert.True(error is null, $"error=[{error}]");
+        Assert.True(opened, "The panel lens click did not open the shared lens menu.");
+        Assert.False(owning, "The panel lens click took the filter keyboard.");
+    }
+
+    [Fact]
     public void ExplorerVisit_Disabled_WritesNothing_ThroughTheApp()
     {
         // OFF means OFF: the existing visit rule still records for Quick

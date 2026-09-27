@@ -175,6 +175,16 @@ public sealed class AppController : IDisposable
         // hide the panel. Pure view: no re-search.
         _popup.SetFolderPanelEnabled(_settings.FolderPanel.Enabled);
         _popup.FolderPanelToggled += (_, _) => ToggleFolderPanel();
+        // Folder-panel lens button: same shared menu, dispatched from the
+        // panel. The popup still owns every row; the panel never does.
+        if (_folderPanel is not null)
+        {
+            _folderPanel.OptionsClicked += (_, _) =>
+            {
+                try { _popup.OpenOptionsMenu(); } catch { }
+            };
+            try { _folderPanel.SetOptionsStatus(_host.Probe()); } catch { }
+        }
         // Everything row (owner decision 2026-09-15, extended 2026-09-16):
         // the row is the engine-repair action now — a running engine is
         // quietly restarted, a stopped one is started (explicit user click,
@@ -265,12 +275,15 @@ public sealed class AppController : IDisposable
     {
         try
         {
-            _popup.SetEverythingStatus(_host.Probe());
+            var status = _host.Probe();
+            _popup.SetEverythingStatus(status);
+            try { _folderPanel?.SetOptionsStatus(status); } catch { }
         }
         catch (Exception ex)
         {
             AppLogger.Unexpected("everything-host", AppLogger.ErrorCategory(ex));
             _popup.SetEverythingStatus(EverythingHostStatus.NotInstalled);
+            try { _folderPanel?.SetOptionsStatus(EverythingHostStatus.NotInstalled); } catch { }
         }
     }
 
@@ -307,7 +320,10 @@ public sealed class AppController : IDisposable
             // A failed restart, or an empty box that does not search again,
             // leaves the transient sentence up. Repaint the real status.
             // A search that did paint has already replaced that sentence.
-            _popup.SetEverythingStatus(_host.Probe());
+            // Both lens icons (popup + panel) repaint from the same probe.
+            var repaint = _host.Probe();
+            _popup.SetEverythingStatus(repaint);
+            try { _folderPanel?.SetOptionsStatus(repaint); } catch { }
         }
         catch (Exception ex)
         {
@@ -500,6 +516,7 @@ public sealed class AppController : IDisposable
         {
             var host = _host;
             var popup = _popup;
+            var panel = _folderPanel;
             var dispatcher = _dispatcher;
             _ = Task.Run(async () =>
             {
@@ -515,6 +532,7 @@ public sealed class AppController : IDisposable
                         _ = dispatcher.BeginInvoke(new Action(() =>
                         {
                             try { popup.SetEverythingStatus(status); } catch { }
+                            try { panel?.SetOptionsStatus(status); } catch { }
                         }));
                     }
                     catch { }

@@ -23,6 +23,8 @@ internal sealed class FakeFolderPanelView : IFolderPanelView
     public List<FolderPanelEditorState> Editors { get; } = new();
 
     public event EventHandler? SearchBoxClicked;
+    public event EventHandler? OptionsClicked;
+    public List<EverythingHostStatus> OptionsStatuses { get; } = new();
     public event Action<string>? FolderRowActivated;
     public event EventHandler? FavouriteAddRequested;
     public event Action<string>? FavouriteMoveUpRequested;
@@ -78,6 +80,11 @@ internal sealed class FakeFolderPanelView : IFolderPanelView
     void IFolderPanelView.SetFavouriteEditor(
         bool open, string text, string? error, int caret, int selectionStart, int selectionLength) =>
         Editors.Add(new FolderPanelEditorState(open, text, error, caret));
+
+    void IFolderPanelView.SetOptionsStatus(EverythingHostStatus status) =>
+        OptionsStatuses.Add(status);
+
+    public void RaiseOptionsClicked() => OptionsClicked?.Invoke(this, EventArgs.Empty);
 
     public void RaiseSearchBoxClicked() => SearchBoxClicked?.Invoke(this, EventArgs.Empty);
 

@@ -56,10 +56,9 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
         // us, and it is the ONLY way the panel takes the keyboard — the
         // controller decides (acquire). The box itself stays unfocused and
         // read-only; text is rendered by the controller via SetQueryText.
-        PanelSearchBar.PreviewMouseLeftButtonDown += (_, _) =>
-        {
-            try { SearchBoxClicked?.Invoke(this, EventArgs.Empty); } catch { }
-        };
+        // The lens button is menu-only: its clicks never acquire the
+        // keyboard (checked via the click origin below).
+        PanelSearchBar.PreviewMouseLeftButtonDown += OnSearchBarPreviewDown;
         TopResizeGrip.PreviewMouseLeftButtonDown += OnResizeGripDown;
         TopResizeGrip.PreviewMouseMove += OnResizeGripMove;
         TopResizeGrip.PreviewMouseLeftButtonUp += OnResizeGripUp;
@@ -287,6 +286,70 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
     /// path). The controller decides.
     /// </summary>
     public event EventHandler? SearchBoxClicked;
+
+    /// <summary>
+    /// Raised when the lens options button is clicked. Menu-only: never
+    /// acquires the keyboard. The controller forwards to the shared lens
+    /// menu owned by the search popup.
+    /// </summary>
+    public event EventHandler? OptionsClicked;
+
+    /// <summary>
+    /// Search-bar click (tunneling): the ONLY keyboard-acquire path. Clicks
+    /// originating inside the lens button are menu-only and never acquire.
+    /// Never throws.
+    /// </summary>
+    private void OnSearchBarPreviewDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        try
+        {
+            if (IsInsideOptionsButton(e.OriginalSource as DependencyObject))
+                return;
+            SearchBoxClicked?.Invoke(this, EventArgs.Empty);
+        }
+        catch { }
+    }
+
+    private bool IsInsideOptionsButton(DependencyObject? node)
+    {
+        try
+        {
+            DependencyObject? current = node;
+            while (current is not null)
+            {
+                if (ReferenceEquals(current, PanelOptionsButton))
+                    return true;
+                current = VisualTreeHelper.GetParent(current);
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    private void PanelOptionsButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            e.Handled = true;
+            OptionsClicked?.Invoke(this, EventArgs.Empty);
+        }
+        catch { }
+    }
+
+    /// <inheritdoc />
+    void IFolderPanelView.SetOptionsStatus(EverythingHostStatus status)
+    {
+        try
+        {
+            bool running = EverythingHostService.IsRunning(status);
+            System.Windows.Media.Brush brush = AppTheme.Brush(
+                running ? "EngineStatusRunning" : "EngineStatusStopped",
+                AppTheme.Brush("MutedText"));
+            if (brush is not null && PanelOptionsIcon is not null)
+                PanelOptionsIcon.Stroke = brush;
+        }
+        catch { }
+    }
 
     /// <summary>
     /// Raised when a folder row is clicked. Carries the row's full path;
@@ -679,7 +742,11 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
             {
                 Tag = "FavEditor",
                 Margin = new Thickness(10, 2, 10, 4),
-                Padding = new Thickness(8, 2, 8, 6),
+                // Horizontal 8 matches the query-bar rhythm (QueryBarPadding);
+                // vertical 6/6 keeps the single-line text + hint from hugging
+                // the top edge (was 2, which clipped the line against the
+                // border and left the end caret with no breathing room).
+                Padding = new Thickness(8, 6, 8, 6),
                 Background = AppTheme.Brush("QueryBarBackground"),
                 BorderBrush = AppTheme.Brush("QueryBarBorder"),
                 BorderThickness = new Thickness(1),
@@ -779,6 +846,11 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
             IsTabStop = false,
             MinHeight = 32,
             VerticalAlignment = VerticalAlignment.Center,
+            // Right inset so a long line scrolled to the end never parks the
+            // drawn caret flush against the viewport edge (it stayed 1px wide
+            // at the very edge, easy to miss). Left stays 0: the outer editor
+            // Border already gives the 8px left gap.
+            Padding = new Thickness(0, 0, 8, 0),
         };
     }
 

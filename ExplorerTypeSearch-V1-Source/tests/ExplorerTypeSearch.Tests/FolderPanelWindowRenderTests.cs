@@ -775,6 +775,71 @@ public sealed class FolderPanelWindowRenderTests : IDisposable
     }
 
     [Fact]
+    public void PanelOptionsButton_ReusesLensGeometry_PaintsStatus_AndRoutesMenuOnly()
+    {
+        RunPanelCase(panel =>
+        {
+            var button = (Button)panel.FindName("PanelOptionsButton")!;
+            var icon = (System.Windows.Shapes.Path)panel.FindName("PanelOptionsIcon")!;
+            string buttonId = AutomationProperties.GetAutomationId(button);
+            if (buttonId != "ExplorerTypeSearch.FolderPanelOptions")
+                throw new InvalidOperationException($"options id={buttonId}");
+            if (button.Focusable || button.Cursor != System.Windows.Input.Cursors.Hand)
+                throw new InvalidOperationException("options button must be focus-free with a hand cursor");
+            if (button.ToolTip as string != "Search options — click to change")
+                throw new InvalidOperationException($"tooltip={button.ToolTip}");
+
+            // Same single-glyph vector lens as the search popup (not the old
+            // thin magnifier): identical geometry, 2px status stroke.
+            EnsureTestApplication();
+            var popup = new SearchPopup();
+            try
+            {
+                var lens = (System.Windows.Shapes.Path)popup.FindName("LensIcon")!;
+                if (icon.Data.ToString() != lens.Data.ToString())
+                    throw new InvalidOperationException($"geometry={icon.Data}");
+                if (icon.StrokeThickness != lens.StrokeThickness)
+                    throw new InvalidOperationException($"stroke={icon.StrokeThickness}");
+            }
+            finally
+            {
+                try { popup.Close(); } catch { }
+            }
+
+            // Status paint follows the host (green = Running), same tokens.
+            var view = (IFolderPanelView)panel;
+            view.SetOptionsStatus(EverythingHostStatus.Running);
+            var running = (SolidColorBrush)Application.Current.TryFindResource("EngineStatusRunning")!;
+            if (!((SolidColorBrush)icon.Stroke).Color.Equals(running.Color))
+                throw new InvalidOperationException("running colour");
+            view.SetOptionsStatus(EverythingHostStatus.InstalledStopped);
+            var stopped = (SolidColorBrush)Application.Current.TryFindResource("EngineStatusStopped")!;
+            if (!((SolidColorBrush)icon.Stroke).Color.Equals(stopped.Color))
+                throw new InvalidOperationException("stopped colour");
+
+            // Icon click raises OptionsClicked and NEVER SearchBoxClicked
+            // (menu-only: the filter keyboard stays untouched).
+            int options = 0, acquires = 0;
+            view.OptionsClicked += (_, _) => options++;
+            view.SearchBoxClicked += (_, _) => acquires++;
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (options != 1 || acquires != 0)
+                throw new InvalidOperationException($"options={options} acquires={acquires}");
+
+            // Empty-bar click still acquires exactly once (typing path intact).
+            var bar = (Border)panel.FindName("PanelSearchBar")!;
+            bar.RaiseEvent(new MouseButtonEventArgs(
+                Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left)
+            {
+                RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent,
+            });
+            if (acquires != 1 || options != 1)
+                throw new InvalidOperationException($"bar options={options} acquires={acquires}");
+        }, out var error, out var diag);
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
+    [Fact]
     public void Favourites_EmptyUnfiltered_ShowsHeaderOnly_WithStar()
     {
         RunPanelCase(panel =>

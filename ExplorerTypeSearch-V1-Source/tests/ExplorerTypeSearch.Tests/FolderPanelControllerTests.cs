@@ -668,6 +668,46 @@ public sealed class FolderPanelControllerTests : IDisposable
         Assert.Equal(1, sink.Snapshot().Count(e => e.Event == AppLogEvents.PanelShow));
     }
 
+    [Fact]
+    public void OptionsClicked_Forwards_WithoutAcquiringKeyboard()
+    {
+        var scope = new Scope();
+        var controller = scope.Build();
+        controller.SetEnabled(true);
+        controller.Observe(Foreground);
+        Assert.Equal(1, scope.Created);
+
+        int forwarded = 0;
+        controller.OptionsClicked += (_, _) => forwarded++;
+
+        scope.View.RaiseOptionsClicked();
+
+        Assert.Equal(1, forwarded);
+        Assert.False(controller.OwnsKeyboard);
+    }
+
+    [Fact]
+    public void SetOptionsStatus_StoredForLazyView_AndForwardedOnceShown()
+    {
+        var scope = new Scope();
+        var controller = scope.Build();
+
+        // Before first show the view does not exist: status is stored, no view call.
+        controller.SetOptionsStatus(EverythingHostStatus.Running);
+        Assert.Equal(0, scope.Created);
+        Assert.Empty(scope.View.OptionsStatuses);
+
+        // First show creates the view and applies the stored status.
+        controller.SetEnabled(true);
+        controller.Observe(Foreground);
+        Assert.Equal(1, scope.Created);
+        Assert.Contains(EverythingHostStatus.Running, scope.View.OptionsStatuses);
+
+        // Later paints forward immediately.
+        controller.SetOptionsStatus(EverythingHostStatus.InstalledStopped);
+        Assert.Contains(EverythingHostStatus.InstalledStopped, scope.View.OptionsStatuses);
+    }
+
     private static AppLogEvent? WaitForPanelShow(MemorySink sink)
     {
         var deadline = DateTime.UtcNow.AddSeconds(5);

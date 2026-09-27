@@ -551,6 +551,27 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         menu.IsOpen = true;
     }
 
+    /// <inheritdoc />
+    public void OpenOptionsMenu()
+    {
+        try
+        {
+            var menu = ModeButton.ContextMenu;
+            if (menu is null)
+                return;
+            // Same menu instance the lens button owns — only the anchor
+            // differs: the click is on the folder panel (bottom-left), while
+            // the popup may be hidden or bottom-right. Mouse placement puts
+            // the menu at the cursor so it never strands at a hidden target.
+            menu.PlacementTarget = ModeButton;
+            menu.Placement = PlacementMode.MousePoint;
+            _menuOpen = true;
+            StartOnLoginMenuOpening?.Invoke(this, EventArgs.Empty);
+            menu.IsOpen = true;
+        }
+        catch { }
+    }
+
     private void ModeToggleItem_Click(object sender, RoutedEventArgs e) =>
         RaiseModeSelected(_mode == SearchMatchMode.And ? SearchMatchMode.Or : SearchMatchMode.And);
 
