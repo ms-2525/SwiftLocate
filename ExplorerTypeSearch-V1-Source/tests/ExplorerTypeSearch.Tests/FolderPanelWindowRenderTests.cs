@@ -15,7 +15,7 @@ namespace ExplorerTypeSearch.Tests;
 
 /// <summary>
 /// Ticket 01 render contract: the empty panel shell uses the shared theme
-/// (geometry 448×315 at 100%, 34px search bar, count line + product pill),
+/// (geometry 448×473 at 100%, 34px search bar, count line + product pill),
 /// geometry/colour token types are pinned (a mistyped token is a
 /// first-render crash — existing precedent), AutomationIds are stable, and
 /// the lens menu carries one Folder-panel row right after Include
@@ -32,7 +32,7 @@ public sealed class FolderPanelWindowRenderTests : IDisposable
     private static void EnsureTestApplication() => TestApplication.Ensure();
 
     [Fact]
-    public void PanelGeometry_Is448x315_With34pxSearchBar()
+    public void PanelGeometry_Is448x473_With34pxSearchBar()
     {
         Exception? error = null;
         string diag = string.Empty;
@@ -45,7 +45,7 @@ public sealed class FolderPanelWindowRenderTests : IDisposable
                 panel = new FolderPanelWindow();
                 var bar = (Border)panel.FindName("PanelSearchBar")!;
                 diag = $"w={panel.Width} h={panel.Height} bar={bar.Height} scale={panel.PanelScale}";
-                if (panel.Width != 448 || panel.Height != 315)
+                if (panel.Width != 448 || panel.Height != 473)
                     throw new InvalidOperationException(diag);
                 if (bar.Height != 34)
                     throw new InvalidOperationException(diag);
@@ -85,14 +85,14 @@ public sealed class FolderPanelWindowRenderTests : IDisposable
 
                 panel.SetPanelScale(0.8);
                 diag = $"w={panel.Width} h={panel.Height} scale={panel.PanelScale}";
-                if (Math.Abs(panel.Width - 358.4) > 0.001 || Math.Abs(panel.Height - 252) > 0.001)
+                if (Math.Abs(panel.Width - 358.4) > 0.001 || Math.Abs(panel.Height - 378.4) > 0.001)
                     throw new InvalidOperationException(diag);
                 var scale = (ScaleTransform)host.LayoutTransform;
                 if (scale.ScaleX != 0.8 || scale.ScaleY != 0.8)
                     throw new InvalidOperationException(diag);
 
                 panel.SetPanelScale(7.0);
-                if (panel.Width != 448 || panel.Height != 315 || panel.PanelScale != 1.0)
+                if (panel.Width != 448 || panel.Height != 473 || panel.PanelScale != 1.0)
                     throw new InvalidOperationException("clamp: " + diag);
             }
             catch (Exception ex)
@@ -133,7 +133,7 @@ public sealed class FolderPanelWindowRenderTests : IDisposable
                 // be SolidColorBrush.
                 if (width is not double w || w != 448)
                     throw new InvalidOperationException(diag);
-                if (height is not double h || h != 315)
+                if (height is not double h || h != 473)
                     throw new InvalidOperationException(diag);
                 if (bar is not double b || b != 34)
                     throw new InvalidOperationException(diag);
@@ -603,8 +603,8 @@ public sealed class FolderPanelWindowRenderTests : IDisposable
             IntPtr hwnd = new WindowInteropHelper(panel).Handle;
             if (hwnd == IntPtr.Zero || !NativeMethods.GetWindowRect(hwnd, out var pinned))
                 throw new InvalidOperationException("no window rect");
-            // Content reflowed to the clamped rect (never the 448×315 shell).
-            if (panel.Width >= 448 || panel.Height >= 315)
+            // Content reflowed to the clamped rect (never the 448×473 shell).
+            if (panel.Width >= 448 || panel.Height >= 473)
                 throw new InvalidOperationException($"fit={panel.Width}x{panel.Height}");
             if (pinned.Left != 100 || pinned.Top != 100
                 || pinned.Right != 400 || pinned.Bottom != 300)

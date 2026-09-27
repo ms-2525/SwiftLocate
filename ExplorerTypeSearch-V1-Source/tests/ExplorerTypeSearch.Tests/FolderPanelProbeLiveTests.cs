@@ -84,6 +84,15 @@ public sealed class FolderPanelProbeLiveTests
             Assert.True(placement.Value.WorkRightPx > placement.Value.WorkLeftPx);
             Assert.True(placement.Value.WorkBottomPx > placement.Value.WorkTopPx);
             Assert.True(placement.Value.MonitorScale > 0);
+
+            // Alt+Tab back lands on the program that owns the file window.
+            // The file window stays on screen, so the panel still belongs there.
+            IntPtr ownerWindow = GetWindow(dialog, GwOwner);
+            Assert.NotEqual(IntPtr.Zero, ownerWindow);
+            Assert.NotEqual(dialog, ownerWindow);
+            FolderPanelPlacement? viaOwner = LiveFolderPanelProbe.Instance.TryGetPlacement(ownerWindow);
+            Assert.NotNull(viaOwner);
+            Assert.Equal(dialog, viaOwner!.Value.DialogHwnd);
         }
         finally
         {
@@ -138,6 +147,9 @@ public sealed class FolderPanelProbeLiveTests
     }
 
     private const uint WmClose = 0x0010;
+    private const uint GwOwner = 4;
+
+    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
     private const uint MbOk = 0x0;
     private const uint MbIconInformation = 0x40;
 

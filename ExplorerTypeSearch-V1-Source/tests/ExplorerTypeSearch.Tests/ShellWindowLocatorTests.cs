@@ -47,6 +47,33 @@ public sealed class ShellWindowLocatorTests
         Assert.Equal(expected, ShellWindowLocator.TitleMatchesTab(title, locationName));
     }
 
+    [Theory]
+    [InlineData(
+        @"C:\Work\Client FY 2025-26\25-26 and 1 more tab - File Explorer",
+        "25-26",
+        @"C:\Work\Client FY 2025-26\25-26",
+        true)]
+    [InlineData(
+        @"C:\Work\Client FY 2025-26\25-26 and 1 more tab - File Explorer",
+        "2025-26",
+        @"C:\Work\Other Mill\2025-26",
+        false)]
+    [InlineData(
+        @"C:\Work\Reports - File Explorer",
+        "Reports",
+        @"C:\Work\Reports",
+        true)]
+    [InlineData(
+        @"C:\Work\Reports - File Explorer",
+        "Other",
+        @"C:\Work\Reports-old",
+        false)]
+    public void TitleMatchesVisibleTab_FullPathTitle_PicksThatFolder(
+        string title, string locationName, string folderPath, bool expected)
+    {
+        Assert.Equal(expected, ShellWindowLocator.TitleMatchesVisibleTab(title, locationName, folderPath));
+    }
+
     [Fact]
     public void TryFolderFromActiveView_Null_ReturnsEmpty_NeverThrows()
     {

@@ -145,7 +145,7 @@ public static class KeyOwnershipPolicy
         // and exact Ctrl+Backspace (word-wise backward deletion). Ctrl+Delete
         // is NOT owned (native no-op). Every other Ctrl/Alt/Win combination
         // falls through to rule 3 (pass).
-        if (key is { Ctrl: true, Alt: false, Win: false, VirtualKey: VkA or VkBack })
+        if (key is { Ctrl: true, Alt: false, Win: false, VirtualKey: VkA or VkBack or VkDelete or VkLeft or VkRight or VkHome or VkEnd })
             return KeyOwnership.SessionOwned;
         if (key.Ctrl || key.Alt || key.Win)
             return KeyOwnership.PassThrough;

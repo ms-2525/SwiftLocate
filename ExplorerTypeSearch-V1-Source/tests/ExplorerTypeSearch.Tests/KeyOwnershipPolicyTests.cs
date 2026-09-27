@@ -103,9 +103,9 @@ public sealed class KeyOwnershipPolicyTests
             KeyOwnershipPolicy.Decide(new KeyPress(VkHome, false, false, false), true));
         Assert.Equal(KeyOwnership.SessionOwned,
             KeyOwnershipPolicy.Decide(new KeyPress(VkEnd, false, false, false), true));
-        Assert.Equal(KeyOwnership.PassThrough,
+        Assert.Equal(KeyOwnership.SessionOwned,
             KeyOwnershipPolicy.Decide(new KeyPress(VkHome, Ctrl: true, Alt: false, Win: false), true));
-        Assert.Equal(KeyOwnership.PassThrough,
+        Assert.Equal(KeyOwnership.SessionOwned,
             KeyOwnershipPolicy.Decide(new KeyPress(VkEnd, Ctrl: true, Alt: false, Win: false), true));
         Assert.Equal(KeyOwnership.PassThrough,
             KeyOwnershipPolicy.Decide(new KeyPress(VkHome, false, false, false), sessionActive: false));
@@ -130,8 +130,8 @@ public sealed class KeyOwnershipPolicyTests
         foreach (int vk in AllSampleKeys)
         foreach (bool[] m in combos)
         {
-            bool isOwnedChord = (vk == VkA || vk == VkBackspace)
-                && m[0] && !m[1] && !m[2];
+            bool isOwnedChord = m[0] && !m[1] && !m[2]
+                && vk is VkA or VkBackspace or VkDelete or VkLeft or VkRight or VkHome or VkEnd;
             Assert.Equal(isOwnedChord ? KeyOwnership.SessionOwned : KeyOwnership.PassThrough,
                 KeyOwnershipPolicy.Decide(new KeyPress(vk, m[0], m[1], m[2]), sessionActive: true));
         }
@@ -162,7 +162,7 @@ public sealed class KeyOwnershipPolicyTests
         // idle still pass.
         Assert.Equal(KeyOwnership.SessionOwned,
             KeyOwnershipPolicy.Decide(new KeyPress(VkBackspace, Ctrl: true, Alt: false, Win: false), true));
-        Assert.Equal(KeyOwnership.PassThrough,
+        Assert.Equal(KeyOwnership.SessionOwned,
             KeyOwnershipPolicy.Decide(new KeyPress(VkDelete, Ctrl: true, Alt: false, Win: false), true));
         Assert.Equal(KeyOwnership.PassThrough,
             KeyOwnershipPolicy.Decide(new KeyPress(VkBackspace, Ctrl: true, Alt: true, Win: false), true));

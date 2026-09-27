@@ -28,12 +28,12 @@
         <SolidColorBrush x:Key="SubPathForeground" Color="#8DA2B8"/>
         <sys:Double x:Key="SubPathFontSize">12</sys:Double>
         <!-- SUBFOLDER-EXT: end — delete with the Subfolder feature -->
-        <!-- Folder panel (Open/Save folder switcher): 448x315 at 100% with a
+        <!-- Folder panel (Open/Save folder switcher): 448x473 at 100% with a
              34px search bar, bottom-left of the picker's monitor work area.
              Yellow/pink reuse the existing Folder/Text pill foregrounds so
              the palette stays one family; grey is new for History. -->
         <sys:Double x:Key="FolderPanelWidth">448</sys:Double>
-        <sys:Double x:Key="FolderPanelHeight">315</sys:Double>
+        <sys:Double x:Key="FolderPanelHeight">473</sys:Double>
         <sys:Double x:Key="FolderPanelSearchHeight">34</sys:Double>
         <SolidColorBrush x:Key="FolderOpenForeground" Color="#F6D35A"/>
         <SolidColorBrush x:Key="FolderFavouriteForeground" Color="#F579B4"/>
@@ -49,6 +49,10 @@
         <sys:Double x:Key="PopupHeight">450</sys:Double>
         <sys:Double x:Key="PopupMinHeight">110</sys:Double>
         <sys:Double x:Key="PopupMaxHeight">560</sys:Double>
+        <sys:Double x:Key="FeaturesWindowWidth">480</sys:Double>
+        <sys:Double x:Key="FeaturesWindowHeight">420</sys:Double>
+        <sys:Double x:Key="FeaturesWindowMinWidth">380</sys:Double>
+        <sys:Double x:Key="FeaturesWindowMinHeight">200</sys:Double>
         <!-- Features readme card inset (owner request 2026-09-13): the card
              is capped to the popup geometry minus this inset per side, so it
              always sits inside the search popup at any 65–100% scale. -->
@@ -64,6 +68,19 @@
         <FontWeight x:Key="StatusCountFontWeight">Bold</FontWeight>
         <sys:Double x:Key="QueryFontSize">16</sys:Double>
         <sys:Double x:Key="LensFontSize">20</sys:Double>
+        <!-- Central theme font: bundled JetBrains Mono (OFL, see
+             THIRD-PARTY-NOTES.md) with system-mono fallbacks. Single owner:
+             change here and every window follows via the implicit styles
+             below + AppTheme.MonoFontFamily() for code-behind. -->
+        <FontFamily x:Key="AppMonoFontFamily">./Assets/Fonts/#JetBrains Mono, Cascadia Mono, Consolas, Segoe UI</FontFamily>
+        <FontWeight x:Key="TitleFontWeight">SemiBold</FontWeight>
+        <FontWeight x:Key="PillFontWeight">SemiBold</FontWeight>
+        <FontStyle x:Key="EmphasisFontStyle">Italic</FontStyle>
+        <FontStyle x:Key="BodyFontStyle">Normal</FontStyle>
+        <TextDecorationCollection x:Key="UnderlineDecoration">
+            <TextDecoration Location="Underline" />
+        </TextDecorationCollection>
+        <TextDecorationCollection x:Key="NoDecoration" />
         <!-- Spacing scale: outer padding, query bar, rows, scrollbar. -->
         <Thickness x:Key="PopupPadding">10</Thickness>
         <Thickness x:Key="QueryBarPadding">8,0</Thickness>
@@ -291,6 +308,22 @@
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+        </Style>
+        <!-- Central theme font link: every window inherits the bundled mono
+             via these implicit styles (no per-TextBlock FontFamily needed).
+             Explicit local FontFamily still wins where set. -->
+        <Style TargetType="{x:Type Window}">
+            <Setter Property="FontFamily" Value="{StaticResource AppMonoFontFamily}"/>
+            <Setter Property="FontStyle" Value="{StaticResource BodyFontStyle}"/>
+        </Style>
+        <Style TargetType="{x:Type TextBlock}">
+            <Setter Property="FontFamily" Value="{StaticResource AppMonoFontFamily}"/>
+        </Style>
+        <Style TargetType="{x:Type TextBox}">
+            <Setter Property="FontFamily" Value="{StaticResource AppMonoFontFamily}"/>
+        </Style>
+        <Style TargetType="{x:Type Run}">
+            <Setter Property="FontFamily" Value="{StaticResource AppMonoFontFamily}"/>
         </Style>
     </Application.Resources>
 </Application>

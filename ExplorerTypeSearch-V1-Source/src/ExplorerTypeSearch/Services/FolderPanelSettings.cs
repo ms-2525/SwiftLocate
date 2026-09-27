@@ -6,7 +6,7 @@ namespace ExplorerTypeSearch.Services;
 /// Saved folder-panel choices. Default OFF: with it off the app is today's
 /// app (no panel window, no Explorer reading, no timers, no keyboard
 /// changes). The nested settings shape is
-/// <c>{"enabled":bool,"history":[...],"favourites":[...]}</c>.
+/// <c>{"enabled":bool,"history":[...],"favourites":[...],"panelHeight":number}</c>.
 /// While every value is the factory default the key is omitted, so a save
 /// still writes today's file byte-identical. Old files with no key load as
 /// off with empty lists. Never throws. Mirrors
@@ -23,9 +23,38 @@ public sealed class FolderPanelSettings
     /// <summary>Saved favourites, in user order (cleaned by the favourites owner on load).</summary>
     public List<string> Favourites { get; set; } = new();
 
+    /// <summary>
+    /// User-dragged panel height in DIPs at 100% (top-border resize). Null
+    /// means the factory default (the <c>FolderPanelHeight</c> theme token):
+    /// the key is then omitted so today's file stays byte-identical. Always
+    /// kept inside [<see cref="MinPanelHeightDip"/>,
+    /// <see cref="MaxPanelHeightDip"/>] via <see cref="NormalizePanelHeight"/>;
+    /// non-finite values read as null. Never throws.
+    /// </summary>
+    public double? PanelHeightDip { get; set; }
+
+    /// <summary>Smallest draggable panel height in DIPs (search bar + footer + a row).</summary>
+    public const double MinPanelHeightDip = 240;
+
+    /// <summary>Largest draggable panel height in DIPs (small screens still shrink via placement fit).</summary>
+    public const double MaxPanelHeightDip = 800;
+
+    /// <summary>
+    /// Clamps a dragged height into range at whole-DIP resolution. Non-finite
+    /// values read as null (factory default). Single height owner: the view,
+    /// the controller, and load all funnel through here so no second clamp
+    /// rule can diverge.
+    /// </summary>
+    public static double? NormalizePanelHeight(double? value)
+    {
+        if (value is not double v || double.IsNaN(v) || double.IsInfinity(v))
+            return null;
+        return Math.Clamp(Math.Round(v), MinPanelHeightDip, MaxPanelHeightDip);
+    }
+
     /// <summary>True when a save must not add the nested key.</summary>
     public static bool IsFactoryDefault(FolderPanelSettings? options) =>
-        options is null || (!options.Enabled && options.History.Count == 0 && options.Favourites.Count == 0);
+        options is null || (!options.Enabled && options.History.Count == 0 && options.Favourites.Count == 0 && NormalizePanelHeight(options.PanelHeightDip) is null);
 
     /// <summary>
     /// Reads <c>folderPanel</c> from a settings object. Missing, null, or
@@ -76,6 +105,15 @@ public sealed class FolderPanelSettings
                     }
                 }
             }
+
+            if (node.TryGetProperty("panelHeight", out JsonElement height) &&
+                height.ValueKind == JsonValueKind.Number &&
+                height.TryGetDouble(out double panelHeight))
+            {
+                // Snap (not default): a hand-edited 100 still means "min",
+                // a 2000 still means "max" — only garbage types fall to null.
+                options.PanelHeightDip = NormalizePanelHeight(panelHeight);
+            }
         }
         catch { }
         return options;
@@ -98,6 +136,7 @@ public sealed class FolderPanelSettings
                 enabled = options!.Enabled,
                 history = options.History,
                 favourites = options.Favourites,
+                panelHeight = NormalizePanelHeight(options.PanelHeightDip),
             });
             return string.Concat(
                 settingsJson.AsSpan(0, settingsJson.Length - 1),

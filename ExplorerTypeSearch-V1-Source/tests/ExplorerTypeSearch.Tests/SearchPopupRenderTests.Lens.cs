@@ -292,6 +292,7 @@ public sealed partial class SearchPopupRenderTests
         Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
     }
 
+
     private static ExplorerTypeSearch.Interop.NativeMethods.RECT WorkOf(IntPtr hwnd)
     {
         IntPtr monitor = ExplorerTypeSearch.Interop.NativeMethods.MonitorFromWindow(

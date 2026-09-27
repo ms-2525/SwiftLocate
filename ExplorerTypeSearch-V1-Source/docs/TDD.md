@@ -237,7 +237,7 @@ Invariant:
 
 If the active window changes, the old session must not continue searching the old folder.
 
-A native Open or Save file list is a second session kind (`SearchSessionKind.FilePicker`). It binds that dialog and the folder the dialog is showing. Its list uses `PopupPlacement.ComputeTaskbarCorner`: the bottom-right of that monitor's work area, at that monitor's DPI. Enter on a file writes that name and posts one click on Open or Save. Enter on a folder steps into it and does not press the button. An Explorer session still uses the inside-the-window fit.
+A native Open or Save file list is a second session kind (`SearchSessionKind.FilePicker`). It binds that dialog and the folder the dialog is showing. Its list uses `PopupPlacement.ComputeTaskbarCorner`: the bottom-right of that monitor's work area, at that monitor's DPI. The first time an Open or Save window is shown with the folder panel on, that window is moved 5 DIP to the right of the panel and then left where it is until it closes. Another file window is moved on its own first show. Turning the panel off puts each moved window back. Enter on a file writes that name and posts one click on Open or Save. Enter on a folder steps into it and does not press the button. An Explorer session still uses the inside-the-window fit.
 
 ---
 
@@ -583,7 +583,7 @@ The visual design is intentionally approximate in the starter implementation. Fi
 
 # 12. Popup Positioning
 
-Shipped: File Explorer uses `PopupPlacement.Compute` / `ComputePhysical` through `SearchPopup.PositionNearExplorer` (inside the window, 1 physical pixel in from the bottom and right, shrink only). An Open or Save search uses `PopupPlacement.ComputeTaskbarCorner` through `SearchPopup.PositionOnTaskbar` (work-area bottom-right, no inset, the file window's rectangle is not read).
+Shipped: File Explorer uses `PopupPlacement.Compute` / `ComputePhysical` through `SearchPopup.PositionNearExplorer` (inside the window, 1 physical pixel in from the bottom and right, shrink only). An Open or Save search uses `PopupPlacement.ComputeTaskbarCorner` through `SearchPopup.PositionOnTaskbar` (work-area bottom-right, no inset, the file window's rectangle is not read). The first time an Open or Save window is shown with the folder panel on, `DialogBesidePanel` moves that file window 5 DIP past the panel and does not move it again until it closes. Another file window is moved on its own first show. Turning the panel off puts each moved window back.
 
 Starter sketch, Explorer only:
 

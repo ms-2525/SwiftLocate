@@ -53,7 +53,7 @@ public sealed class SearchOrchestrator : IDisposable
     // file is shown. Production reads combo 1136. Never called for Explorer.
     private readonly Func<IntPtr, string?>? _fileTypeCaption;
 
-    private string _query = string.Empty;
+    private TextLineEditor _line = TextLineEditor.Empty;
     private string? _folder;
     private IntPtr _hwnd;
     // Query-text selection (Ctrl+A, BRD FR-021): while set, the popup
@@ -61,7 +61,7 @@ public sealed class SearchOrchestrator : IDisposable
     // textbox behavior); Backspace clears it into the parked empty state
     // (the session stays parked, P1-01). Independent of result selection — moving through
     // results never disturbs it. Reset on start/cancel/replace.
-    private bool _querySelected;
+
     // Window-identity triple for the per-keystroke fast path (see
     // SessionWindowBinding): captured at session start, cleared on cancel.
     private SessionWindowBinding _windowBinding;
@@ -209,8 +209,7 @@ public sealed class SearchOrchestrator : IDisposable
         _windowBinding = binding;
         _dialogFingerprint = dialogFingerprint ?? string.Empty;
         _kindRaw = (int)kind;
-        _query = firstChar.ToString();
-        _querySelected = false;
+        _line = TextLineEditor.FromEnd(firstChar.ToString());
         _sessionActive = true;
         _activeSessionId = Interlocked.Increment(ref _sessionSeq);
         // Fresh session, no authoritative base yet: the first query paints
@@ -247,16 +246,9 @@ public sealed class SearchOrchestrator : IDisposable
     /// instead (standard textbox behavior).</summary>
     public Task AppendQueryAsync(char ch)
     {
-        if (_querySelected)
-        {
-            _querySelected = false;
-            _popup.SetQuerySelection(false);
-            _query = ch.ToString();
-        }
-        else
-        {
-            _query += ch;
-        }
+        if (!_sessionActive)
+            return Task.CompletedTask;
+        _line = _line.Insert(ch);
         return DispatchAsync();
     }
 
@@ -268,11 +260,11 @@ public sealed class SearchOrchestrator : IDisposable
     /// </summary>
     public void SelectQuery()
     {
-        if (!_sessionActive || _query.Length == 0)
+        if (!_sessionActive || _line.Text.Length == 0)
             return;
         AppLogger.KeyOwned(_activeSessionId, KeyOwnershipPolicy.VkA);
-        _querySelected = true;
-        _popup.SetQuerySelection(true);
+        _line = _line.SelectAll();
+        PublishQuery();
     }
 
     /// <summary>
@@ -293,30 +285,48 @@ public sealed class SearchOrchestrator : IDisposable
 
         AppLogger.KeyOwned(_activeSessionId, KeyOwnershipPolicy.VkBack);
 
-        // Selected query + Backspace clears the whole text (standard
-        // behavior) into the parked empty state — the session stays.
-        if (_querySelected)
+        var next = _line.Backspace();
+        if (next.Text.Length == 0)
         {
             ParkEmptyQuery();
             return Task.CompletedTask;
         }
-
-        // Empty query + Backspace is a silent no-op (nothing to delete, and
-        // editing keys never dismiss — only Esc/Enter/attention-loss end a
-        // session). Parked state is idempotent, so repeat presses are safe.
-        if (_query.Length == 0)
-        {
-            ParkEmptyQuery();
+        if (next.Text == _line.Text && next.Caret == _line.Caret)
             return Task.CompletedTask;
-        }
-
-        _query = _query[..^1];
-        if (_query.Length == 0)
-        {
-            ParkEmptyQuery();
-            return Task.CompletedTask;
-        }
+        _line = next;
         return DispatchAsync();
+    }
+
+    /// <summary>
+    /// Delete while a search is open removes the character after the caret
+    /// (or the selection). It does not remove the highlighted file.
+    /// </summary>
+    public Task DeleteCharAsync()
+    {
+        if (!_sessionActive)
+            return Task.CompletedTask;
+        AppLogger.KeyOwned(_activeSessionId, KeyOwnershipPolicy.VkDelete);
+        var next = _line.Delete();
+        if (next.Text.Length == 0)
+        {
+            if (_line.Text.Length == 0)
+                return Task.CompletedTask;
+            ParkEmptyQuery();
+            return Task.CompletedTask;
+        }
+        if (next.Text == _line.Text && next.Caret == _line.Caret)
+            return Task.CompletedTask;
+        _line = next;
+        return DispatchAsync();
+    }
+
+    /// <summary>Moves the caret inside the query. Does not search again.</summary>
+    public void MoveCaret(TextCaretMove move, bool extend)
+    {
+        if (!_sessionActive)
+            return;
+        _line = _line.Move(move, extend);
+        PublishQuery();
     }
 
     /// <summary>
@@ -344,49 +354,16 @@ public sealed class SearchOrchestrator : IDisposable
             _activeSessionId,
             direction < 0 ? KeyOwnershipPolicy.VkBack : KeyOwnershipPolicy.VkDelete);
 
-        // Selected query + word chord clears the whole text (standard
-        // behavior) into the parked empty state — the session stays.
-        if (_querySelected)
+        var next = direction < 0 ? _line.DeleteWordBackward() : _line.DeleteWordForward();
+        if (next.Text.Length == 0)
         {
+            if (_line.Text.Length == 0)
+                return Task.CompletedTask;
             ParkEmptyQuery();
             return Task.CompletedTask;
         }
-
-        // Empty query + word chord is a silent no-op (nothing to delete, and
-        // editing keys never dismiss — only Esc/Enter/attention-loss end a
-        // session). Parked state is idempotent, so repeat presses are safe.
-        if (_query.Length == 0)
-        {
-            ParkEmptyQuery();
-            return Task.CompletedTask;
-        }
-
-        _query = direction < 0 ? DeleteLastWord(_query) : DeleteFirstWord(_query);
-        if (_query.Length == 0)
-        {
-            ParkEmptyQuery();
-            return Task.CompletedTask;
-        }
+        _line = next;
         return DispatchAsync();
-    }
-
-    /// <summary>Standard Ctrl+Backspace: drops the trailing word, keeping the
-    /// preceding separator ("annual report" → "annual ").</summary>
-    private static string DeleteLastWord(string query)
-    {
-        var trimmed = query.TrimEnd();
-        var i = trimmed.LastIndexOfAny([' ', '\t']);
-        return i < 0 ? string.Empty : trimmed[..(i + 1)];
-    }
-
-    /// <summary>Mirror-image Ctrl+Delete (no caret exists, so the leading
-    /// word goes): drops the first word plus following separators
-    /// ("annual report" → "report").</summary>
-    private static string DeleteFirstWord(string query)
-    {
-        var trimmed = query.TrimStart();
-        var i = trimmed.IndexOfAny([' ', '\t']);
-        return i < 0 ? string.Empty : trimmed[i..].TrimStart();
     }
 
     /// <summary>
@@ -401,17 +378,24 @@ public sealed class SearchOrchestrator : IDisposable
     /// calls never touch selection state), then resets the query and parks
     /// the popup. Callers guarantee a session is active.
     /// </summary>
+    private void PublishQuery()
+    {
+        _popup.SetQuery(_line.Text);
+        bool all = _line.Text.Length > 0
+            && _line.SelectionStart == 0
+            && _line.SelectionLength == _line.Text.Length;
+        _popup.SetQuerySelection(all);
+        _popup.SetQueryCaret(_line.Caret, _line.SelectionStart, _line.SelectionLength);
+    }
+
     private void ParkEmptyQuery()
     {
         _searchCts?.Cancel();
         _requests.Next(); // Invalidate any in-flight request so it cannot render.
-        if (_querySelected)
-        {
-            _querySelected = false;
-            _popup.SetQuerySelection(false);
-        }
-        _query = string.Empty;
-        _popup.SetQuery(_query);
+        _line = TextLineEditor.Empty;
+        _popup.SetQuerySelection(false);
+        _popup.SetQuery(string.Empty);
+        _popup.SetQueryCaret(0, 0, 0);
         _popup.ShowEmptyQuery();
     }
 
@@ -423,10 +407,10 @@ public sealed class SearchOrchestrator : IDisposable
     /// </summary>
     public void ClearQuerySelection()
     {
-        if (!_sessionActive || !_querySelected)
+        if (!_sessionActive || !_line.HasSelection)
             return;
-        _querySelected = false;
-        _popup.SetQuerySelection(false);
+        _line = _line.Collapse();
+        PublishQuery();
     }
 
     /// <summary>
@@ -748,8 +732,7 @@ public sealed class SearchOrchestrator : IDisposable
         _kindRaw = (int)SearchSessionKind.Explorer;
         _dialogFingerprint = string.Empty;
         _activeSessionId = 0;
-        _query = string.Empty;
-        _querySelected = false;
+        _line = TextLineEditor.Empty;
         _folder = null;
         _hwnd = IntPtr.Zero;
         _windowBinding = default;
@@ -793,7 +776,7 @@ public sealed class SearchOrchestrator : IDisposable
     {
         if (_disposed || !_sessionActive || _kindRaw != (int)SearchSessionKind.FilePicker)
             return Task.CompletedTask;
-        if (string.IsNullOrWhiteSpace(_query))
+        if (string.IsNullOrWhiteSpace(_line.Text))
             return Task.CompletedTask;
         var filter = CaptureFileType();
         if (string.Equals(filter.Key, _dispatchedTypeKey, StringComparison.Ordinal))
@@ -803,7 +786,7 @@ public sealed class SearchOrchestrator : IDisposable
 
     private Task DispatchAsync()
     {
-        if (_folder is null || string.IsNullOrWhiteSpace(_query))
+        if (_folder is null || string.IsNullOrWhiteSpace(_line.Text))
             return Task.CompletedTask;
         var filter = CaptureFileType();
         _dispatchedTypeKey = filter.Key;
@@ -816,7 +799,7 @@ public sealed class SearchOrchestrator : IDisposable
         // are discarded even if they finish last. No debounce delay is used;
         // serialization lives in the search service, ordering here.
         var requestId = _requests.Next();
-        var query = _query;
+        var query = _line.Text;
         var folder = _folder;
         var hwnd = _hwnd;
         // Correlation snapshot: the session may end while this request is in
@@ -826,7 +809,7 @@ public sealed class SearchOrchestrator : IDisposable
         // Sanitized: length + folder hash only — never the query text or path.
         AppLogger.QueryDispatch(sessionId, requestId, query.Length, AppLogger.FolderId(folder));
 
-        _popup.SetQuery(query);
+        PublishQuery();
         // Instant text: an extending keystroke narrows the last authoritative
         // list synchronously (same tick as the typed echo), so result text
         // moves WITH the keypress; the engine fetch below replaces it with
@@ -1237,7 +1220,7 @@ public sealed class SearchOrchestrator : IDisposable
     /// can diverge and let a stale request draw.
     /// </summary>
     private bool IsCurrentRender(long requestId, IntPtr hwnd, string query) =>
-        _popup.IsVisible && _requests.IsCurrent(requestId) && hwnd == _hwnd && query == _query;
+        _popup.IsVisible && _requests.IsCurrent(requestId) && hwnd == _hwnd && query == _line.Text;
 
     /// <summary>
     /// Render-guard callback (Guard 2, on the UI thread): re-checks

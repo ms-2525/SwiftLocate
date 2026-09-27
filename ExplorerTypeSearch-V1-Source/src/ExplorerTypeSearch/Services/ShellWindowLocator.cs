@@ -26,9 +26,11 @@ public static class ShellWindowLocator
     /// HWND and enumerate as one Shell window each — the first match is the
     /// first tab, not the visible one. When several match, the visible tab
     /// is the one whose <c>LocationName</c> matches the frame title (including
-    /// Win11's <c>"Name and N more tab(s) - File Explorer"</c>); the
-    /// folder path still comes from that tab's <c>LocationURL</c> (TDD §8.3:
-    /// never infer the path from the title). No title match (Mode B: extra
+    /// Win11's <c>"Name and N more tab(s) - File Explorer"</c>). A title that
+    /// shows the full path matches that row's own <c>LocationURL</c> path
+    /// with the same suffix rules. The folder path still comes from that
+    /// tab's <c>LocationURL</c> (TDD §8.3: never infer the path from the
+    /// title). No title match (Mode B: extra
     /// tabs missing from <c>Shell.Windows</c>, or a single-tab path title)
     /// falls back to the first HWND match — same as before, never a guess.
     /// Returns <paramref name="noMatch"/> when there is no match or anything
@@ -74,13 +76,25 @@ public static class ShellWindowLocator
                                 fallbackIndex = i;
 
                             string locationName = string.Empty;
+                            string locationUrl = string.Empty;
                             try
                             {
                                 locationName = Convert.ToString(window.LocationName) ?? string.Empty;
                             }
                             catch { }
+                            try
+                            {
+                                locationUrl = Convert.ToString(window.LocationURL) ?? string.Empty;
+                            }
+                            catch { }
 
-                            if (chosenIndex < 0 && TitleMatchesTab(title, locationName))
+                            // The path still comes from this row. The title
+                            // only chooses which row is the one on screen.
+                            // "Display the full path in the title bar" puts
+                            // that path in the title instead of LocationName.
+                            string folderPath = ExplorerContextService.FileUrlToPath(locationUrl);
+                            if (chosenIndex < 0
+                                && TitleMatchesVisibleTab(title, locationName, folderPath))
                                 chosenIndex = i;
                         }
                         catch
@@ -293,6 +307,27 @@ public static class ShellWindowLocator
     /// <c>Doc</c> must not win <c>Documents</c>. Empty inputs never match.
     /// Never throws.
     /// </summary>
+    /// <summary>
+    /// Visible tab among rows that share one frame. Matches
+    /// <paramref name="locationName"/> or, when Explorer shows the full
+    /// path in the title, <paramref name="folderPath"/>. The path is the
+    /// row's own folder, never text cut out of the title.
+    /// </summary>
+    public static bool TitleMatchesVisibleTab(string? windowTitle, string? locationName, string? folderPath)
+    {
+        if (TitleMatchesTab(windowTitle, locationName))
+            return true;
+        string path = StripTrailingSeparators(folderPath);
+        return path.Length != 0 && TitleMatchesTab(windowTitle, path);
+    }
+
+    private static string StripTrailingSeparators(string? folderPath)
+    {
+        if (string.IsNullOrWhiteSpace(folderPath))
+            return string.Empty;
+        return folderPath.Trim().TrimEnd('\\', '/');
+    }
+
     public static bool TitleMatchesTab(string? windowTitle, string? locationName)
     {
         if (string.IsNullOrEmpty(windowTitle) || string.IsNullOrEmpty(locationName))

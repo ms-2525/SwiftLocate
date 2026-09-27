@@ -12,7 +12,7 @@ namespace ExplorerTypeSearch.Tests;
 public sealed class FolderPanelPlacementTests
 {
     private const double PanelW = 448;
-    private const double PanelH = 315;
+    private const double PanelH = 473;
 
     private static void AssertInsideBox(
         (double Left, double Top, double Width, double Height) pos,
@@ -57,7 +57,7 @@ public sealed class FolderPanelPlacementTests
         var pos = PopupPlacement.ComputeTaskbarBottomLeft(PanelW, PanelH, 0, 0, 1920, 1128, 1.5);
 
         Assert.Equal(672d, pos.Width);
-        Assert.Equal(472d, pos.Height); // 472.5 rounds half to even
+        Assert.Equal(710d, pos.Height); // 473 * 1.5 = 709.5 rounds half to even
         Assert.Equal(0d, pos.Left);
         Assert.Equal(1128d, pos.Top + pos.Height);
     }
@@ -68,7 +68,7 @@ public sealed class FolderPanelPlacementTests
         var pos = PopupPlacement.ComputeTaskbarBottomLeft(PanelW * 0.8, PanelH * 0.8, 0, 0, 1920, 1080, 1);
 
         Assert.Equal(358d, pos.Width); // 358.4 rounds down
-        Assert.Equal(252d, pos.Height);
+        Assert.Equal(378d, pos.Height); // 378.4 rounds down
         Assert.Equal(0d, pos.Left);
         Assert.Equal(1080d, pos.Top + pos.Height);
     }
@@ -170,7 +170,7 @@ public sealed class FolderPanelPlacementTests
         var pos = PopupPlacement.ComputeTaskbarBottomLeft(PanelW, PanelH, -304, -1440, 2256, -84, 1.75);
 
         Assert.Equal(784d, pos.Width);
-        Assert.Equal(551d, pos.Height); // 551.25 rounds down
+        Assert.Equal(828d, pos.Height); // 827.75 rounds up
         Assert.Equal(-304d, pos.Left);
         Assert.Equal(-84d, pos.Top + pos.Height);
         AssertInsideBox(pos, -304, -1440, 2256, -84);

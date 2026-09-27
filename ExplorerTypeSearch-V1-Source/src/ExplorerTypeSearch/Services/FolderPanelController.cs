@@ -22,6 +22,17 @@ public interface IFolderPanelView
     /// <summary>Applies the shared popup-size scale (65–100%).</summary>
     void SetScale(double scale);
     /// <summary>
+    /// Applies the persisted base height in DIPs at 100% (user-dragged, or
+    /// the <c>FolderPanelHeight</c> theme token when never dragged). The view
+    /// multiplies by the current scale like its constructor read. Never throws.
+    /// </summary>
+    void SetBaseHeight(double baseHeightDip);
+    /// <summary>
+    /// Raised when the user drags the top border: carries the new base height
+    /// in DIPs at 100% (already normalized). The controller persists it.
+    /// </summary>
+    event Action<double>? PanelHeightChanged;
+    /// <summary>
     /// Window handle, or zero before first show. Lets the controller
     /// recognise its own window on the foreground path (clicks/keys there
     /// belong to the panel, never hide it).
@@ -29,6 +40,16 @@ public interface IFolderPanelView
     IntPtr Handle { get; }
     /// <summary>Renders the panel query text (the view never edits it).</summary>
     void SetQueryText(string query);
+
+    /// <summary>Places the drawn caret on the filter line. Never throws.</summary>
+    void SetQueryCaret(int caret, int selectionStart, int selectionLength);
+    /// <summary>
+    /// Tells the view whether the filter line currently owns the keyboard.
+    /// The drawn caret paints only while active (and the favourite prompt is
+    /// closed); the prompt's own caret paints only while active and open.
+    /// Never throws.
+    /// </summary>
+    void SetFilterActive(bool active);
     /// <summary>
     /// Renders the filtered sections: headers with counts, rows with full
     /// paths, the flat highlight index (-1 when empty), an optional footer
@@ -62,7 +83,7 @@ public interface IFolderPanelView
     /// optional plain error, or closed). Must run on the UI thread.
     /// Never throws.
     /// </summary>
-    void SetFavouriteEditor(bool open, string text, string? error);
+    void SetFavouriteEditor(bool open, string text, string? error, int caret = -1, int selectionStart = 0, int selectionLength = 0);
     /// <summary>Raised when the ★ in the Favourites header is clicked.</summary>
     event EventHandler? FavouriteAddRequested;
     /// <summary>Raised by a favourite row's ▲ button. Carries the row path.</summary>
@@ -95,15 +116,79 @@ public readonly record struct FolderPanelPlacement(
 public interface IFolderPanelProbe
 {
     FolderPanelPlacement? TryGetPlacement(IntPtr foregroundHwnd);
+
+    /// <summary>
+    /// True when the window in front is a dialog that is not a file picker
+    /// yet but might become one (the address band is still being built).
+    /// False for question boxes, finished pickers, and every other window.
+    /// Never throws.
+    /// </summary>
+    bool MayStillBecomePicker(IntPtr foregroundHwnd);
 }
 
 /// <summary>
-/// Production <see cref="IFolderPanelProbe"/>: the foreground window must
+/// Which window the folder panel follows. The foreground root when that
+/// root is itself an Open/Save window. Otherwise the enabled popup owned
+/// by that root, when the popup passes the same picker gate — Alt+Tab back
+/// to the program leaves the program in front while its modal file window
+/// stays on screen. Zero means hide. Never throws.
+/// </summary>
+internal static class FolderPanelForeground
+{
+    public static IntPtr Resolve(
+        IntPtr foregroundRoot,
+        Func<IntPtr, bool>? isPicker,
+        Func<IntPtr, IntPtr>? enabledPopup)
+    {
+        try
+        {
+            if (foregroundRoot == IntPtr.Zero || isPicker is null)
+                return IntPtr.Zero;
+            if (isPicker(foregroundRoot))
+                return foregroundRoot;
+            if (enabledPopup is null)
+                return IntPtr.Zero;
+            IntPtr popup = enabledPopup(foregroundRoot);
+            if (popup == IntPtr.Zero || popup == foregroundRoot)
+                return IntPtr.Zero;
+            return isPicker(popup) ? popup : IntPtr.Zero;
+        }
+        catch
+        {
+            return IntPtr.Zero;
+        }
+    }
+
+    /// <summary>
+    /// Which window the next look should use. Alt+Tab reports the switcher
+    /// while the program you released onto is already in front; judging the
+    /// switcher would hide the panel and never see the file window. A live
+    /// window wins. Zero live keeps the reported one. Never throws.
+    /// </summary>
+    public static IntPtr NextLook(IntPtr reportedHwnd, IntPtr liveForeground)
+    {
+        try
+        {
+            return liveForeground != IntPtr.Zero ? liveForeground : reportedHwnd;
+        }
+        catch
+        {
+            return reportedHwnd;
+        }
+    }
+}
+
+/// <summary>
+/// Production <see cref="IFolderPanelProbe"/>: the window in front must
 /// pass the shared picker gate <see cref="FilePickerEligibility.KindAllows"/>
 /// — the same rule the file-list search uses, never a second kind rule: kind
 /// from <see cref="FileDialogNavigator.ReadKind"/> plus the common-item
-/// address band from <see cref="FileDialogNavigator.HasAddressBand"/>. "?"
-/// confirmations, unrecognized <c>#32770</c> boxes without a band (e.g.
+/// address band from <see cref="FileDialogNavigator.HasAddressBand"/>. The
+/// window in front is the file window itself, or (<see cref="FolderPanelForeground"/>)
+/// the program that owns it while that file window is still the enabled popup.
+/// <see cref="MayStillBecomePicker"/> is the same window while its address
+/// band is still being built (every app's Open/Save — not a program list).
+/// "?" confirmations, unrecognized <c>#32770</c> boxes without a band (e.g.
 /// Excel's Refresh Report), Properties, and normal Explorer windows resolve
 /// to hide. The work area + DPI come from that dialog's monitor. Never throws.
 /// </summary>
@@ -116,14 +201,10 @@ public sealed class LiveFolderPanelProbe : IFolderPanelProbe
         try
         {
             IntPtr root = ExplorerContextService.GetForegroundRoot(foregroundHwnd);
-            if (root == IntPtr.Zero)
+            IntPtr picker = FolderPanelForeground.Resolve(root, IsPickerWindow, NativeMethods.GetEnabledPopup);
+            if (picker == IntPtr.Zero)
                 return null;
-            string rootClass = ExplorerContextService.RootClassOf(root);
-            if (!ExplorerContextClassifier.IsDialogRootClass(rootClass))
-                return null;
-            FileDialogKind kind = FileDialogNavigator.ReadKind(root);
-            if (!FilePickerEligibility.KindAllows(kind, FileDialogNavigator.HasAddressBand(root)))
-                return null;
+            root = picker;
 
             IntPtr monitor = NativeMethods.MonitorFromWindow(root, NativeMethods.MONITOR_DEFAULTTONEAREST);
             if (monitor == IntPtr.Zero)
@@ -156,6 +237,64 @@ public sealed class LiveFolderPanelProbe : IFolderPanelProbe
             return null;
         }
     }
+
+    /// <inheritdoc />
+    public bool MayStillBecomePicker(IntPtr foregroundHwnd)
+    {
+        try
+        {
+            IntPtr root = ExplorerContextService.GetForegroundRoot(foregroundHwnd);
+            if (root == IntPtr.Zero)
+                return false;
+            if (StillOpening(root))
+                return true;
+            IntPtr popup = NativeMethods.GetEnabledPopup(root);
+            if (popup == IntPtr.Zero || popup == root)
+                return false;
+            return StillOpening(popup);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// A dialog whose address band is not here yet, and whose title is not
+    /// a question box. The shared eligibility rule decides. Never throws.
+    /// </summary>
+    private static bool StillOpening(IntPtr hwnd)
+    {
+        try
+        {
+            bool dialog = ExplorerContextClassifier.IsDialogRootClass(
+                ExplorerContextService.RootClassOf(hwnd));
+            if (!dialog)
+                return false;
+            return FilePickerEligibility.MayStillBecomePicker(
+                FileDialogNavigator.ReadKind(hwnd),
+                FileDialogNavigator.HasAddressBand(hwnd),
+                true);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The shared picker gate for one top-level window. Non-dialogs fail
+    /// before any child walk. Never throws past the caller.
+    /// </summary>
+    private static bool IsPickerWindow(IntPtr hwnd)
+    {
+        string rootClass = ExplorerContextService.RootClassOf(hwnd);
+        if (!ExplorerContextClassifier.IsDialogRootClass(rootClass))
+            return false;
+        return FilePickerEligibility.KindAllows(
+            FileDialogNavigator.ReadKind(hwnd),
+            FileDialogNavigator.HasAddressBand(hwnd));
+    }
 }
 
 /// <summary>
@@ -170,11 +309,21 @@ public sealed class LiveFolderPanelProbe : IFolderPanelProbe
 /// </summary>
 public sealed class FolderPanelController
 {
+    /// <summary>
+    /// How many times to look again while a file window is still opening.
+    /// Some apps show the Open or Save window before the address band
+    /// exists; one look at that instant would miss every such window.
+    /// </summary>
+    internal const int PickerSettleAttempts = 10;
+
+    /// <summary>Gap between those looks, in milliseconds. Ten looks is about a second.</summary>
+    internal const int PickerSettleDelayMs = 100;
+
     /// <summary>Panel width in DIPs at 100% (mirrors the theme token).</summary>
     public const double PanelWidthDip = 448;
 
     /// <summary>Panel height in DIPs at 100% (mirrors the theme token).</summary>
-    public const double PanelHeightDip = 315;
+    public const double PanelHeightDip = 473;
 
     private readonly Func<IFolderPanelView> _viewFactory;
     private readonly IFolderPanelProbe _probe;
@@ -186,6 +335,13 @@ public sealed class FolderPanelController
     private readonly Func<string?>? _readClipboardText;
     private readonly Func<string, bool>? _folderExists;
     private readonly Action? _persist;
+    private double? _panelHeightDip;
+    private readonly Action<Action> _scheduleRecheck;
+    private readonly Func<IntPtr> _liveForeground;
+    private readonly IDialogBesidePanel _dialogs;
+    private readonly SynchronizationContext? _ui;
+    private int _watchGen;
+    private int _watchAttempts;
     private IFolderPanelView? _view;
     private IntPtr _lastForeground;
     private IntPtr _lastDialog;
@@ -194,15 +350,19 @@ public sealed class FolderPanelController
     private string? _pendingMessage;
     private int _refreshGen;
     private bool _wasVisible;
+    private double _shownLeft;
+    private double _shownTop;
+    private double _shownWidth;
+    private double _shownHeight;
     private volatile bool _editorOpen;
-    private string _editorText = string.Empty;
+    private TextLineEditor _editor = TextLineEditor.Empty;
     private string? _editorError;
     // Keyboard ownership + query text. Volatile: the hook thread reads both
     // (swallow predicate) while the dispatcher writes them; a stale read
     // only passes a key through (fail-open), never eats one.
     private volatile bool _ownsKeyboard;
     private volatile bool _hasQueryText;
-    private string _query = string.Empty;
+    private TextLineEditor _filter = TextLineEditor.Empty;
 
     public FolderPanelController(
         Func<IFolderPanelView> viewFactory,
@@ -214,7 +374,11 @@ public sealed class FolderPanelController
         FolderPanelFavourites? favourites = null,
         Func<string?>? readClipboardText = null,
         Func<string, bool>? folderExists = null,
-        Action? persist = null)
+        Action? persist = null,
+        double? panelHeightDip = null,
+        Action<Action>? scheduleRecheck = null,
+        Func<IntPtr>? liveForeground = null,
+        IDialogBesidePanel? dialogPlacement = null)
     {
         _viewFactory = viewFactory ?? throw new ArgumentNullException(nameof(viewFactory));
         _probe = probe ?? throw new ArgumentNullException(nameof(probe));
@@ -226,6 +390,11 @@ public sealed class FolderPanelController
         _readClipboardText = readClipboardText;
         _folderExists = folderExists;
         _persist = persist;
+        _panelHeightDip = FolderPanelSettings.NormalizePanelHeight(panelHeightDip);
+        _ui = SynchronizationContext.Current;
+        _scheduleRecheck = scheduleRecheck ?? ScheduleRecheck;
+        _liveForeground = liveForeground ?? (() => NativeMethods.GetForegroundWindow());
+        _dialogs = dialogPlacement ?? new DialogBesidePanel();
     }
 
     /// <summary>
@@ -249,9 +418,50 @@ public sealed class FolderPanelController
                 _view.FavouriteMoveUpRequested += path => MoveFavourite(path, up: true);
                 _view.FavouriteMoveDownRequested += path => MoveFavourite(path, up: false);
                 _view.FavouriteRemoveRequested += RemoveFavourite;
+                _view.PanelHeightChanged += OnPanelHeightChanged;
+                try { _view.SetBaseHeight(EffectivePanelHeightDip()); } catch { }
             }
             return _view;
         }
+    }
+
+    /// <summary>
+    /// Effective base panel height in DIPs at 100%: the user-dragged value
+    /// when one was persisted, else the <c>PanelHeightDip</c> factory default
+    /// (mirrors the theme token). Single height-math owner with
+    /// <see cref="SetPanelHeight"/>.
+    /// </summary>
+    public double EffectivePanelHeightDip() =>
+        FolderPanelSettings.NormalizePanelHeight(_panelHeightDip) ?? PanelHeightDip;
+
+    /// <summary>
+    /// User-dragged base height (null while never dragged). The composition
+    /// root copies this into settings on persist. Never throws.
+    /// </summary>
+    public double? PanelHeightSetting => _panelHeightDip;
+
+    /// <summary>
+    /// Applies a user-dragged base height: normalizes, stores, pushes to the
+    /// live view, and persists through the shared funnel. No-op while
+    /// disabled (and creates nothing). Never throws.
+    /// </summary>
+    public void SetPanelHeight(double baseHeightDip)
+    {
+        try
+        {
+            double? normalized = FolderPanelSettings.NormalizePanelHeight(baseHeightDip);
+            if (normalized is null || !Enabled)
+                return;
+            _panelHeightDip = normalized;
+            try { if (_view is not null) _view.SetBaseHeight(normalized.Value); } catch { }
+            try { _persist?.Invoke(); } catch { }
+        }
+        catch { }
+    }
+
+    private void OnPanelHeightChanged(double baseHeightDip)
+    {
+        try { SetPanelHeight(baseHeightDip); } catch { }
     }
 
     /// <summary>True while the panel owns the keyboard (only after a search-bar click). Volatile-read by the hook thread.</summary>
@@ -264,7 +474,7 @@ public sealed class FolderPanelController
     public bool HasQueryText => _hasQueryText;
 
     /// <summary>Current panel query text (dispatcher/tests).</summary>
-    public string Query => _query;
+    public string Query => _filter.Text;
 
     /// <summary>Feature switch, painted from settings by the controller.</summary>
     public bool Enabled { get; private set; }
@@ -280,7 +490,10 @@ public sealed class FolderPanelController
         {
             Enabled = enabled;
             if (!enabled)
+            {
+                try { _dialogs.Restore(); } catch { }
                 HidePanel();
+            }
         }
         catch { }
     }
@@ -295,6 +508,7 @@ public sealed class FolderPanelController
         {
             if (Enabled)
                 _ownsKeyboard = true;
+            SyncCaretActive();
         }
         catch { }
     }
@@ -307,6 +521,18 @@ public sealed class FolderPanelController
         try
         {
             _ownsKeyboard = false;
+            SyncCaretActive();
+        }
+        catch { }
+    }
+
+    private void SyncCaretActive()
+    {
+        try
+        {
+            var view = _view;
+            if (view is not null)
+                view.SetFilterActive(_ownsKeyboard);
         }
         catch { }
     }
@@ -324,15 +550,38 @@ public sealed class FolderPanelController
                 return;
             if (_editorOpen)
             {
-                _editorText += character;
+                _editor = _editor.Insert(character);
                 _editorError = null;
                 Render();
                 return;
             }
-            _query += character;
-            _hasQueryText = _query.Length != 0;
+            _filter = _filter.Insert(character);
+            _hasQueryText = _filter.Text.Length != 0;
             _pendingMessage = null;
-            try { View.SetQueryText(_query); } catch { }
+            PaintFilter();
+            Render();
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Deletes the last character of the panel filter. No-op when the
+    /// filter is empty, when the favourite prompt is open, or when the
+    /// panel does not own the keyboard. Never throws.
+    /// </summary>
+    public void BackspaceQuery()
+    {
+        try
+        {
+            if (!Enabled || !_ownsKeyboard || _editorOpen)
+                return;
+            var next = _filter.Backspace();
+            if (next.Text == _filter.Text && next.Caret == _filter.Caret)
+                return;
+            _filter = next;
+            _hasQueryText = _filter.Text.Length != 0;
+            _pendingMessage = null;
+            PaintFilter();
             Render();
         }
         catch { }
@@ -345,13 +594,11 @@ public sealed class FolderPanelController
     {
         try
         {
-            _query = string.Empty;
+            _filter = TextLineEditor.Empty;
             _hasQueryText = false;
             _pendingMessage = null;
             if (_view is not null)
-            {
-                try { _view.SetQueryText(_query); } catch { }
-            }
+                PaintFilter();
             Render();
         }
         catch { }
@@ -416,7 +663,7 @@ public sealed class FolderPanelController
             if (!Enabled)
                 return;
             _editorOpen = true;
-            _editorText = string.Empty;
+            _editor = TextLineEditor.Empty;
             _editorError = null;
             _ownsKeyboard = true;
             Render();
@@ -435,7 +682,7 @@ public sealed class FolderPanelController
             if (!_editorOpen)
                 return;
             _editorOpen = false;
-            _editorText = string.Empty;
+            _editor = TextLineEditor.Empty;
             _editorError = null;
             Render();
         }
@@ -443,9 +690,8 @@ public sealed class FolderPanelController
     }
 
     /// <summary>
-    /// Deletes the last character of the add-favourite prompt (unmodified
-    /// Backspace while it is open; no caret, so edit-from-the-end only).
-    /// No-op when the prompt is closed or already empty. Never throws.
+    /// Deletes before the caret in the add-favourite prompt.
+    /// No-op when the prompt is closed. Never throws.
     /// </summary>
     public void BackspaceFavouriteEditor()
     {
@@ -453,18 +699,74 @@ public sealed class FolderPanelController
         {
             if (!Enabled || !_ownsKeyboard || !_editorOpen)
                 return;
-            if (_editorText.Length == 0)
+            var next = _editor.Backspace();
+            if (next.Text == _editor.Text && next.Caret == _editor.Caret)
                 return;
-            _editorText = _editorText.Substring(0, _editorText.Length - 1);
+            _editor = next;
             _editorError = null;
             Render();
         }
         catch { }
     }
 
+    private void PaintFilter()
+    {
+        try
+        {
+            View.SetQueryText(_filter.Text);
+            View.SetQueryCaret(_filter.Caret, _filter.SelectionStart, _filter.SelectionLength);
+        }
+        catch { }
+    }
+
+    private void EditActive(Func<TextLineEditor, TextLineEditor> edit, bool refilter)
+    {
+        try
+        {
+            if (!Enabled || !_ownsKeyboard)
+                return;
+            if (_editorOpen)
+            {
+                var next = edit(_editor);
+                if (next.Text == _editor.Text && next.Caret == _editor.Caret && next.Anchor == _editor.Anchor)
+                    return;
+                _editor = next;
+                _editorError = null;
+                Render();
+                return;
+            }
+            var filtered = edit(_filter);
+            if (filtered.Text == _filter.Text && filtered.Caret == _filter.Caret && filtered.Anchor == _filter.Anchor)
+                return;
+            bool textChanged = filtered.Text != _filter.Text;
+            _filter = filtered;
+            _hasQueryText = _filter.Text.Length != 0;
+            if (textChanged)
+                _pendingMessage = null;
+            PaintFilter();
+            if (refilter || textChanged)
+                Render();
+        }
+        catch { }
+    }
+
+    /// <summary>Edits the open line: the favourite prompt, or the filter.</summary>
+    public void DeleteChar() => EditActive(line => line.Delete(), refilter: true);
+
+    /// <summary>Moves the caret in the open line. Shift keeps the selection anchor.</summary>
+    public void MoveCaret(TextCaretMove move, bool extend) =>
+        EditActive(line => line.Move(move, extend), refilter: false);
+
+    /// <summary>Selects the whole open line.</summary>
+    public void SelectAll() => EditActive(line => line.SelectAll(), refilter: false);
+
+    /// <summary>Deletes a word in the open line.</summary>
+    public void DeleteWord(bool forward) =>
+        EditActive(line => forward ? line.DeleteWordForward() : line.DeleteWordBackward(), refilter: true);
+
     /// <summary>
-    /// Clears the add-favourite prompt (Delete while it is open; there is no
-    /// caret, so Delete clears the whole line). No-op when the prompt is
+    /// Clears the add-favourite prompt (Delete while it is open; the drawn
+    /// caret stays at the end, so Delete clears the whole line). No-op when the prompt is
     /// closed or already empty without an error. Never throws.
     /// </summary>
     public void ClearFavouriteEditor()
@@ -473,9 +775,9 @@ public sealed class FolderPanelController
         {
             if (!Enabled || !_ownsKeyboard || !_editorOpen)
                 return;
-            if (_editorText.Length == 0 && string.IsNullOrEmpty(_editorError))
+            if (_editor.Text.Length == 0 && string.IsNullOrEmpty(_editorError))
                 return;
-            _editorText = string.Empty;
+            _editor = TextLineEditor.Empty;
             _editorError = null;
             Render();
         }
@@ -513,11 +815,11 @@ public sealed class FolderPanelController
                     return false;
                 }
             };
-            switch (store.TryAdd(_editorText, exists))
+            switch (store.TryAdd(_editor.Text, exists))
             {
                 case FolderPanelFavourites.AddResult.Added:
                     _editorOpen = false;
-                    _editorText = string.Empty;
+                    _editor = TextLineEditor.Empty;
                     _editorError = null;
                     try { _persist?.Invoke(); } catch { }
                     _pendingMessage = "Added to favourites";
@@ -525,7 +827,7 @@ public sealed class FolderPanelController
                     break;
                 case FolderPanelFavourites.AddResult.Duplicate:
                     _editorOpen = false;
-                    _editorText = string.Empty;
+                    _editor = TextLineEditor.Empty;
                     _editorError = null;
                     _pendingMessage = "Already in favourites";
                     Render();
@@ -555,7 +857,7 @@ public sealed class FolderPanelController
             catch { return; }
             if (string.IsNullOrEmpty(text))
                 return;
-            _editorText += text;
+            _editor = _editor.Insert(text);
             _editorError = null;
             Render();
         }
@@ -645,7 +947,9 @@ public sealed class FolderPanelController
 
     /// <summary>
     /// Foreground changed: show the panel bottom-left of the picker's
-    /// monitor while a native Open/Save window is in front, hide otherwise.
+    /// monitor while a native Open/Save window is in front (the file window
+    /// itself, or the program that owns it while that window stays up),
+    /// hide otherwise.
     /// Interacting with the panel window itself keeps everything (never
     /// hides, never releases the keyboard). Hiding always releases the
     /// keyboard. Disabled: the view is never created and the probe is never
@@ -656,6 +960,32 @@ public sealed class FolderPanelController
         try
         {
             _lastForeground = foregroundHwnd;
+            int gen = Interlocked.Increment(ref _watchGen);
+            _watchAttempts = 0;
+            ApplyWatch(foregroundHwnd, gen);
+        }
+        catch
+        {
+            try { if (_view is not null && _view.IsVisible) _view.Hide(); } catch { }
+        }
+    }
+
+    /// <summary>
+    /// One look at the window actually in front. The foreground notice can
+    /// name the Alt+Tab switcher after the file window is already there;
+    /// judging that notice would hide the panel and show it again a moment
+    /// later. A file window that is still opening (no address band yet) is
+    /// looked at again, on the UI thread, until it becomes a picker or the
+    /// short wait ends. A newer foreground cancels the older wait. A window
+    /// that is not a file window hides immediately. The same file window
+    /// already showing in the same place is left alone. Never throws.
+    /// </summary>
+    private void ApplyWatch(IntPtr foregroundHwnd, int gen)
+    {
+        try
+        {
+            if (gen != Volatile.Read(ref _watchGen))
+                return;
             if (IsPanelForeground(foregroundHwnd))
                 return;
             if (!Enabled)
@@ -664,14 +994,29 @@ public sealed class FolderPanelController
                 return;
             }
 
-            FolderPanelPlacement? placement = _probe.TryGetPlacement(foregroundHwnd);
+            IntPtr look = LiveLook(foregroundHwnd);
+            if (look != foregroundHwnd && IsPanelForeground(look))
+                return;
+
+            FolderPanelPlacement? placement = _probe.TryGetPlacement(look);
             if (placement is null)
             {
                 HidePanel();
+                // One miss is not the end. The switcher can still be the
+                // window in front, and a file window can appear before its
+                // address band exists. A few later looks read the window
+                // actually in front again.
+                if (_watchAttempts < PickerSettleAttempts)
+                {
+                    _watchAttempts++;
+                    int attemptGen = gen;
+                    IntPtr reported = foregroundHwnd;
+                    _scheduleRecheck(() => ApplyWatch(reported, attemptGen));
+                }
                 return;
             }
 
-            _lastDialog = placement.Value.DialogHwnd;
+            _watchAttempts = 0;
             double scale;
             try { scale = SearchSettings.NormalizePopupScale(_getScale()); }
             catch { scale = SearchSettings.DefaultPopupScale; }
@@ -682,13 +1027,38 @@ public sealed class FolderPanelController
             // configured size); the monitor scale is physical-side (inside
             // the placement call) — same split as PositionOnTaskbar.
             double dipW = PanelWidthDip * scale;
-            double dipH = PanelHeightDip * scale;
+            double dipH = EffectivePanelHeightDip() * scale;
             var (left, top, width, height) = PopupPlacement.ComputeTaskbarBottomLeft(
                 dipW, dipH,
                 placement.Value.WorkLeftPx, placement.Value.WorkTopPx,
                 placement.Value.WorkRightPx, placement.Value.WorkBottomPx,
                 monitorScale);
+            IntPtr dialog = placement.Value.DialogHwnd;
+            // Already on screen for this file window: leave the pixels alone.
+            if (_wasVisible && _view is not null && _view.IsVisible
+                && dialog == _lastDialog
+                && _shownLeft == left && _shownTop == top
+                && _shownWidth == width && _shownHeight == height)
+            {
+                return;
+            }
+
+            _lastDialog = dialog;
+            _shownLeft = left;
+            _shownTop = top;
+            _shownWidth = width;
+            _shownHeight = height;
             View.ShowAt(left, top, width, height, monitorScale);
+            try
+            {
+                _dialogs.Place(
+                    dialog,
+                    left + width,
+                    placement.Value.WorkLeftPx, placement.Value.WorkTopPx,
+                    placement.Value.WorkRightPx, placement.Value.WorkBottomPx,
+                    monitorScale);
+            }
+            catch { }
             bool appeared = !_wasVisible;
             Render();
             // Fresh Explorer read on appearance (and after jumps, via
@@ -703,6 +1073,40 @@ public sealed class FolderPanelController
     }
 
     /// <summary>
+    /// Production recheck: wait off the UI thread, then run the look on the
+    /// UI context captured at construction (the WPF dispatcher). Tests pass
+    /// their own scheduler and never reach here. Never throws.
+    /// </summary>
+    private void ScheduleRecheck(Action action)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(PickerSettleDelayMs).ConfigureAwait(false);
+                if (_ui is not null)
+                    _ui.Post(_ => RunRecheck(action), null);
+                else
+                    RunRecheck(action);
+            }
+            catch { }
+        });
+    }
+
+    private static void RunRecheck(Action action)
+    {
+        try { action(); } catch { }
+    }
+
+    /// <summary>The window in front for a later look. Falls back to the event. Never throws.</summary>
+    private IntPtr LiveLook(IntPtr reportedHwnd)
+    {
+        IntPtr live = IntPtr.Zero;
+        try { live = _liveForeground(); } catch { }
+        return FolderPanelForeground.NextLook(reportedHwnd, live);
+    }
+
+    /// <summary>
     /// Hides the panel (if ever shown), releases the keyboard, drops the
     /// transient footer sentence. Never throws.
     /// </summary>
@@ -712,10 +1116,11 @@ public sealed class FolderPanelController
         {
             _ownsKeyboard = false;
             _editorOpen = false;
-            _editorText = string.Empty;
+            _editor = TextLineEditor.Empty;
             _editorError = null;
             _pendingMessage = null;
             _wasVisible = false;
+            SyncCaretActive();
             if (_view is not null && _view.IsVisible)
                 _view.Hide();
         }
@@ -759,7 +1164,7 @@ public sealed class FolderPanelController
             IReadOnlyList<string> history = Array.Empty<string>();
             try { history = _history?.Entries ?? Array.Empty<string>(); }
             catch { history = Array.Empty<string>(); }
-            return FolderPanelFilter.Apply(_openFolders, favourites, history, _query);
+            return FolderPanelFilter.Apply(_openFolders, favourites, history, _filter.Text);
         }
         catch
         {
@@ -819,11 +1224,16 @@ public sealed class FolderPanelController
             try
             {
                 view.RenderSections(
-                    result.Sections, index, _pendingMessage, _query, result.VisibleCount);
+                    result.Sections, index, _pendingMessage, _filter.Text, result.VisibleCount);
             }
             catch { }
-            try { view.SetFavouriteEditor(_editorOpen, _editorText, _editorError); }
+            try
+            {
+                view.SetFavouriteEditor(
+                    _editorOpen, _editor.Text, _editorError, _editor.Caret, _editor.SelectionStart, _editor.SelectionLength);
+            }
             catch { }
+            try { view.SetFilterActive(_ownsKeyboard); } catch { }
             try { _wasVisible = view.IsVisible; } catch { }
         }
         catch { }
@@ -900,7 +1310,7 @@ public sealed class FolderPanelController
             try { _history?.RecordVisit(target); } catch { }
             try { _persist?.Invoke(); } catch { }
             _editorOpen = false;
-            _editorText = string.Empty;
+            _editor = TextLineEditor.Empty;
             _editorError = null;
             ClearQuery();
             ReleaseKeyboard();

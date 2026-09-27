@@ -40,8 +40,9 @@ means leaving the dialog and browsing by hand.
 
 ## Solution
 
-A folder panel at the bottom-left of Open/Save windows (mirroring the existing search list at the
-bottom-right), always visible while the dialog is in front, with three sections:
+A folder panel at the bottom-left of Open/Save windows, always visible while the dialog is in front.
+When the panel is on, the Open or Save window starts 5 DIP to the right of the panel the first time that window opens, and then stays where you put it until you close it. Another program's file window is placed the first time that window opens. The search
+list stays at the bottom-right. Three sections:
 
 1. **Open** — folders open in Explorer right now (yellow folder icon)
 2. **Favourites** — user-defined, add / remove / reorder (pink folder icon)
@@ -86,12 +87,12 @@ it off, the app is today's app.
 30. As a user, I want Esc to cancel the add-favourite prompt, so that I can back out.
 31. As a user, I want each favourite to have Up/Down buttons to reorder it and an × to remove it, so that I can manage the list without a settings file.
 32. As a user, I want favourites and history remembered between restarts, so that they are always there.
-33. As a user, I want the panel at the bottom-left of the screen, resting on the taskbar, so that it mirrors the search list on the right and never covers my dialog.
-34. As a user, I want the panel to be 448×315 (100%) with a compact 34-pixel search bar, so that it does not eat my screen.
+33. As a user, I want the panel at the bottom-left of the screen, resting on the taskbar, and the Open or Save window 5 DIP to its right the first time that window opens, so that the panel never covers the dialog. If I move that window, it stays there until I close it.
+34. As a user, I want the panel to be 448×473 (100%) with a compact 34-pixel search bar, so that it does not eat my screen.
 35. As a user, I want the panel to follow the existing size slider (65–100%), so that both lists scale together with one setting.
 36. As a user, I want the panel placed correctly on multi-monitor and high-DPI setups, and to shrink on small screens, so that it is always fully visible.
 37. As a user, I want typing in the file-name box and address bar to keep working exactly as today, so that the panel never interferes.
-38. As a user, I want the right-hand file search list to keep working exactly as today, including showing together with the panel, so that I lose nothing.
+38. As a user, I want the right-hand file search list to keep working, including showing together with the panel, so that I lose nothing. The Open or Save window starts 5 DIP to the panel's right the first time it opens, and stays where I put it until I close it.
 39. As a user, I want the panel to read the folders Explorer reports honestly (on Windows 11 with tabs, the first tab of each window is what Explorer reliably provides), so that it never guesses wrongly.
 40. As a user, I want the panel to fail soft — if anything cannot be read, the row is simply absent and the dialog keeps working, so that the panel can never break the dialog.
 41. As a user, I want the panel to appear/hide with the dialog and when I switch it off, so that it never floats over unrelated windows.
@@ -117,14 +118,14 @@ it off, the app is today's app.
 - Chrome interface: one new toggle event + one paint method (enabled state), same shape as the existing subfolder pair.
 - Settings: new keys for enabled/favourites/history; writing must not disturb existing keys.
 - App controller: composition + toggle handler (same shape as the existing subfolder toggle) + forwards to the panel controller only while the feature is enabled.
-- Placement: one new pure bottom-left method beside the existing bottom-right one (same DPI/shrink rules, no inset); no second placement function anywhere.
+- Placement: the panel uses the pure bottom-left method (same DPI/shrink rules, no inset). The first time an Open or Save window is shown with that panel on, the window is moved 5 DIP past the panel (`AlignDialogBesidePanel`). A later show of the same open window leaves it where it is, including after a drag or after switching away and back. A different file window is moved on its own first show. The search list keeps the bottom-right corner. Turning the panel off puts each moved window back where it was before that first move.
 - Theme tokens: additive folder-colour + panel-geometry tokens.
 - The existing visit owner gains one additive visit notification so history reuses the single visit rule instead of duplicating it.
 
 **Key decisions:**
 - Toggle: from the lens menu, immediate, persisted; **default OFF**. OFF is inert: no window created/shown, no Explorer reading, no timers, no keyboard changes, no history recording, no settings writes.
-- Show rule: panel visible while the enabled feature is on and a native Open/Save window is in front (the picker's common-item address band is required — an unrecognized dialog without it never counts); hides when the dialog loses the foreground, when the toggle goes off, on exit. Not for "?" confirmation boxes.
-- Geometry: 448×315 at 100%, search bar 34 px; scales with the existing Popup-size setting; bottom-left of the picker's monitor work area, resting on the taskbar, at that monitor's DPI; shrinks when larger than the work area.
+- Show rule: panel visible while the enabled feature is on and a native Open/Save window is on screen — the file window itself is in front, or Alt+Tab has returned to the program that owns it while that file window is still its enabled popup (the picker's common-item address band is required — an unrecognized dialog without it never counts). Every look uses the window actually in front. A late Alt+Tab notice that names the task switcher does not hide the panel, and does not rebuild it, while that file window is already the one on screen. A file window that appears before its address band exists is looked at again for about a second the same way, so every application's Open and Save is caught once that window is the one on screen. There is no list of programs. A box that never grows the band stays hidden. Hides when a different program is in front, when the toggle goes off, on exit. Not for "?" confirmation boxes.
+- Geometry: 448×473 at 100%, search bar 34 px; scales with the existing Popup-size setting; bottom-left of the picker's monitor work area, resting on the taskbar, at that monitor's DPI; shrinks when larger than the work area. The top border drags like any window edge (SizeNS cursor, bottom edge fixed) to a custom height 240–800 DIPs; the custom height persists in `settings.json` (`folderPanel.panelHeight`, absent = 473) and survives restarts. The Open or Save window, when this panel is on, starts 5 DIP to the right of that rect the first time that window opens, and then stays where it is put until it closes. The 5 DIP gap follows monitor DPI only, not the size slider.
 - Jump: exactly the existing dialog navigation used by Quick Switch (address bar), same guards; never presses Open/Save; never launches anything; after a jump the query clears, the keyboard returns to the dialog and the panel stays.
 - Keyboard: only a mouse click into the panel's search bar gives the panel the keyboard; Esc clears text first, then releases; any click outside or foreground change releases; everything else routes exactly as today.
 - Search: case-insensitive contains over the full path; empty sections hide; header counts "N" / "N of M".

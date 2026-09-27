@@ -15,6 +15,9 @@ internal sealed class FakeFolderPanelView : IFolderPanelView
     public List<double> Scales { get; } = new();
     public IntPtr Handle { get; set; } = IntPtr.Zero;
     public List<string> QueryTexts { get; } = new();
+    public List<int> QueryCarets { get; } = new();
+    public List<bool> FilterActiveCalls { get; } = new();
+    public bool FilterActive { get; private set; }
     public Func<int, int, bool> HitTest { get; set; } = (_, _) => false;
     public List<FolderPanelRender> Renders { get; } = new();
     public List<FolderPanelEditorState> Editors { get; } = new();
@@ -25,6 +28,8 @@ internal sealed class FakeFolderPanelView : IFolderPanelView
     public event Action<string>? FavouriteMoveUpRequested;
     public event Action<string>? FavouriteMoveDownRequested;
     public event Action<string>? FavouriteRemoveRequested;
+    public event Action<double>? PanelHeightChanged;
+    public List<double> BaseHeights { get; } = new();
 
     bool IFolderPanelView.IsVisible => Visible;
 
@@ -42,9 +47,22 @@ internal sealed class FakeFolderPanelView : IFolderPanelView
 
     void IFolderPanelView.SetScale(double scale) => Scales.Add(scale);
 
+    void IFolderPanelView.SetBaseHeight(double baseHeightDip) => BaseHeights.Add(baseHeightDip);
+
+    public void RaisePanelHeightChanged(double baseHeightDip) => PanelHeightChanged?.Invoke(baseHeightDip);
+
     IntPtr IFolderPanelView.Handle => Handle;
 
     void IFolderPanelView.SetQueryText(string query) => QueryTexts.Add(query);
+
+    void IFolderPanelView.SetQueryCaret(int caret, int selectionStart, int selectionLength) =>
+        QueryCarets.Add(caret);
+
+    void IFolderPanelView.SetFilterActive(bool active)
+    {
+        FilterActive = active;
+        FilterActiveCalls.Add(active);
+    }
 
     void IFolderPanelView.RenderSections(
         IReadOnlyList<FolderPanelSection> sections,
@@ -57,8 +75,9 @@ internal sealed class FakeFolderPanelView : IFolderPanelView
 
     bool IFolderPanelView.ContainsPhysicalPoint(int x, int y) => HitTest(x, y);
 
-    void IFolderPanelView.SetFavouriteEditor(bool open, string text, string? error) =>
-        Editors.Add(new FolderPanelEditorState(open, text, error));
+    void IFolderPanelView.SetFavouriteEditor(
+        bool open, string text, string? error, int caret, int selectionStart, int selectionLength) =>
+        Editors.Add(new FolderPanelEditorState(open, text, error, caret));
 
     public void RaiseSearchBoxClicked() => SearchBoxClicked?.Invoke(this, EventArgs.Empty);
 
@@ -82,7 +101,7 @@ internal sealed record FolderPanelRender(
     int VisibleCount);
 
 /// <summary>One recorded favourite-editor paint.</summary>
-internal sealed record FolderPanelEditorState(bool Open, string Text, string? Error);
+internal sealed record FolderPanelEditorState(bool Open, string Text, string? Error, int Caret = 0);
 
 /// <summary>Scripted dialog navigator (jump target proof).</summary>
 internal sealed class FakeFileDialogNavigator : IFileDialogNavigator
@@ -103,6 +122,9 @@ internal sealed class FakeFileDialogNavigator : IFileDialogNavigator
 internal sealed class FakeFolderPanelProbe : IFolderPanelProbe
 {
     public int Calls { get; private set; }
+    public int PendingCalls { get; private set; }
+    /// <summary>When true, a not-yet-ready file window should be looked at again.</summary>
+    public bool MayBecome { get; set; }
     public Func<IntPtr, FolderPanelPlacement?> OnProbe { get; set; } =
         _ => new FolderPanelPlacement(new IntPtr(0xD1A0), 0, 0, 1920, 1080, 1.0);
 
@@ -110,6 +132,12 @@ internal sealed class FakeFolderPanelProbe : IFolderPanelProbe
     {
         Calls++;
         return OnProbe(foregroundHwnd);
+    }
+
+    public bool MayStillBecomePicker(IntPtr foregroundHwnd)
+    {
+        PendingCalls++;
+        return MayBecome;
     }
 }
 

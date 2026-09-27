@@ -199,21 +199,20 @@ public sealed class KeyDispatchPolicyTests
         // stateless.
         var d = KeyDispatchPolicy.Decide(true, Key(0x24), NonPrint());
 
-        Assert.Equal(KeyIntent.SelectFirst, d.Intent);
+        Assert.Equal(KeyIntent.MoveCaret, d.Intent);
+        Assert.Equal((int)TextCaretMove.Home, d.MoveDelta);
     }
 
     [Fact]
-    public void Active_End_RoutesSelectLast()
+    public void Active_End_MovesCaretToTheEnd()
     {
-        // Unmodified End jumps to the last of OUR results.
         var d = KeyDispatchPolicy.Decide(true, Key(0x23), NonPrint());
 
-        Assert.Equal(KeyIntent.SelectLast, d.Intent);
+        Assert.Equal(KeyIntent.MoveCaret, d.Intent);
+        Assert.Equal((int)TextCaretMove.End, d.MoveDelta);
     }
 
     [Theory]
-    [InlineData(true, 0x24, true, false, false)]   // Ctrl+Home passes
-    [InlineData(true, 0x23, true, false, false)]   // Ctrl+End passes
     [InlineData(false, 0x24, false, false, false)] // idle Home: native
     [InlineData(false, 0x23, false, false, false)] // idle End: native
     public void HomeEnd_ModifiedOrIdle_Ignores(bool active, int vk, bool ctrl, bool alt, bool win)
@@ -250,26 +249,20 @@ public sealed class KeyDispatchPolicyTests
     }
 
     [Fact]
-    public void Active_Delete_RoutesDeleteSelected_Recycle()
+    public void Active_Delete_RemovesTheNextCharacter()
     {
-        // Delete never edits text — it deletes the highlighted FILE
-        // (recycle; Shift+Delete below is permanent).
         var d = KeyDispatchPolicy.Decide(true, Key(0x2E), NonPrint());
 
-        Assert.Equal(KeyIntent.DeleteSelected, d.Intent);
-        Assert.False(d.Permanent);
+        Assert.Equal(KeyIntent.DeleteChar, d.Intent);
     }
 
     [Fact]
-    public void Active_ShiftDelete_RoutesDeleteSelected_Permanent()
+    public void Active_ShiftDelete_AlsoRemovesACharacter()
     {
-        // Shift arrives on the press-time flag (TDD §7.3: transparent
-        // elsewhere) and marks the permanent variant.
         var e = KeyboardEvent.FromVirtualKey(0x2E, shift: true);
         var d = KeyDispatchPolicy.Decide(true, e, NonPrint());
 
-        Assert.Equal(KeyIntent.DeleteSelected, d.Intent);
-        Assert.True(d.Permanent);
+        Assert.Equal(KeyIntent.DeleteChar, d.Intent);
     }
 
     [Theory]
@@ -338,16 +331,13 @@ public sealed class KeyDispatchPolicyTests
     }
 
     [Fact]
-    public void Active_ExactCtrlDelete_Ignores_NativeNoOp()
+    public void Active_ExactCtrlDelete_DeletesTheNextWord()
     {
-        // Ctrl+Delete was removed from the query box (owner requirement):
-        // native Explorer treats it as a no-op, so the dispatcher Ignores
-        // it — it must never delete a query word. Only Ctrl+Backspace keeps
-        // the DeleteWord chord.
         var e = KeyboardEvent.FromVirtualKey(0x2E, ctrl: true);
         var d = KeyDispatchPolicy.Decide(true, e, Modified());
 
-        Assert.Equal(KeyIntent.Ignore, d.Intent);
+        Assert.Equal(KeyIntent.DeleteWord, d.Intent);
+        Assert.Equal(1, d.MoveDelta);
     }
 
     [Theory]
@@ -361,13 +351,32 @@ public sealed class KeyDispatchPolicyTests
         // stateless. Delete is NOT here — it deletes the FILE.)
         var d = KeyDispatchPolicy.Decide(true, Key(vk), NonPrint());
 
-        Assert.Equal(KeyIntent.ClearQuerySelection, d.Intent);
+        Assert.Equal(KeyIntent.MoveCaret, d.Intent);
     }
 
     [Theory]
-    [InlineData(0x25)] // Ctrl+Left: native word-jump passes
-    [InlineData(0x27)] // Ctrl+Right passes
-    [InlineData(0x2E)] // Ctrl+Delete passes
+    [InlineData(0x25, (int)TextCaretMove.WordLeft)]
+    [InlineData(0x27, (int)TextCaretMove.WordRight)]
+    public void Active_CtrlArrow_MovesByWord(int vk, int move)
+    {
+        var e = KeyboardEvent.FromVirtualKey(vk, ctrl: true);
+        var d = KeyDispatchPolicy.Decide(true, e, Modified());
+
+        Assert.Equal(KeyIntent.MoveCaret, d.Intent);
+        Assert.Equal(move, d.MoveDelta);
+    }
+
+    [Fact]
+    public void Active_AltLeft_StillIgnored()
+    {
+        var e = KeyboardEvent.FromVirtualKey(0x25, alt: true);
+        var d = KeyDispatchPolicy.Decide(true, e, Modified());
+
+        Assert.Equal(KeyIntent.Ignore, d.Intent);
+    }
+
+    [Theory]
+    [InlineData(0x70)]
     public void Active_EditingKeyModified_Ignores(int vk)
     {
         var d = KeyDispatchPolicy.Decide(true, Key(vk), Modified());
@@ -385,14 +394,15 @@ public sealed class KeyDispatchPolicyTests
         var e = KeyboardEvent.FromVirtualKey(vk, shift: true);
         var d = KeyDispatchPolicy.Decide(true, e, NonPrint());
 
-        Assert.Equal(KeyIntent.ClearQuerySelection, d.Intent);
+        Assert.Equal(KeyIntent.MoveCaret, d.Intent);
+        Assert.True(d.Extend);
     }
 
     [Theory]
     [InlineData(0x0D, KeyIntent.ActivateSelected)]
     [InlineData(0x1B, KeyIntent.Escape)]
     [InlineData(0x08, KeyIntent.Backspace)]
-    [InlineData(0x24, KeyIntent.SelectFirst)]
+    [InlineData(0x24, KeyIntent.MoveCaret)]
     public void Active_ShiftSpecialKey_StillUnmodifiedIntent(int vk, KeyIntent intent)
     {
         var e = KeyboardEvent.FromVirtualKey(vk, shift: true);

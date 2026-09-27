@@ -273,10 +273,10 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         // Base geometry from the theme tokens (fallbacks mirror App.xaml so
         // a missing token still sizes today's window, never zero). Paints
         // the default 100% — an identity transform, today's exact tree.
-        _basePopupWidth = FindDoubleResource("PopupWidth", 640);
-        _basePopupHeight = FindDoubleResource("PopupHeight", 450);
-        _basePopupMinHeight = FindDoubleResource("PopupMinHeight", 110);
-        _basePopupMaxHeight = FindDoubleResource("PopupMaxHeight", 560);
+        _basePopupWidth = AppTheme.FontSize("PopupWidth", 640);
+        _basePopupHeight = AppTheme.FontSize("PopupHeight", 450);
+        _basePopupMinHeight = AppTheme.FontSize("PopupMinHeight", 110);
+        _basePopupMaxHeight = AppTheme.FontSize("PopupMaxHeight", 560);
         // Size-slider range from the single settings-owned range (same
         // XAML-limitation note as the max-results slider above). Suppressed:
         // raising Minimum coerces Value and would otherwise echo back as a
@@ -292,6 +292,14 @@ public partial class SearchPopup : Window, ISearchPopupChrome
             _suppressPopupSizeEcho = false;
         }
         SetPopupScale(_popupScale);
+        // The query caret paints only while a session owns the keyboard
+        // (ShowSession). A warm off-screen window never blinks.
+        try
+        {
+            QueryCaret.IsActive = false;
+            QueryCaret.Visibility = Visibility.Collapsed;
+        }
+        catch { }
         _iconTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
         {
             Interval = TimeSpan.FromMilliseconds(IconRevealDelayMs),
@@ -389,17 +397,6 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         catch { }
     }
 
-    private double FindDoubleResource(string key, double fallback)
-    {
-        try
-        {
-            if (TryFindResource(key) is double value && value > 0)
-                return value;
-        }
-        catch { } // Missing/mistyped theme token: geometry falls back, search never breaks.
-        return fallback;
-    }
-
     /// <summary>Reflects whether the Startup-folder shortcut exists.</summary>
     public void SetStartOnLogin(bool enabled)
     {
@@ -441,9 +438,7 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     {
         RestoreAfterEngineSentence();
         bool running = EverythingHostService.IsRunning(status);
-        var brush = TryFindResource(running ? "EngineStatusRunning" : "EngineStatusStopped")
-            as System.Windows.Media.Brush
-            ?? TryFindResource("MutedText") as System.Windows.Media.Brush;
+        var brush = AppTheme.Brush(running ? "EngineStatusRunning" : "EngineStatusStopped", AppTheme.Brush("MutedText"));
         if (brush is not null)
         {
             LensIcon.Stroke = brush;
@@ -772,7 +767,7 @@ public partial class SearchPopup : Window, ISearchPopupChrome
                 _featuresDesignMinHeight = window.MinHeight;
                 _featuresDesignMinCaptured = true;
             }
-            double inset = FindDoubleResource("FeaturesCardInset", 12) * 2;
+            double inset = AppTheme.FontSize("FeaturesCardInset", 12) * 2;
             double popupWidth = _basePopupWidth * _popupScale;
             double popupHeight = _basePopupHeight * _popupScale;
             if (_fittedWidthDip > 0)
@@ -866,6 +861,14 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         if (Opacity < 1)
             Opacity = 1;
         System.Windows.Automation.AutomationProperties.SetAutomationId(this, PopupAutomationId);
+        // This session owns the keyboard, so its query field is the sole
+        // active caret in the app.
+        try
+        {
+            QueryCaret.IsActive = true;
+            QueryCaret.Visibility = Visibility.Visible;
+        }
+        catch { }
 
         SetQuery(string.Empty);
         SetQuerySelection(false);
@@ -1101,6 +1104,12 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         _placeOnTaskbar = false;
         _placementPin.Unpin();
         _searching = false;
+        try
+        {
+            QueryCaret.IsActive = false;
+            QueryCaret.Visibility = Visibility.Collapsed;
+        }
+        catch { }
         SetFolderPath(null, false);
         DisarmFirstFrame();
         UpdateSearchingVisuals();
@@ -1135,6 +1144,12 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     {
         if (_sessionVisible)
             return;
+        try
+        {
+            QueryCaret.IsActive = false;
+            QueryCaret.Visibility = Visibility.Collapsed;
+        }
+        catch { }
         if (_warm && IsVisible)
         {
             // Explorer-focus re-arm: a cheap compose tick so Windows
@@ -1163,7 +1178,48 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         }
     }
 
-    public void SetQuery(string query) => QueryText.Text = query;
+    public void SetQuery(string query)
+    {
+        QueryText.Text = query ?? string.Empty;
+        SetQueryCaret(QueryText.Text.Length, QueryText.Text.Length, 0);
+    }
+
+    /// <summary>
+    /// Draws the caret at <paramref name="caret"/> and a mark over any
+    /// selection. The whole line still uses the selection colours when
+    /// every character is selected. The caret paints only while a session is
+    /// visible (the query owns the keyboard then); a hidden/warm popup keeps
+    /// the placement but stays caret-free.
+    /// </summary>
+    public void SetQueryCaret(int caret, int selectionStart, int selectionLength)
+    {
+        string text = QueryText.Text ?? string.Empty;
+        bool all = text.Length > 0 && selectionStart <= 0 && selectionLength >= text.Length;
+        if (all)
+        {
+            SetQuerySelection(true);
+            QuerySelectionMark.Visibility = Visibility.Collapsed;
+        }
+        else if (selectionLength > 0)
+        {
+            SetQuerySelection(false);
+        }
+        else
+        {
+            SetQuerySelection(false);
+            QuerySelectionMark.Visibility = Visibility.Collapsed;
+        }
+        CaretPlacement.Place(QueryCaret, QuerySelectionMark, QueryText, caret, selectionStart, selectionLength);
+        if (all)
+            QuerySelectionMark.Visibility = Visibility.Collapsed;
+        try
+        {
+            QueryCaret.IsActive = _sessionVisible;
+            QueryCaret.Visibility = _sessionVisible ? Visibility.Visible : Visibility.Collapsed;
+        }
+        catch { }
+        QueryCaret.Reveal();
+    }
 
     /// <summary>
     /// Full folder path above the search box. File-picker sessions only.
@@ -1217,8 +1273,7 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         else
         {
             QueryText.ClearValue(TextBlock.BackgroundProperty);
-            QueryText.Foreground = TryFindResource("QueryTextForeground") as System.Windows.Media.Brush
-                ?? System.Windows.Media.Brushes.White;
+            QueryText.Foreground = AppTheme.Brush("QueryTextForeground", System.Windows.Media.Brushes.White);
         }
     }
 
@@ -1439,7 +1494,7 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         StatusText.Inlines.Add(new Run(deeperCount.ToString())
         {
             FontWeight = weight,
-            FontStyle = FontStyles.Italic,
+            FontStyle = AppTheme.EmphasisFontStyle(),
         });
         StatusText.Inlines.Add(new Run("="));
         StatusText.Inlines.Add(new Run((directCount + deeperCount).ToString()) { FontWeight = weight });
@@ -1460,10 +1515,7 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         StatusText.Inlines.Add(new Run(count.ToString()) { FontWeight = weight });
     }
 
-    private FontWeight CountWeight() =>
-        TryFindResource("StatusCountFontWeight") is FontWeight fw
-            ? fw
-            : FontWeights.Bold;
+    private FontWeight CountWeight() => AppTheme.CountFontWeight();
 
     private void ShowEmptyState(string message)
     {
@@ -1484,16 +1536,16 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     /// </summary>
     private void ApplyKeyCapLabel(Path path, string text)
     {
-        double em = TryFindResource("KeyCapLabelEmSize") is double size ? size : 12;
-        double height = TryFindResource("KeyCapLabelSize") is double h ? h : 9;
+        double em = AppTheme.FontSize("KeyCapLabelEmSize", 12) is double size ? size : 12;
+        double height = AppTheme.FontSize("KeyCapLabelSize", 9) is double h ? h : 9;
         var formatted = new FormattedText(
             text,
             CultureInfo.InvariantCulture,
             System.Windows.FlowDirection.LeftToRight,
             new Typeface(
-                new System.Windows.Media.FontFamily("Segoe UI"),
-                FontStyles.Normal,
-                FontWeights.SemiBold,
+                AppTheme.MonoFontFamily(),
+                AppTheme.BodyFontStyle(),
+                AppTheme.TitleFontWeight(),
                 FontStretches.Normal),
             em,
             System.Windows.Media.Brushes.Black,

@@ -77,6 +77,68 @@ public sealed class FolderPanelFavouritesTests
         Assert.Equal(new[] { @"C:\" }, favourites.Entries);
     }
 
+    [Theory]
+    [InlineData(@"C:\Real\One")]
+    [InlineData("\"C:\\Real\\One\"")]
+    [InlineData("  \"C:\\Real\\One\"  ")]
+    [InlineData("\"C:/Real/One\"")]
+    [InlineData("\"C:\\Real\\One\\\"")]
+    [InlineData("\"  C:\\Real\\One\\  \"")]
+    [InlineData("\"\"C:\\Real\\One\"\"")]
+    [InlineData("\"C:\\Real\\One\"\r\n")]
+    public void TryAdd_QuotedOrBarePath_StoresTheFolder(string raw)
+    {
+        var favourites = new FolderPanelFavourites();
+
+        Assert.Equal(FolderPanelFavourites.AddResult.Added, favourites.TryAdd(raw, Exists));
+        Assert.Equal(new[] { @"C:\Real\One" }, favourites.Entries);
+    }
+
+    [Fact]
+    public void TryAdd_QuotedDriveRoot_KeepsSeparator()
+    {
+        var favourites = new FolderPanelFavourites();
+
+        Assert.Equal(FolderPanelFavourites.AddResult.Added, favourites.TryAdd("\"C:\\\"", Exists));
+        Assert.Equal(new[] { @"C:\" }, favourites.Entries);
+    }
+
+    [Fact]
+    public void TryAdd_QuotedDuplicate_Ignored()
+    {
+        var favourites = new FolderPanelFavourites();
+        favourites.TryAdd(@"C:\Real\One", Exists);
+
+        Assert.Equal(FolderPanelFavourites.AddResult.Duplicate,
+            favourites.TryAdd("\"c:\\real\\one\"", Exists));
+        Assert.Equal(new[] { @"C:\Real\One" }, favourites.Entries);
+    }
+
+    [Theory]
+    [InlineData("\"\"")]
+    [InlineData("\"   \"")]
+    [InlineData("\"C:\\Real\\One")]
+    [InlineData("C:\\Real\\One\"")]
+    [InlineData("'C:\\Real\\One'")]
+    [InlineData("\"C:\\Nope\"")]
+    public void TryAdd_UnbalancedOrSingleQuotes_StayInvalid(string raw)
+    {
+        var favourites = new FolderPanelFavourites();
+
+        Assert.Equal(FolderPanelFavourites.AddResult.Invalid, favourites.TryAdd(raw, Exists));
+        Assert.Empty(favourites.Entries);
+    }
+
+    [Fact]
+    public void LoadAndRemove_QuotedPath_MatchesTheStoredFolder()
+    {
+        var favourites = new FolderPanelFavourites(new[] { "\"C:\\Real\\One\"" });
+
+        Assert.Equal(new[] { @"C:\Real\One" }, favourites.Entries);
+        Assert.True(favourites.Remove("\"C:\\Real\\One\""));
+        Assert.Empty(favourites.Entries);
+    }
+
     [Fact]
     public void TryAdd_Duplicate_Ignored_CaseInsensitive()
     {

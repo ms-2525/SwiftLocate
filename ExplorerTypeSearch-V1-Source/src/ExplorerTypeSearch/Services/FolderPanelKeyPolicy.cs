@@ -9,6 +9,31 @@ public enum FolderPanelKeyAction
     PassThrough,
     /// <summary>Append the typed character to the panel query.</summary>
     AppendChar,
+    /// <summary>
+    /// Delete the last character before the caret. Swallowed even when the
+    /// line is empty, so the file-name box never sees Backspace.
+    /// </summary>
+    BackspaceQuery,
+    /// <summary>Delete the character after the caret, or the selection.</summary>
+    DeleteChar,
+    /// <summary>Move the caret one character left. Shift extends the selection.</summary>
+    MoveLeft,
+    /// <summary>Move the caret one character right. Shift extends the selection.</summary>
+    MoveRight,
+    /// <summary>Move the caret to the start of the line.</summary>
+    MoveHome,
+    /// <summary>Move the caret to the end of the line.</summary>
+    MoveEnd,
+    /// <summary>Move the caret to the previous word.</summary>
+    MoveWordLeft,
+    /// <summary>Move the caret to the next word.</summary>
+    MoveWordRight,
+    /// <summary>Select the whole line.</summary>
+    SelectAll,
+    /// <summary>Delete the word before the caret.</summary>
+    DeleteWordBackward,
+    /// <summary>Delete the word after the caret.</summary>
+    DeleteWordForward,
     /// <summary>Move the panel highlight up (no rows yet: safe no-op).</summary>
     MoveUp,
     /// <summary>Move the panel highlight down (no rows yet: safe no-op).</summary>
@@ -30,7 +55,8 @@ public enum FolderPanelKeyAction
     EditorBackspace,
     /// <summary>
     /// Clear the add-favourite prompt (unmodified or Shift Delete while it
-    /// is open; no caret, so Delete clears all). The dialog must never see
+    /// is open; the drawn caret stays at the end, so Delete clears all).
+    /// The dialog must never see
     /// Delete here — Shift+Delete would permanently delete the focused file.
     /// </summary>
     EditorClearAll,
@@ -91,10 +117,8 @@ public static class FolderPanelKeyPolicy
                 return FolderPanelKeyAction.CancelEditor;
             if (editorOpen && e is { Ctrl: true, Alt: false, Win: false } && e.VirtualKey == VkV)
                 return FolderPanelKeyAction.PasteFromClipboard;
-            if (editorOpen && !e.Ctrl && !e.Alt && !e.Win && e.IsBackspace)
-                return FolderPanelKeyAction.EditorBackspace;
-            if (editorOpen && !e.Ctrl && !e.Alt && !e.Win && e.IsDelete)
-                return FolderPanelKeyAction.EditorClearAll;
+            if (TryTextKey(e.VirtualKey, e.Ctrl, e.Alt, e.Win, editorOpen, out var textKey))
+                return textKey;
             // Modified keys keep native behavior (Ctrl+C, Alt+Enter, Win…).
             // Press-time modifiers, same as the session policy.
             if (e.Ctrl || e.Alt || e.Win)
@@ -107,13 +131,6 @@ public static class FolderPanelKeyPolicy
                 return FolderPanelKeyAction.MoveDown;
             if (e.IsEnter)
                 return FolderPanelKeyAction.Confirm;
-            // The session typing proxy also covers Delete/Left/Right (native
-            // list editing keys the dialog keeps): never the panel's, so they
-            // pass without ever sampling Translate.
-            if (e.VirtualKey is KeyOwnershipPolicy.VkDelete
-                or KeyOwnershipPolicy.VkLeft
-                or KeyOwnershipPolicy.VkRight)
-                return FolderPanelKeyAction.PassThrough;
             if (KeyOwnershipPolicy.IsSessionTypingKey(e.VirtualKey))
                 return null;
             return FolderPanelKeyAction.PassThrough;
@@ -163,16 +180,8 @@ public static class FolderPanelKeyPolicy
                 return FolderPanelKeyAction.CancelEditor;
             if (editorOpen && key is { Ctrl: true, Alt: false, Win: false, VirtualKey: VkV })
                 return FolderPanelKeyAction.PasteFromClipboard;
-            // Backspace/Delete while the prompt is open edit the prompt's own
-            // text (Shift stays transparent: Shift+Delete must clear the
-            // prompt, never reach the dialog and delete a file).
-            if (editorOpen && !key.Ctrl && !key.Alt && !key.Win)
-            {
-                if (key.VirtualKey == KeyOwnershipPolicy.VkBack)
-                    return FolderPanelKeyAction.EditorBackspace;
-                if (key.VirtualKey == KeyOwnershipPolicy.VkDelete)
-                    return FolderPanelKeyAction.EditorClearAll;
-            }
+            if (TryTextKey(key.VirtualKey, key.Ctrl, key.Alt, key.Win, editorOpen, out var textKey))
+                return textKey;
             if (key.Ctrl || key.Alt || key.Win)
                 return FolderPanelKeyAction.PassThrough;
             return key.VirtualKey switch
@@ -183,12 +192,6 @@ public static class FolderPanelKeyPolicy
                 VkEscape => hasText
                     ? FolderPanelKeyAction.ClearText
                     : FolderPanelKeyAction.PassThrough,
-                // Delete/Left/Right ride the session typing proxy below but
-                // the dispatcher never consumes them: swallowing here would
-                // eat the keystroke (hook swallows, dispatcher drops). The
-                // dialog keeps them.
-                KeyOwnershipPolicy.VkDelete or KeyOwnershipPolicy.VkLeft or KeyOwnershipPolicy.VkRight
-                    => FolderPanelKeyAction.PassThrough,
                 _ => KeyOwnershipPolicy.IsSessionTypingKey(key.VirtualKey)
                     ? FolderPanelKeyAction.AppendChar
                     : FolderPanelKeyAction.PassThrough,
@@ -198,5 +201,46 @@ public static class FolderPanelKeyPolicy
         {
             return FolderPanelKeyAction.PassThrough;
         }
+    }
+
+    /// <summary>
+    /// Text-editing keys for whichever line is open. Alt and Win stay with
+    /// the dialog. Shift does not change the action; the controller reads
+    /// it when it moves the caret.
+    /// </summary>
+    private static bool TryTextKey(
+        int vk, bool ctrl, bool alt, bool win, bool editorOpen, out FolderPanelKeyAction action)
+    {
+        action = FolderPanelKeyAction.PassThrough;
+        if (alt || win)
+            return false;
+        if (ctrl)
+        {
+            action = vk switch
+            {
+                KeyOwnershipPolicy.VkA => FolderPanelKeyAction.SelectAll,
+                KeyOwnershipPolicy.VkBack => FolderPanelKeyAction.DeleteWordBackward,
+                KeyOwnershipPolicy.VkDelete => FolderPanelKeyAction.DeleteWordForward,
+                KeyOwnershipPolicy.VkLeft => FolderPanelKeyAction.MoveWordLeft,
+                KeyOwnershipPolicy.VkRight => FolderPanelKeyAction.MoveWordRight,
+                KeyOwnershipPolicy.VkHome => FolderPanelKeyAction.MoveHome,
+                KeyOwnershipPolicy.VkEnd => FolderPanelKeyAction.MoveEnd,
+                _ => FolderPanelKeyAction.PassThrough,
+            };
+            return action != FolderPanelKeyAction.PassThrough;
+        }
+        action = vk switch
+        {
+            KeyOwnershipPolicy.VkBack => editorOpen
+                ? FolderPanelKeyAction.EditorBackspace
+                : FolderPanelKeyAction.BackspaceQuery,
+            KeyOwnershipPolicy.VkDelete => FolderPanelKeyAction.DeleteChar,
+            KeyOwnershipPolicy.VkLeft => FolderPanelKeyAction.MoveLeft,
+            KeyOwnershipPolicy.VkRight => FolderPanelKeyAction.MoveRight,
+            KeyOwnershipPolicy.VkHome => FolderPanelKeyAction.MoveHome,
+            KeyOwnershipPolicy.VkEnd => FolderPanelKeyAction.MoveEnd,
+            _ => FolderPanelKeyAction.PassThrough,
+        };
+        return action != FolderPanelKeyAction.PassThrough;
     }
 }

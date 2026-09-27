@@ -19,8 +19,28 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
 {
     private double _panelScale = SearchSettings.DefaultPopupScale;
     private double _basePanelWidth = 448;
-    private double _basePanelHeight = 315;
+    private double _basePanelHeight = 473;
     private bool _panelVisible;
+    private double _lastMonitorScale = 1.0;
+    private bool _resizing;
+    private double _resizeStartYDip;
+    private double _resizeStartHeightDip;
+    private double _resizeBottomDip;
+    // Latest drag target, applied once per render frame (see OnResizeGripMove):
+    // mouse moves arrive far more often than the display refreshes, and every
+    // Height/Top write re-lays-out this layered window — applying them all
+    // queues several full passes per frame (the chop). Coalescing to vsync
+    // keeps exactly one pass with the freshest pointer position.
+    private double? _pendingHeightDip;
+    // True while the filter line owns the keyboard (set by the controller
+    // via SetFilterActive; only a search-bar click acquires it). The drawn
+    // caret paints solely in that state — an inactive panel never blinks.
+    private bool _filterActive;
+    // True while the add-favourite prompt is open (set by
+    // SetFavouriteEditor). While open the filter caret stays hidden and the
+    // prompt's own caret follows _filterActive.
+    private bool _editorOpenView;
+    private InsertionCaret? _editorCaretView;
     // Physical rect the visible panel must keep: a later WPF size pass must
     // not push a fitted panel outside the work area (same owner as the
     // search popup's pin).
@@ -29,8 +49,8 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
     public FolderPanelWindow()
     {
         InitializeComponent();
-        _basePanelWidth = FindDoubleResource("FolderPanelWidth", 448);
-        _basePanelHeight = FindDoubleResource("FolderPanelHeight", 315);
+        _basePanelWidth = AppTheme.FontSize("FolderPanelWidth", 448);
+        _basePanelHeight = AppTheme.FontSize("FolderPanelHeight", 473);
         SetPanelScale(_panelScale);
         // The window never activates (NOACTIVATE): the click still reaches
         // us, and it is the ONLY way the panel takes the keyboard — the
@@ -40,14 +60,227 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
         {
             try { SearchBoxClicked?.Invoke(this, EventArgs.Empty); } catch { }
         };
+        TopResizeGrip.PreviewMouseLeftButtonDown += OnResizeGripDown;
+        TopResizeGrip.PreviewMouseMove += OnResizeGripMove;
+        TopResizeGrip.PreviewMouseLeftButtonUp += OnResizeGripUp;
     }
 
-    /// <summary>Currently applied panel scale (1.0 = 448×315).</summary>
+    /// <summary>Currently applied panel scale (1.0 = 448×473).</summary>
     public double PanelScale => _panelScale;
 
     bool IFolderPanelView.IsVisible => _panelVisible;
 
     void IFolderPanelView.SetScale(double scale) => SetPanelScale(scale);
+
+    /// <summary>Raised when the user finishes a top-border drag (base height DIPs at 100%).</summary>
+    public event Action<double>? PanelHeightChanged;
+
+    void IFolderPanelView.SetBaseHeight(double baseHeightDip)
+    {
+        try
+        {
+            double? normalized = FolderPanelSettings.NormalizePanelHeight(baseHeightDip);
+            if (normalized is null)
+                return;
+            double bottom = Top + Height;
+            _basePanelHeight = normalized.Value;
+            if (_panelVisible)
+            {
+                Height = _basePanelHeight * _panelScale;
+                Top = bottom - Height;
+            }
+            else
+            {
+                Height = _basePanelHeight * _panelScale;
+            }
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Top-border drag: like any window edge, hover shows SizeNS and dragging
+    /// grows/shrinks the panel upward with the bottom edge fixed on the
+    /// taskbar. Pointer moves only record a target; the actual resize applies
+    /// once per render frame (moves arrive faster than vsync — applying them
+    /// all caused the chop). The placement pin is released for the drag (it
+    /// would otherwise write the old rect back) and re-pinned on release; the
+    /// normalized base height is reported once via <see cref="PanelHeightChanged"/>
+    /// so the controller persists a single save, never per-pixel. Never throws.
+    /// </summary>
+    private void OnResizeGripDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        try
+        {
+            if (!_panelVisible)
+                return;
+            _resizing = true;
+            _resizeStartYDip = e.GetPosition(this).Y;
+            _resizeStartHeightDip = Height;
+            _resizeBottomDip = Top + Height;
+            _placementPin.Unpin();
+            TopResizeGrip.CaptureMouse();
+            e.Handled = true;
+        }
+        catch { }
+    }
+
+    private void OnResizeGripMove(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        try
+        {
+            if (!_resizing)
+                return;
+            double minH = FolderPanelSettings.MinPanelHeightDip * _panelScale;
+            double maxH = FolderPanelSettings.MaxPanelHeightDip * _panelScale;
+            double height = _resizeStartHeightDip + (_resizeStartYDip - e.GetPosition(this).Y);
+            _pendingHeightDip = Math.Clamp(height, minH, maxH);
+            try { CompositionTarget.Rendering -= OnResizeRendering; } catch { }
+            try { CompositionTarget.Rendering += OnResizeRendering; } catch { }
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Applies the latest pending drag height (bottom-anchored). Runs at most
+    /// once per frame; unsubscribe happens on release. Never throws.
+    /// </summary>
+    private void OnResizeRendering(object? sender, EventArgs e)
+    {
+        try
+        {
+            if (!_resizing || _pendingHeightDip is not double height)
+                return;
+            _pendingHeightDip = null;
+            if (Math.Abs(Height - height) < 0.01)
+                return;
+            Height = height;
+            Top = _resizeBottomDip - height;
+        }
+        catch { }
+    }
+
+    private void OnResizeGripUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        try
+        {
+            if (!_resizing)
+                return;
+            _resizing = false;
+            try { CompositionTarget.Rendering -= OnResizeRendering; } catch { }
+            try { TopResizeGrip.ReleaseMouseCapture(); } catch { }
+            if (_pendingHeightDip is double pending)
+            {
+                _pendingHeightDip = null;
+                Height = pending;
+                Top = _resizeBottomDip - pending;
+            }
+            double scale = _panelScale > 0 ? _panelScale : 1.0;
+            double newBase = Height / scale;
+            double? normalized = FolderPanelSettings.NormalizePanelHeight(newBase);
+            if (normalized is not null)
+            {
+                _basePanelHeight = normalized.Value;
+                Height = _basePanelHeight * scale;
+                Top = _resizeBottomDip - Height;
+            }
+            double monitorScale = _lastMonitorScale > 0 ? _lastMonitorScale : 1.0;
+            _placementPin.Pin(Left * monitorScale, Top * monitorScale, Width * monitorScale, Height * monitorScale);
+            WindowPlacementPin.MovePhysical(
+                this,
+                (int)Math.Round(Left * monitorScale), (int)Math.Round(Top * monitorScale),
+                Math.Max(1, (int)Math.Round(Width * monitorScale)), Math.Max(1, (int)Math.Round(Height * monitorScale)));
+            try { PanelHeightChanged?.Invoke(_basePanelHeight); } catch { }
+            e.Handled = true;
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Tells the view whether the filter line currently owns the keyboard.
+    /// The drawn caret paints only while active and the favourite prompt is
+    /// closed; the prompt's own caret paints only while active and open.
+    /// Never throws.
+    /// </summary>
+    void IFolderPanelView.SetFilterActive(bool active)
+    {
+        try
+        {
+            _filterActive = active;
+            UpdateCaretVisibility();
+        }
+        catch { }
+    }
+
+    private void UpdateCaretVisibility()
+    {
+        try
+        {
+            bool filterCaret = _filterActive && !_editorOpenView;
+            FolderPanelQueryCaret.IsActive = filterCaret;
+            FolderPanelQueryCaret.Visibility = filterCaret ? Visibility.Visible : Visibility.Collapsed;
+            if (filterCaret)
+                FolderPanelQueryCaret.Reveal();
+            UpdateEditorCaretVisibility();
+        }
+        catch { }
+    }
+
+    private void UpdateEditorCaretVisibility()
+    {
+        try
+        {
+            InsertionCaret? caret = _editorCaretView ?? FindEditorCaret();
+            if (caret is null)
+                return;
+            bool editorCaret = _filterActive && _editorOpenView;
+            caret.IsActive = editorCaret;
+            caret.Visibility = editorCaret ? Visibility.Visible : Visibility.Collapsed;
+            if (editorCaret)
+                caret.Reveal();
+        }
+        catch { }
+    }
+
+    private InsertionCaret? FindEditorCaret()
+    {
+        try
+        {
+            foreach (object child in SectionsHost.Children)
+            {
+                if (child is Border editor && editor.Tag as string == "FavEditor")
+                {
+                    return FindDescendantCaret(editor);
+                }
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    private static InsertionCaret? FindDescendantCaret(DependencyObject root)
+    {
+        try
+        {
+            int count = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < count; i++)
+            {
+                DependencyObject child = VisualTreeHelper.GetChild(root, i);
+                if (child is InsertionCaret caret)
+                    return caret;
+                InsertionCaret? nested = FindDescendantCaret(child);
+                if (nested is not null)
+                    return nested;
+            }
+            if (root is Border border && border.Child is DependencyObject single)
+            {
+                if (single is InsertionCaret direct)
+                    return direct;
+                return FindDescendantCaret(single);
+            }
+        }
+        catch { }
+        return null;
+    }
 
     /// <summary>
     /// Raised when the search bar is clicked (the only keyboard-acquire
@@ -149,13 +382,13 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
         {
             Height = 1,
             VerticalAlignment = VerticalAlignment.Center,
-            Background = TryFindBrush("QueryBarBorder"),
+            Background = AppTheme.Brush("QueryBarBorder"),
         };
         var label = new TextBlock
         {
             Text = section.HeaderText,
-            FontSize = FindDoubleResource("StatusFontSize", 11),
-            Foreground = TryFindBrush("HintText"),
+            FontSize = AppTheme.FontSize("StatusFontSize", 11),
+            Foreground = AppTheme.Brush("HintText"),
             Margin = new Thickness(10, 0, 10, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -163,7 +396,7 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
         {
             Height = 1,
             VerticalAlignment = VerticalAlignment.Center,
-            Background = TryFindBrush("QueryBarBorder"),
+            Background = AppTheme.Brush("QueryBarBorder"),
         };
         Grid.SetColumn(left, 0);
         Grid.SetColumn(label, 1);
@@ -208,15 +441,15 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
             VerticalAlignment = System.Windows.VerticalAlignment.Center,
         };
         if (filled)
-            glyph.Fill = TryFindBrush("MutedText");
+            glyph.Fill = AppTheme.Brush("MutedText");
         else
-            glyph.Stroke = TryFindBrush("MutedText");
+            glyph.Stroke = AppTheme.Brush("MutedText");
         var button = new Border
         {
             Width = 26,
             Height = 20,
-            CornerRadius = (CornerRadius)FindResourceSafe("SmallCornerRadius", new CornerRadius(9)),
-            BorderBrush = TryFindBrush("PillBorder"),
+            CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", new CornerRadius(9)),
+            BorderBrush = AppTheme.Brush("PillBorder"),
             BorderThickness = new Thickness(1),
             Background = System.Windows.Media.Brushes.Transparent,
             Child = glyph,
@@ -228,7 +461,7 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
         button.SetValue(System.Windows.Automation.AutomationProperties.AutomationIdProperty, automationId);
         button.MouseEnter += (_, _) =>
         {
-            try { button.Background = TryFindBrush("HoverBackground"); } catch { }
+            try { button.Background = AppTheme.Brush("HoverBackground"); } catch { }
         };
         button.MouseLeave += (_, _) =>
         {
@@ -259,16 +492,16 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
         var name = new TextBlock
         {
             Text = FolderPanelFilter.NameOfPath(row.Path),
-            FontSize = FindDoubleResource("ResultNameFontSize", 14),
-            Foreground = TryFindBrush("PrimaryText"),
+            FontSize = AppTheme.FontSize("ResultNameFontSize", 14),
+            Foreground = AppTheme.Brush("PrimaryText"),
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
         var path = new TextBlock
         {
             Text = FolderPathText.ForDisplay(row.Path),
-            FontSize = 12,
-            FontStyle = FontStyles.Italic,
-            Foreground = TryFindBrush("SubPathForeground"),
+            FontSize = AppTheme.FontSize("SubPathFontSize", 12),
+            FontStyle = AppTheme.EmphasisFontStyle(),
+            Foreground = AppTheme.Brush("SubPathForeground"),
             TextWrapping = TextWrapping.Wrap,
         };
         // The display text carries zero-width break opportunities after each
@@ -313,9 +546,9 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
         var rowBorder = new Border
         {
             MinHeight = 40,
-            Padding = new Thickness(10, 3, 10, 3),
-            CornerRadius = (CornerRadius)FindResourceSafe("SmallCornerRadius", new CornerRadius(9)),
-            Background = selected ? TryFindBrush("SelectedBackground") : System.Windows.Media.Brushes.Transparent,
+            Padding = AppTheme.Thickness("RowContentMargin", new Thickness(10, 3, 10, 3)),
+            CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", new CornerRadius(9)),
+            Background = selected ? AppTheme.Brush("SelectedBackground") : System.Windows.Media.Brushes.Transparent,
             SnapsToDevicePixels = true,
             Cursor = System.Windows.Input.Cursors.Hand,
             ToolTip = row.Path,
@@ -333,7 +566,7 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
             try
             {
                 if (!IsRowSelected(rowBorder))
-                    rowBorder.Background = TryFindBrush("HoverBackground");
+                    rowBorder.Background = AppTheme.Brush("HoverBackground");
             }
             catch { }
         };
@@ -362,7 +595,7 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
         var glyph = new System.Windows.Shapes.Path
         {
             Data = Geometry.Parse(geometry),
-            Stroke = TryFindBrush("MutedText"),
+            Stroke = AppTheme.Brush("MutedText"),
             StrokeThickness = 1.5,
             StrokeStartLineCap = PenLineCap.Round,
             StrokeEndLineCap = PenLineCap.Round,
@@ -379,7 +612,7 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
             Width = 22,
             Height = 20,
             CornerRadius = new CornerRadius(6),
-            BorderBrush = TryFindBrush("PillBorder"),
+            BorderBrush = AppTheme.Brush("PillBorder"),
             BorderThickness = new Thickness(1),
             Background = System.Windows.Media.Brushes.Transparent,
             Child = glyph,
@@ -410,7 +643,7 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
             };
             button.MouseEnter += (_, _) =>
             {
-                try { button.Background = TryFindBrush("HoverBackground"); } catch { }
+                try { button.Background = AppTheme.Brush("HoverBackground"); } catch { }
             };
             button.MouseLeave += (_, _) =>
             {
@@ -424,7 +657,8 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
     /// Shows, updates or hides the add-favourite prompt under the Favourites
     /// header (inserted after it; removed when closed). Never throws.
     /// </summary>
-    void IFolderPanelView.SetFavouriteEditor(bool open, string text, string? error)
+    void IFolderPanelView.SetFavouriteEditor(
+        bool open, string text, string? error, int caretIndex, int selectionStart, int selectionLength)
     {
         try
         {
@@ -433,6 +667,12 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
                 if (SectionsHost.Children[i] is Border child && child.Tag as string == "FavEditor")
                     SectionsHost.Children.RemoveAt(i);
             }
+            // Typing goes to one box. The filter caret paints only while the
+            // filter owns the keyboard and the prompt is closed; the prompt's
+            // own caret paints only while it owns the keyboard and is open.
+            _editorOpenView = open;
+            _editorCaretView = null;
+            UpdateCaretVisibility();
             if (!open)
                 return;
             var editor = new Border
@@ -440,42 +680,69 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
                 Tag = "FavEditor",
                 Margin = new Thickness(10, 2, 10, 4),
                 Padding = new Thickness(8, 2, 8, 6),
-                Background = TryFindBrush("QueryBarBackground"),
-                BorderBrush = TryFindBrush("QueryBarBorder"),
+                Background = AppTheme.Brush("QueryBarBackground"),
+                BorderBrush = AppTheme.Brush("QueryBarBorder"),
                 BorderThickness = new Thickness(1),
-                CornerRadius = (CornerRadius)FindResourceSafe("SmallCornerRadius", new CornerRadius(9)),
+                CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", new CornerRadius(9)),
             };
             editor.SetValue(
                 System.Windows.Automation.AutomationProperties.AutomationIdProperty,
                 "ExplorerTypeSearch.FolderPanelFavouriteEditor");
-            var box = new System.Windows.Controls.TextBox
+            double font = AppTheme.FontSize("QueryFontSize", 16);
+            var typed = new TextBlock
             {
                 Text = text ?? string.Empty,
                 Background = System.Windows.Media.Brushes.Transparent,
-                BorderThickness = new Thickness(0),
-                Foreground = TryFindBrush("QueryTextForeground"),
-                FontSize = 13,
-                MinHeight = 32,
-                VerticalContentAlignment = VerticalAlignment.Center,
-                Focusable = false,
-                IsReadOnly = true,
-                IsTabStop = false,
+                Foreground = AppTheme.Brush("QueryTextForeground"),
+                FontSize = font,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
             };
+            typed.SetValue(
+                System.Windows.Automation.AutomationProperties.AutomationIdProperty,
+                "ExplorerTypeSearch.FolderPanelFavouriteEditorText");
+            var mark = new Border
+            {
+                Height = font,
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Center,
+                Background = AppTheme.Brush("MatchHighlight"),
+                Opacity = 0.35,
+                Visibility = Visibility.Collapsed,
+                IsHitTestVisible = false,
+            };
+            var caret = new InsertionCaret
+            {
+                Fill = AppTheme.Brush("MatchHighlight"),
+                Height = font,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
+                IsActive = _filterActive,
+                Visibility = _filterActive ? Visibility.Visible : Visibility.Collapsed,
+            };
+            caret.SetValue(
+                System.Windows.Automation.AutomationProperties.AutomationIdProperty,
+                "ExplorerTypeSearch.FolderPanelFavouriteCaret");
             var hint = new TextBlock
             {
                 Text = string.IsNullOrEmpty(error) ? "Enter to add · Esc to cancel" : error,
-                FontSize = FindDoubleResource("StatusFontSize", 11),
+                FontSize = AppTheme.FontSize("StatusFontSize", 11),
                 Foreground = string.IsNullOrEmpty(error)
-                    ? TryFindBrush("HintText")
-                    : TryFindBrush("EngineStatusStopped"),
+                    ? AppTheme.Brush("HintText")
+                    : AppTheme.Brush("EngineStatusStopped"),
             };
             hint.SetValue(
                 System.Windows.Automation.AutomationProperties.AutomationIdProperty,
                 "ExplorerTypeSearch.FolderPanelFavouriteEditorHint");
             var stack = new StackPanel();
-            stack.Children.Add(box);
+            var line = CaretLine(typed, mark, caret);
+            if (caretIndex < 0)
+                caretIndex = (text ?? string.Empty).Length;
+            CaretPlacement.Place(caret, mark, typed, caretIndex, selectionStart, selectionLength);
+            stack.Children.Add(line);
             stack.Children.Add(hint);
             editor.Child = stack;
+            editor.Cursor = System.Windows.Input.Cursors.IBeam;
             int at = SectionsHost.Children.Count;
             for (int i = 0; i < SectionsHost.Children.Count; i++)
             {
@@ -487,41 +754,42 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
                 }
             }
             SectionsHost.Children.Insert(Math.Min(at, SectionsHost.Children.Count), editor);
+            _editorCaretView = caret;
+            UpdateEditorCaretVisibility();
         }
         catch { }
+    }
+
+    /// <summary>
+    /// Horizontal line that keeps <paramref name="caret"/> immediately
+    /// after <paramref name="text"/> and scrolls so the caret stays visible.
+    /// </summary>
+    private static ScrollViewer CaretLine(FrameworkElement text, FrameworkElement mark, InsertionCaret caret)
+    {
+        var row = new Grid { VerticalAlignment = VerticalAlignment.Center };
+        row.Children.Add(mark);
+        row.Children.Add(text);
+        row.Children.Add(caret);
+        return new ScrollViewer
+        {
+            Content = row,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Focusable = false,
+            IsTabStop = false,
+            MinHeight = 32,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
     }
 
     private System.Windows.Media.Brush SectionBrush(FolderPanelSectionKind kind)
     {
         return kind switch
         {
-            FolderPanelSectionKind.Open => TryFindBrush("FolderOpenForeground"),
-            FolderPanelSectionKind.Favourites => TryFindBrush("FolderFavouriteForeground"),
-            _ => TryFindBrush("FolderHistoryForeground"),
+            FolderPanelSectionKind.Open => AppTheme.Brush("FolderOpenForeground"),
+            FolderPanelSectionKind.Favourites => AppTheme.Brush("FolderFavouriteForeground"),
+            _ => AppTheme.Brush("FolderHistoryForeground"),
         };
-    }
-
-    private System.Windows.Media.Brush TryFindBrush(string key)
-    {
-        try
-        {
-            if (TryFindResource(key) is System.Windows.Media.Brush brush)
-                return brush;
-        }
-        catch { }
-        return System.Windows.Media.Brushes.Gray;
-    }
-
-    private object FindResourceSafe(string key, object fallback)
-    {
-        try
-        {
-            object? value = TryFindResource(key);
-            if (value is not null)
-                return value;
-        }
-        catch { }
-        return fallback;
     }
 
     IntPtr IFolderPanelView.Handle
@@ -535,11 +803,32 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
 
     /// <summary>
     /// Renders the controller-owned query text. Must run on the UI thread
-    /// (the sole callers are dispatched there). Never throws.
+    /// (the sole callers are dispatched there). The caret still follows the
+    /// text while inactive but stays hidden until the filter owns the
+    /// keyboard. Never throws.
     /// </summary>
     void IFolderPanelView.SetQueryText(string query)
     {
-        try { FolderPanelQuery.Text = query ?? string.Empty; }
+        try
+        {
+            FolderPanelQuery.Text = query ?? string.Empty;
+            TextBoxFit.HugText(FolderPanelQuery);
+            int end = FolderPanelQuery.Text.Length;
+            CaretPlacement.Place(FolderPanelQueryCaret, FolderPanelQuerySelection, FolderPanelQuery, end, end, 0);
+            UpdateCaretVisibility();
+        }
+        catch { }
+    }
+
+    void IFolderPanelView.SetQueryCaret(int caret, int selectionStart, int selectionLength)
+    {
+        try
+        {
+            CaretPlacement.Place(
+                FolderPanelQueryCaret, FolderPanelQuerySelection, FolderPanelQuery,
+                caret, selectionStart, selectionLength);
+            UpdateCaretVisibility();
+        }
         catch { }
     }
 
@@ -597,6 +886,7 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
     {
         try
         {
+            _lastMonitorScale = double.IsFinite(monitorScale) && monitorScale > 0 ? monitorScale : 1.0;
             // Fit the CONTENT to the rect (PopupPlacement.FitDip, same owner
             // as the search popup): an unclamped rect keeps the configured
             // DIP size; a rect clamped by a small work area reflows instead
@@ -657,16 +947,5 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
             NativeMethods.SetWindowLong(hwnd, NativeMethods.GWL_EXSTYLE, exStyle);
         }
         catch { }
-    }
-
-    private double FindDoubleResource(string key, double fallback)
-    {
-        try
-        {
-            if (TryFindResource(key) is double value && value > 0)
-                return value;
-        }
-        catch { } // Missing/mistyped theme token: geometry falls back, never zero.
-        return fallback;
     }
 }

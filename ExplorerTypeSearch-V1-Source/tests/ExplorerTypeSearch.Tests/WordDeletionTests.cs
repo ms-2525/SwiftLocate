@@ -107,6 +107,7 @@ public sealed class WordDeletionTests : IDisposable
     {
         var popup = new WordPopup();
         using var orch = StartMultiWordSession(popup);
+        orch.MoveCaret(TextCaretMove.Home, false);
 
         await orch.DeleteWordAsync(1);
 
@@ -120,6 +121,7 @@ public sealed class WordDeletionTests : IDisposable
     {
         var popup = new WordPopup();
         using var orch = StartMultiWordSession(popup);
+        orch.MoveCaret(TextCaretMove.Home, false);
         await orch.DeleteWordAsync(1); // "report"
 
         await orch.DeleteWordAsync(1); // "" → parked, session alive

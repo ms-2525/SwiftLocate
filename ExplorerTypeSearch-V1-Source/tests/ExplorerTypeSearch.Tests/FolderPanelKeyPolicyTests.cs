@@ -104,11 +104,7 @@ public sealed class FolderPanelKeyPolicyTests
     }
 
     [Theory]
-    [InlineData(0x08)] // Backspace edits nothing here; the dialog keeps it
     [InlineData(0x09)] // Tab must never be trapped
-    [InlineData(0x2E)] // Delete is the dialog's key, not the panel's
-    [InlineData(0x25)] // Left stays in the dialog's boxes
-    [InlineData(0x27)] // Right stays in the dialog's boxes
     [InlineData(0x70)] // F-keys
     [InlineData(0x21)] // PgUp
     public void Decide_OtherKeys_PassThrough(int vk)
@@ -143,10 +139,6 @@ public sealed class FolderPanelKeyPolicyTests
     }
 
     [Theory]
-    [InlineData(0x08)]
-    [InlineData(0x2E)]
-    [InlineData(0x25)]
-    [InlineData(0x27)]
     [InlineData(0x09)]
     [InlineData(0x70)]
     public void DecideWithoutText_NeverCharacters_PassThrough(int vk)
@@ -218,18 +210,16 @@ public sealed class FolderPanelKeyPolicyTests
     {
         Assert.Equal(FolderPanelKeyAction.EditorBackspace,
             Decide(true, false, Key(0x08), NonPrintable(), editorOpen: true));
-        Assert.Equal(FolderPanelKeyAction.EditorClearAll,
+        Assert.Equal(FolderPanelKeyAction.DeleteChar,
             Decide(true, false, Key(0x2E), NonPrintable(), editorOpen: true));
-        // Closed prompt: both stay the dialog's keys (unchanged behavior).
-        Assert.Equal(FolderPanelKeyAction.PassThrough,
+        Assert.Equal(FolderPanelKeyAction.BackspaceQuery,
             Decide(true, false, Key(0x08), NonPrintable(), editorOpen: false));
-        Assert.Equal(FolderPanelKeyAction.PassThrough,
+        Assert.Equal(FolderPanelKeyAction.DeleteChar,
             Decide(true, false, Key(0x2E), NonPrintable(), editorOpen: false));
-        // Modified chords stay the dialog's even in the prompt.
-        Assert.Equal(FolderPanelKeyAction.PassThrough,
+        Assert.Equal(FolderPanelKeyAction.DeleteWordBackward,
             Decide(true, false, KeyboardEvent.FromVirtualKey(0x08, ctrl: true),
                 NonPrintable(), editorOpen: true));
-        Assert.Equal(FolderPanelKeyAction.PassThrough,
+        Assert.Equal(FolderPanelKeyAction.DeleteWordForward,
             Decide(true, false, KeyboardEvent.FromVirtualKey(0x2E, ctrl: true),
                 NonPrintable(), editorOpen: true));
     }
@@ -258,17 +248,16 @@ public sealed class FolderPanelKeyPolicyTests
         Assert.Equal(FolderPanelKeyAction.EditorBackspace,
             FolderPanelKeyPolicy.DecideOnHook(
                 new KeyPress(0x08, false, false, false), true, false, editorOpen: true));
-        Assert.Equal(FolderPanelKeyAction.EditorClearAll,
+        Assert.Equal(FolderPanelKeyAction.DeleteChar,
             FolderPanelKeyPolicy.DecideOnHook(
                 new KeyPress(0x2E, false, false, false), true, false, editorOpen: true));
-        Assert.Equal(FolderPanelKeyAction.PassThrough,
+        Assert.Equal(FolderPanelKeyAction.BackspaceQuery,
             FolderPanelKeyPolicy.DecideOnHook(
                 new KeyPress(0x08, false, false, false), true, false, editorOpen: false));
-        Assert.Equal(FolderPanelKeyAction.PassThrough,
+        Assert.Equal(FolderPanelKeyAction.DeleteChar,
             FolderPanelKeyPolicy.DecideOnHook(
                 new KeyPress(0x2E, false, false, false), true, false, editorOpen: false));
-        // Modified chords stay the dialog's even in the prompt.
-        Assert.Equal(FolderPanelKeyAction.PassThrough,
+        Assert.Equal(FolderPanelKeyAction.DeleteWordBackward,
             FolderPanelKeyPolicy.DecideOnHook(
                 new KeyPress(0x08, true, false, false), true, false, editorOpen: true));
     }
@@ -309,6 +298,29 @@ public sealed class FolderPanelKeyPolicyTests
     }
 
     [Fact]
+    public void Backspace_WhileOwning_EditsTheFilter_EvenWhenEmpty()
+    {
+        // The file-name box still has Windows focus. Backspace must stay in
+        // the filter, including the extra press after the last letter is gone.
+        Assert.Equal(FolderPanelKeyAction.BackspaceQuery,
+            Decide(true, true, Key(0x08), NonPrintable()));
+        Assert.Equal(FolderPanelKeyAction.BackspaceQuery,
+            Decide(true, false, Key(0x08), NonPrintable()));
+        Assert.Equal(FolderPanelKeyAction.BackspaceQuery,
+            Decide(true, true, KeyboardEvent.FromVirtualKey(0x08, shift: true), NonPrintable()));
+        Assert.Equal(FolderPanelKeyAction.BackspaceQuery,
+            FolderPanelKeyPolicy.DecideOnHook(new KeyPress(0x08, false, false, false), true, true));
+        Assert.Equal(FolderPanelKeyAction.BackspaceQuery,
+            FolderPanelKeyPolicy.DecideOnHook(new KeyPress(0x08, false, false, false), true, false));
+        Assert.Equal(FolderPanelKeyAction.PassThrough,
+            Decide(false, true, Key(0x08), NonPrintable()));
+        Assert.Equal(FolderPanelKeyAction.DeleteWordBackward,
+            Decide(true, true, KeyboardEvent.FromVirtualKey(0x08, ctrl: true), NonPrintable()));
+        Assert.Equal(FolderPanelKeyAction.PassThrough,
+            FolderPanelKeyPolicy.DecideOnHook(new KeyPress(0x08, false, false, false), false, true));
+    }
+
+    [Fact]
     public void DecideOnHook_Esc_SwallowsOnlyWithText()
     {
         // With text the panel clears it (swallow); on empty text the dialog
@@ -346,17 +358,18 @@ public sealed class FolderPanelKeyPolicyTests
     }
 
     [Theory]
-    [InlineData(0x08)] // Backspace: the dialog keeps it (never sampled)
-    [InlineData(0x2E)] // Delete: swallowed here would be dropped downstream
-    [InlineData(0x25)] // Left: dialog caret/focus keeps it
-    [InlineData(0x27)] // Right: dialog caret/focus keeps it
-    public void DecideOnHook_DialogEditingKeys_PassThrough(int vk)
+    [InlineData(0x25, FolderPanelKeyAction.MoveLeft)]
+    [InlineData(0x27, FolderPanelKeyAction.MoveRight)]
+    [InlineData(0x24, FolderPanelKeyAction.MoveHome)]
+    [InlineData(0x23, FolderPanelKeyAction.MoveEnd)]
+    [InlineData(0x2E, FolderPanelKeyAction.DeleteChar)]
+    public void TextKeys_MoveOrEdit_AndAreSwallowed(int vk, FolderPanelKeyAction expected)
     {
-        // Regression: these ride the session typing proxy but the dispatcher
-        // never consumes them — swallowing would eat the keystroke.
-        Assert.Equal(FolderPanelKeyAction.PassThrough,
-            FolderPanelKeyPolicy.DecideOnHook(new KeyPress(vk, false, false, false), true, false));
-        Assert.Equal(FolderPanelKeyAction.PassThrough,
+        Assert.Equal(expected, Decide(true, true, Key(vk), NonPrintable()));
+        Assert.Equal(expected,
             FolderPanelKeyPolicy.DecideOnHook(new KeyPress(vk, false, false, false), true, true));
+        Assert.Equal(expected,
+            FolderPanelKeyPolicy.DecideOnHook(new KeyPress(vk, false, false, false), true, false));
     }
+
 }

@@ -42,8 +42,33 @@ public static class NativeMethods
     [DllImport("user32.dll")]
     public static extern IntPtr GetForegroundWindow();
 
+    private const uint GW_ENABLEDPOPUP = 6;
+
+    /// <summary>
+    /// The enabled popup owned by <paramref name="hwnd"/>. A modal Open or
+    /// Save window is this popup while Alt+Tab has put its program in
+    /// front. Returns <paramref name="hwnd"/> itself when it owns no enabled
+    /// popup. Zero in → Zero out. Never throws.
+    /// </summary>
+    public static IntPtr GetEnabledPopup(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero)
+            return IntPtr.Zero;
+        try
+        {
+            return GetWindow(hwnd, GW_ENABLEDPOPUP);
+        }
+        catch
+        {
+            return IntPtr.Zero;
+        }
+    }
+
     [DllImport("user32.dll")]
     private static extern IntPtr GetAncestor(IntPtr hWnd, uint gaFlags);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
@@ -59,6 +84,13 @@ public static class NativeMethods
     // to 96 DPI, double-scaling every coordinate on scaled monitors.
     [DllImport("user32.dll")]
     public static extern uint GetDpiForWindow(IntPtr hWnd);
+
+    /// <summary>
+    /// System caret blink time in milliseconds. <see cref="uint.MaxValue"/>
+    /// means the caret should not blink.
+    /// </summary>
+    [DllImport("user32.dll")]
+    public static extern uint GetCaretBlinkTime();
 
     public const uint MONITOR_DEFAULTTONEAREST = 2;
     public const uint MONITOR_DEFAULTTOPRIMARY = 1;
@@ -238,6 +270,29 @@ public static class NativeMethods
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool IsWindow(IntPtr hWnd);
+
+    /// <summary>
+    /// Value previously stored on a window with <see cref="SetProp"/>.
+    /// Zero when the window has no such property. Properties die with the
+    /// window, so a reused handle does not keep the old value.
+    /// </summary>
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern IntPtr GetProp(IntPtr hWnd, string lpString);
+
+    /// <summary>
+    /// Stores <paramref name="hData"/> on a window until it is destroyed or
+    /// <see cref="RemoveProp"/> clears it. False on failure.
+    /// </summary>
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool SetProp(IntPtr hWnd, string lpString, IntPtr hData);
+
+    /// <summary>
+    /// Removes a window property and returns the value it held. Zero when
+    /// the window had none.
+    /// </summary>
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern IntPtr RemoveProp(IntPtr hWnd, string lpString);
 
     /// <summary>
     /// True while <paramref name="hWnd"/> is visible (file-list refocus skips

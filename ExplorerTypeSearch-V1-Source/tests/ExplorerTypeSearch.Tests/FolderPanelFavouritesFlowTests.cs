@@ -219,6 +219,25 @@ public sealed class FolderPanelFavouritesFlowTests
     }
 
     [Fact]
+    public void Paste_QuotedPath_AddsTheFolderWithoutQuotes()
+    {
+        var scope = new Scope();
+        var controller = scope.Build();
+        scope.Show(controller);
+        scope.View.RaiseFavouriteAddRequested();
+        scope.ClipboardText = "\"C:\\Fav\\One\"";
+
+        controller.PasteClipboardIntoEditor();
+
+        // The box shows what was pasted. Enter accepts the quotes.
+        Assert.Equal("\"C:\\Fav\\One\"", scope.View.Editors[^1].Text);
+        controller.ConfirmSelection();
+        Assert.Equal(new[] { @"C:\Fav\One" }, scope.Favourites.Entries);
+        Assert.False(controller.EditorOpen);
+        Assert.Equal("Added to favourites", scope.View.Renders[^1].FooterMessage);
+    }
+
+    [Fact]
     public void Paste_EmptyOrUnreadableClipboard_ChangesNothing()
     {
         var scope = new Scope();

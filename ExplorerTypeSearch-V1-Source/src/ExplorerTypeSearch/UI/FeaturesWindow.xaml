@@ -2,8 +2,8 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Features &amp; notes"
-        Width="480" Height="420"
-        MinWidth="380" MinHeight="200"
+        Width="{StaticResource FeaturesWindowWidth}" Height="{StaticResource FeaturesWindowHeight}"
+        MinWidth="{StaticResource FeaturesWindowMinWidth}" MinHeight="{StaticResource FeaturesWindowMinHeight}"
         WindowStyle="None"
         ResizeMode="CanResizeWithGrip"
         ShowInTaskbar="False"
@@ -38,7 +38,7 @@
                        LastChildFill="False">
                 <TextBlock Text="Features &amp; notes"
                            FontSize="{StaticResource ResultNameFontSize}"
-                           FontWeight="SemiBold"
+                           FontWeight="{StaticResource TitleFontWeight}"
                            Foreground="{StaticResource PrimaryText}"
                            VerticalAlignment="Center"/>
                 <Button x:Name="CloseButton"
@@ -56,7 +56,7 @@
                             <Setter Property="BorderThickness" Value="1"/>
                             <Setter Property="Padding" Value="12,4"/>
                             <Setter Property="FontSize" Value="{StaticResource PillFontSize}"/>
-                            <Setter Property="FontWeight" Value="SemiBold"/>
+                            <Setter Property="FontWeight" Value="{StaticResource PillFontWeight}"/>
                             <Setter Property="Foreground" Value="{StaticResource DangerButtonForeground}"/>
                             <Setter Property="Cursor" Value="Hand"/>
                             <Setter Property="Focusable" Value="False"/>
@@ -102,7 +102,7 @@
                 <StackPanel RenderOptions.ClearTypeHint="Enabled">
                     <TextBlock Text="1 · Search the current folder"
                                FontSize="{StaticResource ResultNameFontSize}"
-                               FontWeight="SemiBold"
+                               FontWeight="{StaticResource TitleFontWeight}"
                                Foreground="{StaticResource PrimaryText}"
                                TextWrapping="Wrap"/>
                     <TextBlock x:Name="FeaturesBody1"
@@ -113,18 +113,18 @@
                                Margin="0,2,0,12"/>
                     <TextBlock Text="2 · Open and Save"
                                FontSize="{StaticResource ResultNameFontSize}"
-                               FontWeight="SemiBold"
+                               FontWeight="{StaticResource TitleFontWeight}"
                                Foreground="{StaticResource PrimaryText}"
                                TextWrapping="Wrap"/>
                     <TextBlock x:Name="FeaturesBody2"
-                               Text="When you return to a file Open or Save dialog after visiting a folder in Explorer, it jumps to that folder. Typing in that dialog's file list searches the folder it is showing. The folder's full path is shown in italics above the search box. The list follows the file-type box: a chosen type lists only those files, and All files lists every file. Folders stay in the list so you can still open one. folder: lists only folders. file: lists only files and still follows the file-type box. The list stays at the right of the screen, resting on the taskbar, and the highlighted file is also selected in the dialog. Enter on a file writes that name and presses Open or Save. Enter on a folder steps into it. Esc closes the search and leaves the file window open. After Enter steps into a folder, typing in the list searches that folder."
+                               Text="When you return to a file Open or Save dialog after visiting a folder in Explorer, it jumps to that folder. Typing in that dialog's file list searches the folder it is showing. The folder's full path is shown in italics above the search box. The list follows the file-type box: a chosen type lists only those files, and All files lists every file. Folders stay in the list so you can still open one. folder: lists only folders. file: lists only files and still follows the file-type box. The list stays at the right of the screen, resting on the taskbar. When the folder panel is on, the Open or Save window sits just to the right of that panel the first time that window opens. If you move it, it stays there until you close it. The highlighted file is also selected in the dialog. Enter on a file writes that name and presses Open or Save. Enter on a folder steps into it. Esc closes the search and leaves the file window open. After Enter steps into a folder, typing in the list searches that folder."
                                FontSize="{StaticResource StatusFontSize}"
                                Foreground="{StaticResource SecondaryText}"
                                TextWrapping="Wrap"
                                Margin="0,2,0,12"/>
                     <TextBlock Text="Important · Explorer tabs"
                                FontSize="{StaticResource ResultNameFontSize}"
-                               FontWeight="SemiBold"
+                               FontWeight="{StaticResource TitleFontWeight}"
                                Foreground="{StaticResource PillPdfForeground}"
                                TextWrapping="Wrap"/>
                     <TextBlock x:Name="FeaturesNote"
@@ -135,7 +135,7 @@
                                Margin="0,2,0,12"/>
                     <TextBlock Text="Important · Everything"
                                FontSize="{StaticResource ResultNameFontSize}"
-                               FontWeight="SemiBold"
+                               FontWeight="{StaticResource TitleFontWeight}"
                                Foreground="{StaticResource PillPdfForeground}"
                                TextWrapping="Wrap"/>
                     <TextBlock x:Name="FeaturesBody3"

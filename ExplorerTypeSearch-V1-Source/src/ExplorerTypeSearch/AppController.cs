@@ -359,19 +359,21 @@ public sealed class AppController : IDisposable
         var dialogSync = new DialogFolderSyncService();
         var panelHistory = new FolderPanelHistory(settings.FolderPanel.History);
         var panelFavourites = new FolderPanelFavourites(settings.FolderPanel.Favourites);
+        FolderPanelController? folderPanel = null;
         void SyncPanelData()
         {
             try
             {
                 settings.FolderPanel.History = panelHistory.ToSaved().ToList();
                 settings.FolderPanel.Favourites = panelFavourites.ToSaved().ToList();
+                settings.FolderPanel.PanelHeightDip = folderPanel?.PanelHeightSetting;
                 settings.Save();
             }
             catch { }
         }
         // The panel window is created lazily on first show only: with the
         // feature OFF no panel object exists at all (off-mode contract).
-        var folderPanel = new FolderPanelController(
+        folderPanel = new FolderPanelController(
             () =>
             {
                 var panelView = new FolderPanelWindow();
@@ -389,7 +391,8 @@ public sealed class AppController : IDisposable
                 try { return System.Windows.Clipboard.GetText(); }
                 catch { return null; }
             },
-            persist: SyncPanelData);
+            persist: SyncPanelData,
+            panelHeightDip: settings.FolderPanel.PanelHeightDip);
         return new AppController(
             dispatcher,
             new KeyboardHookService(),
@@ -918,6 +921,39 @@ public sealed class AppController : IDisposable
                     case FolderPanelKeyAction.CancelEditor:
                         _folderPanel.CancelFavouriteEditor();
                         return;
+                    case FolderPanelKeyAction.BackspaceQuery:
+                        _folderPanel.BackspaceQuery();
+                        return;
+                    case FolderPanelKeyAction.DeleteChar:
+                        _folderPanel.DeleteChar();
+                        return;
+                    case FolderPanelKeyAction.MoveLeft:
+                        _folderPanel.MoveCaret(TextCaretMove.Left, e.Shift);
+                        return;
+                    case FolderPanelKeyAction.MoveRight:
+                        _folderPanel.MoveCaret(TextCaretMove.Right, e.Shift);
+                        return;
+                    case FolderPanelKeyAction.MoveHome:
+                        _folderPanel.MoveCaret(TextCaretMove.Home, e.Shift);
+                        return;
+                    case FolderPanelKeyAction.MoveEnd:
+                        _folderPanel.MoveCaret(TextCaretMove.End, e.Shift);
+                        return;
+                    case FolderPanelKeyAction.MoveWordLeft:
+                        _folderPanel.MoveCaret(TextCaretMove.WordLeft, e.Shift);
+                        return;
+                    case FolderPanelKeyAction.MoveWordRight:
+                        _folderPanel.MoveCaret(TextCaretMove.WordRight, e.Shift);
+                        return;
+                    case FolderPanelKeyAction.SelectAll:
+                        _folderPanel.SelectAll();
+                        return;
+                    case FolderPanelKeyAction.DeleteWordBackward:
+                        _folderPanel.DeleteWord(forward: false);
+                        return;
+                    case FolderPanelKeyAction.DeleteWordForward:
+                        _folderPanel.DeleteWord(forward: true);
+                        return;
                     case FolderPanelKeyAction.EditorBackspace:
                         _folderPanel.BackspaceFavouriteEditor();
                         return;
@@ -1202,6 +1238,15 @@ public sealed class AppController : IDisposable
 
             case KeyIntent.SelectLast:
                 _sessions.SelectLast();
+                return;
+
+            case KeyIntent.MoveCaret:
+                if (Enum.IsDefined(typeof(TextCaretMove), decision.MoveDelta))
+                    _sessions.MoveCaret((TextCaretMove)decision.MoveDelta, decision.Extend);
+                return;
+
+            case KeyIntent.DeleteChar:
+                _ = _sessions.DeleteCharAsync();
                 return;
 
             // Exact Ctrl+A while active: select the query text (the hook

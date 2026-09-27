@@ -33,6 +33,13 @@ public interface ISearchPopup
     void ShowForFilePicker(IntPtr dialogHwnd, string folder, long hookTimestamp = 0, long sessionId = 0)
         => ShowFor(dialogHwnd, folder, hookTimestamp, sessionId);
     void SetQuery(string query);
+
+    /// <summary>
+    /// Places the drawn caret and selection on the query line. A fake that
+    /// does not override this leaves the text where <see cref="SetQuery"/>
+    /// put it. The real popup paints the caret at <paramref name="caret"/>.
+    /// </summary>
+    void SetQueryCaret(int caret, int selectionStart, int selectionLength) { }
     void SetSearching(bool searching);
 
     /// <summary>

@@ -135,7 +135,11 @@ on a file writes that name and presses Open or Save.*
     or shrink the list. It shrinks only when it is larger than the screen's
     work area, so it stays on screen. File Explorer search is unchanged and
     still sits inside the Explorer window. The picker's own size is never
-    changed.
+    changed. While the folder panel is on, the Open or Save window starts
+    5 DIP to the right of that panel the first time that window opens, and
+    then stays where you put it until you close it. Another program's file
+    window is placed on its own first open. Turning the panel off puts each
+    moved window back where it opened.
 29. As a user, I want an elevated dialog (running as administrator) to fail
     safely — no popup writes, no half-actions — if Windows blocks messaging,
     so that security boundaries are respected.
@@ -216,6 +220,13 @@ stale guards, optimistic paint, ranking, settings reads. The show call is
   work area's bottom-right. The file window's rectangle is not read.
   Moving or resizing the picker does not move the list. There is no 1px
   inset. Shrink only when the scaled list is larger than the work area.
+  While the folder panel is on, `DialogBesidePanel` moves an Open or
+  Save window so its visible left edge is 5 DIP past the panel
+  (`PopupPlacement.AlignDialogBesidePanel`) the first time that window
+  is shown. A later show of the same open window, including after a drag
+  or after switching away and back, leaves it where it is. A different
+  file window is moved on its own first show. Turning the panel off puts
+  each moved window back where it was before that first move.
 - Explorer `Compute` / `ComputePhysical` / `PositionNearExplorer` stay the
   File Explorer fit. Do not send a picker session through that fit, and do
   not change those Explorer results to make a dialog pass.
@@ -407,7 +418,7 @@ Enter still never presses IDOK.
 | D5 | Eligible focus | Items view only (filename box always passes through) | Anywhere in dialog (rejected: breaks filename typing) |
 | D6 | Scope | Direct children of the dialog's shown folder only | Recursive (out of scope; see `docs/Subfolder-Search-Spec.md`) |
 | D7 | Dismissal on leaving the list vs staying | End session (existing attention-loss rule) | Keep session while dialog foreground, re-eligibility on return to list |
-| D8 | Popup vs the file picker window | Owner override 2026-09-23. `PopupPlacement.ComputeTaskbarCorner` places the Open/Save list at the bottom-right of the monitor work area that contains the picker (right edge, resting on a bottom taskbar), in physical pixels at that monitor's DPI. The picker rectangle is not an input. Shrink only when the list is larger than the work area. Explorer search still uses `Compute` / `PositionNearExplorer`. | Fitting or shrinking the list to the file window |
+| D8 | Popup vs the file picker window | Owner override 2026-09-23. `PopupPlacement.ComputeTaskbarCorner` places the Open/Save list at the bottom-right of the monitor work area that contains the picker (right edge, resting on a bottom taskbar), in physical pixels at that monitor's DPI. The picker rectangle is not an input. Shrink only when the list is larger than the work area. Explorer search still uses `Compute` / `PositionNearExplorer`. The first time an Open or Save window is shown with the folder panel on, that window is moved 5 DIP past the panel (`AlignDialogBesidePanel`). It then stays where it is until it closes. Another file window is moved on its own first show. Turning the panel off puts each moved window back. | Fitting or shrinking the list to the file window |
 
 Per `docs/Listary-Behaviour-Matrix.md` rules: do not claim Listary parity for
 any of these without live observation; owner decisions in this table outrank

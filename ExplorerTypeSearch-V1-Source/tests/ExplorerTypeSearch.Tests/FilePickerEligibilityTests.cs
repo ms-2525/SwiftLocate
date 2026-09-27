@@ -61,6 +61,21 @@ public sealed class FilePickerEligibilityTests
             Facts(kind, false, true, 0, "DirectUIHWND", "SHELLDLL_DefView", true)));
     }
 
+    [Theory]
+    [InlineData(FileDialogKind.Open, false, true, true)]
+    [InlineData(FileDialogKind.Save, false, true, true)]
+    [InlineData(FileDialogKind.Unknown, false, true, true)]
+    [InlineData(FileDialogKind.NotPicker, false, true, false)]
+    [InlineData(FileDialogKind.Open, true, true, false)]
+    [InlineData(FileDialogKind.Save, true, true, false)]
+    [InlineData(FileDialogKind.Open, false, false, false)]
+    [InlineData(FileDialogKind.Unknown, true, false, false)]
+    public void MayStillBecomePicker_WaitsOnlyForAnUnfinishedDialog(
+        FileDialogKind kind, bool band, bool dialog, bool wait)
+    {
+        Assert.Equal(wait, FilePickerEligibility.MayStillBecomePicker(kind, band, dialog));
+    }
+
     [Fact]
     public void NullFocusNames_AreNotTheFileList()
     {

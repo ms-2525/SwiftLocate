@@ -7,7 +7,10 @@ namespace ExplorerTypeSearch.Services;
 /// A window smaller than the popup shrinks the popup; a larger window does
 /// not stretch it. An Open or Save search uses
 /// <see cref="ComputeTaskbarCorner"/>: the list's bottom-right rests on the
-/// work area's bottom-right. The file window's rectangle is not an input.
+/// work area's bottom-right. While the folder panel is on,
+/// <see cref="AlignDialogBesidePanel"/> is what moves the Open or Save
+/// window itself so its visible left edge is 5 DIP past the panel. The
+/// file window's rectangle is not an input to the search-list fit.
 /// Pure (every input shares one unit) so mixed-DPI conversion lives with
 /// the caller.
 /// </summary>
@@ -21,6 +24,14 @@ public static class PopupPlacement
     /// one physical pixel rather than one DIP.
     /// </summary>
     public const double EdgeInset = 1;
+
+    /// <summary>
+    /// Gap between the folder panel's right edge and the Open or Save
+    /// window, in DIPs. Scaled by the monitor DPI inside
+    /// <see cref="AlignDialogBesidePanel"/> with the same rounding as the
+    /// window sizes. It does not follow the popup-size slider.
+    /// </summary>
+    public const double BesidePanelGapDip = 5;
 
     /// <summary>
     /// Fits <paramref name="popupWidth"/> × <paramref name="popupHeight"/>
@@ -186,6 +197,88 @@ public static class PopupPlacement
         if (height > roomH)
             height = roomH;
         return (left, bottom - height, width, height);
+    }
+
+    /// <summary>
+    /// Where an Open or Save window should sit while the folder panel is
+    /// showing. The window's visible left edge is
+    /// <paramref name="panelRightPx"/> plus <paramref name="gapDip"/>
+    /// (monitor DPI only). Its top and size stay, unless that would leave
+    /// the work area: it shifts up or down first, then shrinks. When the
+    /// panel leaves less than one pixel, or the work area is not finite,
+    /// the current dialog rect is returned unchanged so the caller does
+    /// not move it. A non-positive or non-finite gap is no gap. A
+    /// non-positive or non-finite scale is 100%. A non-positive side is
+    /// one pixel.
+    /// </summary>
+    public static (double Left, double Top, double Width, double Height) AlignDialogBesidePanel(
+        double panelRightPx,
+        double dialogLeftPx,
+        double dialogTopPx,
+        double dialogWidthPx,
+        double dialogHeightPx,
+        double workLeftPx,
+        double workTopPx,
+        double workRightPx,
+        double workBottomPx,
+        double scale,
+        double gapDip = BesidePanelGapDip)
+    {
+        if (!double.IsFinite(scale) || scale <= 0)
+            scale = 1.0;
+        double width = double.IsFinite(dialogWidthPx) && dialogWidthPx > 0 ? dialogWidthPx : 1;
+        double height = double.IsFinite(dialogHeightPx) && dialogHeightPx > 0 ? dialogHeightPx : 1;
+        double top = double.IsFinite(dialogTopPx) ? dialogTopPx : 0;
+        double currentLeft = double.IsFinite(dialogLeftPx) ? dialogLeftPx : 0;
+        var unchanged = (currentLeft, top, width, height);
+        if (!double.IsFinite(panelRightPx) || !AllFinite(workLeftPx, workTopPx, workRightPx, workBottomPx))
+            return unchanged;
+
+        Order(workLeftPx, workTopPx, workRightPx, workBottomPx,
+            out double boxLeft, out double boxTop, out double boxRight, out double boxBottom);
+        if (boxRight <= boxLeft)
+            boxRight = boxLeft + 1;
+        if (boxBottom <= boxTop)
+            boxBottom = boxTop + 1;
+
+        double anchor = panelRightPx + ScaleGap(gapDip, scale);
+        double roomW = boxRight - anchor;
+        if (roomW < 1)
+            return unchanged;
+
+        if (width > roomW)
+            width = roomW;
+        double roomH = boxBottom - boxTop;
+        if (height > roomH)
+        {
+            height = roomH;
+            top = boxTop;
+        }
+        else
+        {
+            if (top < boxTop)
+                top = boxTop;
+            if (top + height > boxBottom)
+                top = boxBottom - height;
+        }
+        return (anchor, top, width, height);
+    }
+
+    /// <summary>
+    /// DIP gap to physical pixels. A missing, negative, or non-finite gap
+    /// is no gap. Same half-to-even rounding as <see cref="ScaleToPixels"/>.
+    /// A scale that overflows yields no gap so the rect stays finite.
+    /// </summary>
+    private static double ScaleGap(double gapDip, double scale)
+    {
+        if (!double.IsFinite(gapDip) || gapDip <= 0)
+            return 0;
+        if (!double.IsFinite(scale) || scale <= 0)
+            scale = 1.0;
+        double px = Math.Round(gapDip * scale);
+        if (!double.IsFinite(px) || px < 0)
+            return 0;
+        return px;
     }
 
     /// <summary>

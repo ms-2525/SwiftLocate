@@ -56,10 +56,8 @@ public static class HighlightPartsBehavior
         if (GetParts(text) is not IReadOnlyList<MatchHighlighter.NamePart> parts)
             return;
         var normal = GetGapBrush(text)
-            ?? text.TryFindResource("PrimaryText") as System.Windows.Media.Brush
-            ?? System.Windows.SystemColors.ControlTextBrush;
-        var match = text.TryFindResource("MatchHighlight") as System.Windows.Media.Brush
-            ?? System.Windows.SystemColors.HighlightBrush;
+            ?? AppTheme.Brush("PrimaryText", System.Windows.SystemColors.ControlTextBrush);
+        var match = AppTheme.Brush("MatchHighlight", System.Windows.SystemColors.HighlightBrush);
         foreach (var part in parts)
         {
             if (part.Text.Length == 0)

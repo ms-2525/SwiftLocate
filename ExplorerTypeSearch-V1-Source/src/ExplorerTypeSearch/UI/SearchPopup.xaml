@@ -225,7 +225,7 @@
                                 <TextBlock x:Name="SubPath"
                                            Visibility="Collapsed"
                                            FontSize="{StaticResource SubPathFontSize}"
-                                           FontStyle="Italic"
+                                           FontStyle="{StaticResource EmphasisFontStyle}"
                                            Foreground="{StaticResource SubPathForeground}"
                                            TextTrimming="CharacterEllipsis"
                                            AutomationProperties.AutomationId="ExplorerTypeSearch.SubPath"
@@ -252,7 +252,7 @@
                                 <TextBlock x:Name="PillText"
                                            Text="{Binding PillText}"
                                            FontSize="{StaticResource PillFontSize}"
-                                           FontWeight="SemiBold"
+                                           FontWeight="{StaticResource PillFontWeight}"
                                            Foreground="{StaticResource PillOtherForeground}"
                                            HorizontalAlignment="Center"
                                            VerticalAlignment="Center"/>
@@ -392,7 +392,7 @@
                         HorizontalAlignment="Stretch"
                         VerticalAlignment="Top"
                         Margin="10,6">
-                <Border Height="32" CornerRadius="9" Margin="0,3"
+                <Border Height="{StaticResource ResultRowMinHeight}" CornerRadius="{StaticResource SmallCornerRadius}" Margin="0,3"
                         Background="{StaticResource QueryBarBackground}"
                         BorderBrush="{StaticResource QueryBarBorder}" BorderThickness="1">
                     <Grid Margin="10,0">
@@ -408,7 +408,7 @@
                                 HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
                     </Grid>
                 </Border>
-                <Border Height="32" CornerRadius="9" Margin="0,3"
+                <Border Height="{StaticResource ResultRowMinHeight}" CornerRadius="{StaticResource SmallCornerRadius}" Margin="0,3"
                         Background="{StaticResource QueryBarBackground}"
                         BorderBrush="{StaticResource QueryBarBorder}" BorderThickness="1">
                     <Grid Margin="10,0">
@@ -424,7 +424,7 @@
                                 HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
                     </Grid>
                 </Border>
-                <Border Height="32" CornerRadius="9" Margin="0,3"
+                <Border Height="{StaticResource ResultRowMinHeight}" CornerRadius="{StaticResource SmallCornerRadius}" Margin="0,3"
                         Background="{StaticResource QueryBarBackground}"
                         BorderBrush="{StaticResource QueryBarBorder}" BorderThickness="1">
                     <Grid Margin="10,0">
@@ -450,7 +450,7 @@
                        AutomationProperties.AutomationId="ExplorerTypeSearch.FolderPath"
                        AutomationProperties.Name="Current folder"
                        Visibility="Collapsed"
-                       FontStyle="Italic"
+                       FontStyle="{StaticResource EmphasisFontStyle}"
                        FontSize="{StaticResource StatusFontSize}"
                        Foreground="{StaticResource SubPathForeground}"
                        TextWrapping="Wrap"
@@ -665,7 +665,7 @@
                                                 <TextBlock x:Name="ModeToggleTitle"
                                                            Text="Match all words"
                                                            FontSize="{StaticResource ResultNameFontSize}"
-                                                           FontWeight="SemiBold"
+                                                           FontWeight="{StaticResource TitleFontWeight}"
                                                            Foreground="{StaticResource PrimaryText}"/>
                                                 <TextBlock x:Name="ModeToggleSubtitle"
                                                            Text="AND · Click to switch to Any"
@@ -686,7 +686,7 @@
                                                 <TextBlock x:Name="ModeTogglePillText"
                                                            Text="AND"
                                                            FontSize="{StaticResource PillFontSize}"
-                                                           FontWeight="SemiBold"
+                                                           FontWeight="{StaticResource PillFontWeight}"
                                                            Foreground="{StaticResource PrimaryText}"
                                                            HorizontalAlignment="Center"
                                                            VerticalAlignment="Center"/>
@@ -713,7 +713,7 @@
                                                 <TextBlock x:Name="StartOnLoginTitle"
                                                            Text="Start on login"
                                                            FontSize="{StaticResource ResultNameFontSize}"
-                                                           FontWeight="SemiBold"
+                                                           FontWeight="{StaticResource TitleFontWeight}"
                                                            Foreground="{StaticResource PrimaryText}"/>
                                                 <TextBlock x:Name="StartOnLoginSubtitle"
                                                            Text="OFF · Click to turn on"
@@ -734,7 +734,7 @@
                                                 <TextBlock x:Name="StartOnLoginPillText"
                                                            Text="OFF"
                                                            FontSize="{StaticResource PillFontSize}"
-                                                           FontWeight="SemiBold"
+                                                           FontWeight="{StaticResource PillFontWeight}"
                                                            Foreground="{StaticResource PrimaryText}"
                                                            HorizontalAlignment="Center"
                                                            VerticalAlignment="Center"/>
@@ -770,7 +770,7 @@
                                                     <TextBlock x:Name="MaxResultsTitle"
                                                                Text="Max results"
                                                                FontSize="{StaticResource ResultNameFontSize}"
-                                                               FontWeight="SemiBold"
+                                                               FontWeight="{StaticResource TitleFontWeight}"
                                                                Foreground="{StaticResource PrimaryText}"/>
                                                     <TextBlock x:Name="MaxResultsSubtitle"
                                                                Text="20 shown · 5 to 50"
@@ -791,7 +791,7 @@
                                                     <TextBlock x:Name="MaxResultsPillText"
                                                                Text="20"
                                                                FontSize="{StaticResource PillFontSize}"
-                                                               FontWeight="SemiBold"
+                                                               FontWeight="{StaticResource PillFontWeight}"
                                                                Foreground="{StaticResource PrimaryText}"
                                                                HorizontalAlignment="Center"
                                                                VerticalAlignment="Center"/>
@@ -817,7 +817,7 @@
                                                             <Setter Property="BorderThickness" Value="1"/>
                                                             <Setter Property="Padding" Value="8,2"/>
                                                             <Setter Property="FontSize" Value="{StaticResource ResultNameFontSize}"/>
-                                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                                            <Setter Property="FontWeight" Value="{StaticResource TitleFontWeight}"/>
                                                             <Setter Property="Foreground" Value="{StaticResource PrimaryText}"/>
                                                             <Setter Property="Cursor" Value="Hand"/>
                                                             <Setter Property="Focusable" Value="False"/>
@@ -873,7 +873,7 @@
                                                             <Setter Property="BorderThickness" Value="1"/>
                                                             <Setter Property="Padding" Value="8,2"/>
                                                             <Setter Property="FontSize" Value="{StaticResource ResultNameFontSize}"/>
-                                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                                            <Setter Property="FontWeight" Value="{StaticResource TitleFontWeight}"/>
                                                             <Setter Property="Foreground" Value="{StaticResource PrimaryText}"/>
                                                             <Setter Property="Cursor" Value="Hand"/>
                                                             <Setter Property="Focusable" Value="False"/>
@@ -923,7 +923,7 @@
                                                 <TextBlock x:Name="SubfoldersTitle"
                                                            Text="Include subfolders"
                                                            FontSize="{StaticResource ResultNameFontSize}"
-                                                           FontWeight="SemiBold"
+                                                           FontWeight="{StaticResource TitleFontWeight}"
                                                            Foreground="{StaticResource PrimaryText}"/>
                                                 <TextBlock x:Name="SubfoldersSubtitle"
                                                            Text="OFF · Click to turn on"
@@ -944,7 +944,7 @@
                                                 <TextBlock x:Name="SubfoldersPillText"
                                                            Text="OFF"
                                                            FontSize="{StaticResource PillFontSize}"
-                                                           FontWeight="SemiBold"
+                                                           FontWeight="{StaticResource PillFontWeight}"
                                                            Foreground="{StaticResource PrimaryText}"
                                                            HorizontalAlignment="Center"
                                                            VerticalAlignment="Center"
@@ -969,7 +969,7 @@
                                                 <TextBlock x:Name="FolderPanelTitle"
                                                            Text="Folder panel"
                                                            FontSize="{StaticResource ResultNameFontSize}"
-                                                           FontWeight="SemiBold"
+                                                           FontWeight="{StaticResource TitleFontWeight}"
                                                            Foreground="{StaticResource PrimaryText}"/>
                                                 <TextBlock x:Name="FolderPanelSubtitle"
                                                            Text="OFF · Click to turn on"
@@ -990,7 +990,7 @@
                                                 <TextBlock x:Name="FolderPanelPillText"
                                                            Text="OFF"
                                                            FontSize="{StaticResource PillFontSize}"
-                                                           FontWeight="SemiBold"
+                                                           FontWeight="{StaticResource PillFontWeight}"
                                                            Foreground="{StaticResource PrimaryText}"
                                                            HorizontalAlignment="Center"
                                                            VerticalAlignment="Center"
@@ -1035,7 +1035,7 @@
                                                     <TextBlock x:Name="PopupSizeTitle"
                                                                Text="Popup size"
                                                                FontSize="{StaticResource ResultNameFontSize}"
-                                                               FontWeight="SemiBold"
+                                                               FontWeight="{StaticResource TitleFontWeight}"
                                                                Foreground="{StaticResource PrimaryText}"/>
                                                     <TextBlock x:Name="PopupSizeSubtitle"
                                                                 Text="100% · 65 to 100"
@@ -1089,7 +1089,7 @@
                                                     <TextBlock x:Name="PopupSizePillText"
                                                                Text="100%"
                                                                FontSize="{StaticResource PillFontSize}"
-                                                               FontWeight="SemiBold"
+                                                               FontWeight="{StaticResource PillFontWeight}"
                                                                Foreground="{StaticResource PrimaryText}"
                                                                HorizontalAlignment="Center"
                                                                VerticalAlignment="Center"/>
@@ -1115,7 +1115,7 @@
                                                             <Setter Property="BorderThickness" Value="1"/>
                                                             <Setter Property="Padding" Value="8,2"/>
                                                             <Setter Property="FontSize" Value="{StaticResource ResultNameFontSize}"/>
-                                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                                            <Setter Property="FontWeight" Value="{StaticResource TitleFontWeight}"/>
                                                             <Setter Property="Foreground" Value="{StaticResource PrimaryText}"/>
                                                             <Setter Property="Cursor" Value="Hand"/>
                                                             <Setter Property="Focusable" Value="False"/>
@@ -1171,7 +1171,7 @@
                                                             <Setter Property="BorderThickness" Value="1"/>
                                                             <Setter Property="Padding" Value="8,2"/>
                                                             <Setter Property="FontSize" Value="{StaticResource ResultNameFontSize}"/>
-                                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                                            <Setter Property="FontWeight" Value="{StaticResource TitleFontWeight}"/>
                                                             <Setter Property="Foreground" Value="{StaticResource PrimaryText}"/>
                                                             <Setter Property="Cursor" Value="Hand"/>
                                                             <Setter Property="Focusable" Value="False"/>
@@ -1231,7 +1231,7 @@
                                                 <TextBlock x:Name="FeaturesTitle"
                                                            Text="Features &amp; notes"
                                                            FontSize="{StaticResource ResultNameFontSize}"
-                                                           FontWeight="SemiBold"
+                                                           FontWeight="{StaticResource TitleFontWeight}"
                                                            Foreground="{StaticResource PrimaryText}"/>
                                                 <TextBlock x:Name="FeaturesSubtitle"
                                                            Text="What SwiftLocate does — click to read"
@@ -1252,7 +1252,7 @@
                                                 <TextBlock x:Name="FeaturesPillText"
                                                            Text="i"
                                                            FontSize="{StaticResource PillFontSize}"
-                                                           FontWeight="SemiBold"
+                                                           FontWeight="{StaticResource PillFontWeight}"
                                                            Foreground="{StaticResource PrimaryText}"
                                                            HorizontalAlignment="Center"
                                                            VerticalAlignment="Center"/>
@@ -1290,7 +1290,7 @@
                                                 <TextBlock x:Name="EverythingStatusTitle"
                                                            Text="Everything"
                                                            FontSize="{StaticResource ResultNameFontSize}"
-                                                           FontWeight="SemiBold"
+                                                           FontWeight="{StaticResource TitleFontWeight}"
                                                            Foreground="{StaticResource PrimaryText}"/>
                                                 <TextBlock x:Name="EverythingStatusSubtitle"
                                                            Text="Not installed · Need x64"
@@ -1334,20 +1334,42 @@
                               SnapsToDevicePixels="True"
                               UseLayoutRounding="True"/>
                     </Button>
-                    <!-- HorizontalAlignment=Left is load-bearing: this is the
-                         DockPanel's fill child, so the default Stretch makes
-                         the TextBlock as wide as the bar — and the Ctrl+A
-                         selection highlight (SetQuerySelection paints this
-                         TextBlock's Background) then floods the whole query
-                         bar instead of hugging the typed text. Left sizing
-                         keeps the highlight on the text only. -->
-                    <TextBlock x:Name="QueryText"
-                               AutomationProperties.AutomationId="ExplorerTypeSearch.QueryText"
-                               AutomationProperties.Name="Search query"
-                               FontSize="{StaticResource QueryFontSize}"
-                               Foreground="{StaticResource QueryTextForeground}"
-                               VerticalAlignment="Center"
-                               HorizontalAlignment="Left"/>
+                    <!-- The scroller is the fill child. QueryText stays
+                         Left-sized so a Ctrl+A highlight hugs the typed
+                         text (a stretched TextBlock painted the whole bar).
+                         The caret is drawn after that text: this window
+                         never takes focus, so Windows draws none. -->
+                    <ScrollViewer x:Name="QueryScroller"
+                                  HorizontalScrollBarVisibility="Hidden"
+                                  VerticalScrollBarVisibility="Disabled"
+                                  Focusable="False"
+                                  IsTabStop="False"
+                                  VerticalAlignment="Center"
+                                  Cursor="IBeam">
+                        <Grid VerticalAlignment="Center">
+                            <Border x:Name="QuerySelectionMark"
+                                    Height="{StaticResource QueryFontSize}"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Center"
+                                    Background="{StaticResource MatchHighlight}"
+                                    Opacity="0.35"
+                                    Visibility="Collapsed"
+                                    IsHitTestVisible="False"/>
+                            <TextBlock x:Name="QueryText"
+                                       AutomationProperties.AutomationId="ExplorerTypeSearch.QueryText"
+                                       AutomationProperties.Name="Search query"
+                                       FontSize="{StaticResource QueryFontSize}"
+                                       Foreground="{StaticResource QueryTextForeground}"
+                                       VerticalAlignment="Center"
+                                       HorizontalAlignment="Left"/>
+                            <ui:InsertionCaret x:Name="QueryCaret"
+                                               AutomationProperties.AutomationId="ExplorerTypeSearch.QueryCaret"
+                                               Fill="{StaticResource MatchHighlight}"
+                                               Height="{StaticResource QueryFontSize}"
+                                               VerticalAlignment="Center"
+                                               HorizontalAlignment="Left"/>
+                        </Grid>
+                    </ScrollViewer>
                 </DockPanel>
             </Border>
 
@@ -1427,7 +1449,7 @@
                         <TextBlock x:Name="BrandPillText"
                                    Text="{StaticResource ProductDisplayName}"
                                    FontSize="{StaticResource PillFontSize}"
-                                   FontWeight="SemiBold"
+                                   FontWeight="{StaticResource PillFontWeight}"
                                    Foreground="{StaticResource MatchHighlight}"
                                    HorizontalAlignment="Center"
                                    VerticalAlignment="Center"/>

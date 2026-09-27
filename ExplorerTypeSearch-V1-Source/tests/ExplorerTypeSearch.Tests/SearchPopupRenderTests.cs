@@ -630,11 +630,23 @@ public sealed partial class SearchPopupRenderTests
     /// strip is not vertically centered in the footer band, or when the
     /// left status text and right keyboard hints sit on different midlines.
     /// </summary>
+    private static Border QueryBarOf(DependencyObject start)
+    {
+        DependencyObject? node = start;
+        while (node is not null)
+        {
+            if (node is Border border)
+                return border;
+            node = LogicalTreeHelper.GetParent(node);
+        }
+        throw new InvalidOperationException("query bar missing");
+    }
+
     private static string MeasureFooter(SearchPopup popup, string state)
     {
         var chrome = (Border)popup.Content;
         var queryText = (TextBlock)popup.FindName("QueryText")!;
-        var queryBar = (Border)((DockPanel)queryText.Parent).Parent;
+        var queryBar = QueryBarOf(queryText);
         var statusText = (TextBlock)popup.FindName("StatusText")!;
         var statusGrid = (Grid)statusText.Parent;
         var hints = statusGrid.Children.OfType<StackPanel>().Single();

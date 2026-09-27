@@ -105,6 +105,29 @@ public sealed class EverythingSearchServiceLiveTests : IDisposable
         Assert.DoesNotContain(filtered, row => row.Name.Equals("alpha.txt", StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>
+    /// A file that is already in the open folder must come back on the
+    /// first search. Everything's index can lag behind the folder the
+    /// person is looking at; waiting for the index would hide that.
+    /// </summary>
+    [Fact]
+    [Trait("Category", "Live")]
+    public async Task FreshFile_IsFoundOnTheFirstSearch()
+    {
+        if (!new LiveEverythingHostEnvironment().IsIpcUp())
+            Assert.Fail("ENVIRONMENT: Everything IPC is down — start Everything x64 and rerun live tests.");
+
+        string folder = Path.Combine(_root, "ets visible");
+        Directory.CreateDirectory(folder);
+        const string name = "ets-visible-book.xlsx";
+        await File.WriteAllTextAsync(Path.Combine(folder, name), "x");
+
+        var service = new EverythingSearchService();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var results = await service.SearchAsync(folder, "ets-visible-book", 10, cts.Token);
+        Assert.Contains(results, row => row.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+    }
+
     private static async Task<bool> WaitForIndexAsync(
         EverythingSearchService service, string folder, string sentinel, CancellationToken token)
     {

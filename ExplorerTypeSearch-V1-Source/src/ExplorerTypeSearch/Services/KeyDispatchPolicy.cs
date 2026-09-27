@@ -20,18 +20,13 @@ public enum KeyIntent
     ActivateSelected,
     /// <summary>Unmodified Up/Down while active: move our selection.</summary>
     MoveSelection,
-    /// <summary>
-    /// Unmodified Home while active: jump to the FIRST result of our list
-    /// (owner requirement 2026-09-10). The hook swallows it so Explorer's
-    /// native focus cannot slam to the first file and tear the mirrored
-    /// selection away from the popup.
-    /// </summary>
+    /// <summary>Move the caret inside the query text. <see cref="KeyDecision.MoveDelta"/> is a <see cref="TextCaretMove"/>.</summary>
+    MoveCaret,
+    /// <summary>Delete the character after the caret, or the selection.</summary>
+    DeleteChar,
+    /// <summary>Kept so a result-list jump can still be requested. Home and End now move the caret.</summary>
     SelectFirst,
-    /// <summary>
-    /// Unmodified End while active: jump to the LAST result of our list
-    /// (owner requirement 2026-09-10). Swallowed for the same reason as
-    /// <see cref="SelectFirst"/>.
-    /// </summary>
+    /// <summary>Kept so a result-list jump can still be requested. Home and End now move the caret.</summary>
     SelectLast,
     /// <summary>
     /// Exact Ctrl+A while active: select the query text (standard textbox
@@ -43,8 +38,9 @@ public enum KeyIntent
     /// Exact Ctrl+Backspace / Ctrl+Delete while active: word-wise deletion
     /// (standard textbox behavior). <see cref="KeyDecision.MoveDelta"/> carries
     /// the direction: -1 = backward (eat the word LEFT of the query end),
-    /// +1 = forward (eat the word RIGHT of the query start — there is no
-    /// caret model, so the two chords consume from opposite ends). The hook
+    /// +1 = forward (eat the word RIGHT of the query start — the drawn
+    /// caret always sits at the end, so the two chords consume from
+    /// opposite ends). The hook
     /// swallows both so Explorer cannot act on them mid-session.
     /// </summary>
     DeleteWord,
@@ -53,8 +49,8 @@ public enum KeyIntent
     /// selection (standard textbox behavior), otherwise a silent no-op. The
     /// hook swallows these so Explorer's native focus/selection cannot move
     /// underneath the popup; the query text itself is never altered by them
-    /// (no caret model exists — the query is append-only; Backspace is the
-    /// sole editing key). Delete is NOT here: it deletes the selected FILE
+    /// (the drawn caret always sits at the end — the query is append-only;
+    /// Backspace is the sole editing key). Delete is NOT here: it deletes the selected FILE
     /// (see <see cref="DeleteSelected"/>).
     /// </summary>
     ClearQuerySelection,
@@ -79,7 +75,7 @@ public enum KeyIntent
 /// <see cref="Permanent"/> marks Shift+Delete (permanent file delete) on
 /// <see cref="KeyIntent.DeleteSelected"/> — false is plain Delete (recycle).
 /// </summary>
-public sealed record KeyDecision(KeyIntent Intent, char Character = '\0', int MoveDelta = 0, bool Permanent = false);
+public sealed record KeyDecision(KeyIntent Intent, char Character = '\0', int MoveDelta = 0, bool Permanent = false, bool Extend = false);
 
 /// <summary>
 /// Pure keyboard-routing table for a search session (BRD FR-011/FR-012/FR-014,
@@ -167,18 +163,8 @@ public static class KeyDispatchPolicy
                 ? new KeyDecision(KeyIntent.Ignore)
                 : new KeyDecision(KeyIntent.MoveSelection, MoveDelta: 1);
 
-        // Active session: unmodified Home/End jump to the first/last result
-        // of OUR list (the hook swallows them while active). Modified
-        // variants (Ctrl+Home, …) and idle presses keep native behavior.
-        // Empty list: the popup no-ops (SelectFirst/Last are idempotent).
-        if (key.IsHome)
-            return modified
-                ? new KeyDecision(KeyIntent.Ignore)
-                : new KeyDecision(KeyIntent.SelectFirst);
-        if (key.IsEnd)
-            return modified
-                ? new KeyDecision(KeyIntent.Ignore)
-                : new KeyDecision(KeyIntent.SelectLast);
+        if (TryCaretMove(key, modified, out var caretMove))
+            return caretMove;
 
         // Active session: exact Ctrl+A (Ctrl only — Alt/Win variants keep
         // native behavior) selects the query text. Checked from the
@@ -188,27 +174,15 @@ public static class KeyDispatchPolicy
         if (key.VirtualKey == KeyOwnershipPolicy.VkA && key.Ctrl && !key.Alt && !key.Win)
             return new KeyDecision(KeyIntent.SelectQuery);
 
-        // Active session: unmodified Delete deletes the highlighted FILE
-        // (recycle; Shift+Delete = permanent via the press-time Shift flag).
-        // Never edits query text. Modified variants (Ctrl+Delete native
-        // no-op, Alt/Win chords) keep native behavior via Ignore. There is
-        // no caret: Delete is a file action, not a text action.
+        // Delete removes the character after the caret. Ctrl+Delete is a
+        // word delete, handled with the other Ctrl text chords above.
+        // Alt/Win+Delete keeps native behavior.
         if (key.IsDelete)
-            return modified
+            return key.Alt || key.Win || (modified && !key.Ctrl)
                 ? new KeyDecision(KeyIntent.Ignore)
-                : new KeyDecision(KeyIntent.DeleteSelected, Permanent: key.Shift);
-
-        // Active session: unmodified Left/Right collapse an active
-        // query selection, else silent no-op (ClearQuerySelection is
-        // idempotent — the orchestrator ignores it when nothing is
-        // selected). Modified variants keep native behavior. There is no
-        // caret: arrows never move one — swallowing exists ONLY so
-        // Explorer's native focus/selection stops fighting the popup's
-        // (the "two selectors" bug).
-        if (key.IsLeft || key.IsRight)
-            return modified
-                ? new KeyDecision(KeyIntent.Ignore)
-                : new KeyDecision(KeyIntent.ClearQuerySelection);
+                : key.Ctrl
+                    ? new KeyDecision(KeyIntent.DeleteWord, MoveDelta: 1)
+                    : new KeyDecision(KeyIntent.DeleteChar);
 
         // Active session: unmodified printable extends the query.
         if (translated.IsPrintable && !modified && translated.Character.HasValue)
@@ -217,5 +191,20 @@ public static class KeyDispatchPolicy
         // All other function/navigation keys (Tab/PgUp/PgDn/F-keys…):
         // TDD §7.3 "ignored in V1" — fail-safe default.
         return new KeyDecision(KeyIntent.Ignore);
+    }
+
+    private static bool TryCaretMove(KeyboardEvent key, bool modified, out KeyDecision decision)
+    {
+        decision = new KeyDecision(KeyIntent.Ignore);
+        if (!(key.IsLeft || key.IsRight || key.IsHome || key.IsEnd))
+            return false;
+        if (key.Alt || key.Win || (modified && !key.Ctrl))
+            return true;
+        TextCaretMove move = key.IsHome ? TextCaretMove.Home
+            : key.IsEnd ? TextCaretMove.End
+            : key.IsLeft ? (key.Ctrl ? TextCaretMove.WordLeft : TextCaretMove.Left)
+            : key.Ctrl ? TextCaretMove.WordRight : TextCaretMove.Right;
+        decision = new KeyDecision(KeyIntent.MoveCaret, MoveDelta: (int)move, Extend: key.Shift);
+        return true;
     }
 }

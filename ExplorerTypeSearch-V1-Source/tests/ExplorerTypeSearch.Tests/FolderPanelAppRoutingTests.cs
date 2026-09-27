@@ -390,6 +390,7 @@ public sealed class FolderPanelAppRoutingTests : IDisposable
 
             Key(controller, KeyboardEvent.FromVirtualKey(0x08));
             edited = scope.View.Editors[^1].Text == "C";
+            Key(controller, KeyboardEvent.FromVirtualKey(0x25));
             Key(controller, KeyboardEvent.FromVirtualKey(0x2E));
             cleared = scope.View.Editors[^1].Text == string.Empty;
 
@@ -461,6 +462,75 @@ public sealed class FolderPanelAppRoutingTests : IDisposable
         Assert.True(error is null, $"error=[{error}]");
         Assert.True(keptInside);
         Assert.True(releasedOutside);
+    }
+
+    [Fact]
+    public void Key_FilterOwns_BackspaceDeletesLastLetter_NotTheFileNameBox()
+    {
+        string query = "kept";
+        bool stillOwning = false;
+        bool noSession = false;
+        RunOnSta(() =>
+        {
+            var scope = new Scope();
+            var sessionPopup = new SessionPopup();
+            using var orch = new SearchOrchestrator(
+                new InstantSearch(@"C:\PanelRoute", "alpha.txt"), sessionPopup, new InlineInvoker());
+            var settings = new SearchSettings();
+            settings.FolderPanel.Enabled = true;
+            using var controller = BuildController(orch, new SearchPopup(), scope, settings);
+            scope.Panel.SetEnabled(true);
+            scope.Panel.Observe(new IntPtr(0xF07D));
+            scope.Panel.AcquireKeyboard();
+            scope.Panel.AppendChar('g');
+            scope.Panel.AppendChar('s');
+
+            Key(controller, KeyboardEvent.FromVirtualKey(0x08));
+            query = scope.Panel.Query;
+            Key(controller, KeyboardEvent.FromVirtualKey(0x08));
+            Key(controller, KeyboardEvent.FromVirtualKey(0x08));
+            stillOwning = scope.Panel.OwnsKeyboard && scope.Panel.Query.Length == 0;
+            noSession = !orch.IsSessionActive;
+        }, out var error);
+
+        Assert.True(error is null, $"error=[{error}]");
+        Assert.Equal("g", query);
+        Assert.True(stillOwning, "An extra Backspace on an empty filter gave the keyboard back.");
+        Assert.True(noSession, "Backspace started a search.");
+    }
+
+    [Fact]
+    public void Swallow_PanelOwns_Backspace_Swallowed_InPanelContext()
+    {
+        bool swallowed = false;
+        bool hadRoot = false;
+        RunOnSta(() =>
+        {
+            var scope = new Scope();
+            var sessionPopup = new SessionPopup();
+            using var orch = new SearchOrchestrator(
+                new InstantSearch(@"C:\PanelRoute", "alpha.txt"), sessionPopup, new InlineInvoker());
+            var settings = new SearchSettings();
+            settings.FolderPanel.Enabled = true;
+            using var controller = BuildController(orch, new SearchPopup(), scope, settings);
+            IntPtr foreground = NativeMethods.GetForegroundWindow();
+            IntPtr root = foreground == IntPtr.Zero
+                ? IntPtr.Zero
+                : NativeMethods.GetRootWindow(foreground);
+            hadRoot = root != IntPtr.Zero;
+            if (!hadRoot)
+                return;
+            scope.Probe.OnProbe = _ => new FolderPanelPlacement(root, 0, 0, 1920, 1080, 1.0);
+            scope.Panel.SetEnabled(true);
+            scope.Panel.Observe(new IntPtr(0xF07D));
+            scope.Panel.AcquireKeyboard();
+
+            swallowed = Swallow(controller, 0x08);
+        }, out var error);
+
+        Assert.True(error is null, $"error=[{error}]");
+        Assert.True(hadRoot, "The test needs a foreground window to prove the panel swallow.");
+        Assert.True(swallowed, "Backspace reached the file-name box.");
     }
 
     [Fact]

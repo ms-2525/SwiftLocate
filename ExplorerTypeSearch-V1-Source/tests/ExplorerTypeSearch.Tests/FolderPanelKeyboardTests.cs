@@ -109,6 +109,47 @@ public sealed class FolderPanelKeyboardTests
     }
 
     [Fact]
+    public void BackspaceQuery_DeletesLastChar_EmptyStays_KeepsKeyboard()
+    {
+        var scope = new Scope();
+        var controller = scope.EnabledWithKeyboard();
+        controller.AppendChar('g');
+        controller.AppendChar('s');
+
+        controller.BackspaceQuery();
+        Assert.Equal("g", controller.Query);
+        Assert.Equal("g", scope.View.QueryTexts[^1]);
+
+        controller.BackspaceQuery();
+        Assert.Equal(string.Empty, controller.Query);
+        Assert.False(controller.HasQueryText);
+        Assert.True(controller.OwnsKeyboard);
+
+        int paints = scope.View.QueryTexts.Count;
+        controller.BackspaceQuery();
+        Assert.Equal(string.Empty, controller.Query);
+        Assert.Equal(paints, scope.View.QueryTexts.Count);
+        Assert.True(controller.OwnsKeyboard);
+    }
+
+    [Fact]
+    public void BackspaceQuery_WithoutOwnership_OrWhileEditorOpen_IsIgnored()
+    {
+        var scope = new Scope();
+        var controller = scope.Build();
+        controller.SetEnabled(true);
+        controller.BackspaceQuery();
+        Assert.Equal(string.Empty, controller.Query);
+
+        controller = scope.EnabledWithKeyboard();
+        controller.OpenFavouriteEditor();
+        controller.AppendChar('g');
+        controller.BackspaceQuery();
+        Assert.Equal(string.Empty, controller.Query);
+        Assert.Equal("g", scope.View.Editors[^1].Text);
+    }
+
+    [Fact]
     public void ClearQuery_ClearsText_ButKeepsKeyboard()
     {
         var scope = new Scope();
@@ -152,6 +193,23 @@ public sealed class FolderPanelKeyboardTests
         Assert.False(controller.OwnsKeyboard);
         // The query stays for the next acquire; only Esc clears text.
         Assert.Equal(string.Empty, controller.Query);
+        Assert.Contains(false, scope.View.FilterActiveCalls);
+    }
+
+    [Fact]
+    public void CaretActive_FollowsKeyboardOwnership()
+    {
+        var scope = new Scope();
+        var controller = scope.Build();
+        controller.SetEnabled(true);
+        controller.Observe(Foreground);
+        Assert.Contains(false, scope.View.FilterActiveCalls);
+
+        controller.AcquireKeyboard();
+        Assert.True(scope.View.FilterActive);
+
+        controller.ReleaseKeyboard();
+        Assert.False(scope.View.FilterActive);
     }
 
     [Fact]

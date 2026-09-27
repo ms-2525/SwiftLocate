@@ -48,6 +48,21 @@ public static class FilePickerEligibility
     }
 
     /// <summary>
+    /// A dialog window that is not a picker yet, but might be once Windows
+    /// finishes building it. Some apps (every Open/Save, not a program list)
+    /// become foreground before the address band exists. A title with '?' is
+    /// already a confirmation box and will not grow into a picker. A band
+    /// that is already present is decided by <see cref="KindAllows"/>, not
+    /// by waiting. Never throws.
+    /// </summary>
+    public static bool MayStillBecomePicker(FileDialogKind kind, bool addressBandPresent, bool isDialogClass)
+    {
+        if (!isDialogClass || addressBandPresent)
+            return false;
+        return kind != FileDialogKind.NotPicker;
+    }
+
+    /// <summary>
     /// The items view is the DirectUIHWND or SysListView32 whose parent is
     /// SHELLDLL_DefView — the same rule as
     /// <see cref="FileListFocusPolicy.IsItemsView"/>. Edits, combos,

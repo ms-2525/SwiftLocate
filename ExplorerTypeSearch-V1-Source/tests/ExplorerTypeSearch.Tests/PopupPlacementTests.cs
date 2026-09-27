@@ -1,4 +1,4 @@
-using ExplorerTypeSearch.Services;
+﻿using ExplorerTypeSearch.Services;
 using Xunit;
 
 namespace ExplorerTypeSearch.Tests;
@@ -535,5 +535,215 @@ public sealed class PopupPlacementTests
     public void FitDip_NonFinitePhysical_FlowsThrough_ForTheCallerToFallBack()
     {
         Assert.False(double.IsFinite(PopupPlacement.FitDip(448, 1.5, double.NaN)));
+    }
+
+    [Fact]
+    public void BesidePanelGapDip_IsFiveDip()
+    {
+        Assert.Equal(5d, PopupPlacement.BesidePanelGapDip);
+    }
+
+    [Fact]
+    public void DialogBesidePanel_StartsFiveDipPastThePanel_AndKeepsItsPlace()
+    {
+        var pos = PopupPlacement.AlignDialogBesidePanel(
+            448, 100, 80, 700, 500, 0, 0, 1920, 1080, 1);
+
+        Assert.Equal(453d, pos.Left);
+        Assert.Equal(80d, pos.Top);
+        Assert.Equal(700d, pos.Width);
+        Assert.Equal(500d, pos.Height);
+        AssertInsideBox(pos, 0, 0, 1920, 1080);
+    }
+
+    [Fact]
+    public void DialogBesidePanel_Scale150_RoundsTheGapHalfToEven()
+    {
+        var pos = PopupPlacement.AlignDialogBesidePanel(
+            672, 10, 40, 800, 600, 0, 0, 1920, 1128, 1.5);
+
+        Assert.Equal(680d, pos.Left); // 5 * 1.5 = 7.5 rounds to even
+        Assert.Equal(40d, pos.Top);
+        Assert.Equal(800d, pos.Width);
+        Assert.Equal(600d, pos.Height);
+    }
+
+    [Fact]
+    public void DialogBesidePanel_TooWide_ShrinksToTheWorkArea()
+    {
+        var pos = PopupPlacement.AlignDialogBesidePanel(
+            448, 0, 40, 1600, 500, 0, 0, 1920, 1080, 1);
+
+        Assert.Equal(453d, pos.Left);
+        Assert.Equal(40d, pos.Top);
+        Assert.Equal(1467d, pos.Width);
+        Assert.Equal(500d, pos.Height);
+        Assert.Equal(1920d, pos.Left + pos.Width);
+    }
+
+    [Fact]
+    public void DialogBesidePanel_OnePixelPastTheRight_ShrinksThatPixel()
+    {
+        var pos = PopupPlacement.AlignDialogBesidePanel(
+            448, 0, 40, 1468, 200, 0, 0, 1920, 1080, 1);
+
+        Assert.Equal(453d, pos.Left);
+        Assert.Equal(1467d, pos.Width);
+    }
+
+    [Fact]
+    public void DialogBesidePanel_ExactRemainingRoom_KeepsFullWidth()
+    {
+        var pos = PopupPlacement.AlignDialogBesidePanel(
+            448, 0, 40, 1467, 200, 0, 0, 1920, 1080, 1);
+
+        Assert.Equal(453d, pos.Left);
+        Assert.Equal(1467d, pos.Width);
+    }
+
+    [Fact]
+    public void DialogBesidePanel_TooLow_SlidesUpWithoutShrinking()
+    {
+        var pos = PopupPlacement.AlignDialogBesidePanel(
+            448, 20, 800, 700, 500, 0, 0, 1920, 1080, 1);
+
+        Assert.Equal(453d, pos.Left);
+        Assert.Equal(580d, pos.Top);
+        Assert.Equal(500d, pos.Height);
+        Assert.Equal(1080d, pos.Top + pos.Height);
+    }
+
+    [Fact]
+    public void DialogBesidePanel_AboveTheWorkArea_SlidesDown()
+    {
+        var pos = PopupPlacement.AlignDialogBesidePanel(
+            448, 20, -40, 700, 500, 0, 30, 1920, 1080, 1);
+
+        Assert.Equal(30d, pos.Top);
+        Assert.Equal(500d, pos.Height);
+    }
+
+    [Fact]
+    public void DialogBesidePanel_TallerThanTheScreen_FillsTheWorkHeight()
+    {
+        var pos = PopupPlacement.AlignDialogBesidePanel(
+            448, 20, 10, 700, 4000, 0, 40, 1920, 1080, 1);
+
+        Assert.Equal(453d, pos.Left);
+        Assert.Equal(40d, pos.Top);
+        Assert.Equal(1040d, pos.Height);
+    }
+
+    [Fact]
+    public void DialogBesidePanel_NoRoomBesideThePanel_LeavesTheDialogAlone()
+    {
+        var pos = PopupPlacement.AlignDialogBesidePanel(
+            1920, 100, 80, 700, 500, 0, 0, 1920, 1080, 1);
+
+        Assert.Equal(100d, pos.Left);
+        Assert.Equal(80d, pos.Top);
+        Assert.Equal(700d, pos.Width);
+        Assert.Equal(500d, pos.Height);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-4)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void DialogBesidePanel_MissingGap_SitsFlushOnThePanel(double gapDip)
+    {
+        var pos = PopupPlacement.AlignDialogBesidePanel(
+            448, 10, 20, 400, 300, 0, 0, 1920, 1080, 1, gapDip);
+
+        Assert.Equal(448d, pos.Left);
+        Assert.Equal(20d, pos.Top);
+        Assert.Equal(400d, pos.Width);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    public void DialogBesidePanel_NonPositiveScale_UsesAFiveDipGap(double scale)
+    {
+        var pos = PopupPlacement.AlignDialogBesidePanel(
+            448, 10, 20, 400, 300, 0, 0, 1920, 1080, scale);
+
+        Assert.Equal(453d, pos.Left);
+        Assert.Equal(20d, pos.Top);
+    }
+
+    [Theory]
+    [InlineData(0, 300)]
+    [InlineData(-5, 300)]
+    [InlineData(double.NaN, 300)]
+    [InlineData(400, 0)]
+    [InlineData(400, double.NaN)]
+    public void DialogBesidePanel_NonPositiveSide_IsOnePixel(double width, double height)
+    {
+        var pos = PopupPlacement.AlignDialogBesidePanel(
+            448, 10, 20, width, height, 0, 0, 1920, 1080, 1);
+
+        Assert.Equal(453d, pos.Left);
+        Assert.Equal(20d, pos.Top);
+        Assert.Equal(width > 0 && double.IsFinite(width) ? width : 1d, pos.Width);
+        Assert.Equal(height > 0 && double.IsFinite(height) ? height : 1d, pos.Height);
+    }
+
+    [Theory]
+    [InlineData(double.NaN, 0, 1920, 1080)]
+    [InlineData(0, double.PositiveInfinity, 1920, 1080)]
+    [InlineData(0, 0, double.NegativeInfinity, 1080)]
+    public void DialogBesidePanel_NonFiniteWorkArea_LeavesTheDialogAlone(
+        double left, double top, double right, double bottom)
+    {
+        var pos = PopupPlacement.AlignDialogBesidePanel(
+            448, 100, 80, 700, 500, left, top, right, bottom, 1);
+
+        Assert.Equal(100d, pos.Left);
+        Assert.Equal(80d, pos.Top);
+        Assert.Equal(700d, pos.Width);
+        Assert.Equal(500d, pos.Height);
+    }
+
+    [Fact]
+    public void DialogBesidePanel_InvertedWorkArea_UsesTheOrderedBox()
+    {
+        var pos = PopupPlacement.AlignDialogBesidePanel(
+            100, 10, 20, 80, 40, 1920, 1080, 0, 0, 1);
+
+        Assert.Equal(105d, pos.Left);
+        Assert.Equal(20d, pos.Top);
+        Assert.Equal(80d, pos.Width);
+        Assert.Equal(40d, pos.Height);
+        AssertInsideBox(pos, 0, 0, 1920, 1080);
+    }
+
+    [Fact]
+    public void DialogBesidePanel_NegativeMonitor_StaysOnThatMonitor()
+    {
+        var pos = PopupPlacement.AlignDialogBesidePanel(
+            480, -200, -200, 700, 100, -304, -1440, 2256, -84, 1.75);
+
+        Assert.Equal(489d, pos.Left); // 5 * 1.75 = 8.75 rounds to 9
+        Assert.Equal(-200d, pos.Top);
+        Assert.Equal(700d, pos.Width);
+        Assert.Equal(100d, pos.Height);
+        AssertInsideBox(pos, -304, -1440, 2256, -84);
+    }
+
+    [Fact]
+    public void DialogBesidePanel_NonFinitePanelEdge_LeavesTheDialogAlone()
+    {
+        var pos = PopupPlacement.AlignDialogBesidePanel(
+            double.NaN, 100, 80, 700, 500, 0, 0, 1920, 1080, 1);
+
+        Assert.Equal(100d, pos.Left);
+        Assert.Equal(80d, pos.Top);
+        Assert.Equal(700d, pos.Width);
+        Assert.Equal(500d, pos.Height);
     }
 }

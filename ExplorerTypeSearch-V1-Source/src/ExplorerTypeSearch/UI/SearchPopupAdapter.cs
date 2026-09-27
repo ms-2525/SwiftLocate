@@ -23,6 +23,8 @@ public sealed class SearchPopupAdapter : ISearchPopup
     public void ShowForFilePicker(IntPtr dialogHwnd, string folder, long hookTimestamp = 0, long sessionId = 0) =>
         _popup.ShowForFilePicker(dialogHwnd, folder, hookTimestamp, sessionId);
     public void SetQuery(string query) => _popup.SetQuery(query);
+    public void SetQueryCaret(int caret, int selectionStart, int selectionLength) =>
+        _popup.SetQueryCaret(caret, selectionStart, selectionLength);
     public void ShowEmptyQuery() => _popup.ShowEmptyQuery();
     public void ShowEngineUnavailable() => _popup.ShowEngineUnavailable();
     public void SetEverythingStatus(EverythingHostStatus status) => _popup.SetEverythingStatus(status);

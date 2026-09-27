@@ -279,4 +279,93 @@ public sealed class FolderPanelSettingsTests : IDisposable
         using var doc = JsonDocument.Parse("[]");
         Assert.False(FolderPanelSettings.Read(doc.RootElement).Enabled);
     }
+
+    [Theory]
+    [InlineData(600, 600)]
+    [InlineData(600.4, 600)]
+    [InlineData(600.5, 600)]
+    [InlineData(100, 240)]
+    [InlineData(2000, 800)]
+    public void NormalizePanelHeight_ClampsToWholeDips(double input, double expected)
+    {
+        Assert.Equal(expected, FolderPanelSettings.NormalizePanelHeight(input));
+    }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void NormalizePanelHeight_NonFinite_IsDefault(double input)
+    {
+        Assert.Null(FolderPanelSettings.NormalizePanelHeight(input));
+        Assert.Null(FolderPanelSettings.NormalizePanelHeight(null));
+    }
+
+    [Fact]
+    public void RoundTrip_PreservesPanelHeight()
+    {
+        string file = FilePath("height.json");
+
+        var saved = new SearchSettings();
+        saved.FolderPanel.Enabled = true;
+        saved.FolderPanel.PanelHeightDip = 600;
+        saved.Save(file);
+
+        var reloaded = SearchSettings.Load(file);
+        Assert.Equal(600, reloaded.FolderPanel.PanelHeightDip);
+    }
+
+    [Fact]
+    public void OutOfRangeHeight_SnapsOnLoad()
+    {
+        string file = FilePath("height-snap.json");
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(file, "{\"folderPanel\":{\"enabled\":true,\"panelHeight\":2000}}");
+        Assert.Equal(800, SearchSettings.Load(file).FolderPanel.PanelHeightDip);
+
+        File.WriteAllText(file, "{\"folderPanel\":{\"enabled\":true,\"panelHeight\":100}}");
+        Assert.Equal(240, SearchSettings.Load(file).FolderPanel.PanelHeightDip);
+    }
+
+    [Fact]
+    public void HeightAlone_Saves_KeyPresent()
+    {
+        // A dragged height without any other choice still persists.
+        string file = FilePath("height-only.json");
+        var saved = new SearchSettings();
+        saved.FolderPanel.PanelHeightDip = 600;
+        Assert.False(FolderPanelSettings.IsFactoryDefault(saved.FolderPanel));
+        saved.Save(file);
+
+        using var doc = JsonDocument.Parse(File.ReadAllText(file));
+        Assert.Equal(600, doc.RootElement.GetProperty("folderPanel").GetProperty("panelHeight").GetDouble());
+        Assert.Equal(600, SearchSettings.Load(file).FolderPanel.PanelHeightDip);
+    }
+
+    [Fact]
+    public void LegacyFile_WithoutHeight_LoadsNull()
+    {
+        string file = FilePath("legacy-height.json");
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(file, "{\"folderPanel\":{\"enabled\":true,\"history\":[\"C:\\\\B\"]}}");
+
+        Assert.Null(SearchSettings.Load(file).FolderPanel.PanelHeightDip);
+    }
+
+    [Theory]
+    [InlineData("{\"folderPanel\":{\"enabled\":true,\"panelHeight\":\"tall\"}}")]
+    [InlineData("{\"folderPanel\":{\"enabled\":true,\"panelHeight\":null}}")]
+    [InlineData("{\"folderPanel\":{\"enabled\":true,\"panelHeight\":[600]}}")]
+    public void BadHeight_Ignored_NeverThrows(string json)
+    {
+        string file = FilePath("bad-height.json");
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(file, json);
+
+        var exception = Record.Exception(() =>
+        {
+            Assert.Null(SearchSettings.Load(file).FolderPanel.PanelHeightDip);
+        });
+        Assert.Null(exception);
+    }
 }

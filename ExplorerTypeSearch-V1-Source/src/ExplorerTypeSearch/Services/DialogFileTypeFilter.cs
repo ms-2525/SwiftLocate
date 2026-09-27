@@ -33,6 +33,23 @@ public sealed class DialogFileTypeFilter
 
     public bool Restricts => QueryGroup is not null;
 
+    /// <summary>
+    /// The group Everything was given (<c>&lt;ext:pdf;xlsx|folder:&gt;</c>).
+    /// Anything that is not that grammar shows every file.
+    /// </summary>
+    internal static DialogFileTypeFilter FromQueryGroup(string? group)
+    {
+        if (!EverythingQueryBuilder.IsSafeTypeGroup(group))
+            return ShowAll;
+        const string prefix = "<ext:";
+        const string suffix = "|folder:>";
+        string body = group!.Substring(prefix.Length, group.Length - prefix.Length - suffix.Length);
+        var extensions = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (string ext in body.Split(';'))
+            extensions.Add(ext);
+        return new DialogFileTypeFilter(extensions);
+    }
+
     public static DialogFileTypeFilter Parse(string? caption)
     {
         if (string.IsNullOrWhiteSpace(caption))

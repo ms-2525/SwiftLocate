@@ -51,10 +51,12 @@ public sealed class FolderPanelFavourites
 
     /// <summary>
     /// Validates and appends at the end. Normalises (<c>/</c> → <c>\</c>,
-    /// trims, strips trailing separators except roots). Only existing
-    /// folders are accepted (<paramref name="exists"/>); wrong or empty
-    /// paths are <see cref="AddResult.Invalid"/>; duplicates (case-
-    /// insensitive) are <see cref="AddResult.Duplicate"/>. Never throws.
+    /// trims, strips one or more wrapping <c>"</c> pairs so a pasted
+    /// Copy-as-path value matches the bare path, strips trailing
+    /// separators except roots). Only existing folders are accepted
+    /// (<paramref name="exists"/>); wrong or empty paths are
+    /// <see cref="AddResult.Invalid"/>; duplicates (case-insensitive) are
+    /// <see cref="AddResult.Duplicate"/>. Never throws.
     /// </summary>
     public AddResult TryAdd(string? raw, Func<string, bool> exists)
     {
@@ -158,6 +160,8 @@ public sealed class FolderPanelFavourites
     private static string Normalize(string? raw)
     {
         string path = (raw ?? string.Empty).Trim().Replace('/', '\\');
+        while (path.Length >= 2 && path[0] == '"' && path[path.Length - 1] == '"')
+            path = path.Substring(1, path.Length - 2).Trim();
         if (path.Length > 3)
             path = path.TrimEnd('\\');
         return path;

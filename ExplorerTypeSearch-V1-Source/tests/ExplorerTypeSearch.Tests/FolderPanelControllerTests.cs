@@ -31,15 +31,21 @@ public sealed class FolderPanelControllerTests : IDisposable
         public int Created { get; private set; }
         public int Persists { get; private set; }
         public double Scale { get; set; } = 1.0;
+        public double? Height { get; set; }
 
         public Scope()
         {
             Probe.OnProbe = _ => Placement;
         }
 
-        public FolderPanelController Build() =>
+        public FolderPanelController Build(
+            Action<Action>? scheduleRecheck = null,
+            Func<IntPtr>? liveForeground = null) =>
             new(() => { Created++; return View; }, Probe, () => Scale,
-                history: History, persist: () => Persists++);
+                history: History, persist: () => Persists++,
+                panelHeightDip: Height,
+                scheduleRecheck: scheduleRecheck,
+                liveForeground: liveForeground);
     }
 
     [Fact]
@@ -98,7 +104,7 @@ public sealed class FolderPanelControllerTests : IDisposable
 
         Assert.Equal(1, scope.Created);
         Assert.Equal(2, scope.Probe.Calls);
-        Assert.Equal(2, scope.View.Shown.Count);
+        Assert.Single(scope.View.Shown);
         var expected = PopupPlacement.ComputeTaskbarBottomLeft(
             FolderPanelController.PanelWidthDip * 0.8,
             FolderPanelController.PanelHeightDip * 0.8,
@@ -111,6 +117,66 @@ public sealed class FolderPanelControllerTests : IDisposable
         Assert.Equal(0d, scope.View.Shown[0].Left);
         Assert.Equal(1080d, scope.View.Shown[0].Top + scope.View.Shown[0].Height);
     }
+
+    [Fact]
+    public void Enabled_Picker_AsksToPlaceTheDialogFiveDipPastThePanel()
+    {
+        var scope = new Scope();
+        DialogBesideRequest? placed = null;
+        int restores = 0;
+        var controller = new FolderPanelController(
+            () => scope.View, scope.Probe, () => 1.0,
+            dialogPlacement: new RecordingDialogPlacement(
+                request => placed = request,
+                () => restores++));
+        controller.SetEnabled(true);
+
+        controller.Observe(Foreground);
+
+        Assert.NotNull(placed);
+        Assert.Equal(Placement.DialogHwnd, placed.Value.Dialog);
+        var panel = PopupPlacement.ComputeTaskbarBottomLeft(
+            FolderPanelController.PanelWidthDip,
+            FolderPanelController.PanelHeightDip,
+            0, 0, 1920, 1080, 1.0);
+        Assert.Equal(panel.Left + panel.Width, placed.Value.PanelRightPx);
+        Assert.Equal(0d, placed.Value.WorkLeftPx);
+        Assert.Equal(1080d, placed.Value.WorkBottomPx);
+        Assert.Equal(1.0, placed.Value.MonitorScale);
+
+        controller.SetEnabled(false);
+        Assert.Equal(1, restores);
+    }
+
+    private sealed class RecordingDialogPlacement : IDialogBesidePanel
+    {
+        private readonly Action<DialogBesideRequest> _place;
+        private readonly Action _restore;
+
+        public RecordingDialogPlacement(Action<DialogBesideRequest> place, Action restore)
+        {
+            _place = place;
+            _restore = restore;
+        }
+
+        public void Place(
+            IntPtr dialog, double panelRightPx,
+            double workLeftPx, double workTopPx, double workRightPx, double workBottomPx,
+            double monitorScale) =>
+            _place(new DialogBesideRequest(
+                dialog, panelRightPx, workLeftPx, workTopPx, workRightPx, workBottomPx, monitorScale));
+
+        public void Restore() => _restore();
+    }
+
+    private readonly record struct DialogBesideRequest(
+        IntPtr Dialog,
+        double PanelRightPx,
+        double WorkLeftPx,
+        double WorkTopPx,
+        double WorkRightPx,
+        double WorkBottomPx,
+        double MonitorScale);
 
     [Fact]
     public void Enabled_Picker_PassesTheMonitorsDpiScaleToTheView()
@@ -155,6 +221,172 @@ public sealed class FolderPanelControllerTests : IDisposable
         Assert.Equal(0, scope.Created);
         Assert.Empty(scope.View.Shown);
         Assert.False(((IFolderPanelView)scope.View).IsVisible);
+    }
+
+    [Fact]
+    public void Enabled_FileWindowStillOpening_ShowsOnceItBecomesAPicker()
+    {
+        var scope = new Scope();
+        var pending = new Queue<Action>();
+        int probes = 0;
+        scope.Probe.MayBecome = true;
+        scope.Probe.OnProbe = _ => ++probes >= 3 ? Placement : null;
+        var controller = scope.Build(pending.Enqueue);
+        controller.SetEnabled(true);
+
+        controller.Observe(Foreground);
+
+        Assert.Empty(scope.View.Shown);
+        Assert.Equal(0, scope.Created);
+        pending.Dequeue().Invoke();
+        Assert.Empty(scope.View.Shown);
+
+        pending.Dequeue().Invoke();
+
+        Assert.Single(scope.View.Shown);
+        Assert.Equal(1, scope.Created);
+        Assert.Empty(pending);
+    }
+
+    [Fact]
+    public void Enabled_PlainDialogNeverGrowsABand_StaysHidden()
+    {
+        var scope = new Scope();
+        var pending = new Queue<Action>();
+        scope.Probe.MayBecome = true;
+        scope.Probe.OnProbe = _ => null;
+        var controller = scope.Build(pending.Enqueue);
+        controller.SetEnabled(true);
+
+        controller.Observe(Foreground);
+        for (int i = 0; i < FolderPanelController.PickerSettleAttempts; i++)
+            pending.Dequeue().Invoke();
+
+        Assert.Empty(pending);
+        Assert.Empty(scope.View.Shown);
+        Assert.Equal(0, scope.Created);
+    }
+
+    [Fact]
+    public void Enabled_QuestionBox_StaysHiddenAcrossTheLaterLooks()
+    {
+        var scope = new Scope();
+        var pending = new Queue<Action>();
+        scope.Probe.MayBecome = false;
+        scope.Probe.OnProbe = _ => null;
+        var controller = scope.Build(pending.Enqueue, () => Foreground);
+        controller.SetEnabled(true);
+
+        controller.Observe(Foreground);
+        for (int i = 0; i < FolderPanelController.PickerSettleAttempts; i++)
+            pending.Dequeue().Invoke();
+
+        Assert.Empty(pending);
+        Assert.Empty(scope.View.Shown);
+        Assert.Equal(0, scope.Created);
+    }
+
+    [Fact]
+    public void Enabled_AltTabBack_ShowsForTheWindowNowInFront()
+    {
+        var scope = new Scope();
+        var pending = new Queue<Action>();
+        var switcher = new IntPtr(0x5117);
+        IntPtr live = switcher;
+        scope.Probe.OnProbe = hwnd => hwnd == Foreground ? Placement : null;
+        var controller = scope.Build(pending.Enqueue, () => live);
+        controller.SetEnabled(true);
+
+        // Alt+Tab's notice names the switcher. The program is not in front yet.
+        controller.Observe(switcher);
+        Assert.Empty(scope.View.Shown);
+
+        // Releasing Alt lands on the program that still owns the file window.
+        live = Foreground;
+        pending.Dequeue().Invoke();
+
+        Assert.Single(scope.View.Shown);
+        Assert.Empty(pending);
+    }
+
+    [Fact]
+    public void Enabled_LateSwitcherNotice_LeavesTheVisiblePanelWhereItIs()
+    {
+        var scope = new Scope();
+        var pending = new Queue<Action>();
+        var switcher = new IntPtr(0x5117);
+        scope.Probe.OnProbe = hwnd => hwnd == Foreground ? Placement : null;
+        var controller = scope.Build(pending.Enqueue, () => Foreground);
+        controller.SetEnabled(true);
+        controller.Observe(Foreground);
+        Assert.True(((IFolderPanelView)scope.View).IsVisible);
+
+        // Alt+Tab can name the switcher after the file window is already in front.
+        controller.Observe(switcher);
+        while (pending.Count > 0)
+            pending.Dequeue().Invoke();
+
+        Assert.True(((IFolderPanelView)scope.View).IsVisible);
+        Assert.Equal(0, scope.View.HideCalls);
+        Assert.Single(scope.View.Shown);
+    }
+
+    [Fact]
+    public void Enabled_StaleFileWindowNotice_HidesWhenAnotherProgramIsInFront()
+    {
+        var scope = new Scope();
+        var pending = new Queue<Action>();
+        var other = new IntPtr(0x0A11);
+        IntPtr live = Foreground;
+        scope.Probe.OnProbe = hwnd => hwnd == Foreground ? Placement : null;
+        var controller = scope.Build(pending.Enqueue, () => live);
+        controller.SetEnabled(true);
+        controller.Observe(Foreground);
+
+        live = other;
+        controller.Observe(Foreground);
+        while (pending.Count > 0)
+            pending.Dequeue().Invoke();
+
+        Assert.False(((IFolderPanelView)scope.View).IsVisible);
+        Assert.Equal(1, scope.View.HideCalls);
+    }
+
+    [Fact]
+    public void Enabled_NewerWindow_DropsTheLateLook()
+    {
+        var scope = new Scope();
+        var pending = new Queue<Action>();
+        scope.Probe.MayBecome = true;
+        scope.Probe.OnProbe = _ => null;
+        var controller = scope.Build(pending.Enqueue);
+        controller.SetEnabled(true);
+        controller.Observe(Foreground);
+        Action late = pending.Dequeue();
+
+        scope.Probe.MayBecome = false;
+        controller.Observe(new IntPtr(0x0B0B));
+        late.Invoke();
+
+        Assert.Empty(scope.View.Shown);
+        while (pending.Count > 0)
+            pending.Dequeue().Invoke();
+        Assert.Empty(scope.View.Shown);
+    }
+
+    [Fact]
+    public void Disabled_DoesNotWaitForAFileWindow()
+    {
+        var scope = new Scope();
+        var pending = new Queue<Action>();
+        scope.Probe.MayBecome = true;
+        var controller = scope.Build(pending.Enqueue);
+
+        controller.Observe(Foreground);
+
+        Assert.Empty(pending);
+        Assert.Equal(0, scope.Probe.Calls);
+        Assert.Equal(0, scope.Probe.PendingCalls);
     }
 
     [Fact]
@@ -256,10 +488,91 @@ public sealed class FolderPanelControllerTests : IDisposable
     }
 
     [Fact]
-    public void PanelDipSize_Is448x315()
+    public void PanelDipSize_Is448x473()
     {
         Assert.Equal(448, FolderPanelController.PanelWidthDip);
-        Assert.Equal(315, FolderPanelController.PanelHeightDip);
+        Assert.Equal(473, FolderPanelController.PanelHeightDip);
+    }
+
+    [Fact]
+    public void EffectiveHeight_Default_IsFactoryConstant()
+    {
+        var scope = new Scope();
+        var controller = scope.Build();
+
+        Assert.Equal(473, controller.EffectivePanelHeightDip());
+        Assert.Null(controller.PanelHeightSetting);
+    }
+
+    [Fact]
+    public void InitialHeight_UsedInShowAt_AndPushedToView()
+    {
+        var scope = new Scope { Height = 600 };
+        var controller = scope.Build();
+        controller.SetEnabled(true);
+
+        controller.Observe(Foreground);
+
+        var expected = PopupPlacement.ComputeTaskbarBottomLeft(
+            FolderPanelController.PanelWidthDip,
+            600,
+            0, 0, 1920, 1080, 1.0);
+        Assert.Equal(expected.Height, scope.View.Shown[0].Height);
+        Assert.Equal(600, Assert.Single(scope.View.BaseHeights));
+    }
+
+    [Fact]
+    public void InitialHeight_OutOfRange_SnapsToMax()
+    {
+        var scope = new Scope { Height = 2000 };
+        var controller = scope.Build();
+
+        Assert.Equal(800, controller.EffectivePanelHeightDip());
+    }
+
+    [Fact]
+    public void SetPanelHeight_PersistsNormalizes_AndPushesToView()
+    {
+        var scope = new Scope();
+        var controller = scope.Build();
+        controller.SetEnabled(true);
+        controller.Observe(Foreground);
+        int persists = scope.Persists;
+
+        controller.SetPanelHeight(2000);
+
+        Assert.Equal(800, controller.PanelHeightSetting);
+        Assert.Equal(persists + 1, scope.Persists);
+        Assert.Equal(800, Assert.Single(scope.View.BaseHeights.Skip(1)));
+    }
+
+    [Fact]
+    public void SetPanelHeight_Disabled_CreatesNothing_PersistsNothing()
+    {
+        var scope = new Scope();
+        var controller = scope.Build();
+
+        controller.SetPanelHeight(600);
+
+        Assert.Equal(0, scope.Created);
+        Assert.Equal(0, scope.Persists);
+        Assert.Null(controller.PanelHeightSetting);
+    }
+
+    [Fact]
+    public void ViewHeightChanged_FlowsToPersist()
+    {
+        var scope = new Scope();
+        var controller = scope.Build();
+        controller.SetEnabled(true);
+        controller.Observe(Foreground);
+        int persists = scope.Persists;
+
+        scope.View.RaisePanelHeightChanged(600);
+
+        Assert.Equal(600, controller.PanelHeightSetting);
+        Assert.Equal(persists + 1, scope.Persists);
+        Assert.Equal(600, scope.View.BaseHeights.Last());
     }
 
     [Fact]

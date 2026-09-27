@@ -42,23 +42,32 @@ public sealed class EverythingSearchService : ISearchService
     {
         return Task.Run(async () =>
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // Query construction lives in ONE builder (unit-tested):
+            // folder scope + literal-escaped user text. Never concatenate
+            // raw input here. A file-type group is appended only when it
+            // matches the closed grammar.
+            ParsedSearch parsed = EverythingQueryBuilder.Parse(text);
+            // Both kind words: list nothing. Do not ask Everything.
+            if (parsed.IsConflict)
+                return Array.Empty<SearchResult>();
+
+            // Read the open folder before taking the engine gate, so a
+            // slow disk does not block every other search. The index can
+            // miss files that are already in the folder.
+            DialogFileTypeFilter type = DialogFileTypeFilter.FromQueryGroup(fileTypeGroup);
+            List<SearchResult> disk = DirectFolderListing.Read(folder, parsed, type);
+
             await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                // Query construction lives in ONE builder (unit-tested):
-                // folder scope + literal-escaped user text. Never concatenate
-                // raw input here. A file-type group is appended only when it
-                // matches the closed grammar.
-                ParsedSearch parsed = EverythingQueryBuilder.Parse(text);
-                // Both kind words: list nothing. Do not ask Everything.
-                if (parsed.IsConflict)
-                    return Array.Empty<SearchResult>();
-
                 string search = EverythingQueryBuilder.Build(folder, text, fileTypeGroup);
                 var list = QueryNative(
                     search, Math.Max(maxResults, FetchLimit), matchPath: false, cancellationToken);
+                DirectFolderListing.Merge(list, disk);
 
                 // Ground truth shaping (filter + tiered rank + cap):
                 // the SDK list is alphabetical and version-dependent, the
