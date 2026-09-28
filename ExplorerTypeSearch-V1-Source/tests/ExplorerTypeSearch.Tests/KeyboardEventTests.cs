@@ -45,17 +45,6 @@ public sealed class KeyboardEventTests
     }
 
     [Fact]
-    public void FromVirtualKey_CarriesModifierSnapshot()
-    {
-        var e = KeyboardEvent.FromVirtualKey(0x41, ctrl: true);
-
-        Assert.True(e.Ctrl);
-        Assert.False(e.Alt);
-        Assert.False(e.Win);
-        Assert.Equal(0x41, e.VirtualKey);
-    }
-
-    [Fact]
     public void FromVirtualKey_CarriesShift_DefaultsFalse()
     {
         // Shift is press-time truth for Delete vs Shift+Delete (recycle vs

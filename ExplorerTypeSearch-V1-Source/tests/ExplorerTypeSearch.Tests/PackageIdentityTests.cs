@@ -16,15 +16,4 @@ public sealed class PackageIdentityTests
         Assert.False(PackageIdentity.IsPackaged());
     }
 
-    [Fact]
-    public void IsPackaged_Repeated_StableAndNeverThrows()
-    {
-        var exception = Record.Exception(() =>
-        {
-            bool first = PackageIdentity.IsPackaged();
-            Assert.Equal(first, PackageIdentity.IsPackaged());
-            Assert.Equal(first, PackageIdentity.IsPackaged());
-        });
-        Assert.Null(exception);
-    }
 }

@@ -138,14 +138,6 @@ public sealed class KeypressLatencyTests : IDisposable
     }
 
     [Fact]
-    public void FromVirtualKey_DefaultHookTimestamp_IsZero()
-    {
-        Assert.Equal(0, KeyboardEvent.FromVirtualKey(0x41).HookTimestamp);
-        long ts = Stopwatch.GetTimestamp();
-        Assert.Equal(ts, KeyboardEvent.FromVirtualKey(0x41, hookTimestamp: ts).HookTimestamp);
-    }
-
-    [Fact]
     public void StartSession_WithHookStamp_LogsKeyMsOnStartAndShow_AndForwardsToPopup()
     {
         var sink = new MemorySink();

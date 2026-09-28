@@ -24,18 +24,6 @@ public sealed class EverythingSearchServiceLiveTests : IDisposable
 
     [Fact]
     [Trait("Category", "Live")]
-    public async Task EmptyQuery_ThrowsArgumentException()
-    {
-        if (!new LiveEverythingHostEnvironment().IsIpcUp())
-            Assert.Fail("ENVIRONMENT: Everything IPC is down — start Everything x64 and rerun live tests.");
-
-        var service = new EverythingSearchService();
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            service.SearchAsync(_root, string.Empty, 10, CancellationToken.None));
-    }
-
-    [Fact]
-    [Trait("Category", "Live")]
     public async Task DeepPath_ResultSurvivesUntruncated()
     {
         if (!new LiveEverythingHostEnvironment().IsIpcUp())

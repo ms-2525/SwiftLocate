@@ -1,3 +1,4 @@
+using System.Reflection;
 using ExplorerTypeSearch.Services;
 using Xunit;
 
@@ -10,6 +11,11 @@ namespace ExplorerTypeSearch.Tests;
 /// walkthrough, never faked here — these tests pin ONLY the wiring that
 /// must never fail silently (a dead hook) or leak (an unremoved hook).
 /// Each install is removed in a finally: no hook outlives its test.
+/// <para/>
+/// The double-start tests read the real hook handle through reflection:
+/// without that, "second Start is a no-op" and "Dispose removes the hook"
+/// are unobservable (a duplicate install or a failed unhook left both
+/// assertions green — found by the 2026-09-28 test audit).
 /// </summary>
 public sealed class HookLifecycleTests
 {
@@ -21,20 +27,25 @@ public sealed class HookLifecycleTests
     }
 
     [Fact]
-    public void Keyboard_Start_Twice_SecondIsNoOp_ThenDisposeRemoves()
+    public void Keyboard_Start_Twice_KeepsOneHook_ThenDisposeRemovesIt()
     {
         using var hook = new KeyboardHookService();
-        int calls = 0;
         try
         {
-            hook.Start(_ => calls++, press => false);
-            hook.Start(_ => calls++, press => false);
+            hook.Start(static _ => { }, static _ => false);
+            IntPtr first = HookHandle(hook);
+            Assert.NotEqual(IntPtr.Zero, first);
+            Assert.True(IsInstalled(hook));
+
+            hook.Start(static _ => { }, static _ => false);
+            Assert.Equal(first, HookHandle(hook));
         }
         finally
         {
             hook.Dispose();
         }
-        Assert.Equal(0, calls);
+        Assert.False(IsInstalled(hook));
+        Assert.Equal(IntPtr.Zero, HookHandle(hook));
     }
 
     [Fact]
@@ -45,20 +56,25 @@ public sealed class HookLifecycleTests
     }
 
     [Fact]
-    public void Mouse_Start_Twice_SecondIsNoOp_ThenDisposeRemoves()
+    public void Mouse_Start_Twice_KeepsOneHook_ThenDisposeRemovesIt()
     {
         using var hook = new MouseHookService();
-        int calls = 0;
         try
         {
-            hook.Start(_ => calls++, () => false);
-            hook.Start(_ => calls++, () => false);
+            hook.Start(static _ => { }, static () => false);
+            IntPtr first = HookHandle(hook);
+            Assert.NotEqual(IntPtr.Zero, first);
+            Assert.True(IsInstalled(hook));
+
+            hook.Start(static _ => { }, static () => false);
+            Assert.Equal(first, HookHandle(hook));
         }
         finally
         {
             hook.Dispose();
         }
-        Assert.Equal(0, calls);
+        Assert.False(IsInstalled(hook));
+        Assert.Equal(IntPtr.Zero, HookHandle(hook));
     }
 
     [Fact]
@@ -69,20 +85,14 @@ public sealed class HookLifecycleTests
     }
 
     [Fact]
-    public void Foreground_Start_Twice_SecondIsNoOp_ThenDisposeRemoves()
+    public void Foreground_Start_Twice_AndDispose_NeverThrows()
     {
+        // SetWinEventHook exposes no uninstall result to pin; this pins the
+        // load-bearing wiring (install + double-start + dispose stay silent).
         using var hook = new ForegroundWatcherService();
-        int calls = 0;
-        try
-        {
-            hook.Start(_ => calls++);
-            hook.Start(_ => calls++);
-        }
-        finally
-        {
-            hook.Dispose();
-        }
-        Assert.Equal(0, calls);
+        hook.Start(static _ => { });
+        hook.Start(static _ => { });
+        hook.Dispose();
     }
 
     [Fact]
@@ -95,4 +105,14 @@ public sealed class HookLifecycleTests
         mouse.Dispose();
         foreground.Dispose();
     }
+
+    private static bool IsInstalled(GlobalHook hook) =>
+        (bool)typeof(GlobalHook)
+            .GetProperty("IsInstalled", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(hook)!;
+
+    private static IntPtr HookHandle(GlobalHook hook) =>
+        (IntPtr)typeof(GlobalHook)
+            .GetField("_hook", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(hook)!;
 }

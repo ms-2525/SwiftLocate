@@ -472,12 +472,40 @@ public sealed class AppLoggerTests : IDisposable
     }
 
     [Fact]
-    public void FileSink_CreateDefault_IsUsableWithoutThrowing()
+    public void FileSink_CreateDefault_WritesNextToTheExe()
     {
-        using var sink = AppLogFileSink.CreateDefault();
-        sink.Emit(new AppLogEvent(
-            DateTimeOffset.UtcNow, AppLogLevel.Information,
-            AppLogCategories.App, AppLogEvents.AppStartup, null, null, "v=1"));
+        // The resolved default is the running exe's folder for an unpackaged
+        // host (this test host): the file the owner hands to an agent. The
+        // old version asserted nothing (audit 2026-09-28) — it only showed
+        // the call did not throw. This pins the resolved location and the
+        // written line.
+        string directory = AppLogFileSink.ResolveDirectory();
+        using (var sink = AppLogFileSink.CreateDefault())
+        {
+            sink.Emit(new AppLogEvent(
+                DateTimeOffset.UtcNow, AppLogLevel.Information,
+                AppLogCategories.App, AppLogEvents.AppStartup, null, null, "v=1"));
+        }
+
+        string path = Path.Combine(directory, AppLogFileSink.FileName);
+        Assert.True(File.Exists(path), "the default sink must create log.md in the resolved directory");
+        string content = string.Empty;
+        bool read = false;
+        for (int i = 0; i < 10 && !read; i++)
+        {
+            try
+            {
+                content = File.ReadAllText(path);
+                read = true;
+            }
+            catch (IOException)
+            {
+                Thread.Sleep(200); // AV scanners may briefly hold a new file
+            }
+        }
+        Assert.True(read, "the default log file must become readable");
+        Assert.StartsWith("# SwiftLocate diagnostics", content);
+        Assert.Contains("\"ev\":\"app.startup\"", content);
     }
 
     [Fact]

@@ -9,79 +9,23 @@ using Xunit;
 namespace ExplorerTypeSearch.Tests;
 
 /// <summary>
-/// Notepad Open writes the file name and presses Open. Notepad Save writes
-/// the file name and presses Save. A folder steps in and does not press
-/// the button.
+/// Live proof on an Open window OWNED BY THIS PROCESS (a WinForms
+/// OpenFileDialog on an STA thread): highlighting shows the file, a folder
+/// steps in, and consecutive highlights each land. The dialog is ours, so
+/// nothing here sends a keystroke to another application and no foreground
+/// theft can reach the owner's desktop beyond this dialog itself.
+/// <para/>
+/// Replaces the former Notepad-driven tests (2026-09-28): they typed real
+/// Ctrl+O / Ctrl+S keystrokes system-wide, which could land in whatever
+/// application the owner had focused — the "tests make other apps weird"
+/// report. Their contracts are already pinned headlessly by
+/// <see cref="DialogPlacePolicyTests"/> (refuse/commit/navigate),
+/// <see cref="FilePickerPlaceControllerTests"/> (orchestration) and the
+/// baseline gates in <see cref="FileDialogNavigatorTests"/>.
 /// </summary>
 [Collection("LiveDialogSerial")]
 public sealed class FilePickerPlaceLiveTests
 {
-    [Fact]
-    [Trait("Category", "Live")]
-    public void NotepadOpen_FileIsHighlighted_AndTheWindowStaysOpen()
-    {
-        string folder = Path.Combine(Path.GetTempPath(), "ets-place-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(folder);
-        string alpha = Path.Combine(folder, "alpha-proof.txt");
-        string zulu = Path.Combine(folder, "zulu-other.txt");
-        File.WriteAllText(alpha, "x");
-        File.WriteAllText(zulu, "y");
-        var before = NotepadWindows();
-        var beforePids = Process.GetProcessesByName("notepad").Select(p => p.Id).ToHashSet();
-        IntPtr notepad = IntPtr.Zero;
-        IntPtr dialog = IntPtr.Zero;
-        try
-        {
-            Process.Start(new ProcessStartInfo("notepad.exe") { UseShellExecute = true });
-            notepad = WaitNew(before, TimeSpan.FromSeconds(15));
-            Assert.NotEqual(IntPtr.Zero, notepad);
-            NativeMethods.GetWindowThreadProcessId(notepad, out uint pid);
-            dialog = OpenDialog(notepad, pid, 0x4F, "Open");
-            Assert.NotEqual(IntPtr.Zero, dialog);
-            var nav = new FileDialogNavigator();
-            Assert.True(nav.TryNavigate(dialog, folder), "Could not open the test folder.");
-            Assert.True(NativeMethods.IsWindow(dialog));
-
-            Assert.True(nav.TryReserve(dialog));
-            Assert.False(nav.TryPlace(dialog, alpha, false), "A second write ran while one was already in progress.");
-            Assert.False(nav.TryPlaceReserved(dialog, Path.Combine(folder, "missing-proof.txt"), false));
-            Assert.NotEqual("alpha-proof.txt", ReadFileName(dialog));
-
-            Focus(notepad);
-            Thread.Sleep(200);
-            if (NativeMethods.GetForegroundWindow() == notepad)
-            {
-                Assert.False(nav.TryPlace(dialog, alpha, false), "A background Open window accepted a file.");
-                Assert.NotEqual("alpha-proof.txt", ReadFileName(dialog));
-            }
-
-            Focus(dialog);
-            IntPtr list = FilePickerProbe.FindItemsView(dialog);
-            Focus(list);
-            // A letter already sitting in the list must not steer the highlight
-            // onto a different file. 'z' alone would choose zulu-other.txt.
-            NativeMethods.PostMessage(list, NativeMethods.WM_KEYDOWN, (IntPtr)0x5A, (IntPtr)0x00000001);
-            NativeMethods.PostMessage(list, NativeMethods.WM_KEYUP, (IntPtr)0x5A, unchecked((IntPtr)(nint)unchecked((int)0xC0000001)));
-            Assert.True(nav.TryPlace(dialog, alpha, false), "Open did not accept the file.");
-            Assert.True(
-                WaitUntil(
-                    () => !NativeMethods.IsWindow(dialog)
-                        && Title(notepad).Contains("alpha-proof", StringComparison.OrdinalIgnoreCase),
-                    TimeSpan.FromSeconds(6)),
-                "Open did not open alpha-proof.txt.");
-            Assert.DoesNotContain("zulu-other", Title(notepad), StringComparison.OrdinalIgnoreCase);
-            Assert.Equal("x", File.ReadAllText(alpha));
-            KillIfNew(notepad, beforePids);
-            notepad = IntPtr.Zero;
-        }
-        finally
-        {
-            Close(dialog);
-            Close(notepad);
-            try { Directory.Delete(folder, true); } catch { }
-        }
-    }
-
     [Fact]
     [Trait("Category", "Live")]
     public void OwnedOpenDialog_HighlightShowsTheFile_AndAFolderReturnsToTheList()
@@ -207,59 +151,6 @@ public sealed class FilePickerPlaceLiveTests
         }
     }
 
-    [Fact]
-    [Trait("Category", "Live")]
-    public void NotepadSave_FileNameIsWritten_AndAFolderLeavesItAlone()
-    {
-        string folder = Path.Combine(Path.GetTempPath(), "ets-place-" + Guid.NewGuid().ToString("N"));
-        string inner = Path.Combine(folder, "inner");
-        Directory.CreateDirectory(inner);
-        string alpha = Path.Combine(folder, "alpha-proof.txt");
-        File.WriteAllText(alpha, "x");
-        var before = NotepadWindows();
-        var beforePids = Process.GetProcessesByName("notepad").Select(p => p.Id).ToHashSet();
-        IntPtr notepad = IntPtr.Zero;
-        IntPtr dialog = IntPtr.Zero;
-        try
-        {
-            Process.Start(new ProcessStartInfo("notepad.exe") { UseShellExecute = true });
-            notepad = WaitNew(before, TimeSpan.FromSeconds(15));
-            Assert.NotEqual(IntPtr.Zero, notepad);
-            NativeMethods.GetWindowThreadProcessId(notepad, out uint pid);
-            dialog = OpenDialog(notepad, pid, 0x53, "Save");
-            Assert.NotEqual(IntPtr.Zero, dialog);
-            var nav = new FileDialogNavigator();
-            Focus(dialog);
-            Assert.True(nav.TryNavigate(dialog, folder), "Could not open the test folder in Save.");
-            Focus(dialog);
-            Assert.True(nav.TryPlace(dialog, inner, true), "Save did not step into the folder.");
-            Assert.True(
-                FilePickerProbe.FocusIsItemsView(dialog),
-                "After stepping into a folder the file list did not keep the keyboard.");
-            Assert.Contains("inner", ReadToolbar(dialog), StringComparison.OrdinalIgnoreCase);
-            Assert.True(NativeMethods.IsWindow(dialog));
-            Assert.Equal(IntPtr.Zero, WaitExtraWindow(pid, notepad, dialog, TimeSpan.FromMilliseconds(400)));
-
-            Focus(dialog);
-            Assert.True(nav.TryPlace(dialog, alpha, false), "Save did not accept the file.");
-            IntPtr confirm = WaitExtraWindow(pid, notepad, dialog, TimeSpan.FromSeconds(5));
-            if (confirm != IntPtr.Zero)
-                Decline(confirm);
-            Assert.True(
-                confirm != IntPtr.Zero || !NativeMethods.IsWindow(dialog),
-                "Save did not press the button.");
-            Assert.Equal("x", File.ReadAllText(alpha));
-            KillIfNew(notepad, beforePids);
-            notepad = IntPtr.Zero;
-        }
-        finally
-        {
-            Close(dialog);
-            Close(notepad);
-            try { Directory.Delete(folder, true); } catch { }
-        }
-    }
-
     private static IntPtr WaitOwnedDialog(TimeSpan timeout)
     {
         using var self = Process.GetCurrentProcess();
@@ -283,23 +174,6 @@ public sealed class FilePickerPlaceLiveTests
             if (found != IntPtr.Zero)
                 return found;
             Thread.Sleep(50);
-        }
-        return IntPtr.Zero;
-    }
-
-    private static IntPtr OpenDialog(IntPtr notepad, uint pid, byte chord, string titlePart)
-    {
-        for (int attempt = 0; attempt < 4; attempt++)
-        {
-            Focus(notepad);
-            Thread.Sleep(300);
-            keybd_event(0x11, 0, 0, UIntPtr.Zero);
-            keybd_event(chord, 0, 0, UIntPtr.Zero);
-            keybd_event(chord, 0, 2, UIntPtr.Zero);
-            keybd_event(0x11, 0, 2, UIntPtr.Zero);
-            IntPtr dialog = WaitDialog(pid, titlePart, TimeSpan.FromSeconds(4));
-            if (dialog != IntPtr.Zero)
-                return dialog;
         }
         return IntPtr.Zero;
     }
@@ -349,9 +223,6 @@ public sealed class FilePickerPlaceLiveTests
         return ReadText(edit);
     }
 
-    private static string ReadToolbar(IntPtr dialog) =>
-        ReadText(Find(dialog, NativeMethods.DialogAddressBandId, "ToolbarWindow32"));
-
     private static string ReadText(IntPtr hwnd)
     {
         if (hwnd == IntPtr.Zero)
@@ -375,93 +246,6 @@ public sealed class FilePickerPlaceLiveTests
         return found;
     }
 
-    private static void KillIfNew(IntPtr notepad, HashSet<int> beforePids)
-    {
-        NativeMethods.GetWindowThreadProcessId(notepad, out uint pid);
-        if (pid != 0 && !beforePids.Contains((int)pid))
-        {
-            try { Process.GetProcessById((int)pid).Kill(); } catch { }
-        }
-    }
-
-    private static List<IntPtr> NotepadWindows()
-    {
-        var list = new List<IntPtr>();
-        EnumWindows((hwnd, _) =>
-        {
-            if (IsWindowVisible(hwnd) && ClassOf(hwnd) == "Notepad")
-                list.Add(hwnd);
-            return true;
-        }, IntPtr.Zero);
-        return list;
-    }
-
-    private static IntPtr WaitNew(List<IntPtr> before, TimeSpan timeout)
-    {
-        var known = before.ToHashSet();
-        var deadline = DateTime.UtcNow.Add(timeout);
-        while (DateTime.UtcNow < deadline)
-        {
-            foreach (IntPtr hwnd in NotepadWindows())
-            {
-                if (!known.Contains(hwnd))
-                    return hwnd;
-            }
-            Thread.Sleep(100);
-        }
-        return IntPtr.Zero;
-    }
-
-    // A Save of a file that is already there asks before replacing it. That
-    // question is another window of Notepad, not the Save window itself.
-    private static IntPtr WaitExtraWindow(uint pid, IntPtr notepad, IntPtr saveDialog, TimeSpan timeout)
-    {
-        var deadline = DateTime.UtcNow.Add(timeout);
-        while (DateTime.UtcNow < deadline)
-        {
-            IntPtr found = IntPtr.Zero;
-            EnumWindows((hwnd, _) =>
-            {
-                if (!IsWindowVisible(hwnd) || hwnd == notepad || hwnd == saveDialog)
-                    return true;
-                NativeMethods.GetWindowThreadProcessId(hwnd, out uint owner);
-                if (owner != pid)
-                    return true;
-                found = hwnd;
-                return false;
-            }, IntPtr.Zero);
-            if (found != IntPtr.Zero)
-                return found;
-            Thread.Sleep(50);
-        }
-        return IntPtr.Zero;
-    }
-
-    private static IntPtr WaitDialog(uint pid, string titlePart, TimeSpan timeout)
-    {
-        var deadline = DateTime.UtcNow.Add(timeout);
-        while (DateTime.UtcNow < deadline)
-        {
-            IntPtr found = IntPtr.Zero;
-            EnumWindows((hwnd, _) =>
-            {
-                if (!IsWindowVisible(hwnd) || ClassOf(hwnd) != "#32770")
-                    return true;
-                NativeMethods.GetWindowThreadProcessId(hwnd, out uint owner);
-                if (owner != pid || Title(hwnd).Contains('?'))
-                    return true;
-                if (!Title(hwnd).Contains(titlePart, StringComparison.OrdinalIgnoreCase))
-                    return true;
-                found = hwnd;
-                return false;
-            }, IntPtr.Zero);
-            if (found != IntPtr.Zero)
-                return found;
-            Thread.Sleep(100);
-        }
-        return IntPtr.Zero;
-    }
-
     private static void Focus(IntPtr hwnd)
     {
         uint current = NativeMethods.GetCurrentThreadId();
@@ -479,15 +263,6 @@ public sealed class FilePickerPlaceLiveTests
             NativeMethods.AttachThreadInput(current, owner, false);
             NativeMethods.AttachThreadInput(current, foreground, false);
         }
-    }
-
-    // No on a classic message box, and the same No on a task dialog.
-    private static void Decline(IntPtr question)
-    {
-        IntPtr no = NativeMethods.GetDlgItem(question, 7);
-        if (no != IntPtr.Zero)
-            PostMessage(no, NativeMethods.BM_CLICK, IntPtr.Zero, IntPtr.Zero);
-        PostMessage(question, 0x0466, (IntPtr)7, IntPtr.Zero);
     }
 
     private static void Close(IntPtr hwnd)
@@ -514,5 +289,4 @@ public sealed class FilePickerPlaceLiveTests
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
-    [DllImport("user32.dll")] private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
 }

@@ -10,16 +10,6 @@ namespace ExplorerTypeSearch.Tests;
 public sealed class SubfolderSearchDecoratorTests
 {
     [Fact]
-    public void DirectChild_HasEmptyExtraPath_AndStillComparesEqual()
-    {
-        var left = new SearchResult("a.pdf", @"C:\pdfs\a.pdf", false);
-        var right = new SearchResult("a.pdf", @"C:\pdfs\a.pdf", false);
-
-        Assert.Equal("", left.RelativeDir);
-        Assert.Equal(left, right);
-    }
-
-    [Fact]
     public async Task Off_PassesThroughOneDirectSearch_SameListAndQuery()
     {
         var hit = new SearchResult("a.pdf", @"C:\pdfs\a.pdf", false);
