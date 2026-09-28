@@ -8,9 +8,9 @@ namespace ExplorerTypeSearch.Services;
 /// (new files, a monitor that has not caught up). A name that is in the
 /// folder must still be found. Subfolders are not walked. A word with
 /// <c>*</c> or <c>?</c> adds nothing — Everything owns those.
-/// A protected operating-system item (Hidden and System together) is
-/// left out. Documents uses that for the My Music, My Pictures, and
-/// My Videos links, which the folder window does not show.
+/// A hidden item is left out, including a file the person marked
+/// hidden and the Documents links Windows hides (My Music, My Pictures,
+/// and My Videos). An item that is only System stays listed.
 /// Never throws.
 /// </summary>
 public static class DirectFolderListing
@@ -91,7 +91,7 @@ public static class DirectFolderListing
         try
         {
             FileAttributes attributes = info.Attributes;
-            if (IsProtectedOperatingSystemItem(attributes))
+            if (IsHidden(attributes))
                 return null;
             isFolder = (attributes & FileAttributes.Directory) != 0;
             name = info.Name;
@@ -119,14 +119,30 @@ public static class DirectFolderListing
         return new SearchResult(name, full, isFolder);
     }
 
-    // Explorer's "Hide protected operating system files" is on by default.
-    // Those items carry both Hidden and System. A file that is only hidden
-    // stays listed.
-    private static bool IsProtectedOperatingSystemItem(FileAttributes attributes)
+    /// <summary>
+    /// True when the item is hidden. <paramref name="sdkAttributes"/> is
+    /// Everything's attribute value from the same query. Zero means that
+    /// value was not supplied, so <paramref name="path"/> is read instead.
+    /// An unreadable path is kept.
+    /// </summary>
+    public static bool IsHiddenResult(uint sdkAttributes, string? path)
     {
-        const FileAttributes both = FileAttributes.Hidden | FileAttributes.System;
-        return (attributes & both) == both;
+        if (sdkAttributes != 0)
+            return IsHidden((FileAttributes)sdkAttributes);
+        if (string.IsNullOrEmpty(path))
+            return false;
+        try
+        {
+            return IsHidden(File.GetAttributes(path));
+        }
+        catch (Exception ex) when (IsSkip(ex))
+        {
+            return false;
+        }
     }
+
+    public static bool IsHidden(FileAttributes attributes) =>
+        (attributes & FileAttributes.Hidden) != 0;
 
     private static bool IsSkip(Exception ex) =>
         ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException;

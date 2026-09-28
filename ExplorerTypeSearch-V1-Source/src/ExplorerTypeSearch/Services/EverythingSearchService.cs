@@ -162,6 +162,10 @@ public sealed class EverythingSearchService : ISearchService
             if (string.IsNullOrWhiteSpace(path))
                 continue;
 
+            uint attributes = Native.Everything_GetResultAttributes(i);
+            if (DirectFolderListing.IsHiddenResult(attributes, path))
+                continue;
+
             bool isFolder = Native.Everything_IsFolderResult(i);
             var nameSpan = Path.GetFileName(
                 path.AsSpan().TrimEnd(Path.DirectorySeparatorChar));
@@ -223,6 +227,9 @@ public sealed class EverythingSearchService : ISearchService
         [DllImport(Dll, CharSet = CharSet.Unicode)]
         public static extern void Everything_GetResultFullPathNameW(
             uint index, StringBuilder buffer, uint maxCount);
+
+        [DllImport(Dll)]
+        public static extern uint Everything_GetResultAttributes(uint index);
 
         [DllImport(Dll)]
         public static extern void Everything_Reset();
