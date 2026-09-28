@@ -70,6 +70,24 @@ public sealed class DirectFolderListingTests : IDisposable
     }
 
     [Fact]
+    public void Read_SkipsProtectedSystemLink_KeepsAHiddenFolder()
+    {
+        string hidden = Path.Combine(_root, "memo-notes");
+        Directory.CreateDirectory(hidden);
+        File.SetAttributes(hidden, FileAttributes.Directory | FileAttributes.Hidden);
+
+        string link = Path.Combine(_root, "My Music");
+        Directory.CreateDirectory(link);
+        File.SetAttributes(link, FileAttributes.Directory | FileAttributes.Hidden | FileAttributes.System);
+
+        ParsedSearch parsed = EverythingQueryBuilder.Parse("m");
+        var rows = DirectFolderListing.Read(_root, parsed, DialogFileTypeFilter.ShowAll);
+
+        Assert.DoesNotContain(rows, row => row.Name.Equals("My Music", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(rows, row => row.Name.Equals("memo-notes", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public void Merge_KeepsTheExistingRow_AndAddsTheMissingOne()
     {
         var into = new List<SearchResult>

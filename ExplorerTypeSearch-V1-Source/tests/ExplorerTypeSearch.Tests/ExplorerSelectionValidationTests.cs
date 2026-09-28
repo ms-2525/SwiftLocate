@@ -31,6 +31,31 @@ public sealed class ExplorerSelectionValidationTests
     }
 
     [Fact]
+    public void SelectionPaintedDetail_FormatsMissReason_AndRejectsUnknown()
+    {
+        // Miss attribution: not-found (no UIA row to click) vs not-shown
+        // (clicked, verify never saw it) vs not-ready (never attempted).
+        // Unknown values fall back to the plain shape — the closed
+        // vocabulary is structural, so a caller typo cannot smuggle text
+        // into the log stream.
+        Assert.Equal(
+            "hwnd=0x1234;kind=dialog;ok=False;miss=not-found",
+            AppLogger.SelectionPaintedDetail(new IntPtr(0x1234), SelectionPaintKinds.Dialog, false, SelectionPaintMiss.NotFound));
+        Assert.Equal(
+            "hwnd=0x1234;kind=dialog;ok=False;miss=not-shown",
+            AppLogger.SelectionPaintedDetail(new IntPtr(0x1234), SelectionPaintKinds.Dialog, false, SelectionPaintMiss.NotShown));
+        Assert.Equal(
+            "hwnd=0x1234;kind=dialog;ok=False;miss=not-ready",
+            AppLogger.SelectionPaintedDetail(new IntPtr(0x1234), SelectionPaintKinds.Dialog, false, SelectionPaintMiss.NotReady));
+        Assert.Equal(
+            "hwnd=0x1234;kind=dialog;ok=True",
+            AppLogger.SelectionPaintedDetail(new IntPtr(0x1234), SelectionPaintKinds.Dialog, true, string.Empty));
+        Assert.Equal(
+            "hwnd=0x1234;kind=dialog;ok=False",
+            AppLogger.SelectionPaintedDetail(new IntPtr(0x1234), SelectionPaintKinds.Dialog, false, "typo-value"));
+    }
+
+    [Fact]
     public void TryNavigate_ZeroHwnd_ReturnsFalse()
     {
         Assert.False(ExplorerSelectionService.TryNavigateExistingWindow(

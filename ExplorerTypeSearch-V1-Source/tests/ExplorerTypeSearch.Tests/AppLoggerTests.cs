@@ -472,15 +472,28 @@ public sealed class AppLoggerTests : IDisposable
     }
 
     [Fact]
-    public void FileSink_CreateDefault_WritesNextToTheExe()
+    public void FileSink_DefaultLocation_IsBesideTheConfig()
     {
-        // The resolved default is the running exe's folder for an unpackaged
-        // host (this test host): the file the owner hands to an agent. The
-        // old version asserted nothing (audit 2026-09-28) — it only showed
-        // the call did not throw. This pins the resolved location and the
-        // written line.
-        string directory = AppLogFileSink.ResolveDirectory();
-        using (var sink = AppLogFileSink.CreateDefault())
+        // Single log home (owner request 2026-09-28): every build writes
+        // beside settings.json (%LocalAppData%\SwiftLocate\log.md) — never
+        // beside the exe, so a TFM/publish move cannot strand the
+        // diagnostics. Pure path pin with no emit, so the test never
+        // appends to the owner's real log.
+        string? expected = AppLogFileSink.TryAppDataDirectory();
+        Assert.False(string.IsNullOrWhiteSpace(expected));
+        Assert.Equal(expected, AppLogFileSink.ResolveDirectory());
+    }
+
+    [Fact]
+    public void FileSink_ExplicitDirectory_WritesHeaderAndLine()
+    {
+        // The old default-location test only showed the call did not throw
+        // (audit 2026-09-28). Write behavior is pinned here against an
+        // isolated temp dir (never the resolved home, which is the owner's
+        // real log): header prefix plus the emitted line must land.
+        string directory = Path.Combine(
+            Path.GetTempPath(), "ets-sink-" + Guid.NewGuid().ToString("N"));
+        using (var sink = new AppLogFileSink(directory))
         {
             sink.Emit(new AppLogEvent(
                 DateTimeOffset.UtcNow, AppLogLevel.Information,
@@ -488,7 +501,7 @@ public sealed class AppLoggerTests : IDisposable
         }
 
         string path = Path.Combine(directory, AppLogFileSink.FileName);
-        Assert.True(File.Exists(path), "the default sink must create log.md in the resolved directory");
+        Assert.True(File.Exists(path), "the sink must create log.md in the given directory");
         string content = string.Empty;
         bool read = false;
         for (int i = 0; i < 10 && !read; i++)

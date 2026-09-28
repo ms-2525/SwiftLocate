@@ -486,7 +486,7 @@ Recommended order for the next upload, so the id inside the program matches the 
 1. Store the program edits as a save and push that save.
 2. Build the Release folder only after that save exists.
 3. Read the id inside `SwiftLocate.dll` and confirm it is that save.
-4. Zip the publish folder. Do not zip a lone exe. Leave out `log.md` if the program created one beside the exe.
+4. Zip the publish folder. Do not zip a lone exe. (`log.md` no longer lands beside the exe — single home `%LocalAppData%\SwiftLocate\log.md` — so there is nothing to leave out.)
 5. Upload the zip to a new label (`v5.0.0`, then `v6.0.0`, and so on). Point the label at that same save.
 6. Remove the previous zip from the download page so only one download remains.
 7. Write the checksum row before deleting the local copy of the zip.

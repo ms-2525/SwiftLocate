@@ -133,6 +133,23 @@ public static class SelectionPaintKinds
 }
 
 /// <summary>
+/// Fixed dialog-paint miss reasons (selection.painted detail, ok=False
+/// only). Closed vocabulary like <see cref="SessionEndReasons"/> —
+/// callers pass only these, so no free-text PII can sneak into the stream.
+/// not-ready = never attempted (bad name / dead window, queued paint
+/// skipped); not-found = no UIA row to click (virtualized / capped walk /
+/// suffix miss); not-shown = clicked but the verify never saw the name
+/// (select didn't stick). Empty (default) omits the miss slot — success
+/// and Explorer paints carry kind + ok only.
+/// </summary>
+public static class SelectionPaintMiss
+{
+    public const string NotReady = "not-ready";
+    public const string NotFound = "not-found";
+    public const string NotShown = "not-shown";
+}
+
+/// <summary>
 /// One sanitized diagnostic event. The <see cref="Detail"/> field carries
 /// <c>key=value</c> metadata ONLY (counts, lengths, timings, enum names,
 /// hashes, HWNDs) — never raw queries, filenames, or paths. The typed
@@ -556,11 +573,19 @@ public static class AppLogger
     /// paint, so a "the list didn't follow" report reads as painted-vs-never
     /// without guessing. HWND-keyed — the queue holds no session by paint
     /// time, so correlate via session.start's hwnd. Detail carries kind +
-    /// success only — never names/paths.
+    /// success (+ miss reason when a dialog paint misses) — never names/paths.
     /// </summary>
     public static void SelectionPainted(IntPtr hwnd, string kind, bool ok) =>
+        SelectionPainted(hwnd, kind, ok, string.Empty);
+
+    /// <summary>
+    /// Miss-attributed paint outcome (<paramref name="miss"/> takes only
+    /// <see cref="SelectionPaintMiss"/> values; anything else is dropped to
+    /// empty so the closed vocabulary cannot be pried open by a caller).
+    /// </summary>
+    public static void SelectionPainted(IntPtr hwnd, string kind, bool ok, string miss) =>
         Enqueue(AppLogLevel.Debug, AppLogCategories.Popup, AppLogEvents.SelectionPainted,
-            null, null, SelectionPaintedDetail(hwnd, kind, ok));
+            null, null, SelectionPaintedDetail(hwnd, kind, ok, miss));
 
     /// <summary>
     /// Pure detail builder behind <see cref="SelectionPainted"/>: unit-pinned
@@ -568,7 +593,21 @@ public static class AppLogger
     /// steal and drain it — asserting through it flakes by construction).
     /// </summary>
     public static string SelectionPaintedDetail(IntPtr hwnd, string kind, bool ok) =>
-        $"hwnd={HwndHex(hwnd)};kind={kind};ok={ok}";
+        SelectionPaintedDetail(hwnd, kind, ok, string.Empty);
+
+    /// <summary>
+    /// Pure detail builder with miss attribution. Unknown miss values fall
+    /// back to the plain shape (closed vocabulary is structural, not trust).
+    /// </summary>
+    public static string SelectionPaintedDetail(IntPtr hwnd, string kind, bool ok, string miss) =>
+        IsKnownMiss(miss)
+            ? $"hwnd={HwndHex(hwnd)};kind={kind};ok={ok};miss={miss}"
+            : $"hwnd={HwndHex(hwnd)};kind={kind};ok={ok}";
+
+    private static bool IsKnownMiss(string miss) =>
+        miss == SelectionPaintMiss.NotReady
+        || miss == SelectionPaintMiss.NotFound
+        || miss == SelectionPaintMiss.NotShown;
 
     public static void ActivationDecision(long sessionId, string action, bool isFolder, bool exists) =>
         Enqueue(AppLogLevel.Information, AppLogCategories.Activation, AppLogEvents.ActivationDecision,

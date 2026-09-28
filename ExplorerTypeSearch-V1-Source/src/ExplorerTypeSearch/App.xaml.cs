@@ -29,9 +29,11 @@ public partial class App : System.Windows.Application
 
         // Diagnostics first: every later lifecycle event must be capturable.
         // File sink drains on a background thread; logging never blocks startup.
-        // Debug builds write Debug lines to log.md next to the exe (owner
-        // hands that file to an agent). Release stays Information unless
-        // ETS_DIAG_LEVEL=debug.
+        // Single home: %LocalAppData%\SwiftLocate\log.md beside settings.json
+        // (owner request 2026-09-28 — never beside the exe). Release stays
+        // Information unless ETS_DIAG_LEVEL=debug or a debug.on file sits
+        // beside log.md (see StartupLogLevel: neither launch path carries
+        // environments reliably).
         AppLogger.Configure(AppLogFileSink.CreateDefault(), StartupLogLevel());
         // Single instance first: a second launch must never install hooks,
         // tray, or popup (double hooks = swallowed-key races + two popups).
@@ -98,23 +100,49 @@ public partial class App : System.Windows.Application
 
     /// <summary>
     /// Debug-folder builds always capture Debug lines. Release uses
-    /// Information unless <c>ETS_DIAG_LEVEL=debug</c>. Never throws.
+    /// Information unless <c>ETS_DIAG_LEVEL=debug</c> or the file switch
+    /// below is present. Never throws.
     /// </summary>
     private static AppLogLevel StartupLogLevel()
     {
         try
         {
-            return AppLogger.ResolveStartupLevel(
+            AppLogLevel level = AppLogger.ResolveStartupLevel(
 #if DEBUG
                 debugBuild: true,
 #else
                 debugBuild: false,
 #endif
                 Environment.GetEnvironmentVariable("ETS_DIAG_LEVEL"));
+            if (level != AppLogLevel.Debug && DebugMarkerPresent())
+                return AppLogLevel.Debug;
+            return level;
         }
         catch
         {
             return AppLogLevel.Information;
+        }
+    }
+
+    /// <summary>
+    /// File-based diagnostics switch (owner request 2026-09-28): a
+    /// <c>debug.on</c> file beside <c>log.md</c> forces Debug lines in ANY
+    /// build. The rebuild script starts the app through WMI and the login
+    /// shortcut inherits Explorer's logon-time block, so a User-scope
+    /// <c>ETS_DIAG_LEVEL</c> never reliably reaches the process — a file
+    /// beside the log does. Create/delete the file and restart the app.
+    /// Content is ignored (empty file is fine). Never throws.
+    /// </summary>
+    private static bool DebugMarkerPresent()
+    {
+        try
+        {
+            string? path = AppLogFileSink.TryDebugMarkerPath();
+            return path is not null && System.IO.File.Exists(path);
+        }
+        catch
+        {
+            return false;
         }
     }
 }

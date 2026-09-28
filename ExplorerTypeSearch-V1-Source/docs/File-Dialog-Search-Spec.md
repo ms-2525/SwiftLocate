@@ -310,6 +310,10 @@ Enter still never presses IDOK.
 - While the search is open, the highlighted row is selected in the dialog's
   file list (the same idea as Explorer's selection mirror). Shell.Windows
   does not contain the dialog, so `FileDialogNavigator` selects that name.
+  A row the list has not built yet is realized, then scrolled into view
+  once after that row can be selected. The list is not paged.
+  A tile list that draws the files but does not name the rows is given
+  that file's name directly. `DialogRowSelectPlan` is the realize decision.
 - Esc closes only the search. It is swallowed (`FilePickerKeyGate`) because
   the dialog would otherwise treat Esc as Cancel and close. The keyboard
   returns to the file list, on the file that list was already showing.

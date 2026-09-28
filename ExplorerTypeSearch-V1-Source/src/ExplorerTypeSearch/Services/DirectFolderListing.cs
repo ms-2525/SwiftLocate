@@ -8,6 +8,9 @@ namespace ExplorerTypeSearch.Services;
 /// (new files, a monitor that has not caught up). A name that is in the
 /// folder must still be found. Subfolders are not walked. A word with
 /// <c>*</c> or <c>?</c> adds nothing — Everything owns those.
+/// A protected operating-system item (Hidden and System together) is
+/// left out. Documents uses that for the My Music, My Pictures, and
+/// My Videos links, which the folder window does not show.
 /// Never throws.
 /// </summary>
 public static class DirectFolderListing
@@ -87,7 +90,10 @@ public static class DirectFolderListing
         string full;
         try
         {
-            isFolder = (info.Attributes & FileAttributes.Directory) != 0;
+            FileAttributes attributes = info.Attributes;
+            if (IsProtectedOperatingSystemItem(attributes))
+                return null;
+            isFolder = (attributes & FileAttributes.Directory) != 0;
             name = info.Name;
             full = info.FullName;
         }
@@ -111,6 +117,15 @@ public static class DirectFolderListing
         }
 
         return new SearchResult(name, full, isFolder);
+    }
+
+    // Explorer's "Hide protected operating system files" is on by default.
+    // Those items carry both Hidden and System. A file that is only hidden
+    // stays listed.
+    private static bool IsProtectedOperatingSystemItem(FileAttributes attributes)
+    {
+        const FileAttributes both = FileAttributes.Hidden | FileAttributes.System;
+        return (attributes & both) == both;
     }
 
     private static bool IsSkip(Exception ex) =>

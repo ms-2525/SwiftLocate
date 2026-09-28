@@ -885,7 +885,7 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
             string? name = DialogListHighlight.BareName(fullPath);
             if (name is null || dialogHwnd == IntPtr.Zero || !NativeMethods.IsWindow(dialogHwnd))
             {
-                try { AppLogger.SelectionPainted(dialogHwnd, SelectionPaintKinds.Dialog, false); } catch { }
+                try { AppLogger.SelectionPainted(dialogHwnd, SelectionPaintKinds.Dialog, false, SelectionPaintMiss.NotReady); } catch { }
                 Signal(completed);
                 return;
             }
@@ -897,15 +897,19 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
             var sta = new Thread(() =>
             {
                 bool painted = false;
+                string miss = SelectionPaintMiss.NotReady;
                 try
                 {
                     if (NativeMethods.IsWindow(dialogHwnd) && !InFlight.ContainsKey((nint)dialogHwnd))
-                        painted = SelectHighlighted(dialogHwnd, name);
+                    {
+                        miss = SelectHighlighted(dialogHwnd, name, fullPath);
+                        painted = miss.Length == 0;
+                    }
                 }
                 catch { painted = false; }
                 finally
                 {
-                    try { AppLogger.SelectionPainted(dialogHwnd, SelectionPaintKinds.Dialog, painted); } catch { }
+                    try { AppLogger.SelectionPainted(dialogHwnd, SelectionPaintKinds.Dialog, painted, painted ? string.Empty : miss); } catch { }
                     Signal(completed);
                 }
             });
@@ -966,28 +970,55 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
     }
 
     // Selects one direct child in the dialog's own file list. Does not press
-    // Enter. ItemContainer reaches a row that is not on screen yet; a plain
-    // name walk covers a list that already realized its rows.
-    // Explorer parity: the Explorer mirror selects data-level (Shell COM
-    // SelectItem with SELECT|DESELECTOTHERS|ENSUREVISIBLE|FOCUSED), so one
-    // call always lands. A dialog list paints through UIA, where a single
-    // attempt can miss (rows not yet realized, virtualized rows, a Select
-    // without focus) and fail silently — the exact "Up/Down moves the popup
-    // but the dialog list never follows" report. So one attempt is followed
-    // by a bounded confirm-and-retry on this worker thread (never the UI
-    // thread): re-read the live list, try list then parent then dialog,
-    // and stop as soon as the selection or the file-name box shows the
-    // name. Always gives up silently inside ~800ms so the shared queue
-    // still advances to the next row. Never throws.
-    private static bool SelectHighlighted(IntPtr dialogHwnd, string bareName)
+    // Enter. The Items View names a row that is not on screen yet
+    // (ItemContainer). That row has no selection until it is realized, and
+    // realizing it brings that one row into view — the same idea as
+    // Explorer's ensure-visible. It is not a page through the folder.
+    // A list that already built the row is selected by name.
+    // One attempt can still miss, so this worker (never the UI thread)
+    // re-reads the list, tries the items view then its parent then the
+    // dialog, and stops when the selection or the file-name box shows the
+    // name. It gives up inside ~800ms so the shared queue can light the
+    // next row. Never throws.
+    // Returns selection.painted attribution: empty when the name shows,
+    // else the last attempt's <see cref="SelectionPaintMiss"/> reason
+    // (not-ready = window died mid-paint; not-found = no UIA row to click;
+    // not-shown = clicked but the verify never saw the name).
+    private static string SelectHighlighted(IntPtr dialogHwnd, string bareName, string fullPath)
     {
+        string miss = TrySelectUntil(dialogHwnd, bareName, out bool found);
+        if (found)
+            return string.Empty;
+        // A grouped list (Downloads) draws only the rows on screen and
+        // will not name a file that is further up or down. One date
+        // search brings that file onto the screen, then the same select
+        // runs again. A list that is not newest-first is left where it is.
+        if (miss == SelectionPaintMiss.NotFound && BringIntoViewByDate(dialogHwnd, bareName, fullPath))
+        {
+            miss = TrySelectUntil(dialogHwnd, bareName, out found);
+            if (found)
+                return string.Empty;
+        }
+        // A tile list such as CascadeProjects can draw the folders and
+        // still not name them to UI Automation, so the lookup above misses
+        // every row. The list's own typing selects that name. Downloads is
+        // a real items view and is already handled above.
+        if (miss == SelectionPaintMiss.NotFound && TypeNameIntoList(dialogHwnd, bareName))
+            return string.Empty;
+        return miss;
+    }
+
+    private static string TrySelectUntil(IntPtr dialogHwnd, string bareName, out bool found)
+    {
+        found = false;
+        string miss = SelectionPaintMiss.NotFound;
         var deadline = DateTime.UtcNow.AddMilliseconds(HighlightConfirmTimeoutMs);
         while (true)
         {
             try
             {
                 if (dialogHwnd == IntPtr.Zero || !NativeMethods.IsWindow(dialogHwnd))
-                    return false;
+                    return SelectionPaintMiss.NotReady;
                 IntPtr list = FilePickerProbe.FindItemsView(dialogHwnd);
                 bool attempted = false;
                 if (list != IntPtr.Zero && TrySelectHandle(list, bareName))
@@ -1001,13 +1032,246 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
                 if (!attempted)
                     attempted = TrySelectHandle(dialogHwnd, bareName);
                 if (attempted && SelectionShows(dialogHwnd, bareName))
-                    return true;
+                {
+                    found = true;
+                    return string.Empty;
+                }
+                miss = attempted ? SelectionPaintMiss.NotShown : SelectionPaintMiss.NotFound;
             }
             catch { }
             if (DateTime.UtcNow >= deadline)
-                return false;
+                return miss;
             Thread.Sleep(HighlightConfirmPollMs);
         }
+    }
+
+    // The shell list kept the last typed name. Zero until the first one.
+    private static long _lastTypedName;
+
+    // Types <paramref name="bareName"/> into the file list. Used when the
+    // list is on screen but UI Automation cannot see its rows. Does not
+    // go through the keyboard hook, so the search text is unchanged.
+    // True when the focused row's name is this file. Never throws.
+    private static bool TypeNameIntoList(IntPtr dialogHwnd, string bareName)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(bareName))
+                return false;
+            IntPtr list = FilePickerProbe.FindItemsView(dialogHwnd);
+            if (list == IntPtr.Zero || ListNamesRows(list))
+                return false;
+            int wait = DialogTypeAhead.WaitBefore(
+                Environment.TickCount64, _lastTypedName, DialogTypeAhead.GapMs);
+            if (wait > 0)
+                Thread.Sleep(wait);
+            uint current = NativeMethods.GetCurrentThreadId();
+            uint owner = NativeMethods.GetWindowThreadProcessId(list, out _);
+            bool attached = current != owner && NativeMethods.AttachThreadInput(current, owner, true);
+            try
+            {
+                NativeMethods.SetFocus(list);
+                foreach (char ch in bareName)
+                {
+                    NativeMethods.SendMessageTimeout(
+                        list, 0x0102, (IntPtr)ch, IntPtr.Zero,
+                        NativeMethods.SMTO_NORMAL | NativeMethods.SMTO_ABORTIFHUNG,
+                        NativeMethods.MessageTimeoutMs, out _);
+                }
+            }
+            finally
+            {
+                if (attached)
+                    NativeMethods.AttachThreadInput(current, owner, false);
+            }
+            _lastTypedName = Environment.TickCount64;
+            Thread.Sleep(200);
+            return FocusedRowIs(bareName);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    // True when this window is a real items view that names its rows.
+    // A tile list that only draws pictures reports no rows.
+    private static bool ListNamesRows(IntPtr list)
+    {
+        try
+        {
+            AutomationElement? view = AutomationElement.FromHandle(list);
+            if (view is null)
+                return false;
+            if (view.Current.ControlType == ControlType.List)
+                return true;
+            return view.FindAll(
+                TreeScope.Children,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem)).Count > 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool FocusedRowIs(string bareName)
+    {
+        try
+        {
+            AutomationElement? node = AutomationElement.FocusedElement;
+            for (int i = 0; i < 6 && node is not null; i++)
+            {
+                string name;
+                try { name = node.Current.Name ?? string.Empty; }
+                catch { name = string.Empty; }
+                if (DialogListHighlight.ItemNameMatches(name, bareName))
+                    return true;
+                try { node = TreeWalker.ControlViewWalker.GetParent(node); }
+                catch { break; }
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    // At most this many jumps. Each jump halves the remaining list.
+    private const int DateScrollJumps = 6;
+    private const int DateScrollSettleMs = 180;
+
+    private static bool BringIntoViewByDate(IntPtr dialogHwnd, string bareName, string fullPath)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(fullPath) || (!File.Exists(fullPath) && !Directory.Exists(fullPath)))
+                return false;
+            string? folder = Path.GetDirectoryName(fullPath);
+            if (string.IsNullOrEmpty(folder))
+                return false;
+            IntPtr list = FilePickerProbe.FindItemsView(dialogHwnd);
+            if (list == IntPtr.Zero)
+                return false;
+            AutomationElement? view = AutomationElement.FromHandle(list);
+            if (view is null
+                || !TryPattern(view, ScrollPattern.Pattern, out object? scrollObj)
+                || scrollObj is not ScrollPattern scroll)
+                return false;
+            if (NameIsDrawn(view, bareName))
+                return true;
+            if (!DrawnRowsAreNewestFirst(view, folder))
+                return false;
+
+            DateTime when = File.GetLastWriteTimeUtc(fullPath);
+            double lo = 0;
+            double hi = 100;
+            for (int jump = 0; jump < DateScrollJumps; jump++)
+            {
+                if (!TryDrawnSpan(view, folder, out DateTime newest, out DateTime oldest))
+                    return false;
+                if (NameIsDrawn(view, bareName))
+                    return true;
+                DialogListScroll.Way way = DialogListScroll.Place(when, newest, oldest);
+                if (way == DialogListScroll.Way.Here)
+                    return NameIsDrawn(view, bareName);
+                double current;
+                try { current = scroll.Current.VerticalScrollPercent; }
+                catch { return false; }
+                if (double.IsNaN(current))
+                    current = 0;
+                if (way == DialogListScroll.Way.Newer)
+                    hi = current;
+                else
+                    lo = current;
+                double next = (lo + hi) / 2;
+                if (Math.Abs(next - current) < 1)
+                    return false;
+                try { scroll.SetScrollPercent(ScrollPattern.NoScroll, next); }
+                catch { return false; }
+                Thread.Sleep(DateScrollSettleMs);
+            }
+            return NameIsDrawn(view, bareName);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool NameIsDrawn(AutomationElement view, string bareName)
+    {
+        try
+        {
+            foreach (AutomationElement item in view.FindAll(
+                TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem)))
+            {
+                string name;
+                try { name = item.Current.Name; }
+                catch { continue; }
+                if (DialogListHighlight.ItemNameMatches(name, bareName))
+                    return true;
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    private static bool DrawnRowsAreNewestFirst(AutomationElement view, string folder)
+    {
+        List<DateTime> times = DrawnTimes(view, folder);
+        if (times.Count < 2)
+            return false;
+        for (int i = 1; i < times.Count; i++)
+        {
+            if (times[i] > times[i - 1])
+                return false;
+        }
+        return true;
+    }
+
+    private static bool TryDrawnSpan(AutomationElement view, string folder, out DateTime newest, out DateTime oldest)
+    {
+        newest = DateTime.MinValue;
+        oldest = DateTime.MaxValue;
+        List<DateTime> times = DrawnTimes(view, folder);
+        if (times.Count == 0)
+            return false;
+        foreach (DateTime time in times)
+        {
+            if (time > newest)
+                newest = time;
+            if (time < oldest)
+                oldest = time;
+        }
+        return true;
+    }
+
+    private static List<DateTime> DrawnTimes(AutomationElement view, string folder)
+    {
+        var times = new List<DateTime>();
+        try
+        {
+            foreach (AutomationElement item in view.FindAll(
+                TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem)))
+            {
+                string name;
+                try { name = item.Current.Name; }
+                catch { continue; }
+                if (string.IsNullOrEmpty(name))
+                    continue;
+                string path = Path.Combine(folder, name);
+                try
+                {
+                    if (!File.Exists(path) && !Directory.Exists(path))
+                        continue;
+                    times.Add(File.GetLastWriteTimeUtc(path));
+                }
+                catch { }
+            }
+        }
+        catch { }
+        return times;
     }
 
     // How long one highlight paint keeps confirming before giving up.
@@ -1073,12 +1337,14 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
     {
         try
         {
-            if (root.TryGetCurrentPattern(ItemContainerPattern.Pattern, out object? containerObj)
+            AutomationElement? host = FindContainerHost(root);
+            if (host is not null
+                && TryPattern(host, ItemContainerPattern.Pattern, out object? containerObj)
                 && containerObj is ItemContainerPattern container)
             {
                 AutomationElement? byProperty = container.FindItemByProperty(
                     null, AutomationElement.NameProperty, bareName);
-                if (byProperty is not null && InvokeSelect(byProperty))
+                if (byProperty is not null && InvokeSelect(byProperty, bareName))
                     return true;
             }
         }
@@ -1089,41 +1355,106 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
             AutomationElement? exact = root.FindFirst(
                 TreeScope.Descendants,
                 new PropertyCondition(AutomationElement.NameProperty, bareName));
-            if (exact is not null && InvokeSelect(exact))
+            if (exact is not null && InvokeSelect(exact, bareName))
                 return true;
         }
         catch { }
 
+        return TryMatchRealized(root, bareName);
+    }
+
+    // The Items View list owns ItemContainer. The Win32 items-view window
+    // usually is that list. A host pane is not, so the pattern is then on
+    // a descendant. Never throws.
+    private static AutomationElement? FindContainerHost(AutomationElement root)
+    {
+        try
+        {
+            if (TryPattern(root, ItemContainerPattern.Pattern, out _))
+                return root;
+        }
+        catch { }
+        try
+        {
+            return root.FindFirst(
+                TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.IsItemContainerPatternAvailableProperty, true));
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    // Suffix-tolerant walk over realized rows only ("name" plus the
+    // dialog's own ", Type: …" suffix). Two passes: exact names first,
+    // suffix matches second — a "notes - Copy" row enumerating before the
+    // real "notes" row must never steal its click (live-proven 2026-09-28:
+    // prefix-collision rows took the selection). One unreadable row must
+    // not poison the rest: a throwing Name getter used to abort the whole
+    // walk, so every row after one bad element reported not-found. Never
+    // throws.
+    private static bool TryMatchRealized(AutomationElement root, string bareName)
+    {
         try
         {
             AutomationElementCollection items = root.FindAll(
                 TreeScope.Descendants,
                 new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem));
             int count = Math.Min(items.Count, 200);
-            for (int i = 0; i < count; i++)
+            for (int pass = 0; pass < 2; pass++)
             {
-                AutomationElement item = items[i];
-                if (DialogListHighlight.ItemNameMatches(item.Current.Name, bareName)
-                    && InvokeSelect(item))
-                    return true;
+                for (int i = 0; i < count; i++)
+                {
+                    AutomationElement item;
+                    try { item = items[i]; }
+                    catch { continue; }
+                    string name;
+                    try { name = item.Current.Name; }
+                    catch { continue; }
+                    bool cell;
+                    try
+                    {
+                        cell = pass == 0
+                            ? string.Equals(name, bareName, StringComparison.OrdinalIgnoreCase)
+                            : DialogListHighlight.ItemNameMatches(name, bareName);
+                        if (cell)
+                            cell = InvokeSelect(item, bareName);
+                    }
+                    catch { continue; }
+                    if (cell)
+                        return true;
+                }
             }
         }
         catch { }
         return false;
     }
 
-    private static bool InvokeSelect(AutomationElement item)
+    // A virtualized row has no selection until Realize, and Windows 11
+    // reports that row as on-screen. Realize returns before the row can
+    // be selected; waiting out that beat, then one ScrollIntoView, is
+    // what moves the list to that file. Never throws.
+    private static bool InvokeSelect(AutomationElement item, string bareName)
     {
         try
         {
-            if (!item.TryGetCurrentPattern(SelectionItemPattern.Pattern, out object? pattern)
-                || pattern is not SelectionItemPattern selection)
-                return false;
-            if (item.TryGetCurrentPattern(ScrollItemPattern.Pattern, out object? scrollObj)
-                && scrollObj is ScrollItemPattern scroll)
+            bool virtualized = TryPattern(item, VirtualizedItemPattern.Pattern, out object? virtObj);
+            DialogRowSelectPlan plan = DialogRowSelectPlan.For(virtualized, !virtualized && IsOffscreen(item));
+            if (plan.Realize && virtObj is VirtualizedItemPattern virt)
             {
-                try { scroll.ScrollIntoView(); } catch { }
+                virt.Realize();
+                // The row stays unselectable for a short beat after Realize.
+                // Checking at once reports not-found and the list never moves.
+                WaitUntilSelectable(item);
             }
+            if (!TryName(item, out string name) || !DialogListHighlight.ItemNameMatches(name, bareName))
+                return false;
+            if (plan.ScrollIntoView)
+                TryScrollIntoView(item);
+            if (!TryPattern(item, SelectionItemPattern.Pattern, out object? selObj)
+                || selObj is not SelectionItemPattern selection)
+                return false;
             selection.Select();
             return true;
         }
@@ -1131,6 +1462,69 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
         {
             return false;
         }
+    }
+
+    // How long one off-screen row may take to become selectable after
+    // Realize. Worker thread only. One row, not a pass through the folder.
+    private const int RealizeReadyTimeoutMs = 300;
+    private const int RealizeReadyPollMs = 40;
+
+    private static void WaitUntilSelectable(AutomationElement item)
+    {
+        var deadline = DateTime.UtcNow.AddMilliseconds(RealizeReadyTimeoutMs);
+        while (true)
+        {
+            if (TryPattern(item, SelectionItemPattern.Pattern, out _))
+                return;
+            if (DateTime.UtcNow >= deadline)
+                return;
+            Thread.Sleep(RealizeReadyPollMs);
+        }
+    }
+
+    private static bool TryPattern(AutomationElement item, AutomationPattern pattern, out object? value)
+    {
+        value = null;
+        try
+        {
+            return item.TryGetCurrentPattern(pattern, out value) && value is not null;
+        }
+        catch
+        {
+            value = null;
+            return false;
+        }
+    }
+
+    private static bool IsOffscreen(AutomationElement item)
+    {
+        try { return item.Current.IsOffscreen; }
+        catch { return false; }
+    }
+
+    private static bool TryName(AutomationElement item, out string name)
+    {
+        name = string.Empty;
+        try
+        {
+            name = item.Current.Name ?? string.Empty;
+            return name.Length != 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void TryScrollIntoView(AutomationElement item)
+    {
+        try
+        {
+            if (TryPattern(item, ScrollItemPattern.Pattern, out object? scrollObj)
+                && scrollObj is ScrollItemPattern scroll)
+                scroll.ScrollIntoView();
+        }
+        catch { }
     }
 
     // Search Enter. The caller already holds the in-flight slot. Repeats the

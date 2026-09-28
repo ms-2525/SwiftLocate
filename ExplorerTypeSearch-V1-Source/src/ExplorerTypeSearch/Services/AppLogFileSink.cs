@@ -4,20 +4,32 @@ namespace ExplorerTypeSearch.Services;
 
 /// <summary>
 /// File sink for <see cref="AppLogger"/>: appends JSONL (one event per line)
-/// to <c>log.md</c>. Unpackaged builds (zip/portable/dev) keep it in the exe
-/// folder so the owner can hand that one file to an agent; MSIX-packaged
-/// builds write <c>%LocalAppData%\SwiftLocate\logs</c> because the package
-/// folder is read-only. A failed open falls through to the fallback
-/// directory (LocalAppData logs by default). Runs ONLY on the logger's
-/// background drain thread — never on the hook or UI threads. All I/O is
-/// exception-swallowed: a broken disk must never take down the app.
+/// to <c>log.md</c>. Single home (owner request 2026-09-28): every build
+/// writes beside the config (<c>%LocalAppData%\SwiftLocate\log.md</c>,
+/// next to <c>settings.json</c>) — never beside the exe, so a TFM/publish
+/// move cannot strand the diagnostics in a deleted folder.
+/// A failed open falls through to the temp fallback instead of dropping.
+/// Runs ONLY on the logger's background drain thread — never on the hook or
+/// UI threads. All I/O is exception-swallowed: a broken disk must never
+/// take down the app.
 /// </summary>
 public sealed class AppLogFileSink : IAppLogSink, IDisposable
 {
     private const long MaxBytesPerFile = 5L * 1024 * 1024;
 
-    /// <summary>Owner-facing log file name (exe folder). Do not rename without updating tests.</summary>
+    /// <summary>Owner-facing log file name (app-data folder, beside the config). Do not rename without updating tests.</summary>
     public const string FileName = "log.md";
+
+    /// <summary>
+    /// File-based diagnostics switch (owner request 2026-09-28): when this
+    /// file sits beside <see cref="FileName"/>, the app starts at Debug
+    /// level in ANY build. Neither launch path carries environments
+    /// reliably (the rebuild script starts the app through WMI; the login
+    /// shortcut inherits Explorer's logon-time block), so
+    /// <c>ETS_DIAG_LEVEL</c> alone kept going blind. Create/delete the file
+    /// and restart the app. Content is ignored (empty file is fine).
+    /// </summary>
+    public const string DebugMarkerFileName = "debug.on";
 
     private readonly string _directory;
     private readonly string? _fallbackDirectory;
@@ -46,8 +58,12 @@ public sealed class AppLogFileSink : IAppLogSink, IDisposable
                 : fallbackDirectory;
     }
 
-    /// <summary>LocalAppData logs directory, or null when it cannot be read. Never throws.</summary>
-    public static string? TryLocalAppDataLogsDirectory()
+    /// <summary>
+    /// Single app-data home for every build (owner request 2026-09-28): the
+    /// folder that already holds <c>settings.json</c>. Null when LocalAppData
+    /// is unreadable. Never throws.
+    /// </summary>
+    public static string? TryAppDataDirectory()
     {
         try
         {
@@ -55,7 +71,7 @@ public sealed class AppLogFileSink : IAppLogSink, IDisposable
                 Environment.SpecialFolder.LocalApplicationData);
             if (string.IsNullOrWhiteSpace(baseDir))
                 return null;
-            return Path.Combine(baseDir, "SwiftLocate", "logs");
+            return Path.Combine(baseDir, "SwiftLocate");
         }
         catch
         {
@@ -64,49 +80,38 @@ public sealed class AppLogFileSink : IAppLogSink, IDisposable
     }
 
     /// <summary>
-    /// Directory of the running exe for unpackaged builds; LocalAppData
-    /// <c>logs</c> for MSIX-packaged builds (the package folder is
-    /// read-only), else LocalAppData, else temp. Never throws.
+    /// Path of the <see cref="DebugMarkerFileName"/> switch, or null when
+    /// the app-data home is unreadable. Never throws.
     /// </summary>
-    public static string ResolveDirectory()
+    public static string? TryDebugMarkerPath()
     {
-        bool packaged = false;
-        try { packaged = PackageIdentity.IsPackaged(); } catch { }
-        if (packaged)
-        {
-            string? packagedDir = TryLocalAppDataLogsDirectory();
-            if (packagedDir is not null)
-                return packagedDir;
-        }
         try
         {
-            string? exe = Environment.ProcessPath;
-            if (!string.IsNullOrEmpty(exe))
-            {
-                string? dir = Path.GetDirectoryName(exe);
-                if (!string.IsNullOrEmpty(dir))
-                    return dir;
-            }
+            string? dir = TryAppDataDirectory();
+            return dir is null ? null : Path.Combine(dir, DebugMarkerFileName);
         }
-        catch { }
-        try
+        catch
         {
-            string baseDir = AppContext.BaseDirectory;
-            if (!string.IsNullOrWhiteSpace(baseDir))
-                return baseDir;
+            return null;
         }
-        catch { }
-        return TryLocalAppDataLogsDirectory() ?? Path.GetTempPath();
     }
 
     /// <summary>
-    /// Production sink: the resolved directory plus the LocalAppData logs
-    /// fallback when a write fails (e.g. a read-only exe folder). Never
-    /// throws (falls back to temp).
+    /// The single log home (<see cref="TryAppDataDirectory"/>), else temp
+    /// when LocalAppData is unreadable. Never throws.
+    /// </summary>
+    public static string ResolveDirectory() =>
+        TryAppDataDirectory() ?? Path.GetTempPath();
+
+    /// <summary>
+    /// Production sink: the single log home plus a temp fallback when it
+    /// cannot be opened (LocalAppData itself unreachable — vanishingly rare;
+    /// normal operation always lands in the one home). Never throws (falls
+    /// back to temp).
     /// </summary>
     public static AppLogFileSink CreateDefault()
     {
-        try { return new AppLogFileSink(ResolveDirectory(), TryLocalAppDataLogsDirectory()); }
+        try { return new AppLogFileSink(ResolveDirectory(), Path.GetTempPath()); }
         catch
         {
             try { return new AppLogFileSink(Path.GetTempPath()); }
