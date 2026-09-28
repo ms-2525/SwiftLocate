@@ -27,7 +27,7 @@ These four are checked separately. Matching one of them does not prove the other
 |---|---|
 | Latest save | The newest stored snapshot on the `main` line. On 26 September 2026 that save is `5b0af8f`. |
 | Version label | A name stuck to one save, such as `v4.0.0`. A label does not move by itself when a newer save is made. |
-| GitHub download | The zip file people download, `SwiftLocate-v4.0.0-win-x64.zip`. Uploading a new save does not replace this file. |
+| GitHub download | The zip file people download, `SwiftLocate-v5.0.0-win-x64.zip`. Uploading a new save does not replace this file. |
 | Program on this PC | The running copy in the Release `publish` folder. Building it does not upload it, and uploading it does not change the files on this PC. |
 
 A save, a label, a download, and the program on this PC can each point at a different moment. This guide shows how to see which moment each one is on.
@@ -74,11 +74,11 @@ Until those are all checked, do not treat “latest save”, “v4”, and “th
 
 **Branch, called a line of saves.** `main` is the only line this project uses. New saves are added to the end of `main`.
 
-**Version.** For this project the public version is the label on the download, such as `v4.0.0`. The program file also carries an internal number `1.0.0`. That internal number does **not** change when the download is called v4. Do not compare `1.0.0` with `v4.0.0` and call that a mismatch. Read section 7 before judging the number inside the program.
+**Version.** For this project the public version is the label on the download, such as `v5.0.0`. The program file also carries an internal number `1.0.0`. That internal number does **not** change when the download is called v5. Do not compare `1.0.0` with `v5.0.0` and call that a mismatch. Read section 7 before judging the number inside the program.
 
-**Tag, called a label.** A sticky name on one exact save. `v4.0.0` is a label. Making a new save does not move the label. Someone has to move it on purpose.
+**Tag, called a label.** A sticky name on one exact save. `v5.0.0` is a label. Making a new save does not move the label. Someone has to move it on purpose.
 
-**GitHub Release, called the download page.** The page that offers the zip. SwiftLocate v4 is that page: https://github.com/ms-2525/SwiftLocate/releases/tag/v4.0.0 . The page and the zip are not the same as the newest save unless the label points at that save and the zip was built from it.
+**GitHub Release, called the download page.** The page that offers the zip. SwiftLocate v5 is that page: https://github.com/ms-2525/SwiftLocate/releases/tag/v5.0.0 . The page and the zip are not the same as the newest save unless the label points at that save and the zip was built from it.
 
 **Published app.** The zip, and the folder you get after unzipping it. SwiftLocate is not a single program file. `SwiftLocate.exe` must stay in the folder with the other files, including `Everything64.dll`. A one-file copy crashes as soon as it starts. There is no installer and no separate app store.
 
@@ -345,7 +345,7 @@ gh release list --repo ms-2525/SwiftLocate
 
 What it does: lists download pages. The first line is the one GitHub calls latest.
 
-On 26 September 2026 the first line is SwiftLocate v4, label `v4.0.0`. Older downloads were removed. The old labels still exist as names in the history and have no zip.
+On 26 September 2026 the first line was SwiftLocate v4, label `v4.0.0`. On 28 September 2026 the first line is SwiftLocate v5, label `v5.0.0`. The v4 download was removed. Labels `v1.1.0`, `v2.0.0`, `v3.0.0`, and `v4.0.0` still exist as names in the history and have no zip.
 
 Details of that page:
 
@@ -385,18 +385,18 @@ A label moved onto a later save does not change the bytes inside the zip. Sectio
 
 ## 7. The program and the zip
 
-SwiftLocate’s published form is a folder inside a zip. The GitHub file is `SwiftLocate-v4.0.0-win-x64.zip`. After unzip, `SwiftLocate.exe` stays in that folder with every other file. Moving only the exe out of the folder produces a program that will not run.
+SwiftLocate’s published form is a folder inside a zip. The GitHub file is `SwiftLocate-v5.0.0-win-x64.zip`. After unzip, `SwiftLocate.exe` stays in that folder with every other file. Moving only the exe out of the folder produces a program that will not run.
 
-The copy on this PC that matches a finished release is:
+The copy on this PC that matches the finished v5 release is:
 
-`ExplorerTypeSearch-V1-Source\src\ExplorerTypeSearch\bin\Release\net10.0-windows\win-x64\publish\`
+`ExplorerTypeSearch-V1-Source\src\ExplorerTypeSearch\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\`
 
-The login shortcut should point at `SwiftLocate.exe` inside that folder. The rebuild script (`scripts\Rebuild-SwiftLocate.ps1`, or the command file beside it) stops the running program, publishes a fresh Release copy through `scripts\Build-Release.ps1`, retargets the login shortcut, deletes every other copy, and starts the new one. A fresh build now lands under `...\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\` and no longer matches the v4 download byte-for-byte — compare against the zip only before you rebuild.
+The login shortcut should point at `SwiftLocate.exe` inside that folder. The rebuild script (`scripts\Rebuild-SwiftLocate.ps1`, or the command file beside it) stops the running program, publishes a fresh Release copy through `scripts\Build-Release.ps1`, retargets the login shortcut, deletes every other copy, and starts the new one. Rebuilding again makes a new folder that will not match the v5 zip byte-for-byte — compare against the zip only before you rebuild.
 
 ### The number inside the program
 
 ```powershell
-$dll = "C:\Users\mayan\CascadeProjects\Search Windows Explorer\ExplorerTypeSearch-V1-Source\src\ExplorerTypeSearch\bin\Release\net10.0-windows\win-x64\publish\SwiftLocate.dll"
+$dll = "C:\Users\mayan\CascadeProjects\Search Windows Explorer\ExplorerTypeSearch-V1-Source\src\ExplorerTypeSearch\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\SwiftLocate.dll"
 [System.Diagnostics.FileVersionInfo]::GetVersionInfo($dll).ProductVersion
 (Get-Item $dll).LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
 ```
@@ -419,16 +419,16 @@ The checksum is a fingerprint of the whole zip. If the fingerprint matches, the 
 GitHub’s fingerprint for the current download:
 
 ```powershell
-gh release view v4.0.0 --repo ms-2525/SwiftLocate --json assets --jq ".assets[] | {name,size,digest}"
+gh release view v5.0.0 --repo ms-2525/SwiftLocate --json assets --jq ".assets[] | {name,size,digest}"
 ```
 
-On 26 September 2026 the recorded file is:
+On 28 September 2026 the recorded file is:
 
 | Item | Value |
 |---|---|
-| File | `SwiftLocate-v4.0.0-win-x64.zip` |
-| Size | `73805088` bytes |
-| Fingerprint | `sha256:cc9f22d4792d8c17a2c5f3d40f8fda38012c0398b90c94d0e6a8beb6f5ea95ab` |
+| File | `SwiftLocate-v5.0.0-win-x64.zip` |
+| Size | `80994874` bytes |
+| Fingerprint | `sha256:b30f486a5b9fcc91101ccf46b601c5941f39162fb9856a74d0e0daa93025ddbd` |
 
 To check a zip you already have:
 
@@ -436,7 +436,7 @@ To check a zip you already have:
 Get-FileHash "C:\path\to\SwiftLocate-v4.0.0-win-x64.zip" -Algorithm SHA256
 ```
 
-Ignore capital letters. The fingerprint must match `cc9f22d4792d8c17a2c5f3d40f8fda38012c0398b90c94d0e6a8beb6f5ea95ab` for this v4 file. Any other fingerprint is a different zip, even if the name is the same.
+Ignore capital letters. The fingerprint must match `b30f486a5b9fcc91101ccf46b601c5941f39162fb9856a74d0e0daa93025ddbd` for this v5 file. Any other fingerprint is a different zip, even if the name is the same. The older v4 fingerprint is in the snapshot below.
 
 ### What was true for the v4 zip
 
@@ -452,7 +452,21 @@ Recorded so a later check has something to compare. This is a snapshot of 26 Sep
 | What `5b0af8f` added after the build | One sentence in `AI_LEDGER.md`. That note is not inside the program. |
 | Program files changed after the build | None. No program source file is newer than the built program. |
 
-So for this v4 zip: the download label and GitHub’s newest save match (`5b0af8f`). The zip matches the program code in that save. The id inside the program is the earlier id `c918596…`, for the reason in the table. That older id is not, by itself, proof that the zip is stale.
+So for this v4 zip: the download label and GitHub’s newest save match (`5b0af8f`). The zip matches the program code in that save. The id inside the program is the earlier id `c918596…`, for the reason in the table. That older id is not, by itself, proof that the zip is stale. The v4 zip is no longer on the download page.
+
+### What was true for the v5 zip
+
+Recorded so a later check has something to compare. This is a snapshot of 28 September 2026, not a live value. Re-run the commands before trusting it on a later day.
+
+| Fact | Value |
+|---|---|
+| Zip built | 28 September 2026, 15:16 India time |
+| Public label | `v5.0.0`, page SwiftLocate v5 |
+| Save the label points at | `073b5be57ef47ae90d2ee59e8c925b10fbdb8e5c`, 2026-09-28 15:13 +0530, “Leave hidden files out of search, including Documents' My Music, My Pictures, and My Videos.” |
+| Id inside `SwiftLocate.dll` | `1.0.0+073b5be57ef47ae90d2ee59e8c925b10fbdb8e5c` |
+| Why that id matches the label | The folder was clean when the Release folder was built. No program file was edited after that build. |
+| Zip | `SwiftLocate-v5.0.0-win-x64.zip`, 80994874 bytes, sha256 `b30f486a5b9fcc91101ccf46b601c5941f39162fb9856a74d0e0daa93025ddbd` |
+| Program file time | 2026-09-28 15:16:47 |
 
 ### When the program on this PC is older than GitHub
 
@@ -487,7 +501,7 @@ Recommended order for the next upload, so the id inside the program matches the 
 2. Build the Release folder only after that save exists.
 3. Read the id inside `SwiftLocate.dll` and confirm it is that save.
 4. Zip the publish folder. Do not zip a lone exe. (`log.md` no longer lands beside the exe — single home `%LocalAppData%\SwiftLocate\log.md` — so there is nothing to leave out.)
-5. Upload the zip to a new label (`v5.0.0`, then `v6.0.0`, and so on). Point the label at that same save.
+5. Upload the zip to the next label (`v6.0.0`, then `v7.0.0`, and so on). Point the label at that same save. `v5.0.0` is the current download.
 6. Remove the previous zip from the download page so only one download remains.
 7. Write the checksum row before deleting the local copy of the zip.
 
@@ -527,6 +541,22 @@ Worked example, filled on 26 September 2026 after the v4 label was moved. Re-run
 | Id inside the program | `1.0.0+c9185966e901ea7f55f2c96c45cad5a26aad1f16` | explained in section 7: the build id is older because the Open and Save files were stored after the build; the program files match save `91afca8`, and `5b0af8f` only changed a note | Yes, with that note |
 | Program file time | 2026-09-26 12:01 | before the note-only save, after the program files | Yes |
 
+Worked example, filled on 28 September 2026 when v5 was published. Re-run the commands before reusing these cells. The label stays on the save that was built.
+
+| Item | Current value | Expected value | Same? |
+|---|---|---|---|
+| Local line | `main` | `main` | Yes |
+| Local save | `073b5be57ef47ae90d2ee59e8c925b10fbdb8e5c`, 2026-09-28 15:13 +0530, “Leave hidden files out of search, including Documents' My Music, My Pictures, and My Videos.” | that save | Yes |
+| Unsaved edits | none | empty | Yes |
+| GitHub line | `main` | `main` | Yes |
+| GitHub save | same hash as local | same as local | Yes |
+| Counts | `0` `0` | `0` `0` | Yes |
+| Latest label | `v5.0.0` on that same hash | `v5.0.0` on that hash | Yes |
+| Latest download | `SwiftLocate-v5.0.0-win-x64.zip`, 80994874 bytes, sha256 `b30f486a5b9fcc91101ccf46b601c5941f39162fb9856a74d0e0daa93025ddbd` | that fingerprint | Yes |
+| Label’s save | `073b5be…` | the save that was built | Yes |
+| Id inside the program | `1.0.0+073b5be57ef47ae90d2ee59e8c925b10fbdb8e5c` | the same save | Yes |
+| Program file time | 2026-09-28 15:16:47 | the publish time | Yes |
+
 ---
 
 ## 9. How to keep a download traceable
@@ -535,8 +565,8 @@ Use one chain and do not skip a link:
 
 ```text
 zip checksum
-  → download page (SwiftLocate v4)
-    → label (v4.0.0)
+  → download page (SwiftLocate v5)
+    → label (v5.0.0)
       → one save id
         → the files in that save
 ```
@@ -544,7 +574,7 @@ zip checksum
 Rules that keep the chain true:
 
 - One download page is the latest. The previous zip is removed when a new one is published, so an old file cannot be mistaken for the new one.
-- The next public version is the next whole number: v4, then v5, then v6. The label text is `v5.0.0`, `v6.0.0`, and so on.
+- The next public version is the next whole number: v5, then v6, then v7. The label text is `v6.0.0`, `v7.0.0`, and so on. `v5.0.0` is the current download.
 - The label is moved only onto the save that was built, or onto a later save that changed notes and not program files. If program files change, build again and then move the label.
 - The checksum is written down in section 7 at upload time.
 - Pushing `main` does not publish a zip. Building a folder does not publish a zip. The zip is a separate upload.
@@ -626,7 +656,7 @@ powershell -ExecutionPolicy Bypass -File scripts\Build-Release.ps1
 
 The program appears at:
 
-`src\ExplorerTypeSearch\bin\Release\net10.0-windows\win-x64\publish\SwiftLocate.exe`
+`src\ExplorerTypeSearch\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\SwiftLocate.exe`
 
 10. Confirm the restored source matches GitHub, using section 5. Then read the id inside the new program, using section 7. A fresh build’s id should be the save you checked out, because the folder was clean.
 11. Start the program from that publish folder. Open a File Explorer window and type a few letters. The search panel should appear.
@@ -708,16 +738,16 @@ The first list is only on GitHub. The second list is only on this PC. Stop here 
 
 ```powershell
 gh release list --repo ms-2525/SwiftLocate
-git log -1 --format="hash %H%ndate %ci%nsubject %s" v4.0.0
-git log --oneline v4.0.0..origin/main
+git log -1 --format="hash %H%ndate %ci%nsubject %s" v5.0.0
+git log --oneline v5.0.0..origin/main
 ```
 
-Pass: the list shows one current download, the label hash equals `origin/main`, and the last command prints nothing. If the last command prints rows, the label is behind by exactly those saves. The zip was not updated by those saves.
+Pass: the list shows one current download, and the label hash is the save named in the current section 7 row. If the last command prints rows, those saves are not inside the zip. Notes in this guide do not by themselves make the zip stale. A program file in those saves does.
 
 7. Read the zip fingerprint from GitHub and compare it with the row in section 7, or with `Get-FileHash` of the zip file you still have.
 
 ```powershell
-gh release view v4.0.0 --repo ms-2525/SwiftLocate --json assets --jq ".assets[] | {name,size,digest}"
+gh release view v5.0.0 --repo ms-2525/SwiftLocate --json assets --jq ".assets[] | {name,size,digest}"
 ```
 
 Pass: one zip, and the fingerprint is the one recorded for that label.
@@ -725,12 +755,12 @@ Pass: one zip, and the fingerprint is the one recorded for that label.
 8. Read the program on this PC.
 
 ```powershell
-$dll = "C:\Users\mayan\CascadeProjects\Search Windows Explorer\ExplorerTypeSearch-V1-Source\src\ExplorerTypeSearch\bin\Release\net10.0-windows\win-x64\publish\SwiftLocate.dll"
+$dll = "C:\Users\mayan\CascadeProjects\Search Windows Explorer\ExplorerTypeSearch-V1-Source\src\ExplorerTypeSearch\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\SwiftLocate.dll"
 [System.Diagnostics.FileVersionInfo]::GetVersionInfo($dll).ProductVersion
 (Get-Item $dll).LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")
 ```
 
-Pass for the 26 September 2026 v4 zip: the id is `1.0.0+c9185966e901ea7f55f2c96c45cad5a26aad1f16`, the time is 12:01 that day, and section 7’s note still explains it. Pass for a later zip: the id after `+` is the save you built, and the fingerprint matches the row you wrote down for that upload.
+Pass for the 28 September 2026 v5 zip: the id is `1.0.0+073b5be57ef47ae90d2ee59e8c925b10fbdb8e5c`, the time is 15:16 that day, and the fingerprint is the v5 row in section 7. The 26 September v4 id is history only. Pass for a later zip: the id after `+` is the save you built, and the fingerprint matches the row you wrote down for that upload.
 
 9. Confirm no program file is newer than that dll. No output means none are newer.
 
