@@ -330,6 +330,16 @@ public sealed class FolderPanelController
     /// <summary>Gap between those looks, in milliseconds. Ten looks is about a second.</summary>
     internal const int PickerSettleDelayMs = 100;
 
+    /// <summary>
+    /// How many settle looks follow a dialog park (same 100ms cadence as
+    /// <see cref="PickerSettleDelayMs"/> — about a second). Each look is one
+    /// guarded <see cref="IDialogBesidePanel.Place"/>: a no-op unless the app
+    /// jumped the window back to its pre-park rect inside its window. Stops
+    /// early when the panel hides, switches dialog, or is turned off, so a
+    /// panel-off restore is never re-parked.
+    /// </summary>
+    internal const int DialogSettleHops = 10;
+
     /// <summary>Panel width in DIPs at 100% (mirrors the theme token).</summary>
     public const double PanelWidthDip = 448;
 
@@ -358,6 +368,8 @@ public sealed class FolderPanelController
     private IntPtr _lastDialog;
     private List<string> _openFolders = new();
     private string? _selectedPath;
+    private FolderPanelSectionKind? _selectedKind;
+    private int _selectedIndex;
     private string? _pendingMessage;
     private int _refreshGen;
     private bool _wasVisible;
@@ -593,7 +605,7 @@ public sealed class FolderPanelController
             {
                 _editor = _editor.Insert(character);
                 _editorError = null;
-                Render();
+                RenderEditorOnly();
                 return;
             }
             _filter = _filter.Insert(character);
@@ -660,7 +672,9 @@ public sealed class FolderPanelController
                 return;
             int index = IndexOfSelected(result);
             index = Math.Clamp(index + delta, 0, result.FlatRows.Count - 1);
+            _selectedIndex = index;
             _selectedPath = result.FlatRows[index].Path;
+            _selectedKind = result.FlatRows[index].Kind;
             _pendingMessage = null;
             Render();
         }
@@ -745,7 +759,7 @@ public sealed class FolderPanelController
                 return;
             _editor = next;
             _editorError = null;
-            Render();
+            RenderEditorOnly();
         }
         catch { }
     }
@@ -773,7 +787,7 @@ public sealed class FolderPanelController
                     return;
                 _editor = next;
                 _editorError = null;
-                Render();
+                RenderEditorOnly();
                 return;
             }
             var filtered = edit(_filter);
@@ -820,7 +834,7 @@ public sealed class FolderPanelController
                 return;
             _editor = TextLineEditor.Empty;
             _editorError = null;
-            Render();
+            RenderEditorOnly();
         }
         catch { }
     }
@@ -900,7 +914,7 @@ public sealed class FolderPanelController
                 return;
             _editor = _editor.Insert(text);
             _editorError = null;
-            Render();
+            RenderEditorOnly();
         }
         catch { }
     }
@@ -1075,12 +1089,26 @@ public sealed class FolderPanelController
                 placement.Value.WorkRightPx, placement.Value.WorkBottomPx,
                 monitorScale);
             IntPtr dialog = placement.Value.DialogHwnd;
-            // Already on screen for this file window: leave the pixels alone.
+            // Already on screen for this file window: leave the pixels alone
+            // (no re-render) — except one guarded Place: its settle window
+            // re-parks an app-undone move and otherwise no-ops silently, so
+            // a foreground flicker can still correct a jump-back while a
+            // user drag is never touched.
             if (_wasVisible && _view is not null && _view.IsVisible
                 && dialog == _lastDialog
                 && _shownLeft == left && _shownTop == top
                 && _shownWidth == width && _shownHeight == height)
             {
+                try
+                {
+                    _dialogs.Place(
+                        dialog,
+                        left + width,
+                        placement.Value.WorkLeftPx, placement.Value.WorkTopPx,
+                        placement.Value.WorkRightPx, placement.Value.WorkBottomPx,
+                        monitorScale);
+                }
+                catch { }
                 return;
             }
 
@@ -1090,6 +1118,12 @@ public sealed class FolderPanelController
             _shownWidth = width;
             _shownHeight = height;
             View.ShowAt(left, top, width, height, monitorScale);
+            // Visible from here on (Render re-confirms from the view): the
+            // settle ticks below — synchronous under test schedulers — must
+            // see the shown state, not the pre-show one. Appearance is
+            // decided from the pre-show state above.
+            bool appeared = !_wasVisible;
+            _wasVisible = true;
             try
             {
                 _dialogs.Place(
@@ -1098,9 +1132,21 @@ public sealed class FolderPanelController
                     placement.Value.WorkLeftPx, placement.Value.WorkTopPx,
                     placement.Value.WorkRightPx, placement.Value.WorkBottomPx,
                     monitorScale);
+                // Some apps reposition their own dialog just after it shows
+                // (centering/restore racing the foreground notice — the move
+                // above reports success yet the window sits at its old spot).
+                // A short settle schedule re-asserts; Place itself only
+                // re-parks a jump back to the pre-park rect inside its window
+                // and no-ops silently otherwise, so drags always win.
+                SettleDialog(
+                    dialog,
+                    left + width,
+                    placement.Value.WorkLeftPx, placement.Value.WorkTopPx,
+                    placement.Value.WorkRightPx, placement.Value.WorkBottomPx,
+                    monitorScale,
+                    DialogSettleHops);
             }
             catch { }
-            bool appeared = !_wasVisible;
             Render();
             // Fresh Explorer read on appearance (and after jumps, via
             // JumpAsync): a visible panel keeps its data, never re-reads.
@@ -1110,6 +1156,58 @@ public sealed class FolderPanelController
         catch
         {
             try { if (_view is not null && _view.IsVisible) _view.Hide(); } catch { }
+        }
+    }
+
+    /// <summary>
+    /// Settle schedule after a dialog park: one guarded re-assert per hop
+    /// through the recheck seam (100ms cadence). Each tick bails unless the
+    /// panel is still on, still showing, and still on the same dialog — so a
+    /// panel-off restore or a newer dialog is never fought. Never throws.
+    /// </summary>
+    private void SettleDialog(
+        IntPtr dialog,
+        double panelRightPx,
+        double workLeftPx,
+        double workTopPx,
+        double workRightPx,
+        double workBottomPx,
+        double monitorScale,
+        int hopsLeft)
+    {
+        if (hopsLeft <= 0)
+            return;
+        int rest = hopsLeft - 1;
+        try
+        {
+            _scheduleRecheck(() => SettleDialogTick(
+                dialog, panelRightPx, workLeftPx, workTopPx, workRightPx, workBottomPx, monitorScale, rest));
+        }
+        catch { }
+    }
+
+    private void SettleDialogTick(
+        IntPtr dialog,
+        double panelRightPx,
+        double workLeftPx,
+        double workTopPx,
+        double workRightPx,
+        double workBottomPx,
+        double monitorScale,
+        int hopsLeft)
+    {
+        try
+        {
+            if (Enabled && _wasVisible && dialog == _lastDialog)
+                _dialogs.Place(
+                    dialog, panelRightPx,
+                    workLeftPx, workTopPx, workRightPx, workBottomPx, monitorScale);
+        }
+        catch { }
+        finally
+        {
+            SettleDialog(
+                dialog, panelRightPx, workLeftPx, workTopPx, workRightPx, workBottomPx, monitorScale, hopsLeft);
         }
     }
 
@@ -1219,12 +1317,37 @@ public sealed class FolderPanelController
     {
         try
         {
-            if (_selectedPath is null)
+            if (result.FlatRows.Count == 0)
                 return 0;
-            for (int i = 0; i < result.FlatRows.Count; i++)
+            // The same folder path appears in every section it qualifies
+            // for (no cross-section dedupe, on purpose), so a path-only
+            // lookup snaps a move onto a duplicate straight back to its
+            // first occurrence — Up/Down look dead. Keep the exact
+            // occurrence: the stored index wins when it still points at
+            // the same path (a re-render with an unchanged list), else
+            // the first path+section match, else the first path match,
+            // else the first row.
+            if (_selectedPath is not null
+                && _selectedIndex >= 0
+                && _selectedIndex < result.FlatRows.Count
+                && string.Equals(result.FlatRows[_selectedIndex].Path, _selectedPath, StringComparison.OrdinalIgnoreCase))
+                return _selectedIndex;
+            if (_selectedPath is not null && _selectedKind.HasValue)
             {
-                if (string.Equals(result.FlatRows[i].Path, _selectedPath, StringComparison.OrdinalIgnoreCase))
-                    return i;
+                for (int i = 0; i < result.FlatRows.Count; i++)
+                {
+                    if (result.FlatRows[i].Kind == _selectedKind.Value
+                        && string.Equals(result.FlatRows[i].Path, _selectedPath, StringComparison.OrdinalIgnoreCase))
+                        return i;
+                }
+            }
+            if (_selectedPath is not null)
+            {
+                for (int i = 0; i < result.FlatRows.Count; i++)
+                {
+                    if (string.Equals(result.FlatRows[i].Path, _selectedPath, StringComparison.OrdinalIgnoreCase))
+                        return i;
+                }
             }
             return 0;
         }
@@ -1232,6 +1355,32 @@ public sealed class FolderPanelController
         {
             return 0;
         }
+    }
+
+    /// <summary>
+    /// Repaints only the add-favourite prompt (per-keystroke path). The
+    /// filter text did not change, so the section list is untouched — this
+    /// avoids rebuilding every row + icon + layout on each letter, which
+    /// was the typing lag. Full <see cref="Render"/> stays for open/close/
+    /// submit/filter changes. No-op before first show. Never throws.
+    /// </summary>
+    private void RenderEditorOnly()
+    {
+        try
+        {
+            var view = _view;
+            if (view is null)
+                return;
+            try
+            {
+                view.SetFavouriteEditor(
+                    _editorOpen, _editor.Text, _editorError, _editor.Caret, _editor.SelectionStart, _editor.SelectionLength);
+            }
+            catch { }
+            try { view.SetFilterActive(_ownsKeyboard); } catch { }
+            try { _wasVisible = view.IsVisible; } catch { }
+        }
+        catch { }
     }
 
     /// <summary>
@@ -1256,11 +1405,15 @@ public sealed class FolderPanelController
                 index = IndexOfSelected(result);
                 if (index < 0 || index >= result.FlatRows.Count)
                     index = 0;
+                _selectedIndex = index;
                 _selectedPath = result.FlatRows[index].Path;
+                _selectedKind = result.FlatRows[index].Kind;
             }
             else
             {
+                _selectedIndex = 0;
                 _selectedPath = null;
+                _selectedKind = null;
             }
             try
             {

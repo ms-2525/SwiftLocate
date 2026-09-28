@@ -251,6 +251,45 @@ public sealed class FolderPanelJumpTests
     }
 
     [Fact]
+    public void MoveHighlight_WalksDuplicatePathsAcrossSections()
+    {
+        // Same folder in Open + History (the normal case: history records
+        // Explorer visits) must still step row by row. Path-only selection
+        // snapped the duplicate copy back to its first occurrence, so
+        // Up/Down looked dead.
+        const string dup = @"C:\Dup\Same";
+        const string other = @"C:\Dup\Other";
+        var scope = new Scope();
+        scope.ExplorerFolders = new List<string> { dup, other };
+        var controller = scope.Build();
+        scope.Show(controller);
+        controller.AcquireKeyboard();
+        Assert.Equal(2, scope.View.Renders[^1].VisibleCount);
+        Assert.Equal(0, scope.View.Renders[^1].SelectedFlatIndex);
+
+        // Visiting the Explorer folder adds the History copy below without
+        // moving the highlight off the Open copy.
+        controller.OnExplorerVisit(dup);
+        Assert.Equal(3, scope.View.Renders[^1].VisibleCount);
+        Assert.Equal(0, scope.View.Renders[^1].SelectedFlatIndex);
+
+        controller.MoveHighlight(1);
+        Assert.Equal(1, scope.View.Renders[^1].SelectedFlatIndex);
+
+        controller.MoveHighlight(1);
+        Assert.Equal(2, scope.View.Renders[^1].SelectedFlatIndex);
+
+        controller.MoveHighlight(1);
+        Assert.Equal(2, scope.View.Renders[^1].SelectedFlatIndex);
+
+        controller.MoveHighlight(-1);
+        Assert.Equal(1, scope.View.Renders[^1].SelectedFlatIndex);
+
+        controller.MoveHighlight(-1);
+        Assert.Equal(0, scope.View.Renders[^1].SelectedFlatIndex);
+    }
+
+    [Fact]
     public void Observe_RefreshesOnAppear_NotWhileVisible()
     {
         var scope = new Scope();
