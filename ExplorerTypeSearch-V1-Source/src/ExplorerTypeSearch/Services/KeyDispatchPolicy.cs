@@ -22,7 +22,12 @@ public enum KeyIntent
     MoveSelection,
     /// <summary>Move the caret inside the query text. <see cref="KeyDecision.MoveDelta"/> is a <see cref="TextCaretMove"/>.</summary>
     MoveCaret,
-    /// <summary>Delete the character after the caret, or the selection.</summary>
+    /// <summary>
+    /// Delete the character after the caret, or the selection. Open/Save
+    /// (FilePicker) sessions only — there is no file to delete from a picker,
+    /// so Delete behaves like a text box. An Explorer session routes plain
+    /// Delete to <see cref="DeleteSelected"/> instead (FR-011b).
+    /// </summary>
     DeleteChar,
     /// <summary>Kept so a result-list jump can still be requested. Home and End now move the caret.</summary>
     SelectFirst,
@@ -35,13 +40,13 @@ public enum KeyIntent
     /// </summary>
     SelectQuery,
     /// <summary>
-    /// Exact Ctrl+Backspace / Ctrl+Delete while active: word-wise deletion
-    /// (standard textbox behavior). <see cref="KeyDecision.MoveDelta"/> carries
-    /// the direction: -1 = backward (eat the word LEFT of the query end),
-    /// +1 = forward (eat the word RIGHT of the query start — the drawn
-    /// caret always sits at the end, so the two chords consume from
-    /// opposite ends). The hook
-    /// swallows both so Explorer cannot act on them mid-session.
+    /// Exact Ctrl+Backspace while active: word-wise backward deletion
+    /// (standard textbox behavior; <see cref="KeyDecision.MoveDelta"/> -1 =
+    /// eat the word LEFT of the query end). Ctrl+Delete is NOT a chord
+    /// (native Explorer no-op — <see cref="Ignore"/>, removed from the query
+    /// box 2026-09-13); the +1 forward shape stays in the model but is
+    /// unreachable via dispatch. The hook swallows the owned chord so
+    /// Explorer cannot act on it mid-session.
     /// </summary>
     DeleteWord,
     /// <summary>
@@ -55,12 +60,15 @@ public enum KeyIntent
     /// </summary>
     ClearQuerySelection,
     /// <summary>
-    /// Unmodified Delete (or Shift+Delete) while active: delete the popup's
-    /// highlighted result via the native-equivalent Shell delete — recycle
-    /// normally, permanent with Shift (<see cref="KeyDecision.Permanent"/>).
-    /// Never edits query text. The hook swallows it for timing control (the
-    /// trailing selection mirror lags ~80ms, so true passthrough could delete
-    /// the wrong file); the orchestrator deletes the popup's own
+    /// Unmodified Delete (or Shift+Delete) in an EXPLORER session: delete the
+    /// popup's highlighted file or folder via the native-equivalent Shell
+    /// delete — recycle normally, permanent with Shift
+    /// (<see cref="KeyDecision.Permanent"/>). Never edits query text. An
+    /// Open/Save picker session routes to
+    /// <see cref="DeleteChar"/> instead (files are never deleted from a
+    /// picker). The hook swallows it for timing control (the trailing
+    /// selection mirror lags ~80ms, so true passthrough could delete the
+    /// wrong file); the orchestrator deletes the popup's own
     /// <c>SelectedResult</c> path, then refreshes. Ctrl+Delete is NOT here:
     /// native Explorer Ctrl+Delete is a no-op, so it routes to
     /// <see cref="Ignore"/> (removed from the query box entirely).
@@ -82,8 +90,8 @@ public sealed record KeyDecision(KeyIntent Intent, char Character = '\0', int Mo
 /// US-03; TDD §6 state machine + §7.3 modified keys). Extracted verbatim from
 /// <c>AppController.HandleKey</c> so the branchy part exists exactly once and
 /// is unit-testable without Explorer/COM/keyboard state: the caller supplies
-/// the already-classified context outcome (FileList gate + rebind applied) and
-/// the already-translated key.
+/// the already-classified context outcome (FileList gate + rebind applied),
+/// the already-translated key, and the session kind (where the search runs).
 /// Contract mirrors <see cref="KeyOwnershipPolicy"/>: all modified keys
 /// pass through untouched EXCEPT exact Ctrl+A while active (query select —
 /// see KeyIntent.SelectQuery) and exact Ctrl+Backspace while active
@@ -102,7 +110,8 @@ public static class KeyDispatchPolicy
     public static KeyDecision Decide(
         bool sessionActive,
         KeyboardEvent key,
-        (char? Character, bool IsPrintable, bool IsModified) translated)
+        (char? Character, bool IsPrintable, bool IsModified) translated,
+        SearchSessionKind kind = SearchSessionKind.Explorer)
     {
         // Effective modifier state: press-time snapshot OR live sample.
         // Dispatch runs async (BeginInvoke) while Translate() samples Ctrl/
@@ -174,15 +183,20 @@ public static class KeyDispatchPolicy
         if (key.VirtualKey == KeyOwnershipPolicy.VkA && key.Ctrl && !key.Alt && !key.Win)
             return new KeyDecision(KeyIntent.SelectQuery);
 
-        // Delete removes the character after the caret. Ctrl+Delete is a
-        // word delete, handled with the other Ctrl text chords above.
-        // Alt/Win+Delete keeps native behavior.
+        // Delete is a CONTEXT action (owner decision 2026-09-28). Explorer:
+        // the highlighted FILE or folder is deleted (recycle; Shift+Delete =
+        // permanent via the press-time flag) and the query text is never
+        // touched — FR-011b; the hook swallows it for timing control.
+        // Open/Save (FilePicker): there is no file to delete from a picker,
+        // so Delete edits the query text like a text box. Ctrl+Delete is NOT
+        // owned (native no-op — never edits text, FR-011a); Alt/Win chords
+        // and an ambiguous modified state keep native behavior (Ignore).
         if (key.IsDelete)
-            return key.Alt || key.Win || (modified && !key.Ctrl)
+            return key.Alt || key.Win || key.Ctrl || (modified && !key.Ctrl)
                 ? new KeyDecision(KeyIntent.Ignore)
-                : key.Ctrl
-                    ? new KeyDecision(KeyIntent.DeleteWord, MoveDelta: 1)
-                    : new KeyDecision(KeyIntent.DeleteChar);
+                : kind == SearchSessionKind.FilePicker
+                    ? new KeyDecision(KeyIntent.DeleteChar)
+                    : new KeyDecision(KeyIntent.DeleteSelected, Permanent: key.Shift);
 
         // Active session: unmodified printable extends the query.
         if (translated.IsPrintable && !modified && translated.Character.HasValue)

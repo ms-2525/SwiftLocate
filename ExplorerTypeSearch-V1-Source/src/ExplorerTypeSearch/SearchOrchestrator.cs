@@ -298,8 +298,10 @@ public sealed class SearchOrchestrator : IDisposable
     }
 
     /// <summary>
-    /// Delete while a search is open removes the character after the caret
-    /// (or the selection). It does not remove the highlighted file.
+    /// Delete in an Open/Save (FilePicker) session: removes the character
+    /// after the caret (or the selection) from the query text. It never
+    /// removes a file — an Explorer session routes Delete to
+    /// <see cref="DeleteSelectedAsync"/> instead (FR-011b).
     /// </summary>
     public Task DeleteCharAsync()
     {

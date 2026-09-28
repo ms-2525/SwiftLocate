@@ -1096,7 +1096,7 @@ public sealed class AppController : IDisposable
         if (_sessions.IsSessionActive)
         {
             translated ??= e.Translate();
-            var fast = KeyDispatchPolicy.Decide(true, e, translated.Value);
+            var fast = KeyDispatchPolicy.Decide(true, e, translated.Value, _sessions.SessionKind);
             // Captured once: the continuity triple for the verify below AND
             // the session binding if this key starts/continues work (one UIA
             // read instead of two).
@@ -1175,7 +1175,8 @@ public sealed class AppController : IDisposable
         // sample stays valid across ContextLost above — it describes the
         // keystroke, not the session.
         var decision = KeyDispatchPolicy.Decide(
-            _sessions.IsSessionActive, e, translated ?? e.Translate());
+            _sessions.IsSessionActive, e, translated ?? e.Translate(),
+            filePicker ? SearchSessionKind.FilePicker : SearchSessionKind.Explorer);
         ExecuteDecision(
             decision, hwnd, folder, hookTimestamp, binding,
             filePicker ? SearchSessionKind.FilePicker : SearchSessionKind.Explorer,
@@ -1328,6 +1329,10 @@ public sealed class AppController : IDisposable
                     _sessions.MoveCaret((TextCaretMove)decision.MoveDelta, decision.Extend);
                 return;
 
+            // Open/Save (FilePicker) sessions only: Delete edits the query
+            // text like a text box (there is no file to delete from a picker).
+            // An Explorer session routes plain Delete to DeleteSelected below
+            // (FR-011b).
             case KeyIntent.DeleteChar:
                 _ = _sessions.DeleteCharAsync();
                 return;
@@ -1348,12 +1353,14 @@ public sealed class AppController : IDisposable
                 _sessions.ClearQuerySelection();
                 return;
 
-            // Unmodified Delete (Shift+Delete = permanent) while active:
-            // native-equivalent Shell delete of the popup's highlighted
-            // result (the hook swallows it for timing control so the ~80ms
-            // mirror lag can never steer it onto the wrong file). The session
-            // closes FIRST so the Shell confirm dialog takes focus.
-            // Ctrl+Delete is NOT here: native no-op, dispatcher Ignores it.
+            // Unmodified Delete (Shift+Delete = permanent) in an Explorer
+            // session: native-equivalent Shell delete of the popup's
+            // highlighted file or folder (the hook swallows it for timing
+            // control so the ~80ms mirror lag can never steer it onto the
+            // wrong file). The session closes FIRST so the Shell confirm
+            // dialog takes focus. A picker session routes to DeleteChar
+            // instead; the kind guard below stays as belt-and-braces for a
+            // destructive action. Ctrl+Delete is NOT here: native no-op.
             case KeyIntent.DeleteSelected:
                 if (_sessions.SessionKind == SearchSessionKind.FilePicker)
                     return;

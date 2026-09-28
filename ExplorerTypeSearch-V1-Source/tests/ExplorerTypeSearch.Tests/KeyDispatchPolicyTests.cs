@@ -249,18 +249,46 @@ public sealed class KeyDispatchPolicyTests
     }
 
     [Fact]
-    public void Active_Delete_RemovesTheNextCharacter()
+    public void Active_ExplorerDelete_RoutesDeleteSelected_Recycle()
     {
+        // FR-011b: in an Explorer session Delete never edits text — it
+        // deletes the popup's highlighted file or folder (recycle).
         var d = KeyDispatchPolicy.Decide(true, Key(0x2E), NonPrint());
 
-        Assert.Equal(KeyIntent.DeleteChar, d.Intent);
+        Assert.Equal(KeyIntent.DeleteSelected, d.Intent);
+        Assert.False(d.Permanent);
     }
 
     [Fact]
-    public void Active_ShiftDelete_AlsoRemovesACharacter()
+    public void Active_ExplorerShiftDelete_RoutesDeleteSelected_Permanent()
     {
+        // Shift arrives on the press-time flag (TDD §7.3: transparent
+        // elsewhere) and marks the permanent variant.
         var e = KeyboardEvent.FromVirtualKey(0x2E, shift: true);
         var d = KeyDispatchPolicy.Decide(true, e, NonPrint());
+
+        Assert.Equal(KeyIntent.DeleteSelected, d.Intent);
+        Assert.True(d.Permanent);
+    }
+
+    [Fact]
+    public void Active_FilePickerDelete_EditsTheQueryText()
+    {
+        // Owner decision 2026-09-28: a picker session must never delete a
+        // file, so Delete edits the query text like a text box.
+        var d = KeyDispatchPolicy.Decide(
+            true, Key(0x2E), NonPrint(), SearchSessionKind.FilePicker);
+
+        Assert.Equal(KeyIntent.DeleteChar, d.Intent);
+        Assert.False(d.Permanent);
+    }
+
+    [Fact]
+    public void Active_FilePickerShiftDelete_AlsoEditsTheQueryText()
+    {
+        var e = KeyboardEvent.FromVirtualKey(0x2E, shift: true);
+        var d = KeyDispatchPolicy.Decide(
+            true, e, NonPrint(), SearchSessionKind.FilePicker);
 
         Assert.Equal(KeyIntent.DeleteChar, d.Intent);
     }
@@ -331,13 +359,16 @@ public sealed class KeyDispatchPolicyTests
     }
 
     [Fact]
-    public void Active_ExactCtrlDelete_DeletesTheNextWord()
+    public void Active_ExactCtrlDelete_Ignores_NativeNoOp()
     {
+        // Ctrl+Delete was removed from the query box (owner requirement
+        // 2026-09-13): native Explorer treats it as a no-op, so the
+        // dispatcher Ignores it — it must never delete a query word, in any
+        // session kind.
         var e = KeyboardEvent.FromVirtualKey(0x2E, ctrl: true);
         var d = KeyDispatchPolicy.Decide(true, e, Modified());
 
-        Assert.Equal(KeyIntent.DeleteWord, d.Intent);
-        Assert.Equal(1, d.MoveDelta);
+        Assert.Equal(KeyIntent.Ignore, d.Intent);
     }
 
     [Theory]

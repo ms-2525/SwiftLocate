@@ -294,12 +294,15 @@ Enter still never presses IDOK.
 - Reuse `KeyOwnershipPolicy` / `KeyDispatchPolicy` unchanged in phase 1:
   typing, Backspace, Enter, arrows, Home/End keep their current semantics in
   dialog sessions.
-- **Delete / Shift+Delete (recommended: pass through, no deletion).** The user
-  is choosing a file, not managing files; a destructive action inside a picker
-  is unacceptable risk. This makes hook-side ownership kind-aware: the hook
-  reads a volatile session kind (like it reads `IsSessionActive`) and does not
-  swallow Delete in dialog sessions. Alternative (parity with Explorer) is a
-  §6 decision, not a default.
+- **Delete / Shift+Delete edit the search text (owner decision 2026-09-28).**
+  The user is choosing a file, not managing files; a destructive action inside
+  a picker is unacceptable risk. With a query shown, Delete removes the
+  character after the caret (or the selection) like a text box; it never
+  deletes a file. The hook still swallows Delete while the dialog's items view
+  has focus (kind-aware, like it reads `IsSessionActive`), so the dialog's own
+  list can never delete the file; focus in the file-name box still passes
+  Delete through natively. Ctrl+Delete remains a native no-op. Explorer
+  parity (file delete) stays deferred to a §6 decision.
 - First keystroke in the dialog list still passes through once (same accepted
   native-jump price as Explorer; the popup's selection stays authoritative).
 - Keys typed while the filename box has focus pass through untouched — this is
@@ -417,7 +420,7 @@ Enter still never presses IDOK.
 |---|---|---|---|
 | D1 | Save As + file result on Enter | Write the name into the filename box (gate 4.5) | Select only (Option B, weaker) |
 | D2 | Open + file result on Enter | Select in the dialog list, end session, user presses Open | Do nothing / close session only |
-| D3 | Delete / Shift+Delete in dialog sessions | Pass through; never delete files from a picker | Explorer parity (file delete) |
+| D3 | Delete / Shift+Delete in dialog sessions | Edit the search text; never delete files from a picker (owner decision 2026-09-28) | Explorer parity (file delete) |
 | D4 | Folder result action | Navigate the dialog into the folder, end session | Select the folder (Open then descends) |
 | D5 | Eligible focus | Items view only (filename box always passes through) | Anywhere in dialog (rejected: breaks filename typing) |
 | D6 | Scope | Direct children of the dialog's shown folder only | Recursive (out of scope; see `docs/Subfolder-Search-Spec.md`) |

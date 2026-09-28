@@ -296,7 +296,10 @@ Special keys:
 - Delete (session-owned: swallowed for timing control — the dispatcher
   deletes the popup's OWN highlighted result via the native-equivalent
   Shell delete: recycle normally, permanent with Shift+Delete (press-time
-  Shift flag). Never edits query text. ENDS the session first (popup hides)
+  Shift flag). Never edits query text in an Explorer session; in an
+  Open/Save picker session Delete edits the query text instead and never
+  deletes a file (owner decision 2026-09-28 — File-Dialog-Search-Spec D3).
+  ENDS the session first (popup hides)
   so the Shell confirm dialog takes focus — no re-query afterwards. After
   Yes or No, focus is restored to the SHELLDLL_DefView items view (not the
   DUIViewWndClassName host DirectUIHWND and not the nav-pane tree) so typing

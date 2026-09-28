@@ -236,8 +236,8 @@ Ctrl+Delete was REMOVED from the query box (owner requirement 2026-09-13):
 native Explorer treats it as a no-op, so it passes through natively and the
 dispatcher Ignores it — it never edits query text.
 
-### FR-011b — Delete / Shift+Delete delete the highlighted FILE (owner requirement 2026-09-13)
-While a session is active, unmodified Delete deletes the popup's
+### FR-011b — Delete / Shift+Delete delete the highlighted FILE in Explorer (owner requirement 2026-09-13)
+While an Explorer session is active, unmodified Delete deletes the popup's
 highlighted result via the native-equivalent Shell delete (recycle bin with
 the standard Explorer confirm dialog); Shift+Delete permanently deletes it
 (same Shell path without recycle, with the standard permanent-delete
@@ -254,7 +254,9 @@ could delete the wrong file, so the hook swallows Delete for timing control
 and the orchestrator deletes the popup path. Silent no-op when idle, on an
 empty list, when the target vanished (ghost row re-queried away), or when
 the target left the bound folder (those keep/refresh the live session
-instead of deleting).
+instead of deleting). In an Open/Save window's search, Delete edits the
+search text instead and never deletes a file (owner decision 2026-09-28 —
+see `docs/File-Dialog-Search-Spec.md` D3).
 
 ### FR-012 — Escape
 Escape closes the popup and clears the active session.
