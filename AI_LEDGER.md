@@ -8,7 +8,7 @@
 - Standing constraints: Everything is mandatory, no custom index/launcher/content search (owner decision per BRD/TDD v2.0); Augment-only agent setup, no MCP wiring (owner decision 2026-09-10)
 
 ## Architecture (1 line per module)
-- Implementation: `ExplorerTypeSearch-V1-Source/` is the only folder agents edit; `ExplorerTypeSearch-V1-Source.zip` is a frozen snapshot — never edit
+- Implementation: `ExplorerTypeSearch-V1-Source/` is the only folder agents edit. The downloadable program is the GitHub release asset, not a zip in this repo
 - Product contracts: `ExplorerTypeSearch-V1-Source/docs/BRD.md` (+ 2026-09-10 owner deltas) / `docs/TDD.md` / `docs/TEST-PLAN.md` (authority; root v2.0 docs are superseded context)
 - Lifecycle owner + flow: `AppController` coordinates KeyboardHook → ExplorerContext → SearchOrchestrator → EverythingSearch → SearchPopup → ExplorerSelection; dialog folder-follow execution is `DialogFollowCoordinator`; the lens-menu Everything row quietly restarts the engine via EverythingHostService (detail: nested ledger)
 - Open/Save Folder panel (default OFF): contract `ExplorerTypeSearch-V1-Source/docs/Folder-Panel-Spec.md`; implementation/state owned by the nested ledger (tickets 01–04 Clear; ticket 05 live proving outstanding). With the panel off the app creates nothing and writes nothing new.
