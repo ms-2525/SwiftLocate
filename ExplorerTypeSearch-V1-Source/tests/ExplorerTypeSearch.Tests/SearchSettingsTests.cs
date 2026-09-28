@@ -354,4 +354,92 @@ public sealed class SearchSettingsTests : IDisposable
         Assert.Equal(0.9, SearchSettings.NextPresetPopupScale(double.NaN));
         Assert.Equal(0.9, SearchSettings.NextPresetPopupScale(double.PositiveInfinity));
     }
+
+    [Theory]
+    [InlineData(600, 600)]
+    [InlineData(600.4, 600)]
+    [InlineData(600.5, 600)]
+    [InlineData(100, 240)]
+    [InlineData(2000, 800)]
+    public void NormalizePopupHeight_ClampsToWholeDips(double input, double expected)
+    {
+        Assert.Equal(expected, SearchSettings.NormalizePopupHeight(input));
+    }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void NormalizePopupHeight_NonFinite_IsDefault(double input)
+    {
+        Assert.Null(SearchSettings.NormalizePopupHeight(input));
+        Assert.Null(SearchSettings.NormalizePopupHeight(null));
+    }
+
+    [Fact]
+    public void RoundTrip_PreservesPopupHeight()
+    {
+        string file = FilePath("popup-height.json");
+
+        var saved = new SearchSettings { PopupHeightDip = 600 };
+        saved.Save(file);
+
+        Assert.Contains("\"popupHeight\":600", File.ReadAllText(file));
+        Assert.Equal(600, SearchSettings.Load(file).PopupHeightDip);
+    }
+
+    [Fact]
+    public void HeightAbsent_Saves_OmitsKey()
+    {
+        // Null (never dragged) keeps the factory file byte-identical.
+        string file = FilePath("no-height.json");
+        new SearchSettings().Save(file);
+
+        string json = File.ReadAllText(file);
+        Assert.Equal(
+            "{\"matchMode\":\"and\",\"maxResults\":20,\"popupScale\":1}",
+            json);
+    }
+
+    [Fact]
+    public void OutOfRangeHeight_SnapsOnLoad()
+    {
+        string file = FilePath("height-snap.json");
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(file, "{\"popupHeight\":2000}");
+        Assert.Equal(800, SearchSettings.Load(file).PopupHeightDip);
+
+        File.WriteAllText(file, "{\"popupHeight\":100}");
+        Assert.Equal(240, SearchSettings.Load(file).PopupHeightDip);
+    }
+
+    [Fact]
+    public void LegacyFile_WithoutHeight_LoadsNull()
+    {
+        string file = FilePath("legacy-height.json");
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(file, "{\"matchMode\":\"or\",\"maxResults\":33,\"popupScale\":0.8}");
+
+        var settings = SearchSettings.Load(file);
+        Assert.Equal(SearchMatchMode.Or, settings.MatchMode);
+        Assert.Equal(0.8, settings.PopupScale);
+        Assert.Null(settings.PopupHeightDip);
+    }
+
+    [Theory]
+    [InlineData("{\"popupHeight\":\"tall\"}")]
+    [InlineData("{\"popupHeight\":null}")]
+    [InlineData("{\"popupHeight\":[600]}")]
+    public void BadHeight_Ignored_NeverThrows(string json)
+    {
+        string file = FilePath("bad-height.json");
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(file, json);
+
+        var exception = Record.Exception(() =>
+        {
+            Assert.Null(SearchSettings.Load(file).PopupHeightDip);
+        });
+        Assert.Null(exception);
+    }
 }

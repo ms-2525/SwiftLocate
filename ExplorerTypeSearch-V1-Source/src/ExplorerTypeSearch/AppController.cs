@@ -157,6 +157,18 @@ public sealed class AppController : IDisposable
         // never lie. 100% is today's exact tree.
         _popup.SetPopupScale(_settings.PopupScale);
         _popup.PopupSizeChanged += (_, scale) => ApplyPopupScale(scale);
+        // Dragged popup height (top-border resize, shared by the Explorer
+        // and the Open/Save sessions — one window, one value). Paint the
+        // persisted base, then persist + apply live on every drag commit.
+        // Pure view: no re-search (only pixels moved). Pre-drag files paint
+        // the theme token (today's exact tree).
+        try
+        {
+            if (SearchSettings.NormalizePopupHeight(_settings.PopupHeightDip) is double persistedHeight)
+                _popup.SetPopupBaseHeight(persistedHeight);
+        }
+        catch { }
+        _popup.PopupHeightChanged += (_, height) => ApplyPopupHeight(height);
         // Start-on-login is NOT a settings.json key: the Startup-folder
         // shortcut is the source of truth (same rule as the tray tick).
         _popup.StartOnLoginMenuOpening += (_, _) =>
@@ -234,6 +246,27 @@ public sealed class AppController : IDisposable
         PersistSettings();
         _popup.SetPopupScale(_settings.PopupScale);
         try { _folderPanel?.OnScaleChanged(); } catch { }
+    }
+
+    /// <summary>
+    /// Popup-height drag commit: persist, apply live (the popup already
+    /// painted it, this repaints from the normalized setting so a corrupt
+    /// value can never lie). Pure view: no re-search, no panel re-anchor.
+    /// Today's exact tree is the default (null = theme token).
+    /// </summary>
+    private void ApplyPopupHeight(double baseHeightDip)
+    {
+        double? normalized = SearchSettings.NormalizePopupHeight(baseHeightDip);
+        if (normalized is null)
+            return;
+        if (normalized == SearchSettings.NormalizePopupHeight(_settings.PopupHeightDip))
+        {
+            _popup.SetPopupBaseHeight(normalized.Value);
+            return;
+        }
+        _settings.PopupHeightDip = normalized;
+        PersistSettings();
+        _popup.SetPopupBaseHeight(_settings.PopupHeightDip.Value);
     }
 
     // SUBFOLDER-EXT: start — delete with the Subfolder feature
@@ -786,6 +819,20 @@ public sealed class AppController : IDisposable
     /// </summary>
     private bool ShouldSwallowOnHookThread(KeyPress press)
     {
+        // Lens menu open: unmodified Esc closes the menu only (the
+        // dispatcher path below). Swallow it FIRST so neither Explorer nor
+        // a file dialog acts on it — a file dialog treats Esc as Cancel and
+        // would close. No foreground check: the menu itself (our own PID,
+        // separate HWND) owns foreground while open, so a foreground-gated
+        // read would fail open toward the dialog. Fail-open like every gate.
+        try
+        {
+            if (!press.Ctrl && !press.Alt && !press.Win
+                && press.VirtualKey == FilePickerKeyGate.VkEscape
+                && _popup.IsMenuOpen)
+                return true;
+        }
+        catch { }
         // Folder panel owns the keyboard: swallow its keys while the
         // picker's dialog (or the panel itself) is in front, so typing
         // reaches the panel only — never the dialog, never a new search.
@@ -905,6 +952,24 @@ public sealed class AppController : IDisposable
         // carry 0 and stay silent.
         if (hookTimestamp > 0)
             AppLogger.KeyDispatchWait(AppLogger.KeyMs(hookTimestamp));
+        // LENS-MENU ESC (menu-first, standard menu behavior): an unmodified
+        // Esc while the lens menu is open closes the menu ONLY — the search
+        // session, the panel filter (text + keyboard ownership), and the file
+        // dialog all stay exactly as they are. Ahead of the panel path (so a
+        // filter with text is kept, not cleared) and ahead of the Esc fast
+        // path below (so the session survives). The hook already swallowed
+        // this key, which is also why the native menu never saw it: closing
+        // here is the single close path, never a double. Never throws.
+        if (e.IsEscape && !e.Ctrl && !e.Alt && !e.Win)
+        {
+            bool menuOpen = false;
+            try { menuOpen = _popup.IsMenuOpen; } catch { }
+            if (menuOpen)
+            {
+                try { _popup.CloseMenu(); } catch { }
+                return;
+            }
+        }
         // FOLDER-PANEL PATH (precedence over every session rule below): the
         // panel owns the keyboard only after a search-bar click. Consumed
         // keys go to the panel and reach nothing else; Release (Esc on empty

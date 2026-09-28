@@ -22,16 +22,9 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
     private double _basePanelHeight = 473;
     private bool _panelVisible;
     private double _lastMonitorScale = 1.0;
-    private bool _resizing;
-    private double _resizeStartYDip;
-    private double _resizeStartHeightDip;
-    private double _resizeBottomDip;
-    // Latest drag target, applied once per render frame (see OnResizeGripMove):
-    // mouse moves arrive far more often than the display refreshes, and every
-    // Height/Top write re-lays-out this layered window — applying them all
-    // queues several full passes per frame (the chop). Coalescing to vsync
-    // keeps exactly one pass with the freshest pointer position.
-    private double? _pendingHeightDip;
+    // Shared top-border resize (same owner as the search popup's grip):
+    // rubber-band ghost while dragging, one real resize on release.
+    private readonly TopBorderResizer _resizer;
     // True while the filter line owns the keyboard (set by the controller
     // via SetFilterActive; only a search-bar click acquires it). The drawn
     // caret paints solely in that state — an inactive panel never blinks.
@@ -46,6 +39,26 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
     // search popup's pin).
     private readonly WindowPlacementPin _placementPin = new();
 
+    // Row/header glyphs parsed once: BuildRow/BuildRowButton ran
+    // Geometry.Parse per icon per row on every RenderSections (every
+    // keystroke), which showed up as typing lag. Frozen shareables.
+    private static readonly Geometry FolderGlyphGeometry = FreezeGeom("M2,6 L2,18 L20,18 L20,8 L11,8 L9,6 Z");
+    private static readonly Geometry StarGlyphGeometry = FreezeGeom("M12,3 L14.5,8.8 L21,9.6 L16.4,14 L17.6,20.5 L12,17.4 L6.4,20.5 L7.6,14 L3,9.6 L9.5,8.8 Z");
+    private static readonly Geometry MoveUpGlyphGeometry = FreezeGeom("M1,6.5 L5,2.5 L9,6.5");
+    private static readonly Geometry MoveDownGlyphGeometry = FreezeGeom("M1,1.5 L5,5.5 L9,1.5");
+    private static readonly Geometry RemoveGlyphGeometry = FreezeGeom("M1.5,1.5 L8.5,8.5 M8.5,1.5 L1.5,8.5");
+
+    private static Geometry FreezeGeom(string data)
+    {
+        try
+        {
+            Geometry geom = Geometry.Parse(data);
+            try { geom.Freeze(); } catch { }
+            return geom;
+        }
+        catch { return Geometry.Empty; }
+    }
+
     public FolderPanelWindow()
     {
         InitializeComponent();
@@ -59,9 +72,16 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
         // The lens button is menu-only: its clicks never acquire the
         // keyboard (checked via the click origin below).
         PanelSearchBar.PreviewMouseLeftButtonDown += OnSearchBarPreviewDown;
-        TopResizeGrip.PreviewMouseLeftButtonDown += OnResizeGripDown;
-        TopResizeGrip.PreviewMouseMove += OnResizeGripMove;
-        TopResizeGrip.PreviewMouseLeftButtonUp += OnResizeGripUp;
+        // Top-border drag through the shared resizer (same owner as the
+        // search popup): ghost + pointer math live there; this window only
+        // commits (base height + bottom-anchored pin + persist event).
+        _resizer = new TopBorderResizer(this, TopResizeGrip, _placementPin);
+        _resizer.IsVisible = () => _panelVisible;
+        _resizer.GetMinHeightDip = () => FolderPanelSettings.MinPanelHeightDip * _panelScale;
+        _resizer.GetMaxHeightDip = () => FolderPanelSettings.MaxPanelHeightDip * _panelScale;
+        _resizer.GetMonitorScale = () => _lastMonitorScale;
+        _resizer.Committed += OnResizeCommitted;
+        _resizer.Attach();
     }
 
     /// <summary>Currently applied panel scale (1.0 = 448×473).</summary>
@@ -97,90 +117,28 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
     }
 
     /// <summary>
-    /// Top-border drag: like any window edge, hover shows SizeNS and dragging
-    /// grows/shrinks the panel upward with the bottom edge fixed on the
-    /// taskbar. Pointer moves only record a target; the actual resize applies
-    /// once per render frame (moves arrive faster than vsync — applying them
-    /// all caused the chop). The placement pin is released for the drag (it
-    /// would otherwise write the old rect back) and re-pinned on release; the
-    /// normalized base height is reported once via <see cref="PanelHeightChanged"/>
-    /// so the controller persists a single save, never per-pixel. Never throws.
+    /// Top-border drag commit from the shared <see cref="TopBorderResizer"/>
+    /// (final height in host DIPs, already clamped): single bottom-anchored
+    /// resize on the taskbar, then re-pin and report the normalized base
+    /// height once via <see cref="PanelHeightChanged"/> so the controller
+    /// persists a single save, never per-pixel. Never throws.
     /// </summary>
-    private void OnResizeGripDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    private void OnResizeCommitted(double finalHeightDip)
     {
         try
         {
             if (!_panelVisible)
                 return;
-            _resizing = true;
-            _resizeStartYDip = e.GetPosition(this).Y;
-            _resizeStartHeightDip = Height;
-            _resizeBottomDip = Top + Height;
-            _placementPin.Unpin();
-            TopResizeGrip.CaptureMouse();
-            e.Handled = true;
-        }
-        catch { }
-    }
-
-    private void OnResizeGripMove(object sender, System.Windows.Input.MouseEventArgs e)
-    {
-        try
-        {
-            if (!_resizing)
-                return;
-            double minH = FolderPanelSettings.MinPanelHeightDip * _panelScale;
-            double maxH = FolderPanelSettings.MaxPanelHeightDip * _panelScale;
-            double height = _resizeStartHeightDip + (_resizeStartYDip - e.GetPosition(this).Y);
-            _pendingHeightDip = Math.Clamp(height, minH, maxH);
-            try { CompositionTarget.Rendering -= OnResizeRendering; } catch { }
-            try { CompositionTarget.Rendering += OnResizeRendering; } catch { }
-        }
-        catch { }
-    }
-
-    /// <summary>
-    /// Applies the latest pending drag height (bottom-anchored). Runs at most
-    /// once per frame; unsubscribe happens on release. Never throws.
-    /// </summary>
-    private void OnResizeRendering(object? sender, EventArgs e)
-    {
-        try
-        {
-            if (!_resizing || _pendingHeightDip is not double height)
-                return;
-            _pendingHeightDip = null;
-            if (Math.Abs(Height - height) < 0.01)
-                return;
-            Height = height;
-            Top = _resizeBottomDip - height;
-        }
-        catch { }
-    }
-
-    private void OnResizeGripUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
-    {
-        try
-        {
-            if (!_resizing)
-                return;
-            _resizing = false;
-            try { CompositionTarget.Rendering -= OnResizeRendering; } catch { }
-            try { TopResizeGrip.ReleaseMouseCapture(); } catch { }
-            if (_pendingHeightDip is double pending)
-            {
-                _pendingHeightDip = null;
-                Height = pending;
-                Top = _resizeBottomDip - pending;
-            }
+            double bottom = Top + Height;
+            Height = finalHeightDip;
+            Top = bottom - Height;
             double scale = _panelScale > 0 ? _panelScale : 1.0;
-            double newBase = Height / scale;
-            double? normalized = FolderPanelSettings.NormalizePanelHeight(newBase);
+            double? normalized = FolderPanelSettings.NormalizePanelHeight(Height / scale);
             if (normalized is not null)
             {
                 _basePanelHeight = normalized.Value;
                 Height = _basePanelHeight * scale;
-                Top = _resizeBottomDip - Height;
+                Top = bottom - Height;
             }
             double monitorScale = _lastMonitorScale > 0 ? _lastMonitorScale : 1.0;
             _placementPin.Pin(Left * monitorScale, Top * monitorScale, Width * monitorScale, Height * monitorScale);
@@ -189,7 +147,6 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
                 (int)Math.Round(Left * monitorScale), (int)Math.Round(Top * monitorScale),
                 Math.Max(1, (int)Math.Round(Width * monitorScale)), Math.Max(1, (int)Math.Round(Height * monitorScale)));
             try { PanelHeightChanged?.Invoke(_basePanelHeight); } catch { }
-            e.Handled = true;
         }
         catch { }
     }
@@ -474,7 +431,7 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
         {
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             Border star = BuildHeaderButton(
-                "M12,3 L14.5,8.8 L21,9.6 L16.4,14 L17.6,20.5 L12,17.4 L6.4,20.5 L7.6,14 L3,9.6 L9.5,8.8 Z",
+                StarGlyphGeometry,
                 true,
                 "Add a favourite folder",
                 "ExplorerTypeSearch.FolderPanelFavouriteAdd");
@@ -492,11 +449,11 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
 
     /// <summary>Small header glyph button (★). Vector path, never a glyph.</summary>
     private Border BuildHeaderButton(
-        string geometry, bool filled, string tooltip, string automationId)
+        Geometry geometry, bool filled, string tooltip, string automationId)
     {
         System.Windows.Shapes.Path glyph = new()
         {
-            Data = Geometry.Parse(geometry),
+            Data = geometry,
             Width = 13,
             Height = 13,
             Stretch = System.Windows.Media.Stretch.Uniform,
@@ -539,7 +496,7 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
         var icon = new System.Windows.Shapes.Path
         {
             // Folder glyph (same silhouette as the prototype's folder icon).
-            Data = Geometry.Parse("M2,6 L2,18 L20,18 L20,8 L11,8 L9,6 Z"),
+            Data = FolderGlyphGeometry,
             Fill = iconBrush,
             Width = 24,
             Height = 24,
@@ -594,13 +551,13 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
             };
             string actionPath = row.Path;
             actions.Children.Add(BuildRowButton(
-                "M1,6.5 L5,2.5 L9,6.5", "Move up", rowIndex > 0,
+                MoveUpGlyphGeometry, "Move up", rowIndex > 0,
                 () => FavouriteMoveUpRequested?.Invoke(actionPath)));
             actions.Children.Add(BuildRowButton(
-                "M1,1.5 L5,5.5 L9,1.5", "Move down", rowIndex < rowCount - 1,
+                MoveDownGlyphGeometry, "Move down", rowIndex < rowCount - 1,
                 () => FavouriteMoveDownRequested?.Invoke(actionPath)));
             Border remove = BuildRowButton(
-                "M1.5,1.5 L8.5,8.5 M8.5,1.5 L1.5,8.5", "Remove from favourites", true,
+                RemoveGlyphGeometry, "Remove from favourites", true,
                 () => FavouriteRemoveRequested?.Invoke(actionPath));
             actions.Children.Add(remove);
             Grid.SetColumn(actions, 2);
@@ -653,11 +610,11 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
     }
 
     /// <summary>Small row glyph button (▲/▼/×). Vector paths, never glyphs.</summary>
-    private Border BuildRowButton(string geometry, string tooltip, bool enabled, Action onClick)
+    private Border BuildRowButton(Geometry geometry, string tooltip, bool enabled, Action onClick)
     {
         var glyph = new System.Windows.Shapes.Path
         {
-            Data = Geometry.Parse(geometry),
+            Data = geometry,
             Stroke = AppTheme.Brush("MutedText"),
             StrokeThickness = 1.5,
             StrokeStartLineCap = PenLineCap.Round,
@@ -756,14 +713,26 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
                 System.Windows.Automation.AutomationProperties.AutomationIdProperty,
                 "ExplorerTypeSearch.FolderPanelFavouriteEditor");
             double font = AppTheme.FontSize("QueryFontSize", 16);
-            var typed = new TextBlock
+            // Standard read-only box like the filter line above (same chrome,
+            // same HugText sizing): the drawn caret below is then positioned
+            // from real layout, exactly like a normal field.
+            var typed = new System.Windows.Controls.TextBox
             {
                 Text = text ?? string.Empty,
                 Background = System.Windows.Media.Brushes.Transparent,
+                BorderThickness = new Thickness(0),
                 Foreground = AppTheme.Brush("QueryTextForeground"),
                 FontSize = font,
                 VerticalAlignment = VerticalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
+                MinWidth = 0,
+                Width = 0,
+                Padding = new Thickness(0),
+                Focusable = false,
+                IsReadOnly = true,
+                IsReadOnlyCaretVisible = false,
+                IsTabStop = false,
             };
             typed.SetValue(
                 System.Windows.Automation.AutomationProperties.AutomationIdProperty,
@@ -805,7 +774,6 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
             var line = CaretLine(typed, mark, caret);
             if (caretIndex < 0)
                 caretIndex = (text ?? string.Empty).Length;
-            CaretPlacement.Place(caret, mark, typed, caretIndex, selectionStart, selectionLength);
             stack.Children.Add(line);
             stack.Children.Add(hint);
             editor.Child = stack;
@@ -821,6 +789,10 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
                 }
             }
             SectionsHost.Children.Insert(Math.Min(at, SectionsHost.Children.Count), editor);
+            // In-tree before measuring: the caret X below is read from real
+            // layout (GetRectFromCharacterIndex), which needs a laid-out box.
+            TextBoxFit.HugText(typed);
+            CaretPlacement.Place(caret, mark, typed, caretIndex, selectionStart, selectionLength);
             _editorCaretView = caret;
             UpdateEditorCaretVisibility();
         }
@@ -994,6 +966,7 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
         try
         {
             _panelVisible = false;
+            try { _resizer.Abandon(); } catch { }
             _placementPin.Unpin();
             try { Hide(); } catch { }
         }

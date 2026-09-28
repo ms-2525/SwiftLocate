@@ -5,6 +5,18 @@ namespace ExplorerTypeSearch;
 
 public partial class App : System.Windows.Application
 {
+    /// <summary>
+    /// Test-harness seam: the xUnit host constructs <see cref="App"/> for its
+    /// XAML resources only. WPF queues <see cref="OnStartup"/> on the new
+    /// Application's dispatcher, so the first pump inside a test would
+    /// otherwise run the whole production boot in the test process
+    /// (single-instance guard, hooks, tray, popup). Tests set this before
+    /// constructing the Application; production never sets it. Set it BOTH
+    /// before the ctor (it is read when the queued callback runs) — a plain
+    /// static is enough because the callback runs on the same AppDomain.
+    /// </summary>
+    internal static bool ResourceOnlyHost { get; set; }
+
     private SingleInstanceGuard? _instanceGuard;
     private AppController? _controller;
 
@@ -12,6 +24,8 @@ public partial class App : System.Windows.Application
     {
         base.OnStartup(e);
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        if (ResourceOnlyHost)
+            return;
 
         // Diagnostics first: every later lifecycle event must be capturable.
         // File sink drains on a background thread; logging never blocks startup.

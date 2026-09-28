@@ -69,6 +69,7 @@ public static class AppLogEvents
     public const string PopupCold = "popup.cold";
     public const string AppWarmup = "app.warmup";
     public const string SelectionSynced = "selection.synced";
+    public const string SelectionPainted = "selection.painted";
     public const string ActivationDecision = "activation.decision";
     public const string ActivationSuccess = "activation.success";
     public const string ActivationFallback = "activation.fallback";
@@ -86,6 +87,7 @@ public static class AppLogEvents
     public const string DialogVerify = "dialog.verify";
     public const string PanelShow = "panel.show";
     public const string PanelJump = "panel.jump";
+    public const string DialogPlaced = "dialog.placed";
     public const string ForegroundMoved = "foreground.moved";
     public const string Unexpected = "unexpected";
 }
@@ -118,6 +120,16 @@ public static class SessionEndReasons
     public const string Deleted = "deleted";
     /// <summary>Enter in a file-picker search ended the search without opening a file.</summary>
     public const string PickerEnter = "picker-enter";
+}
+
+/// <summary>
+/// Fixed selection-mirror paint targets (selection.painted detail). Closed
+/// vocabulary like <see cref="SessionEndReasons"/> — callers pass only these.
+/// </summary>
+public static class SelectionPaintKinds
+{
+    public const string Explorer = "explorer";
+    public const string Dialog = "dialog";
 }
 
 /// <summary>
@@ -538,6 +550,26 @@ public static class AppLogger
         Enqueue(AppLogLevel.Debug, AppLogCategories.Popup, AppLogEvents.SelectionSynced,
             sessionId, null, $"ok={ok}");
 
+    /// <summary>
+    /// Selection-mirror paint outcome: the Explorer COM select or the dialog
+    /// UIA highlight actually applied (or missed). Debug: one line per real
+    /// paint, so a "the list didn't follow" report reads as painted-vs-never
+    /// without guessing. HWND-keyed — the queue holds no session by paint
+    /// time, so correlate via session.start's hwnd. Detail carries kind +
+    /// success only — never names/paths.
+    /// </summary>
+    public static void SelectionPainted(IntPtr hwnd, string kind, bool ok) =>
+        Enqueue(AppLogLevel.Debug, AppLogCategories.Popup, AppLogEvents.SelectionPainted,
+            null, null, SelectionPaintedDetail(hwnd, kind, ok));
+
+    /// <summary>
+    /// Pure detail builder behind <see cref="SelectionPainted"/>: unit-pinned
+    /// without touching the process-global static sink (parallel suites
+    /// steal and drain it — asserting through it flakes by construction).
+    /// </summary>
+    public static string SelectionPaintedDetail(IntPtr hwnd, string kind, bool ok) =>
+        $"hwnd={HwndHex(hwnd)};kind={kind};ok={ok}";
+
     public static void ActivationDecision(long sessionId, string action, bool isFolder, bool exists) =>
         Enqueue(AppLogLevel.Information, AppLogCategories.Activation, AppLogEvents.ActivationDecision,
             sessionId, null, $"action={action};isFolder={isFolder};exists={exists}");
@@ -679,6 +711,42 @@ public static class AppLogger
     public static void PanelJumped(bool ok) =>
         Enqueue(AppLogLevel.Information, AppLogCategories.Panel, AppLogEvents.PanelJump,
             null, null, $"ok={ok}");
+
+    /// <summary>
+    /// An Open/Save window was parked beside the folder panel (or the move
+    /// was attempted). Cheap placement proof: anchor + both rect sizes +
+    /// where the window was + computed target + move result — integers and
+    /// the HWND only, never paths or titles. Information: placements are
+    /// rare (one per new file window plus bounded settle re-parks), like
+    /// panel.show, so a "not at the gap" report can be attributed without
+    /// guessing: cur= far from target= with moved=True means the app moved
+    /// it back after the move (UpNote 2026-09-28).
+    /// </summary>
+    public static void DialogPlaced(
+        IntPtr hwnd, int anchorPx,
+        int windowWidth, int windowHeight, int visibleWidth, int visibleHeight,
+        int currentLeftPx, int currentTopPx,
+        int targetLeft, int targetTop, int targetWidth, int targetHeight,
+        bool moved) =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.Panel, AppLogEvents.DialogPlaced,
+            null, null, DialogPlacedDetail(
+                hwnd, anchorPx,
+                windowWidth, windowHeight, visibleWidth, visibleHeight,
+                currentLeftPx, currentTopPx,
+                targetLeft, targetTop, targetWidth, targetHeight, moved));
+
+    /// <summary>
+    /// Pure detail builder behind <see cref="DialogPlaced"/>: unit-pinned
+    /// without touching the process-global static sink (parallel suites
+    /// steal and drain it — asserting through it flakes by construction).
+    /// </summary>
+    public static string DialogPlacedDetail(
+        IntPtr hwnd, int anchorPx,
+        int windowWidth, int windowHeight, int visibleWidth, int visibleHeight,
+        int currentLeftPx, int currentTopPx,
+        int targetLeft, int targetTop, int targetWidth, int targetHeight,
+        bool moved) =>
+        $"hwnd={HwndHex(hwnd)};anchor={anchorPx};win={windowWidth}x{windowHeight};vis={visibleWidth}x{visibleHeight};cur={currentLeftPx},{currentTopPx};target={targetLeft},{targetTop},{targetWidth}x{targetHeight};moved={moved}";
 
     public static void Unexpected(string where, string errorCategory) =>
         Enqueue(AppLogLevel.Error, AppLogCategories.App, AppLogEvents.Unexpected,

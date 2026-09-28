@@ -119,6 +119,7 @@
                                   Focusable="False"
                                   IsTabStop="False"
                                   VerticalAlignment="Center"
+                                  Padding="0,0,8,0"
                                   Cursor="IBeam">
                         <Grid VerticalAlignment="Center">
                             <Border x:Name="FolderPanelQuerySelection"

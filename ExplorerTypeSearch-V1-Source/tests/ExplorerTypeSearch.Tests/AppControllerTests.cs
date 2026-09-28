@@ -164,6 +164,92 @@ public sealed class AppControllerTests : IDisposable
     }
 
     [Fact]
+    public void Key_MenuOpen_Esc_ClosesMenuOnly_AndKeepsTheSession()
+    {
+        // Menu-first Esc: the open lens menu closes, the live search (and
+        // its popup) survives. Boundary: menu closed + Esc still ends the
+        // session (pinned by Key_ActiveSessionUnmodifiedEsc above).
+        bool menuClosed = false;
+        bool sessionKept = false;
+        bool popupKept = false;
+        RunOnSta(() =>
+        {
+            var sessionPopup = new VisibilityPopup();
+            using var orch = StartSession(sessionPopup);
+            var popup = new SearchPopup();
+            using var controller = BuildController(orch, popup);
+            try
+            {
+                popup.OpenOptionsMenu();
+                if (!popup.IsMenuOpen)
+                    throw new InvalidOperationException("menu did not open");
+                Key(controller, KeyboardEvent.FromVirtualKey(0x1B));
+                menuClosed = !popup.IsMenuOpen;
+                sessionKept = orch.IsSessionActive;
+                popupKept = sessionPopup.Visible;
+            }
+            finally
+            {
+                try { popup.CloseMenu(); } catch { }
+                try { popup.Close(); } catch { }
+            }
+        }, out var error);
+
+        Assert.True(error is null, $"error=[{error}]");
+        Assert.True(menuClosed, "Esc did not close the lens menu.");
+        Assert.True(sessionKept, "Esc with the menu open ended the session.");
+        Assert.True(popupKept, "Esc with the menu open hid the search popup.");
+    }
+
+    [Fact]
+    public void Key_FilePickerMenuOpen_Esc_Swallowed_AndKeepsSessionAndDialog()
+    {
+        // File-picker Esc with the menu open: the hook swallows (the dialog
+        // never sees Cancel) and the dispatcher closes the menu only — the
+        // session survives so the dialog stays exactly where it was.
+        bool swallowed = false;
+        bool menuClosed = false;
+        bool sessionKept = false;
+        RunOnSta(() =>
+        {
+            var sessionPopup = new VisibilityPopup();
+            using var orch = new SearchOrchestrator(
+                new InstantSearch(Folder, "alpha.txt"), sessionPopup, new InlineInvoker());
+            var popup = new SearchPopup();
+            using var controller = BuildController(orch, popup);
+            try
+            {
+                IntPtr foreground = NativeMethods.GetForegroundWindow();
+                IntPtr root = foreground == IntPtr.Zero
+                    ? IntPtr.Zero
+                    : NativeMethods.GetRootWindow(foreground);
+                if (root == IntPtr.Zero)
+                    throw new InvalidOperationException("needs a foreground window");
+                orch.StartSessionAsync(root, Folder, 'a', kind: SearchSessionKind.FilePicker);
+                popup.OpenOptionsMenu();
+                if (!popup.IsMenuOpen)
+                    throw new InvalidOperationException("menu did not open");
+                // Foreground belongs to the menu (own PID) here, never the
+                // dialog — the old foreground-gated read passed Esc through.
+                swallowed = SwallowKey(controller, 0x1B);
+                Key(controller, KeyboardEvent.FromVirtualKey(0x1B));
+                menuClosed = !popup.IsMenuOpen;
+                sessionKept = orch.IsSessionActive;
+            }
+            finally
+            {
+                try { popup.CloseMenu(); } catch { }
+                try { popup.Close(); } catch { }
+            }
+        }, out var error);
+
+        Assert.True(error is null, $"error=[{error}]");
+        Assert.True(swallowed, "Menu-open Esc reached the file dialog (Cancel).");
+        Assert.True(menuClosed, "Esc did not close the lens menu.");
+        Assert.True(sessionKept, "Esc with the menu open ended the picker session.");
+    }
+
+    [Fact]
     public void Key_IdleStampedEsc_StaysSilentAndIdle()
     {
         // Idle Esc (even with a real hook timestamp) never starts anything,

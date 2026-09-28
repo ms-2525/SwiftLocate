@@ -4,9 +4,15 @@ using Xunit;
 
 namespace ExplorerTypeSearch.Tests;
 
-// Serializes with AppLoggerTests: AppLogger's sink/level are process-shared
-// statics, so any class asserting log output must run in this collection.
-[CollectionDefinition("LoggerSerial")]
+// One serial lane for every test that touches process-shared statics:
+// AppLogger's sink/level, the single WPF Application + its resource
+// dictionary, and the WPF windows built from it. ResourceDictionary is not
+// thread-safe, so two collections looking up tokens at the same time corrupt
+// it ("Operations that change non-concurrent collections must have exclusive
+// access"), after which every later WPF test fails with XamlParseException.
+// DisableParallelization keeps this lane from overlapping any other
+// collection; classes that use WPF or assert log output must join it.
+[CollectionDefinition("LoggerSerial", DisableParallelization = true)]
 public sealed class LoggerSerialCollection;
 
 /// <summary>

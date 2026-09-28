@@ -40,12 +40,14 @@ public sealed class FolderPanelControllerTests : IDisposable
 
         public FolderPanelController Build(
             Action<Action>? scheduleRecheck = null,
-            Func<IntPtr>? liveForeground = null) =>
+            Func<IntPtr>? liveForeground = null,
+            IDialogBesidePanel? dialogPlacement = null) =>
             new(() => { Created++; return View; }, Probe, () => Scale,
                 history: History, persist: () => Persists++,
                 panelHeightDip: Height,
                 scheduleRecheck: scheduleRecheck,
-                liveForeground: liveForeground);
+                liveForeground: liveForeground,
+                dialogPlacement: dialogPlacement);
     }
 
     [Fact]
@@ -148,6 +150,50 @@ public sealed class FolderPanelControllerTests : IDisposable
         Assert.Equal(1, restores);
     }
 
+    [Fact]
+    public void Enabled_Picker_SchedulesBoundedSettlePlaces_AfterTheFirstPark()
+    {
+        // The park is followed by a short schedule of guarded re-asserts
+        // (apps that undo the move after showing); each tick is one Place
+        // through the same seam, so an inline scheduler sees exactly
+        // 1 + DialogSettleHops calls and then stops.
+        var scope = new Scope();
+        int places = 0;
+        var controller = scope.Build(
+            scheduleRecheck: action => action(),
+            dialogPlacement: new RecordingDialogPlacement(
+                _ => places++,
+                () => { }));
+        controller.SetEnabled(true);
+
+        controller.Observe(Foreground);
+
+        Assert.Equal(1 + FolderPanelController.DialogSettleHops, places);
+    }
+
+    [Fact]
+    public void Enabled_Picker_SettleStops_WhenThePanelTurnsOff()
+    {
+        // A queued settle tick after panel-off must not re-park: the tick
+        // bails when the panel is no longer showing the same dialog.
+        var scope = new Scope();
+        int places = 0;
+        Action? run = null;
+        var controller = scope.Build(
+            scheduleRecheck: action => run += () => action(),
+            dialogPlacement: new RecordingDialogPlacement(
+                _ => places++,
+                () => { }));
+        controller.SetEnabled(true);
+        controller.Observe(Foreground);
+        Assert.Equal(1, places);
+
+        controller.SetEnabled(false);
+        run?.Invoke();
+
+        Assert.Equal(1, places);
+    }
+
     private sealed class RecordingDialogPlacement : IDialogBesidePanel
     {
         private readonly Action<DialogBesideRequest> _place;
@@ -245,6 +291,10 @@ public sealed class FolderPanelControllerTests : IDisposable
 
         Assert.Single(scope.View.Shown);
         Assert.Equal(1, scope.Created);
+        // The show queued guarded settle ticks (dialog re-asserts), not
+        // another watch look: drain the bounded chain, then nothing is left.
+        while (pending.Count > 0)
+            pending.Dequeue().Invoke();
         Assert.Empty(pending);
     }
 
@@ -306,6 +356,10 @@ public sealed class FolderPanelControllerTests : IDisposable
         pending.Dequeue().Invoke();
 
         Assert.Single(scope.View.Shown);
+        // The show queued guarded settle ticks, not another watch look:
+        // drain the bounded chain, then nothing is left.
+        while (pending.Count > 0)
+            pending.Dequeue().Invoke();
         Assert.Empty(pending);
     }
 

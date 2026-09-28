@@ -76,6 +76,7 @@
             <Setter Property="Margin" Value="{StaticResource HintGroupMargin}"/>
         </Style>
     </Window.Resources>
+    <Grid>
     <Border x:Name="RootScaleHost"
             Background="{StaticResource PopupBackground}"
             BorderBrush="{StaticResource PopupBorder}"
@@ -1336,7 +1337,7 @@
                     </Button>
                     <!-- The scroller is the fill child. QueryText stays
                          Left-sized so a Ctrl+A highlight hugs the typed
-                         text (a stretched TextBlock painted the whole bar).
+                         text (a stretched box painted the whole bar).
                          The caret is drawn after that text: this window
                          never takes focus, so Windows draws none. -->
                     <ScrollViewer x:Name="QueryScroller"
@@ -1345,6 +1346,7 @@
                                   Focusable="False"
                                   IsTabStop="False"
                                   VerticalAlignment="Center"
+                                  Padding="0,0,8,0"
                                   Cursor="IBeam">
                         <Grid VerticalAlignment="Center">
                             <Border x:Name="QuerySelectionMark"
@@ -1355,13 +1357,23 @@
                                     Opacity="0.35"
                                     Visibility="Collapsed"
                                     IsHitTestVisible="False"/>
-                            <TextBlock x:Name="QueryText"
+                            <TextBox x:Name="QueryText"
                                        AutomationProperties.AutomationId="ExplorerTypeSearch.QueryText"
                                        AutomationProperties.Name="Search query"
-                                       FontSize="{StaticResource QueryFontSize}"
+                                       Background="Transparent"
+                                       BorderThickness="0"
                                        Foreground="{StaticResource QueryTextForeground}"
+                                       FontSize="{StaticResource QueryFontSize}"
                                        VerticalAlignment="Center"
-                                       HorizontalAlignment="Left"/>
+                                       VerticalContentAlignment="Center"
+                                       HorizontalAlignment="Left"
+                                       MinWidth="0"
+                                       Width="0"
+                                       Padding="0"
+                                       Focusable="False"
+                                       IsReadOnly="True"
+                                       IsReadOnlyCaretVisible="False"
+                                       IsTabStop="False"/>
                             <ui:InsertionCaret x:Name="QueryCaret"
                                                AutomationProperties.AutomationId="ExplorerTypeSearch.QueryCaret"
                                                Fill="{StaticResource MatchHighlight}"
@@ -1458,4 +1470,19 @@
             </Grid>
         </Grid>
     </Border>
+        <!-- Top-border height grip (same affordance as the folder panel):
+             hovering shows the SizeNS cursor; dragging grows/shrinks the
+             popup upward while the bottom edge stays put (Explorer sessions
+             stay inside the Explorer window, Open/Save lists rest on the
+             taskbar — the same placement rule that showed the session
+             re-anchors on release). Transparent is still hit-testable; it
+             sits above the chrome so row clicks keep their contract. -->
+        <Border x:Name="TopResizeGrip"
+                Height="8"
+                VerticalAlignment="Top"
+                Background="Transparent"
+                Cursor="SizeNS"
+                ToolTip="Drag to resize popup height"
+                AutomationProperties.AutomationId="ExplorerTypeSearch.PopupResize"/>
+    </Grid>
 </Window>

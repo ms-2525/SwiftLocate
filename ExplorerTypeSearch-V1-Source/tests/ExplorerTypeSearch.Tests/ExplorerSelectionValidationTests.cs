@@ -14,6 +14,23 @@ namespace ExplorerTypeSearch.Tests;
 public sealed class ExplorerSelectionValidationTests
 {
     [Fact]
+    public void SelectionPaintedDetail_FormatsHwndKindAndOutcome()
+    {
+        // Pure formatter pin: asserting through the process-global static
+        // sink flakes by construction (parallel suites steal and drain it),
+        // so the exact line the owner reads in log.md is pinned here and
+        // the one-line Enqueue calls in PaintExplorer + ApplyHighlight follow
+        // the 50+ siblings. Painted-vs-never is the whole diagnostic: ok=
+        // False after a move means the dialog kept the old file.
+        Assert.Equal(
+            "hwnd=0x1234;kind=dialog;ok=True",
+            AppLogger.SelectionPaintedDetail(new IntPtr(0x1234), SelectionPaintKinds.Dialog, true));
+        Assert.Equal(
+            "hwnd=0x1234;kind=explorer;ok=False",
+            AppLogger.SelectionPaintedDetail(new IntPtr(0x1234), SelectionPaintKinds.Explorer, false));
+    }
+
+    [Fact]
     public void TryNavigate_ZeroHwnd_ReturnsFalse()
     {
         Assert.False(ExplorerSelectionService.TryNavigateExistingWindow(

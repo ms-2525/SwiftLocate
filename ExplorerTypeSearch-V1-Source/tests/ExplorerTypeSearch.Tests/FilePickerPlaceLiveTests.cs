@@ -136,6 +136,77 @@ public sealed class FilePickerPlaceLiveTests
         }
     }
 
+    /// <summary>
+    /// Up/Down regression: two back-to-back highlight paints (the popup
+    /// moving from one row to the next) must each land in the dialog list —
+    /// the second move must not leave the first file showing. Serialized
+    /// through <see cref="FileDialogNavigator.ApplyHighlight"/> completion,
+    /// exactly like the production mirror queue (which never starts the
+    /// next row until the paint reports finished).
+    /// </summary>
+    [Fact]
+    [Trait("Category", "Live")]
+    public void OwnedOpenDialog_ConsecutiveHighlightsFollowEachMove()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "ets-place-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        string alpha = Path.Combine(folder, "alpha-proof.txt");
+        string beta = Path.Combine(folder, "beta-proof.txt");
+        File.WriteAllText(alpha, "x");
+        File.WriteAllText(beta, "y");
+        IntPtr dialog = IntPtr.Zero;
+        Thread? owner = null;
+        try
+        {
+            owner = new Thread(() =>
+            {
+                using var picker = new System.Windows.Forms.OpenFileDialog
+                {
+                    InitialDirectory = folder,
+                    Title = "Open",
+                    CheckFileExists = false,
+                    DereferenceLinks = false
+                };
+                try { picker.ShowDialog(); } catch { }
+            });
+            owner.SetApartmentState(ApartmentState.STA);
+            owner.IsBackground = true;
+            owner.Start();
+            dialog = WaitOwnedDialog(TimeSpan.FromSeconds(10));
+            Assert.NotEqual(IntPtr.Zero, dialog);
+            var nav = new FileDialogNavigator();
+            Focus(dialog);
+            using (var painted = new ManualResetEventSlim())
+            {
+                nav.ApplyHighlight(dialog, alpha, () => painted.Set());
+                Assert.True(painted.Wait(TimeSpan.FromSeconds(10)), "The first paint never finished.");
+            }
+            Assert.True(
+                WaitUntil(
+                    () => FileNameIs(dialog, "alpha-proof.txt") || SelectionIs(dialog, "alpha-proof.txt"),
+                    TimeSpan.FromSeconds(4)),
+                "The file list did not show alpha-proof.txt.");
+            using (var painted = new ManualResetEventSlim())
+            {
+                nav.ApplyHighlight(dialog, beta, () => painted.Set());
+                Assert.True(painted.Wait(TimeSpan.FromSeconds(10)), "The second paint never finished.");
+            }
+            Assert.True(
+                WaitUntil(
+                    () => FileNameIs(dialog, "beta-proof.txt") || SelectionIs(dialog, "beta-proof.txt"),
+                    TimeSpan.FromSeconds(4)),
+                "The file list did not follow the move to beta-proof.txt.");
+            Assert.Equal("Open", Title(dialog));
+            Assert.True(NativeMethods.IsWindow(dialog));
+        }
+        finally
+        {
+            Close(dialog);
+            try { owner?.Join(TimeSpan.FromSeconds(3)); } catch { }
+            try { Directory.Delete(folder, true); } catch { }
+        }
+    }
+
     [Fact]
     [Trait("Category", "Live")]
     public void NotepadSave_FileNameIsWritten_AndAFolderLeavesItAlone()

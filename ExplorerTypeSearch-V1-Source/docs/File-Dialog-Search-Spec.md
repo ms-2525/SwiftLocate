@@ -127,7 +127,9 @@ on a file writes that name and presses Open or Save.*
     last Explorer folder on return) to keep working unchanged whenever no
     search popup is open, so that neither feature regresses.
 27. As a user, I want match mode (AND/OR), max results, and the configured
-    popup size to apply in dialogs exactly as configured. The Include-subfolders
+    popup size to apply in dialogs exactly as configured. The top border
+    also drags to a custom height (shared with Explorer search, remembered
+    across restarts). The Include-subfolders
     switch does not apply inside a dialog.
 28. As a user, I want the search list in an Open or Save window to stay in
     one place: the right of the screen, resting on the top of the taskbar,
@@ -224,7 +226,9 @@ stale guards, optimistic paint, ranking, settings reads. The show call is
   Save window so its visible left edge is 5 DIP past the panel
   (`PopupPlacement.AlignDialogBesidePanel`) the first time that window
   is shown. A later show of the same open window, including after a drag
-  or after switching away and back, leaves it where it is. A different
+  or after switching away and back, leaves it where it is — the only
+  exception is the app jumping it straight back to where it opened within
+  about 2 seconds, which is parked again. A different
   file window is moved on its own first show. Turning the panel off puts
   each moved window back where it was before that first move.
 - Explorer `Compute` / `ComputePhysical` / `PositionNearExplorer` stay the

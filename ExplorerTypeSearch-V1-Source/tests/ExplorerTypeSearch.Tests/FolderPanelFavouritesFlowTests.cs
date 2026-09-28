@@ -173,6 +173,31 @@ public sealed class FolderPanelFavouritesFlowTests
     }
 
     [Fact]
+    public void EditorTyping_RepaintsPromptOnly_WithoutRebuildingSections()
+    {
+        // Regression: every letter in the ★ prompt rebuilt the whole
+        // sections list (rows + Geometry.Parse per icon + layout), which
+        // made typing feel slow with results lagging behind.
+        var scope = new Scope();
+        var controller = scope.Build();
+        scope.Show(controller);
+        scope.View.RaiseFavouriteAddRequested();
+        int rendersAfterOpen = scope.View.Renders.Count;
+        int editorsAfterOpen = scope.View.Editors.Count;
+
+        controller.AppendChar('C');
+
+        Assert.Equal(editorsAfterOpen + 1, scope.View.Editors.Count);
+        Assert.Equal(@"C", scope.View.Editors[^1].Text);
+        Assert.Equal(rendersAfterOpen, scope.View.Renders.Count);
+
+        controller.MoveCaret(TextCaretMove.Left, extend: false);
+
+        Assert.Equal(@"C", scope.View.Editors[^1].Text);
+        Assert.Equal(rendersAfterOpen, scope.View.Renders.Count);
+    }
+
+    [Fact]
     public void Backspace_DeletesLastChar_Delete_Clears_ClosedPromptInert()
     {
         var scope = new Scope();

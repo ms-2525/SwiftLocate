@@ -43,6 +43,14 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     public event EventHandler<double>? PopupSizeChanged;
 
     /// <summary>
+    /// Raised once when the user finishes a top-border drag. The controller
+    /// persists it; the popup already painted it. Carries the normalized
+    /// base height in DIPs at 100% (always inside
+    /// <see cref="SearchSettings"/>). Pure view change — no re-search.
+    /// </summary>
+    public event EventHandler<double>? PopupHeightChanged;
+
+    /// <summary>
     /// Raised when the lens menu is about to show. The controller re-reads
     /// the Startup-folder shortcut (the file is the source of truth) so a
     /// hand-deleted <c>SwiftLocate.lnk</c> cannot leave the ON pill lying.
@@ -97,7 +105,9 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     // SUBFOLDER-EXT: end — delete with the Subfolder feature
     private bool _folderPanelEnabled;
     private bool _fixingSelection;
-    private bool _menuOpen;
+    // Read on the hook thread via IsMenuOpen (menu-open Esc swallow), so
+    // volatile: a stale read would pass one Esc to the dialog.
+    private volatile bool _menuOpen;
     // Features readme pop (owner request): single live instance, owned by
     // this popup (centers on it, counts as own chrome for dismissal).
     // Nulled on Closed so the next click builds a fresh one.
@@ -118,6 +128,12 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     private double _basePopupHeight = 450;
     private double _basePopupMinHeight = 110;
     private double _basePopupMaxHeight = 560;
+    // Last monitor DPI scale a session was placed with (physical px per DIP).
+    // Feeds the shared top-border resizer's ghost line; 1.0 outside sessions.
+    private double _lastMonitorScale = 1.0;
+    // Shared top-border resize (same owner as the folder panel's grip):
+    // rubber-band ghost while dragging, one real resize on release.
+    private readonly TopBorderResizer _resizer;
     // Session vs GPU-warm: Window.IsVisible stays true while off-screen so
     // the next ShowFor skips the 500ms D3D rebuild. ISearchPopup.IsVisible
     // is this flag (adapter), so a warm HWND cannot pass the render guard
@@ -292,6 +308,17 @@ public partial class SearchPopup : Window, ISearchPopupChrome
             _suppressPopupSizeEcho = false;
         }
         SetPopupScale(_popupScale);
+        // Top-border drag (shared owner with the folder panel): the resizer
+        // owns the ghost line + pointer math; this window only commits
+        // (base height + re-anchor + persist event). One window serves both
+        // the Explorer and the Open/Save sessions, so one wiring covers both.
+        _resizer = new TopBorderResizer(this, TopResizeGrip, _placementPin);
+        _resizer.IsVisible = () => _sessionVisible;
+        _resizer.GetMinHeightDip = () => SearchSettings.MinPopupHeightDip * _popupScale;
+        _resizer.GetMaxHeightDip = () => SearchSettings.MaxPopupHeightDip * _popupScale;
+        _resizer.GetMonitorScale = () => _lastMonitorScale;
+        _resizer.Committed += OnResizeCommitted;
+        _resizer.Attach();
         // The query caret paints only while a session owns the keyboard
         // (ShowSession). A warm off-screen window never blinks.
         try
@@ -384,7 +411,10 @@ public partial class SearchPopup : Window, ISearchPopupChrome
             Width = _basePopupWidth * normalized;
             Height = _basePopupHeight * normalized;
             MinHeight = _basePopupMinHeight * normalized;
-            MaxHeight = _basePopupMaxHeight * normalized;
+            // A dragged-tall popup outgrows the token max: the cap follows
+            // the height instead of clamping it back (same reason
+            // ApplyFittedSize grows MaxHeight for small-work-area fits).
+            MaxHeight = Math.Max(_basePopupMaxHeight * normalized, Height);
             ClampFeaturesWindow();
             if (sizeChanged && _sessionVisible)
             {
@@ -393,6 +423,59 @@ public partial class SearchPopup : Window, ISearchPopupChrome
                 else
                     PositionNearExplorer(_sessionExplorerHwnd);
             }
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Applies the persisted base height in DIPs at 100% (see
+    /// <see cref="SearchSettings.PopupHeightDip"/>): the window size follows
+    /// from the base geometry like <see cref="SetPopupScale"/>, and a live
+    /// session re-anchors with the same rule that showed it (Explorer stays
+    /// inside that window, Open/Save stays on the work-area corner) so the
+    /// bottom edge stays put. Non-normalizable values are ignored, so a
+    /// corrupt paint can never zero the popup. Never throws.
+    /// </summary>
+    public void SetPopupBaseHeight(double baseHeightDip)
+    {
+        try
+        {
+            double? normalized = SearchSettings.NormalizePopupHeight(baseHeightDip);
+            if (normalized is null)
+                return;
+            _basePopupHeight = normalized.Value;
+            Height = _basePopupHeight * _popupScale;
+            MaxHeight = Math.Max(_basePopupMaxHeight * _popupScale, Height);
+            ClampFeaturesWindow();
+            if (_sessionVisible)
+            {
+                if (_placeOnTaskbar)
+                    PositionOnTaskbar(_sessionExplorerHwnd);
+                else
+                    PositionNearExplorer(_sessionExplorerHwnd);
+            }
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Top-border drag commit from the shared <see cref="TopBorderResizer"/>
+    /// (final height in host DIPs, already clamped): converts back to base
+    /// DIPs, paints through <see cref="SetPopupBaseHeight"/> (single
+    /// re-anchor, bottom edge stays put in both session kinds), and reports
+    /// once via <see cref="PopupHeightChanged"/> so the controller persists
+    /// a single save. Never throws.
+    /// </summary>
+    private void OnResizeCommitted(double finalHeightDip)
+    {
+        try
+        {
+            double scale = _popupScale > 0 ? _popupScale : 1.0;
+            double? normalized = SearchSettings.NormalizePopupHeight(finalHeightDip / scale);
+            if (normalized is null)
+                return;
+            SetPopupBaseHeight(normalized.Value);
+            try { PopupHeightChanged?.Invoke(this, _basePopupHeight); } catch { }
         }
         catch { }
     }
@@ -1121,6 +1204,7 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     public new void Hide()
     {
         _sessionVisible = false;
+        try { _resizer.Abandon(); } catch { }
         _sessionExplorerHwnd = IntPtr.Zero;
         _placeOnTaskbar = false;
         _placementPin.Unpin();
@@ -1230,6 +1314,7 @@ public partial class SearchPopup : Window, ISearchPopupChrome
             SetQuerySelection(false);
             QuerySelectionMark.Visibility = Visibility.Collapsed;
         }
+        TextBoxFit.HugText(QueryText);
         CaretPlacement.Place(QueryCaret, QuerySelectionMark, QueryText, caret, selectionStart, selectionLength);
         if (all)
             QuerySelectionMark.Visibility = Visibility.Collapsed;
@@ -1279,10 +1364,11 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     /// <summary>
     /// Query-text selection highlight (see <c>ISearchPopup.SetQuerySelection</c>).
     /// Uses the OS selection colors (shared system brushes — follows the
-    /// user's theme, no local color invention); clearing restores the white
-    /// query text (QueryTextForeground token). NOTE: Foreground must be
-    /// re-applied explicitly — ClearValue would also wipe the XAML
-    /// StaticResource value, leaving inherited/default (not white).
+    /// user's theme, no local color invention). Both brushes are restored
+    /// explicitly: ClearValue would also wipe the XAML values, and a bare
+    /// TextBox falls back to its default WHITE chrome (a TextBlock falls
+    /// back to transparent, which is why the old code got away with it) —
+    /// that white brick hid every typed letter.
     /// </summary>
     public void SetQuerySelection(bool selected)
     {
@@ -1293,7 +1379,7 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         }
         else
         {
-            QueryText.ClearValue(TextBlock.BackgroundProperty);
+            QueryText.Background = System.Windows.Media.Brushes.Transparent;
             QueryText.Foreground = AppTheme.Brush("QueryTextForeground", System.Windows.Media.Brushes.White);
         }
     }
@@ -1824,6 +1910,7 @@ public partial class SearchPopup : Window, ISearchPopupChrome
                 anchor = info.rcMonitor;
 
             double scale = TargetScale(explorerHwnd);
+            _lastMonitorScale = scale;
             double configuredW = _basePopupWidth * _popupScale;
             double configuredH = _basePopupHeight * _popupScale;
             var (left, top, width, height) = PopupPlacement.ComputePhysical(
@@ -1853,6 +1940,7 @@ public partial class SearchPopup : Window, ISearchPopupChrome
                 return;
 
             double scale = TargetScale(dialogHwnd);
+            _lastMonitorScale = scale;
             double configuredW = _basePopupWidth * _popupScale;
             double configuredH = _basePopupHeight * _popupScale;
             var (left, top, width, height) = PopupPlacement.ComputeTaskbarCorner(

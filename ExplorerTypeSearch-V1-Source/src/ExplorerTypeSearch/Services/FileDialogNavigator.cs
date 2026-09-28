@@ -885,6 +885,7 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
             string? name = DialogListHighlight.BareName(fullPath);
             if (name is null || dialogHwnd == IntPtr.Zero || !NativeMethods.IsWindow(dialogHwnd))
             {
+                try { AppLogger.SelectionPainted(dialogHwnd, SelectionPaintKinds.Dialog, false); } catch { }
                 Signal(completed);
                 return;
             }
@@ -895,13 +896,18 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
             // then tells the shared queue it can light the next row.
             var sta = new Thread(() =>
             {
+                bool painted = false;
                 try
                 {
                     if (NativeMethods.IsWindow(dialogHwnd) && !InFlight.ContainsKey((nint)dialogHwnd))
-                        SelectHighlighted(dialogHwnd, name);
+                        painted = SelectHighlighted(dialogHwnd, name);
                 }
-                catch { }
-                finally { Signal(completed); }
+                catch { painted = false; }
+                finally
+                {
+                    try { AppLogger.SelectionPainted(dialogHwnd, SelectionPaintKinds.Dialog, painted); } catch { }
+                    Signal(completed);
+                }
             });
             sta.SetApartmentState(ApartmentState.STA);
             sta.IsBackground = true;
@@ -962,15 +968,90 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
     // Selects one direct child in the dialog's own file list. Does not press
     // Enter. ItemContainer reaches a row that is not on screen yet; a plain
     // name walk covers a list that already realized its rows.
-    private static void SelectHighlighted(IntPtr dialogHwnd, string bareName)
+    // Explorer parity: the Explorer mirror selects data-level (Shell COM
+    // SelectItem with SELECT|DESELECTOTHERS|ENSUREVISIBLE|FOCUSED), so one
+    // call always lands. A dialog list paints through UIA, where a single
+    // attempt can miss (rows not yet realized, virtualized rows, a Select
+    // without focus) and fail silently — the exact "Up/Down moves the popup
+    // but the dialog list never follows" report. So one attempt is followed
+    // by a bounded confirm-and-retry on this worker thread (never the UI
+    // thread): re-read the live list, try list then parent then dialog,
+    // and stop as soon as the selection or the file-name box shows the
+    // name. Always gives up silently inside ~800ms so the shared queue
+    // still advances to the next row. Never throws.
+    private static bool SelectHighlighted(IntPtr dialogHwnd, string bareName)
     {
-        IntPtr list = FilePickerProbe.FindItemsView(dialogHwnd);
-        if (list != IntPtr.Zero && TrySelectHandle(list, bareName))
-            return;
-        IntPtr parent = list == IntPtr.Zero ? IntPtr.Zero : NativeMethods.GetParent(list);
-        if (parent != IntPtr.Zero && parent != dialogHwnd && TrySelectHandle(parent, bareName))
-            return;
-        TrySelectHandle(dialogHwnd, bareName);
+        var deadline = DateTime.UtcNow.AddMilliseconds(HighlightConfirmTimeoutMs);
+        while (true)
+        {
+            try
+            {
+                if (dialogHwnd == IntPtr.Zero || !NativeMethods.IsWindow(dialogHwnd))
+                    return false;
+                IntPtr list = FilePickerProbe.FindItemsView(dialogHwnd);
+                bool attempted = false;
+                if (list != IntPtr.Zero && TrySelectHandle(list, bareName))
+                    attempted = true;
+                if (!attempted)
+                {
+                    IntPtr parent = list == IntPtr.Zero ? IntPtr.Zero : NativeMethods.GetParent(list);
+                    if (parent != IntPtr.Zero && parent != dialogHwnd && TrySelectHandle(parent, bareName))
+                        attempted = true;
+                }
+                if (!attempted)
+                    attempted = TrySelectHandle(dialogHwnd, bareName);
+                if (attempted && SelectionShows(dialogHwnd, bareName))
+                    return true;
+            }
+            catch { }
+            if (DateTime.UtcNow >= deadline)
+                return false;
+            Thread.Sleep(HighlightConfirmPollMs);
+        }
+    }
+
+    // How long one highlight paint keeps confirming before giving up.
+    // Worker thread only — never the UI thread.
+    private const int HighlightConfirmTimeoutMs = 800;
+    private const int HighlightConfirmPollMs = 40;
+
+    /// <summary>
+    /// True when the dialog already shows <paramref name="bareName"/>: its
+    /// list selection contains the name (suffix-tolerant, like the live
+    /// test's check) or the file-name box shows it (an Open list echoes the
+    /// selection there). Read-only UIA + one edit read. Never throws.
+    /// </summary>
+    private static bool SelectionShows(IntPtr dialogHwnd, string bareName)
+    {
+        try
+        {
+            IntPtr edit = FindFileNameEdit(dialogHwnd);
+            if (edit != IntPtr.Zero
+                && string.Equals(ReadEditText(edit), bareName, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        catch { }
+        try
+        {
+            IntPtr list = FilePickerProbe.FindItemsView(dialogHwnd);
+            if (list == IntPtr.Zero)
+                return false;
+            AutomationElement? view = AutomationElement.FromHandle(list);
+            if (view is null
+                || !view.TryGetCurrentPattern(SelectionPattern.Pattern, out object? pattern)
+                || pattern is not SelectionPattern selection)
+                return false;
+            foreach (AutomationElement item in selection.Current.GetSelection())
+            {
+                string name;
+                try { name = item.Current.Name; }
+                catch { continue; }
+                if (DialogListHighlight.ItemNameMatches(name, bareName))
+                    return true;
+            }
+        }
+        catch { }
+        return false;
     }
 
     private static bool TrySelectHandle(IntPtr hwnd, string bareName)

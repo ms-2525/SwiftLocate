@@ -10,6 +10,7 @@ namespace ExplorerTypeSearch.Tests;
 /// The Open/Save search panel shows the folder path above the search box.
 /// Explorer search does not.
 /// </summary>
+[Collection("LoggerSerial")]
 public sealed class FilePickerFolderPathTests
 {
     [Fact]
@@ -41,7 +42,7 @@ public sealed class FilePickerFolderPathTests
                     popup.ShowForFilePicker(new IntPtr(1), path);
                     popup.UpdateLayout();
                     var block = (TextBlock)popup.FindName("FolderPath")!;
-                    var query = (TextBlock)popup.FindName("QueryText")!;
+                    var query = (TextBox)popup.FindName("QueryText")!;
                     shown = block.Text;
                     accessible = System.Windows.Automation.AutomationProperties.GetName(block);
                     style = block.FontStyle;
@@ -120,7 +121,10 @@ public sealed class FilePickerFolderPathTests
 
     private static int RowOf(DependencyObject start)
     {
-        DependencyObject? node = start;
+        // Start above the element itself: an element whose direct parent is
+        // a Grid would otherwise report its own default row 0 (the query
+        // line lives in the caret-overlay Grid, row 0, inside the row-2 bar).
+        DependencyObject? node = LogicalTreeHelper.GetParent(start);
         while (node is not null)
         {
             if (node is FrameworkElement element && element.Parent is Grid)

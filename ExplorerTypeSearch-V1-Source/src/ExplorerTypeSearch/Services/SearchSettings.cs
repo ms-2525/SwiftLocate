@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
 
@@ -68,6 +69,43 @@ public sealed class SearchSettings
 
     /// <summary>Slider ceiling in percent (mirrors <see cref="MaxPopupScale"/>).</summary>
     public const int MaxPopupScalePercent = 100;
+
+    /// <summary>
+    /// Factory-default popup height in DIPs at 100% (mirrors the
+    /// <c>PopupHeight</c> theme token). Only a user drag changes it.
+    /// </summary>
+    public const double DefaultPopupHeightDip = 450;
+
+    /// <summary>Smallest draggable popup height in DIPs (same floor as the folder panel).</summary>
+    public const double MinPopupHeightDip = 240;
+
+    /// <summary>Largest draggable popup height in DIPs (small screens still shrink via placement fit).</summary>
+    public const double MaxPopupHeightDip = 800;
+
+    /// <summary>
+    /// User-dragged popup height in DIPs at 100% (top-border resize, shared
+    /// by the Explorer and the Open/Save sessions — one window, one value).
+    /// Null means the factory default: the key is then omitted so today's
+    /// file stays byte-identical. Always kept inside
+    /// [<see cref="MinPopupHeightDip"/>, <see cref="MaxPopupHeightDip"/>] via
+    /// <see cref="NormalizePopupHeight"/>; non-finite values read as null.
+    /// Never throws.
+    /// </summary>
+    public double? PopupHeightDip { get; set; }
+
+    /// <summary>
+    /// Clamps a dragged height into range at whole-DIP resolution. Non-finite
+    /// values read as null (factory default). Single popup-height owner: the
+    /// view, the controller, and load all funnel through here so no second
+    /// clamp rule can diverge (mirrors
+    /// <see cref="FolderPanelSettings.NormalizePanelHeight"/>).
+    /// </summary>
+    public static double? NormalizePopupHeight(double? value)
+    {
+        if (value is not double v || double.IsNaN(v) || double.IsInfinity(v))
+            return null;
+        return Math.Clamp(Math.Round(v), MinPopupHeightDip, MaxPopupHeightDip);
+    }
 
     /// <summary>Word-combination mode. Default <see cref="SearchMatchMode.And"/>.</summary>
     public SearchMatchMode MatchMode { get; set; } = SearchMatchMode.And;
@@ -231,6 +269,15 @@ public sealed class SearchSettings
                 // keeps the default, so pre-size files render today's tree.
                 settings.PopupScale = popupScale;
             }
+            if (doc.RootElement.TryGetProperty("popupHeight", out var popupHeight) &&
+                popupHeight.ValueKind == JsonValueKind.Number &&
+                popupHeight.TryGetDouble(out double popupHeightDip))
+            {
+                // Snap (not default): a hand-edited 100 still means "min",
+                // a 2000 still means "max" — only garbage types fall to null
+                // (factory default), so pre-drag files render today's tree.
+                settings.PopupHeightDip = NormalizePopupHeight(popupHeightDip);
+            }
             // SUBFOLDER-EXT: start — delete with the Subfolder feature
             settings.Subfolders = SubfolderSearchOptions.Read(doc.RootElement);
             // SUBFOLDER-EXT: end — delete with the Subfolder feature
@@ -257,6 +304,18 @@ public sealed class SearchSettings
             // {"matchMode","maxResults","popupScale"} the Load path parses.
             string json = JsonSerializer.Serialize(
                 new { matchMode = mode, maxResults = MaxResults, popupScale = PopupScale });
+            // A dragged popup height appends a flat key (same shape Load
+            // parses); null stays omitted so the factory file is
+            // byte-identical. Invariant culture: JSON never takes a locale
+            // decimal separator.
+            if (NormalizePopupHeight(PopupHeightDip) is double popupHeight)
+            {
+                json = string.Concat(
+                    json.AsSpan(0, json.Length - 1),
+                    ",\"popupHeight\":",
+                    popupHeight.ToString(CultureInfo.InvariantCulture),
+                    "}");
+            }
             // SUBFOLDER-EXT: start — delete with the Subfolder feature
             json = SubfolderSearchOptions.MergeSavedJson(json, Subfolders);
             // SUBFOLDER-EXT: end — delete with the Subfolder feature

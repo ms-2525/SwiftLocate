@@ -41,10 +41,11 @@ public sealed class InsertionCaretRenderTests
             popup.SetQuery("invoice");
             popup.UpdateLayout();
 
-            var query = (TextBlock)popup.FindName("QueryText")!;
+            var query = (TextBox)popup.FindName("QueryText")!;
             var caret = (FrameworkElement)popup.FindName("QueryCaret")!;
             var bar = QueryBarOf(query);
             AssertCaretAtEnd(query, caret, bar, "short");
+            AssertCaretHugsRenderedEnd(query, caret, bar, "short");
             Assert.False(caret.IsHitTestVisible);
             Assert.Equal(HorizontalAlignment.Left, query.HorizontalAlignment);
 
@@ -56,6 +57,7 @@ public sealed class InsertionCaretRenderTests
             popup.SetQuery(new string('m', 80));
             popup.UpdateLayout();
             AssertCaretInside(caret, bar, "long");
+            AssertCaretHugsRenderedEnd(query, caret, bar, "long");
         });
     }
 
@@ -68,9 +70,10 @@ public sealed class InsertionCaretRenderTests
             popup.SetQuery(string.Empty);
             popup.UpdateLayout();
 
-            var query = (TextBlock)popup.FindName("QueryText")!;
+            var query = (TextBox)popup.FindName("QueryText")!;
             var caret = (FrameworkElement)popup.FindName("QueryCaret")!;
             AssertCaretAtEnd(query, caret, QueryBarOf(query), "empty");
+            AssertCaretHugsRenderedEnd(query, caret, QueryBarOf(query), "empty");
         });
     }
 
@@ -124,6 +127,7 @@ public sealed class InsertionCaretRenderTests
 
             var bar = (FrameworkElement)panel.FindName("PanelSearchBar")!;
             AssertCaretAtEnd(query, queryCaret, bar, "filter");
+            AssertCaretHugsRenderedEnd(query, queryCaret, bar, "filter");
 
             var result = FolderPanelFilter.Apply(
                 new[] { @"C:\A\One" },
@@ -141,12 +145,16 @@ public sealed class InsertionCaretRenderTests
             var editorText = FindById(panel, "ExplorerTypeSearch.FolderPanelFavouriteEditorText");
             var editor = FindById(panel, "ExplorerTypeSearch.FolderPanelFavouriteEditor");
             AssertCaretAtEnd(editorText, editorCaret, editor, "favourite");
+            AssertCaretHugsRenderedEnd((TextBox)editorText, editorCaret, editor, "favourite");
 
             view.SetFavouriteEditor(true, new string('p', 80), null);
             panel.UpdateLayout();
             editorCaret = FindById(panel, "ExplorerTypeSearch.FolderPanelFavouriteCaret");
             editor = FindById(panel, "ExplorerTypeSearch.FolderPanelFavouriteEditor");
             AssertCaretInside(editorCaret, editor, "long favourite");
+            AssertCaretHugsRenderedEnd(
+                (TextBox)FindById(panel, "ExplorerTypeSearch.FolderPanelFavouriteEditorText"),
+                editorCaret, editor, "long favourite");
 
             view.SetFavouriteEditor(false, string.Empty, null);
             panel.UpdateLayout();
@@ -239,6 +247,29 @@ public sealed class InsertionCaretRenderTests
         // ~0.0004 on some hosts. The contract is unchanged: caret at text end.
         if (gap < -2.05 || gap > 8.05)
             throw new InvalidOperationException($"{label}: caret gap {gap:0.0}");
+        AssertCaretInside(caret, host, label);
+    }
+
+    /// <summary>
+    /// The normal-field pin: the drawn caret must sit at the RENDERED end
+    /// of the text (read back from layout itself), not merely inside the
+    /// box. The old parallel estimator passed <see cref="AssertCaretAtEnd"/>
+    /// while floating ~8px past the last glyph on long lines.
+    /// </summary>
+    private static void AssertCaretHugsRenderedEnd(
+        TextBox box, FrameworkElement caret, FrameworkElement host, string label)
+    {
+        if (caret.Visibility != Visibility.Visible)
+            throw new InvalidOperationException($"{label}: caret hidden");
+        box.UpdateLayout();
+        Rect end = box.GetRectFromCharacterIndex(box.Text.Length);
+        if (end.Width < 0 || end.Height <= 0)
+            throw new InvalidOperationException($"{label}: no rendered end");
+        Point renderedEnd = box.TranslatePoint(new Point(end.X, 0), host);
+        Point caretAt = caret.TranslatePoint(new Point(0, 0), host);
+        double gap = caretAt.X - renderedEnd.X;
+        if (Math.Abs(gap) > 2.05)
+            throw new InvalidOperationException($"{label}: caret {gap:0.0} from rendered end");
         AssertCaretInside(caret, host, label);
     }
 

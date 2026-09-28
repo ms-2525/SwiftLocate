@@ -35,6 +35,14 @@ internal static class TestApplication
         {
             if (Application.Current is null)
             {
+                // Resources only: the WPF Application ctor queues OnStartup
+                // on the new dispatcher, so the FIRST pump inside any test
+                // would otherwise run the whole production boot in the test
+                // host (single-instance guard, hooks, tray). With the owner's
+                // app already running the guard called Shutdown(), nulling
+                // Application.Current and cascading "Cannot create more than
+                // one Application" through every later WPF test.
+                App.ResourceOnlyHost = true;
                 var app = new App();
                 app.InitializeComponent();
                 app.ShutdownMode = ShutdownMode.OnExplicitShutdown;

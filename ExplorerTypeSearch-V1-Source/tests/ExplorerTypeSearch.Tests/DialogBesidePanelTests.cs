@@ -166,6 +166,25 @@ public sealed class DialogBesidePanelTests
     }
 
     [Fact]
+    public void DialogPlacedDetail_FormatsAnchorTargetAndMoveResult()
+    {
+        // Pure formatter pin: asserting through the process-global static
+        // sink flakes by construction (parallel suites steal and drain it),
+        // so the exact line the owner reads in log.md is pinned here and
+        // the one-line Enqueue call in Place follows the 50+ siblings.
+        // cur= is the pre-move spot: cur= far from target= with moved=True
+        // is the signature of an app moving the window back after the move.
+        string detail = AppLogger.DialogPlacedDetail(
+            new IntPtr(0x1234), 605,
+            812, 546, 812, 546,
+            0, 0,
+            613, 0, 667, 546,
+            moved: true);
+
+        Assert.Equal("hwnd=0x1234;anchor=605;win=812x546;vis=812x546;cur=0,0;target=613,0,667x546;moved=True", detail);
+    }
+
+    [Fact]
     public void MissingWindow_DoesNotThrow()
     {
         var windows = new FakeWindows();
@@ -176,12 +195,122 @@ public sealed class DialogBesidePanelTests
         park.Restore();
     }
 
+    [Fact]
+    public void VirtualizedDialog_FallsBackToWindowRect_ParksAtAnchorWithSaneSize()
+    {
+        // Live shape: a hosted/virtualized picker reports GetWindowRect
+        // 812x546 while DWM reports ~1.5x (1209x810). The sanity gate falls
+        // back to the window rect (insets 0), so the dialog parks at the
+        // anchor with a room-clamped width — never the garbage 279px move
+        // the raw negative insets produced.
+        var windows = new FakeWindows();
+        IntPtr dialog = windows.Open(0, 0, 812, 546, inset: 0);
+        var park = new DialogBesidePanel(windows);
+
+        park.Place(dialog, 605, 0, 0, 1280, 752, 1.5);
+
+        Assert.Equal(613, windows.Window(dialog).Left);
+        Assert.Equal(667, windows.Width(dialog));
+        Assert.Equal(546, windows.Height(dialog));
+    }
+
+    [Fact]
+    public void AppJumpBackToOriginal_WithinWindow_ReparksAtGap()
+    {
+        // Live UpNote shape: SetWindowPos reports success yet the dialog is
+        // found back at its pre-park rect (the app's own centering/restore
+        // racing the foreground notice). Only a jump straight back is
+        // re-parked — a drag anywhere else still wins (pinned above).
+        var windows = new FakeWindows();
+        IntPtr dialog = windows.Open(100, 80, 480, 320, inset: 0);
+        var park = new DialogBesidePanel(windows);
+        park.Place(dialog, PanelRight, 0, 0, 1920, 1080, 1);
+        Assert.Equal(PanelRight + Gap, windows.Window(dialog).Left);
+
+        windows.Drag(dialog, 100, 80);
+
+        park.Place(dialog, PanelRight, 0, 0, 1920, 1080, 1);
+
+        Assert.Equal(PanelRight + Gap, windows.Window(dialog).Left);
+        Assert.Equal(2, windows.MoveCount(dialog));
+    }
+
+    [Fact]
+    public void AppJumpBack_AfterWindow_StaysWhereItIs()
+    {
+        // Bounded: past the settle window every move is the user's, even one
+        // that lands back on the original spot. Never fights a late move.
+        // (-1 expires every park deterministically — no clock race.)
+        int saved = DialogBesidePanel.SettleWindowMs;
+        DialogBesidePanel.SettleWindowMs = -1;
+        try
+        {
+            var windows = new FakeWindows();
+            IntPtr dialog = windows.Open(100, 80, 480, 320, inset: 0);
+            var park = new DialogBesidePanel(windows);
+            park.Place(dialog, PanelRight, 0, 0, 1920, 1080, 1);
+            windows.Drag(dialog, 100, 80);
+
+            park.Place(dialog, PanelRight, 0, 0, 1920, 1080, 1);
+
+            Assert.Equal(100, windows.Window(dialog).Left);
+            Assert.Equal(1, windows.MoveCount(dialog));
+        }
+        finally
+        {
+            DialogBesidePanel.SettleWindowMs = saved;
+        }
+    }
+
+    [Fact]
+    public void SettleTick_WhileDragging_LeavesTheWindowThere()
+    {
+        // A settle re-assert must never fight the user's hand: with the
+        // button held the window stays even at the pre-park rect, and the
+        // next tick after release re-parks.
+        var windows = new FakeWindows();
+        IntPtr dialog = windows.Open(100, 80, 480, 320, inset: 0);
+        var park = new DialogBesidePanel(windows);
+        park.Place(dialog, PanelRight, 0, 0, 1920, 1080, 1);
+        windows.Drag(dialog, 100, 80);
+        windows.UserDragging = true;
+
+        park.Place(dialog, PanelRight, 0, 0, 1920, 1080, 1);
+
+        Assert.Equal(100, windows.Window(dialog).Left);
+        Assert.Equal(1, windows.MoveCount(dialog));
+
+        windows.UserDragging = false;
+        park.Place(dialog, PanelRight, 0, 0, 1920, 1080, 1);
+
+        Assert.Equal(PanelRight + Gap, windows.Window(dialog).Left);
+        Assert.Equal(2, windows.MoveCount(dialog));
+    }
+
+    [Fact]
+    public void SettleTick_AlreadyAtGap_IsSilentNoOp()
+    {
+        var windows = new FakeWindows();
+        IntPtr dialog = windows.Open(100, 80, 480, 320, inset: 0);
+        var park = new DialogBesidePanel(windows);
+        park.Place(dialog, PanelRight, 0, 0, 1920, 1080, 1);
+
+        park.Place(dialog, PanelRight, 0, 0, 1920, 1080, 1);
+
+        Assert.Equal(PanelRight + Gap, windows.Window(dialog).Left);
+        Assert.Equal(1, windows.MoveCount(dialog));
+    }
+
     private sealed class FakeWindows : DialogBesidePanel.IDialogWindow
     {
         private readonly Dictionary<IntPtr, Box> _boxes = new();
         private int _next = 1;
 
         public bool FailNextMove { get; set; }
+
+        public bool UserDragging { get; set; }
+
+        public bool IsUserDragging() => UserDragging;
 
         public IntPtr Open(int left, int top, int width, int height, int inset)
         {
@@ -290,6 +419,80 @@ public sealed class DialogBesidePanelTests
             public int Moves;
             public bool Marked;
         }
+    }
+}
+
+/// <summary>
+/// The DWM sanity gate: a plausible frame (inside the window plus the
+/// invisible border) is kept; a virtualized/hosted frame far outside the
+/// window rect falls back to the window rect so the placer never computes
+/// negative insets and garbage moves. No app names — pure rect geometry.
+/// </summary>
+public sealed class DialogFrameSanityTests
+{
+    private static NativeMethods.RECT Rect(int left, int top, int right, int bottom) => new()
+    {
+        Left = left,
+        Top = top,
+        Right = right,
+        Bottom = bottom,
+    };
+
+    [Fact]
+    public void NormalFrame_InsideWindow_KeepsTheFrame()
+    {
+        var window = Rect(0, 0, 812, 546);
+        var frame = Rect(8, 8, 804, 538);
+
+        var resolved = DialogBesidePanel.DialogFrameSanity.CoerceVisibleFrame(window, frame);
+
+        Assert.Equal(frame, resolved);
+    }
+
+    [Fact]
+    public void VirtualizedFrame_FarOutside_FallsBackToWindow()
+    {
+        // Live UpNote shape: GetWindowRect 0,0,812,546 while DWM reports
+        // 9,0,1209,810 (~1.5x). Trusting it gave insets of -397 and a
+        // 279px-wide move.
+        var window = Rect(0, 0, 812, 546);
+        var frame = Rect(9, 0, 1209, 810);
+
+        var resolved = DialogBesidePanel.DialogFrameSanity.CoerceVisibleFrame(window, frame);
+
+        Assert.Equal(window, resolved);
+    }
+
+    [Fact]
+    public void EmptyFrame_FallsBackToWindow()
+    {
+        var window = Rect(0, 0, 812, 546);
+
+        var resolved = DialogBesidePanel.DialogFrameSanity.CoerceVisibleFrame(window, default);
+
+        Assert.Equal(window, resolved);
+    }
+
+    [Fact]
+    public void SmallOutset_WithinTolerance_KeepsTheFrame()
+    {
+        var window = Rect(100, 100, 900, 600);
+        var frame = Rect(80, 80, 920, 620);
+
+        var resolved = DialogBesidePanel.DialogFrameSanity.CoerceVisibleFrame(window, frame);
+
+        Assert.Equal(frame, resolved);
+    }
+
+    [Fact]
+    public void LargeOutset_BeyondTolerance_FallsBackToWindow()
+    {
+        var window = Rect(100, 100, 900, 600);
+        var frame = Rect(60, 60, 940, 640);
+
+        var resolved = DialogBesidePanel.DialogFrameSanity.CoerceVisibleFrame(window, frame);
+
+        Assert.Equal(window, resolved);
     }
 }
 

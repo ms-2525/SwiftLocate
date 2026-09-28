@@ -396,8 +396,14 @@ public sealed class ShellSelectionSync : ISelectionSync, IDisposable
 
     private static void PaintExplorer(IntPtr hwnd, string path, Action completed)
     {
-        try { ExplorerSelectionService.TrySyncSelection(hwnd, path); }
-        finally { Signal(completed); }
+        bool ok = false;
+        try { ok = ExplorerSelectionService.TrySyncSelection(hwnd, path); }
+        catch { ok = false; }
+        finally
+        {
+            try { AppLogger.SelectionPainted(hwnd, SelectionPaintKinds.Explorer, ok); } catch { }
+            Signal(completed);
+        }
     }
 
     private static SelectionMirrorWork Adapt(Action<IntPtr, string> mirror) =>

@@ -138,6 +138,13 @@ public interface ISearchPopupChrome
     event EventHandler<SearchMatchMode>? MatchModeChanged;
     event EventHandler<int>? MaxResultsChanged;
     event EventHandler<double>? PopupSizeChanged;
+    /// <summary>
+    /// Raised once when the user finishes a top-border drag: carries the new
+    /// base height in DIPs at 100% (already normalized). The controller
+    /// persists it; the popup never touches the file (same split as
+    /// <see cref="PopupSizeChanged"/>).
+    /// </summary>
+    event EventHandler<double>? PopupHeightChanged;
     event EventHandler? StartOnLoginMenuOpening;
     event EventHandler? StartOnLoginClicked;
 
@@ -164,6 +171,13 @@ public interface ISearchPopupChrome
     void SetMatchMode(SearchMatchMode mode);
     void SetMaxResults(int value);
     void SetPopupScale(double scale);
+    /// <summary>
+    /// Applies the persisted base height in DIPs at 100% (user-dragged, or
+    /// the <c>PopupHeight</c> theme token when never dragged). The view
+    /// multiplies by the current scale and re-anchors the live session with
+    /// the same rule that showed it. Never throws.
+    /// </summary>
+    void SetPopupBaseHeight(double baseHeightDip);
     void SetStartOnLogin(bool enabled);
 
     // SUBFOLDER-EXT: start — delete with the Subfolder feature

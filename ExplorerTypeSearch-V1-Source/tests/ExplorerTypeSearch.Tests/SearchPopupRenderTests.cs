@@ -505,7 +505,7 @@ public sealed partial class SearchPopupRenderTests
             {
                 EnsureTestApplication();
                 var popup = new SearchPopup();
-                var queryText = (TextBlock)popup.FindName("QueryText")!;
+                var queryText = (TextBox)popup.FindName("QueryText")!;
                 alignment = queryText.HorizontalAlignment;
                 popup.Close();
             }
@@ -644,8 +644,8 @@ public sealed partial class SearchPopupRenderTests
 
     private static string MeasureFooter(SearchPopup popup, string state)
     {
-        var chrome = (Border)popup.Content;
-        var queryText = (TextBlock)popup.FindName("QueryText")!;
+        var chrome = (Border)popup.FindName("RootScaleHost")!;
+        var queryText = (TextBox)popup.FindName("QueryText")!;
         var queryBar = QueryBarOf(queryText);
         var statusText = (TextBlock)popup.FindName("StatusText")!;
         var statusGrid = (Grid)statusText.Parent;
@@ -1529,7 +1529,7 @@ public sealed partial class SearchPopupRenderTests
         // tests, which measure the ListBox rather than depending on Show().
         double width = (double)resources["PopupWidth"];
         double height = (double)resources["PopupHeight"];
-        var chrome = (Border)popup.Content;
+        var chrome = (Border)popup.FindName("RootScaleHost")!;
         chrome.Measure(new Size(width, height));
         chrome.Arrange(new Rect(0, 0, width, height));
         chrome.UpdateLayout();
@@ -1543,7 +1543,7 @@ public sealed partial class SearchPopupRenderTests
         var statusGrid = (Grid)statusText.Parent;
         var hints = statusGrid.Children.OfType<StackPanel>().Single();
         var last = hints.Children.Count > 0 ? hints.Children[hints.Children.Count - 1] : null;
-        var chrome = (Border)popup.Content;
+        var chrome = (Border)popup.FindName("RootScaleHost")!;
         Point ToChrome(FrameworkElement el, Point p) =>
             el.TransformToVisual(chrome).Transform(p);
 
@@ -2048,6 +2048,11 @@ public sealed partial class SearchPopupRenderTests
         Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
     }
 
+    /// <summary>
+    /// Select-all paints the OS highlight; releasing it must restore the
+    /// transparent box (never ClearValue: a bare TextBox falls back to its
+    /// default white chrome, which hid every typed letter live).
+    /// </summary>
     [Fact]
     public void SetQuerySelection_PaintsOsHighlight_AndRestoresTokenForeground()
     {
@@ -2061,7 +2066,7 @@ public sealed partial class SearchPopupRenderTests
                 EnsureTestApplication();
                 popup = new SearchPopup();
                 popup.SetQuery("apple");
-                var query = (TextBlock)popup.FindName("QueryText")!;
+                var query = (TextBox)popup.FindName("QueryText")!;
                 popup.SetQuerySelection(true);
                 bool selectedBg = ReferenceEquals(query.Background, SystemColors.HighlightBrush);
                 bool selectedFg = ReferenceEquals(query.Foreground, SystemColors.HighlightTextBrush);
@@ -2069,10 +2074,9 @@ public sealed partial class SearchPopupRenderTests
                 var token = Application.Current!.TryFindResource("QueryTextForeground") as Brush;
                 bool restoredFg = token is null || ReferenceEquals(query.Foreground, token)
                     || Equals(query.Foreground, token);
-                bool bgCleared = query.ReadLocalValue(TextBlock.BackgroundProperty)
-                    == DependencyProperty.UnsetValue;
-                diag = $"selBg={selectedBg} selFg={selectedFg} restoredFg={restoredFg} bgCleared={bgCleared}";
-                if (!selectedBg || !selectedFg || !restoredFg || !bgCleared)
+                bool bgTransparent = Equals(query.Background, System.Windows.Media.Brushes.Transparent);
+                diag = $"selBg={selectedBg} selFg={selectedFg} restoredFg={restoredFg} bgTransparent={bgTransparent}";
+                if (!selectedBg || !selectedFg || !restoredFg || !bgTransparent)
                     throw new InvalidOperationException(diag);
             }
             catch (Exception ex)
@@ -2152,7 +2156,7 @@ public sealed partial class SearchPopupRenderTests
                 popup = new SearchPopup();
                 popup.ShowFor(IntPtr.Zero, @"C:\");
                 var list = (ListBox)popup.FindName("ResultsList")!;
-                var query = (TextBlock)popup.FindName("QueryText")!;
+                var query = (TextBox)popup.FindName("QueryText")!;
                 var status = (TextBlock)popup.FindName("StatusText")!;
                 var host = (Border)popup.FindName("EmptyStateHost")!;
                 string id = AutomationProperties.GetAutomationId(popup);

@@ -811,6 +811,57 @@ public sealed class FolderPanelAppRoutingTests : IDisposable
     }
 
     [Fact]
+    public void Key_PanelOwns_MenuOpen_Esc_ClosesMenuOnly_AndKeepsFilter()
+    {
+        // Menu-first Esc while the panel owns the keyboard: the shared lens
+        // menu closes, the filter text and keyboard ownership survive (no
+        // ClearText, no Release).
+        bool menuClosed = false;
+        bool textKept = false;
+        bool owningKept = false;
+        bool noSession = false;
+        RunOnSta(() =>
+        {
+            var scope = new Scope();
+            var sessionPopup = new SessionPopup();
+            using var orch = new SearchOrchestrator(
+                new InstantSearch(@"C:\PanelRoute", "alpha.txt"), sessionPopup, new InlineInvoker());
+            var settings = new SearchSettings();
+            settings.FolderPanel.Enabled = true;
+            var popup = new SearchPopup();
+            using var controller = BuildController(orch, popup, scope.Panel, settings);
+            try
+            {
+                scope.Panel.SetEnabled(true);
+                scope.Panel.Observe(new IntPtr(0xF07D));
+                scope.Panel.AcquireKeyboard();
+                scope.Panel.AppendChar('g');
+                popup.OpenOptionsMenu();
+                if (!popup.IsMenuOpen)
+                    throw new InvalidOperationException("menu did not open");
+
+                Key(controller, KeyboardEvent.FromVirtualKey(0x1B));
+
+                menuClosed = !popup.IsMenuOpen;
+                textKept = scope.Panel.HasQueryText && scope.Panel.Query == "g";
+                owningKept = scope.Panel.OwnsKeyboard;
+                noSession = !orch.IsSessionActive;
+            }
+            finally
+            {
+                try { popup.CloseMenu(); } catch { }
+                try { popup.Close(); } catch { }
+            }
+        }, out var error);
+
+        Assert.True(error is null, $"error=[{error}]");
+        Assert.True(menuClosed, "Esc did not close the lens menu.");
+        Assert.True(textKept, "Esc with the menu open cleared the panel filter.");
+        Assert.True(owningKept, "Esc with the menu open released the panel keyboard.");
+        Assert.True(noSession, "Esc started a search.");
+    }
+
+    [Fact]
     public void ExplorerVisit_Disabled_WritesNothing_ThroughTheApp()
     {
         // OFF means OFF: the existing visit rule still records for Quick
