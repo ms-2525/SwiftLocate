@@ -236,11 +236,16 @@ public sealed partial class SearchPopupRenderTests
     }
 
     /// <summary>
-    /// An Open or Save list rests flush on the work-area corner. A size
-    /// change keeps that corner. The next Explorer search uses the 1px inset.
+    /// A dead or zero anchor handle (no live Open/Save or Explorer window)
+    /// parks the popup entirely off-screen instead of flashing at the primary
+    /// work-area corner — the rule that keeps automated runs off the owner's
+    /// desktop. The corner math itself is pinned by
+    /// <see cref="PopupPlacementTests"/>; this test pins the real window's
+    /// behaviour for a handle that is not a window, including a size change
+    /// and a later Explorer search.
     /// </summary>
     [Fact]
-    public void FilePicker_PopupRestsOnTheWorkAreaCorner()
+    public void FilePicker_DeadAnchor_ParksOffScreen_NeverPaintsTheDesktop()
     {
         Exception? error = null;
         string diag = string.Empty;
@@ -255,27 +260,28 @@ public sealed partial class SearchPopupRenderTests
                 IntPtr hwnd = new System.Windows.Interop.WindowInteropHelper(popup).EnsureHandle();
                 if (hwnd == IntPtr.Zero)
                     throw new InvalidOperationException("no HWND");
-                var work = WorkOf(IntPtr.Zero);
+                double virtualLeft = SystemParameters.VirtualScreenLeft;
+                double virtualTop = SystemParameters.VirtualScreenTop;
                 if (!ExplorerTypeSearch.Interop.NativeMethods.GetWindowRect(hwnd, out var placed))
                     throw new InvalidOperationException("GetWindowRect failed");
-                diag = $"picker=({placed.Left},{placed.Top},{placed.Right},{placed.Bottom}) work=({work.Left},{work.Top},{work.Right},{work.Bottom})";
-                if (placed.Right != work.Right || placed.Bottom != work.Bottom)
-                    throw new InvalidOperationException("picker is not on the work-area corner: " + diag);
+                diag = $"picker=({placed.Left},{placed.Top},{placed.Right},{placed.Bottom}) virtual=({virtualLeft},{virtualTop})";
+                if (placed.Right > virtualLeft || placed.Bottom > virtualTop)
+                    throw new InvalidOperationException("picker painted on the desktop: " + diag);
 
                 popup.SetPopupScale(0.9);
                 if (!ExplorerTypeSearch.Interop.NativeMethods.GetWindowRect(hwnd, out var scaled))
                     throw new InvalidOperationException("GetWindowRect failed");
-                diag = $"scaled=({scaled.Right},{scaled.Bottom}) work=({work.Right},{work.Bottom})";
-                if (scaled.Right != work.Right || scaled.Bottom != work.Bottom)
-                    throw new InvalidOperationException("size change left the corner: " + diag);
+                diag = $"scaled=({scaled.Left},{scaled.Top},{scaled.Right},{scaled.Bottom}) virtual=({virtualLeft},{virtualTop})";
+                if (scaled.Right > virtualLeft || scaled.Bottom > virtualTop)
+                    throw new InvalidOperationException("size change painted the popup: " + diag);
 
                 popup.Hide();
                 popup.ShowFor(IntPtr.Zero, "C:\\");
                 if (!ExplorerTypeSearch.Interop.NativeMethods.GetWindowRect(hwnd, out var explorer))
                     throw new InvalidOperationException("GetWindowRect failed");
-                diag = $"explorer=({explorer.Right},{explorer.Bottom}) work=({work.Right},{work.Bottom})";
-                if (explorer.Right != work.Right - 1 || explorer.Bottom != work.Bottom - 1)
-                    throw new InvalidOperationException("Explorer search left the 1px inset: " + diag);
+                diag = $"explorer=({explorer.Left},{explorer.Top},{explorer.Right},{explorer.Bottom}) virtual=({virtualLeft},{virtualTop})";
+                if (explorer.Right > virtualLeft || explorer.Bottom > virtualTop)
+                    throw new InvalidOperationException("Explorer search painted the popup: " + diag);
             }
             catch (Exception ex)
             {
@@ -290,24 +296,6 @@ public sealed partial class SearchPopupRenderTests
         thread.Start();
         Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
         Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
-    }
-
-
-    private static ExplorerTypeSearch.Interop.NativeMethods.RECT WorkOf(IntPtr hwnd)
-    {
-        IntPtr monitor = ExplorerTypeSearch.Interop.NativeMethods.MonitorFromWindow(
-            hwnd, ExplorerTypeSearch.Interop.NativeMethods.MONITOR_DEFAULTTONEAREST);
-        if (monitor == IntPtr.Zero)
-            monitor = ExplorerTypeSearch.Interop.NativeMethods.MonitorFromWindow(
-                IntPtr.Zero, ExplorerTypeSearch.Interop.NativeMethods.MONITOR_DEFAULTTOPRIMARY);
-        var info = new ExplorerTypeSearch.Interop.NativeMethods.MONITORINFO
-        {
-            cbSize = System.Runtime.InteropServices.Marshal.SizeOf<ExplorerTypeSearch.Interop.NativeMethods.MONITORINFO>(),
-        };
-        if (monitor == IntPtr.Zero
-            || !ExplorerTypeSearch.Interop.NativeMethods.GetMonitorInfo(monitor, ref info))
-            throw new InvalidOperationException("no monitor");
-        return info.rcWork;
     }
 
     /// <summary>Features readme lens row (owner request): same two-line +

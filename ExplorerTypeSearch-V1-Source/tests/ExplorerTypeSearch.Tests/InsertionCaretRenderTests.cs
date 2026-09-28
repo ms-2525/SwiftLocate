@@ -109,6 +109,10 @@ public sealed class InsertionCaretRenderTests
     {
         RunPanel(panel =>
         {
+            // Park the real window off-screen for the whole test: render
+            // assertions must never paint on the owner's desktop.
+            panel.Left = -8000;
+            panel.Top = -8000;
             panel.Show();
             Pump();
             panel.UpdateLayout();

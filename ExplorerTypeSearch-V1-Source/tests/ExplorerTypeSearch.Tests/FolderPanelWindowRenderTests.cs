@@ -597,8 +597,11 @@ public sealed class FolderPanelWindowRenderTests : IDisposable
         RunPanelCase(panel =>
         {
             var view = (IFolderPanelView)panel;
-            // A work area smaller than the panel: 300×200 physical at 100%.
-            view.ShowAt(100, 100, 300, 200, 1.0);
+            // Off-screen rect (still 300×200 physical at 100%): the test
+            // proves the fit + pin hold without painting on the desktop.
+            panel.Left = -8000;
+            panel.Top = -8000;
+            view.ShowAt(-8000, -8000, 300, 200, 1.0);
             Dispatcher.CurrentDispatcher.Invoke(static () => { }, DispatcherPriority.Loaded);
             IntPtr hwnd = new WindowInteropHelper(panel).Handle;
             if (hwnd == IntPtr.Zero || !NativeMethods.GetWindowRect(hwnd, out var pinned))
@@ -606,8 +609,8 @@ public sealed class FolderPanelWindowRenderTests : IDisposable
             // Content reflowed to the clamped rect (never the 448×473 shell).
             if (panel.Width >= 448 || panel.Height >= 473)
                 throw new InvalidOperationException($"fit={panel.Width}x{panel.Height}");
-            if (pinned.Left != 100 || pinned.Top != 100
-                || pinned.Right != 400 || pinned.Bottom != 300)
+            if (pinned.Left != -8000 || pinned.Top != -8000
+                || pinned.Right != -7700 || pinned.Bottom != -7800)
                 throw new InvalidOperationException(
                     $"rect={pinned.Left},{pinned.Top},{pinned.Right},{pinned.Bottom}");
 
@@ -617,8 +620,8 @@ public sealed class FolderPanelWindowRenderTests : IDisposable
             Dispatcher.CurrentDispatcher.Invoke(static () => { }, DispatcherPriority.Loaded);
             if (!NativeMethods.GetWindowRect(hwnd, out var afterMove))
                 throw new InvalidOperationException("no window rect after move");
-            if (afterMove.Left != 100 || afterMove.Top != 100
-                || afterMove.Right != 400 || afterMove.Bottom != 300)
+            if (afterMove.Left != -8000 || afterMove.Top != -8000
+                || afterMove.Right != -7700 || afterMove.Bottom != -7800)
                 throw new InvalidOperationException(
                     $"escaped={afterMove.Left},{afterMove.Top},{afterMove.Right},{afterMove.Bottom}");
             view.Hide();

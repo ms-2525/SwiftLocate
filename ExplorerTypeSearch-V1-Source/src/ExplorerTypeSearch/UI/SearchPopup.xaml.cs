@@ -1894,10 +1894,34 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     /// in play (dotnet/wpf#4127). Never throws: a positioning failure must
     /// fall back, never break search.
     /// </summary>
+    /// <summary>
+    /// No real anchor window (missing or fake handle): park the window
+    /// entirely off every monitor instead of flashing at the primary
+    /// work-area corner. Production always passes a live Explorer or dialog
+    /// handle, so this is the fail-soft path for a window that vanished
+    /// between the context read and the show — and it keeps automated tests
+    /// (which use fake handles) from painting anything on the desktop.
+    /// </summary>
+    private void ParkOffScreen()
+    {
+        try
+        {
+            _placementPin.Unpin();
+            Left = SystemParameters.VirtualScreenLeft - Math.Max(Width, 64) - 64;
+            Top = SystemParameters.VirtualScreenTop - Math.Max(Height, 64) - 64;
+        }
+        catch { }
+    }
+
     private void PositionNearExplorer(IntPtr explorerHwnd)
     {
         try
         {
+            if (explorerHwnd == IntPtr.Zero || !NativeMethods.IsWindow(explorerHwnd))
+            {
+                ParkOffScreen();
+                return;
+            }
             IntPtr monitor = NativeMethods.MonitorFromWindow(explorerHwnd, NativeMethods.MONITOR_DEFAULTTONEAREST);
             if (monitor == IntPtr.Zero)
                 monitor = NativeMethods.MonitorFromWindow(IntPtr.Zero, NativeMethods.MONITOR_DEFAULTTOPRIMARY);
@@ -1933,6 +1957,11 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     {
         try
         {
+            if (dialogHwnd == IntPtr.Zero || !NativeMethods.IsWindow(dialogHwnd))
+            {
+                ParkOffScreen();
+                return;
+            }
             IntPtr monitor = NativeMethods.MonitorFromWindow(dialogHwnd, NativeMethods.MONITOR_DEFAULTTONEAREST);
             if (monitor == IntPtr.Zero)
                 monitor = NativeMethods.MonitorFromWindow(IntPtr.Zero, NativeMethods.MONITOR_DEFAULTTOPRIMARY);

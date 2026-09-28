@@ -310,9 +310,16 @@ Release is blocked by any open P0 or P1 issue.
 
 ## 9. Live-suite protocol (F-013/F-014 — Everything/indexer-dependent tests)
 
-Live tests (`Everything*Live*`, `EverythingConcurrency*`, dialog-steer, classifier
-E/F/I) need a quiet idle window + a fully indexed fixture; in-suite they flake
-(~10%, live-indexer timing — ledger debt #5). Rules:
+Live tests (`Everything*Live*`, `EverythingConcurrency*`) need a quiet idle
+window + a fully indexed fixture; in-suite they flake (~10%, live-indexer
+timing — ledger debt #5). Rules:
+
+- Automated tests never drive foreign windows or inject system-wide input:
+  no Notepad/global `keybd_event`/`SendInput`, no foreground theft, no real
+  OS dialogs. The live category is Everything-indexer only; real-dialog
+  steering and the classifier E/F/I walkthrough are owner E2E, never
+  automated (the desktop-driving classes were deleted 2026-09-28 after they
+  typed into the owner's other applications).
 
 - Run live tests ISOLATED first (`--filter`), then the full suite; an isolated
   pass + in-suite fail = indexer timing, not an app defect — rerun in a quiet
