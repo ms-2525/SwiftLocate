@@ -17,7 +17,11 @@
     <Platforms>x64</Platforms>
     <PlatformTarget>x64</PlatformTarget>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-    <AssemblyName>SwiftLocate</AssemblyName>
+    <!-- Two shipped names (owner request 2026-10-11): the exe file name IS the
+         assembly identity, so the apphost + deps stay consistent per config.
+         Release = the quiet exe the owner runs; Dev = the diagnostics copy. -->
+    <AssemblyName Condition="'$(Configuration)' == 'Debug'">SwiftLocate_Dev</AssemblyName>
+    <AssemblyName Condition="'$(Configuration)' == 'Release'">SwiftLocate_Release</AssemblyName>
     <RootNamespace>ExplorerTypeSearch</RootNamespace>
     <!-- MUST stay false. Single-file Release crashes at startup inside
          WPF HwndSubclass (DllNotFoundException in SetWindowLongPtrWndProc,

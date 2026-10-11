@@ -18,3 +18,7 @@
 - When choosing between implementation options, prefers the more correct/safe solution even if it is a larger change, over a smaller shortcut that could later misbehave (chose honoring wildcard filters properly over a minimal "plain extensions only" fix that could hide files the dialog accepts). Confidence: 0.6
 - Values validating technical assumptions against authoritative documentation (e.g., the official Everything docs) before implementing a fix, rather than guessing at behavior. Confidence: 0.5
 - Asks for an independent adversarial review (/devils-advocate) of a change before finalizing it. Confidence: 0.5
+- Prefers a separate Release and Dev build split for logging: the Release exe stays quiet (Information-only) while the Dev exe carries the verbose Debug logging — "should we turn it off for release exe and only have the dev exe have the logging". Confidence: 0.9
+- Prefers build/rebuild scripts to publish only and never auto-start the app — "do not start anything just publish the exe". Confidence: 0.9
+- Prefers the rebuild script to produce both a Release and a Dev executable (distinct names, e.g. SwiftLocate_Release / SwiftLocate_Dev) into their own publish folders and delete all other executable copies. Confidence: 0.85
+- When the user proposes a change as "should we X… if yes then do that", they are delegating the go/no-go decision to the agent — once the agent agrees, it should proceed to implement rather than wait for a second confirmation. Confidence: 0.7

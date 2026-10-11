@@ -280,20 +280,24 @@ public static class AppLogger
     public static bool IsEnabled(AppLogLevel level) => level >= MinimumLevel;
 
     /// <summary>
-    /// Startup log level. Debug builds always capture Debug lines (dialog
-    /// skips, foreground moves) so the owner can hand <c>log.md</c> to an
-    /// agent. Release stays Information unless <c>ETS_DIAG_LEVEL=debug</c>.
-    /// <c>ETS_DIAG_LEVEL=information</c> can quiet a Debug build. Never throws.
+    /// Startup log level for the two shipped builds (owner split 2026-10-11):
+    /// the Release exe the owner runs is Information-only — it can never be
+    /// raised to Debug. The dev exe (Debug build) captures Debug lines (dialog
+    /// skips, foreground moves) by default so the owner can hand <c>log.md</c>
+    /// to an agent; <c>ETS_DIAG_LEVEL=information</c> quiets it and
+    /// <c>=debug</c> forces it. Never throws.
     /// </summary>
     public static AppLogLevel ResolveStartupLevel(bool debugBuild, string? envValue)
     {
         try
         {
+            if (!debugBuild)
+                return AppLogLevel.Information;
             if (string.Equals(envValue, "debug", StringComparison.OrdinalIgnoreCase))
                 return AppLogLevel.Debug;
             if (string.Equals(envValue, "information", StringComparison.OrdinalIgnoreCase))
                 return AppLogLevel.Information;
-            return debugBuild ? AppLogLevel.Debug : AppLogLevel.Information;
+            return AppLogLevel.Debug;
         }
         catch
         {

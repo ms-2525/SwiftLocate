@@ -897,12 +897,13 @@ For development:
 dotnet build -c Debug
 ```
 
-For self-contained x64, ship a **folder** publish (not a single-file exe). Canonical path: `scripts/Build-Release.ps1`.
+For self-contained x64, ship a **folder** publish (not a single-file exe). Release (the exe the owner runs, Information-only logging): `scripts/Build-Release.ps1`. Dev diagnostics copy (Debug build, logs Debug): `scripts/Build-Dev.ps1`. `scripts/Rebuild-SwiftLocate.ps1` publishes both, keeps both, and starts nothing.
 
 Single-file publish is banned: Release crashes at startup inside WPF HwndSubclass (`DllNotFoundException` in `SetWindowLongPtrWndProc`, proven 2026-09-10). `PublishSingleFile` is `false` in the csproj; do not pass `-p:PublishSingleFile=true` and do not re-enable it without a verified startup run.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\Build-Release.ps1
+powershell -ExecutionPolicy Bypass -File scripts\Build-Dev.ps1
 ```
 
 Everything SDK DLL must be present beside the executable.

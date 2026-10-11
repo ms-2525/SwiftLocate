@@ -1,8 +1,11 @@
-# Publishes the one SwiftLocate program the owner runs (Release, self-contained
-# folder — the publish itself is owned by scripts\Build-Release.ps1), retargets
-# the Start-on-login shortcut when the owner has one, deletes every other
-# SwiftLocate.exe under the project folder plus the folder that copy sits in,
-# and starts the fresh copy.
+# Publishes the two SwiftLocate programs the owner keeps: the Release exe he
+# runs (self-contained folder — the publish itself is owned by
+# scripts\Build-Release.ps1) and the dev exe for diagnostics (Debug
+# configuration — owned by scripts\Build-Dev.ps1). Retargets the Start-on-login
+# shortcut to the Release exe when the owner has one, deletes every other
+# SwiftLocate exe under the project folder (the old SwiftLocate.exe name
+# included) plus the folder that copy sits in, and starts NOTHING (owner
+# request 2026-10-11 — publish only).
 $ErrorActionPreference = 'Stop'
 
 $sourceRoot = Split-Path -Parent $PSScriptRoot
@@ -12,10 +15,17 @@ if ((Split-Path -Leaf $sourceRoot) -eq 'ExplorerTypeSearch-V1-Source') {
     if ($parent) { $scanRoot = $parent }
 }
 
-# Canonical publish output (scripts\Build-Release.ps1; ONE EXE RULE). This is
-# the only copy that is kept. If the project's TargetFramework ever changes
-# again, update this single path (see AI_LEDGER "Build").
-$keeper = [System.IO.Path]::GetFullPath((Join-Path $sourceRoot 'src\ExplorerTypeSearch\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\SwiftLocate.exe'))
+# Canonical publish outputs (ONE EXE RULE): the Release exe the owner runs and
+# the dev diagnostics exe. These are the only copies kept. If the project's
+# TargetFramework or assembly names ever change again, update these two paths
+# (see AI_LEDGER "Build").
+$releaseExe = [System.IO.Path]::GetFullPath((Join-Path $sourceRoot 'src\ExplorerTypeSearch\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\SwiftLocate_Release.exe'))
+$devExe = [System.IO.Path]::GetFullPath((Join-Path $sourceRoot 'src\ExplorerTypeSearch\bin\Debug\net10.0-windows10.0.19041.0\win-x64\publish\SwiftLocate_Dev.exe'))
+$keepers = @($releaseExe, $devExe)
+# Both shipped names plus the pre-rename SwiftLocate.exe, so a locked old copy
+# cannot block the publish/delete and the owner never runs a stale build.
+$runningNames = @('SwiftLocate_Release', 'SwiftLocate_Dev', 'SwiftLocate')
+$copyFilter = 'SwiftLocate*.exe'
 $startupShortcut = Join-Path ([Environment]::GetFolderPath('Startup')) 'SwiftLocate.lnk'
 
 function Same-Path([string]$left, [string]$right) {
@@ -31,9 +41,18 @@ function Is-Inside([string]$child, [string]$parent) {
     return (Same-Path $c $p) -or $c.StartsWith($p + '\', [StringComparison]::OrdinalIgnoreCase)
 }
 
+function Is-Keeper([string]$path) {
+    foreach ($keeper in $keepers) {
+        if (Same-Path $path $keeper) { return $true }
+    }
+    return $false
+}
+
 function Can-DeleteFolder([string]$dir) {
     if (-not (Is-Inside $dir $scanRoot)) { return $false }
-    if (Is-Inside $keeper $dir) { return $false }
+    foreach ($keeper in $keepers) {
+        if (Is-Inside $keeper $dir) { return $false }
+    }
     $protected = @(
         $scanRoot,
         $sourceRoot,
@@ -55,43 +74,49 @@ function Can-DeleteFolder([string]$dir) {
 
 # 1. Stop every running copy: a locked exe would keep the owner on the old
 #    program and block the publish.
-Get-Process -Name SwiftLocate -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process -Name $runningNames -ErrorAction SilentlyContinue | Stop-Process -Force
 $deadline = (Get-Date).AddSeconds(15)
 while ((Get-Date) -lt $deadline) {
-    if (-not (Get-Process -Name SwiftLocate -ErrorAction SilentlyContinue)) { break }
+    if (-not (Get-Process -Name $runningNames -ErrorAction SilentlyContinue)) { break }
     Start-Sleep -Milliseconds 200
 }
-if (Get-Process -Name SwiftLocate -ErrorAction SilentlyContinue) {
-    throw 'SwiftLocate is still running, so the new program could not replace it.'
+if (Get-Process -Name $runningNames -ErrorAction SilentlyContinue) {
+    throw 'A SwiftLocate copy is still running, so the new programs could not replace it.'
 }
 
-# 2. Publish Release through the canonical script. A non-zero exit means
+# 2. Publish both through their canonical scripts. A non-zero exit means
 #    nothing below runs and no copy is deleted.
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Build-Release.ps1')
 if ($LASTEXITCODE -ne 0) {
     throw "The Release publish failed ($LASTEXITCODE). No copies were deleted."
 }
-
-if (-not (Test-Path -LiteralPath $keeper)) {
-    throw 'The publish finished but the program file is missing. No copies were deleted.'
-}
-if (-not (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $keeper) 'Everything64.dll'))) {
-    throw 'The publish finished but Everything64.dll is missing beside it. No copies were deleted.'
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Build-Dev.ps1')
+if ($LASTEXITCODE -ne 0) {
+    throw "The Dev publish failed ($LASTEXITCODE). No copies were deleted."
 }
 
-# 3. Retarget Start-on-login BEFORE cleanup: if deletion fails after this,
-#    login still points at the fresh copy. Fail-soft — the app owns the real
-#    retarget when the owner toggles the switch.
+foreach ($keeper in $keepers) {
+    if (-not (Test-Path -LiteralPath $keeper)) {
+        throw "The publish finished but a program file is missing: $keeper. No copies were deleted."
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $keeper) 'Everything64.dll'))) {
+        throw "The publish finished but Everything64.dll is missing beside $keeper. No copies were deleted."
+    }
+}
+
+# 3. Retarget Start-on-login to the RELEASE exe BEFORE cleanup: if deletion
+#    fails after this, login still points at the fresh copy. Fail-soft — the
+#    app owns the real retarget when the owner toggles the switch.
 if (Test-Path -LiteralPath $startupShortcut) {
     $shell = $null
     $shortcut = $null
     try {
         $shell = New-Object -ComObject WScript.Shell
         $shortcut = $shell.CreateShortcut($startupShortcut)
-        $shortcut.TargetPath = $keeper
-        $shortcut.WorkingDirectory = Split-Path -Parent $keeper
+        $shortcut.TargetPath = $releaseExe
+        $shortcut.WorkingDirectory = Split-Path -Parent $releaseExe
         $shortcut.Save()
-        Write-Host 'Start-on-login shortcut retargeted to the new copy.'
+        Write-Host 'Start-on-login shortcut retargeted to the new Release copy.'
     }
     catch {
         Write-Warning "The Start-on-login shortcut could not be retargeted: $($_.Exception.Message)"
@@ -103,10 +128,10 @@ if (Test-Path -LiteralPath $startupShortcut) {
 }
 
 # 4. Delete every other copy (folders that hold nothing else go too).
-$copies = @(Get-ChildItem -LiteralPath $scanRoot -Filter SwiftLocate.exe -Recurse -File -ErrorAction SilentlyContinue)
+$copies = @(Get-ChildItem -LiteralPath $scanRoot -Filter $copyFilter -Recurse -File -ErrorAction SilentlyContinue)
 $removed = New-Object System.Collections.Generic.List[string]
 foreach ($copy in ($copies | Sort-Object { $_.FullName.Length } -Descending)) {
-    if (Same-Path $copy.FullName $keeper) { continue }
+    if (Is-Keeper $copy.FullName) { continue }
     if (-not (Test-Path -LiteralPath $copy.FullName)) { continue }
     $dir = $copy.Directory.FullName
     if (Can-DeleteFolder $dir) {
@@ -125,24 +150,24 @@ foreach ($copy in ($copies | Sort-Object { $_.FullName.Length } -Descending)) {
     }
 }
 
-$left = @(Get-ChildItem -LiteralPath $scanRoot -Filter SwiftLocate.exe -Recurse -File -ErrorAction SilentlyContinue)
-if ($left.Count -ne 1 -or -not (Same-Path $left[0].FullName $keeper)) {
+$left = @(Get-ChildItem -LiteralPath $scanRoot -Filter $copyFilter -Recurse -File -ErrorAction SilentlyContinue)
+if ($left.Count -ne $keepers.Count) {
     $names = ($left | ForEach-Object { $_.FullName }) -join '; '
-    throw "Expected only the new program. Still found: $names"
+    throw "Expected only the two published programs ($($keepers.Count)). Still found $($left.Count): $names"
+}
+foreach ($keeper in $keepers) {
+    if (-not ($left | Where-Object { Same-Path $_.FullName $keeper })) {
+        throw "A published program is missing after cleanup: $keeper"
+    }
 }
 
-# 5. Started outside this script's process, so closing the script window
-#    does not close SwiftLocate.
-$started = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
-    CommandLine = '"' + $keeper + '"'
-    CurrentDirectory = (Split-Path -Parent $keeper)
-}
-if ($started.ReturnValue -ne 0) {
-    throw "The new program was published but did not start (code $($started.ReturnValue))."
-}
-Write-Host "Published and started:"
-Write-Host $keeper
-Write-Host ("Written " + (Get-Item -LiteralPath $keeper).LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'))
+# 5. Publish only — start NOTHING here (owner request 2026-10-11). The owner
+#    or an agent starts the Release exe deliberately when a run is wanted.
+Write-Host "Published (nothing was started):"
+Write-Host ("  Release: " + $releaseExe)
+Write-Host ("           " + (Get-Item -LiteralPath $releaseExe).LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'))
+Write-Host ("  Dev:     " + $devExe)
+Write-Host ("           " + (Get-Item -LiteralPath $devExe).LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'))
 if ($removed.Count -eq 0) {
     Write-Host "No other SwiftLocate copies were found."
 }

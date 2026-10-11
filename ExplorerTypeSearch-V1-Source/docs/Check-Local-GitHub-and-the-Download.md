@@ -391,7 +391,7 @@ The copy on this PC that matches the finished v6 release is:
 
 `ExplorerTypeSearch-V1-Source\src\ExplorerTypeSearch\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\`
 
-The login shortcut should point at `SwiftLocate.exe` inside that folder. The rebuild script (`scripts\Rebuild-SwiftLocate.ps1`, or the command file beside it) stops the running program, publishes a fresh Release copy through `scripts\Build-Release.ps1`, retargets the login shortcut, deletes every other copy, and starts the new one. Rebuilding again makes a new folder that will not match the v6 zip byte-for-byte — compare against the zip only before you rebuild.
+The login shortcut should point at `SwiftLocate_Release.exe` inside that folder. The rebuild script (`scripts\Rebuild-SwiftLocate.ps1`, or the command file beside it) stops the running program, publishes a fresh Release copy through `scripts\Build-Release.ps1` and a Debug dev copy through `scripts\Build-Dev.ps1`, retargets the login shortcut to the Release exe, deletes every other copy, and starts nothing (publish only — owner request 2026-10-11). Rebuilding again makes a new folder that will not match the v6 zip byte-for-byte — compare against the zip only before you rebuild.
 
 ### The number inside the program
 
@@ -670,7 +670,7 @@ powershell -ExecutionPolicy Bypass -File scripts\Build-Release.ps1
 
 The program appears at:
 
-`src\ExplorerTypeSearch\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\SwiftLocate.exe`
+`src\ExplorerTypeSearch\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\SwiftLocate_Release.exe`
 
 10. Confirm the restored source matches GitHub, using section 5. Then read the id inside the new program, using section 7. A fresh build’s id should be the save you checked out, because the folder was clean.
 11. Start the program from that publish folder. Open a File Explorer window and type a few letters. The search panel should appear.

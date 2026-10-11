@@ -287,15 +287,21 @@ public sealed class AppLoggerTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// Owner split 2026-10-11: the shipped Release exe is Information-only —
+    /// even ETS_DIAG_LEVEL=debug cannot raise it. The dev (Debug) build logs
+    /// Debug by default and <c>ETS_DIAG_LEVEL=information</c> quiets it.
+    /// </summary>
     [Theory]
     [InlineData(true, null, AppLogLevel.Debug)]
     [InlineData(true, "", AppLogLevel.Debug)]
     [InlineData(false, null, AppLogLevel.Information)]
-    [InlineData(false, "debug", AppLogLevel.Debug)]
+    [InlineData(false, "debug", AppLogLevel.Information)]
+    [InlineData(false, "DEBUG", AppLogLevel.Information)]
     [InlineData(true, "information", AppLogLevel.Information)]
     [InlineData(false, "INFORMATION", AppLogLevel.Information)]
     [InlineData(true, "DEBUG", AppLogLevel.Debug)]
-    public void ResolveStartupLevel_DebugBuildAlwaysLogsUnlessQuieted(
+    public void ResolveStartupLevel_ShippedBuildStaysInformation_DevBuildLogsUnlessQuieted(
         bool debugBuild, string? env, AppLogLevel expected)
     {
         Assert.Equal(expected, AppLogger.ResolveStartupLevel(debugBuild, env));

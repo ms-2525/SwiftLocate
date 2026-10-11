@@ -20,17 +20,6 @@ public sealed class AppLogFileSink : IAppLogSink, IDisposable
     /// <summary>Owner-facing log file name (app-data folder, beside the config). Do not rename without updating tests.</summary>
     public const string FileName = "log.md";
 
-    /// <summary>
-    /// File-based diagnostics switch (owner request 2026-09-28): when this
-    /// file sits beside <see cref="FileName"/>, the app starts at Debug
-    /// level in ANY build. Neither launch path carries environments
-    /// reliably (the rebuild script starts the app through WMI; the login
-    /// shortcut inherits Explorer's logon-time block), so
-    /// <c>ETS_DIAG_LEVEL</c> alone kept going blind. Create/delete the file
-    /// and restart the app. Content is ignored (empty file is fine).
-    /// </summary>
-    public const string DebugMarkerFileName = "debug.on";
-
     private readonly string _directory;
     private readonly string? _fallbackDirectory;
     private readonly object _gate = new();
@@ -72,23 +61,6 @@ public sealed class AppLogFileSink : IAppLogSink, IDisposable
             if (string.IsNullOrWhiteSpace(baseDir))
                 return null;
             return Path.Combine(baseDir, "SwiftLocate");
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    /// <summary>
-    /// Path of the <see cref="DebugMarkerFileName"/> switch, or null when
-    /// the app-data home is unreadable. Never throws.
-    /// </summary>
-    public static string? TryDebugMarkerPath()
-    {
-        try
-        {
-            string? dir = TryAppDataDirectory();
-            return dir is null ? null : Path.Combine(dir, DebugMarkerFileName);
         }
         catch
         {
