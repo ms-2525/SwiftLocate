@@ -4,15 +4,24 @@ using ExplorerTypeSearch.Interop;
 namespace ExplorerTypeSearch.Services;
 
 /// <summary>
-/// Reads the Open or Save file-type box and decides whether a click landed
-/// on that box or its drop-down. Open uses combo 1136. A current Windows
-/// Save dialog does not assign that id, so the combo whose caption contains
-/// a pattern such as "(*.xlsx)" is the type box. The file-name box is not.
-/// The caption is parsed by <see cref="DialogFileTypeFilter"/>. Never throws:
+/// Reads the Open, Save, or folder-pick dialog's accepted item kinds.
+/// The file-type box is combo 1136 on Open; a current Windows Save dialog
+/// does not assign that id, so the combo whose caption contains a pattern
+/// such as "(*.xlsx)" is the type box. The file-name box is not. A folder
+/// pick ("Select Folder", no file-name box) accepts folders only. The
+/// caption is parsed by <see cref="DialogFileTypeFilter"/>. Never throws:
 /// a miss is an empty caption, and an unreadable click is not the file-type box.
 /// </summary>
 public static class DialogFileType
 {
+    /// <summary>
+    /// The item kinds this dialog accepts, read once per search: a folder
+    /// pick accepts folders only; every other picker follows its file-type
+    /// box caption. Never throws (an unreadable dialog shows every file).
+    /// </summary>
+    public static DialogFileTypeFilter ReadFilter(IntPtr dialogHwnd) =>
+        DialogFileTypeFilter.ForPicker(FileDialogNavigator.ReadKind(dialogHwnd), ReadCaption(dialogHwnd));
+
     public static string ReadCaption(IntPtr dialogHwnd)
     {
         try

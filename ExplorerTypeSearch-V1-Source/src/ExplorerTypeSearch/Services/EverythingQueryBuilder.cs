@@ -102,8 +102,9 @@ public static class EverythingQueryBuilder
 
         var sb = new System.Text.StringBuilder();
         sb.Append("parent:\"").Append(normalizedFolder).Append('"');
-        // Only the closed file-type grammar. Anything else is ignored so a
-        // caption can never change the query into a search of every folder.
+        // Only the closed file-type grammar (or the folder: macro of a
+        // folder-pick dialog). Anything else is ignored so a caption can
+        // never change the query into a search of every folder.
         // file: still ANDs with this group, so folders in the group drop out.
         // folder: ANDs with it too, so only folders remain.
         if (IsSafeTypeGroup(fileTypeGroup))
@@ -124,13 +125,17 @@ public static class EverythingQueryBuilder
     public static ParsedSearch Parse(string? text) => SearchKindWords.Parse(text);
 
     /// <summary>
-    /// <c>&lt;ext:pdf;docx|folder:&gt;</c> only. Lower-case extensions,
-    /// grouped so the OR cannot escape the parent folder.
+    /// <c>&lt;ext:pdf;docx|folder:&gt;</c>, or the exact <c>folder:</c>
+    /// macro of a folder-pick dialog. Lower-case extensions, grouped so the
+    /// OR cannot escape the parent folder; the macro is a fixed literal, so
+    /// it can only narrow.
     /// </summary>
     internal static bool IsSafeTypeGroup(string? group)
     {
         if (string.IsNullOrEmpty(group) || group.Length > 600)
             return false;
+        if (string.Equals(group, SearchKindWords.EngineFolder, StringComparison.Ordinal))
+            return true;
         const string prefix = "<ext:";
         const string suffix = "|folder:>";
         if (!group.StartsWith(prefix, StringComparison.Ordinal)

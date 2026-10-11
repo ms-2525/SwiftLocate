@@ -81,6 +81,16 @@ public sealed class DirectFolderListingTests : IDisposable
     }
 
     [Fact]
+    public void Read_FolderPicker_KeepsFoldersAndDropsFiles()
+    {
+        ParsedSearch parsed = EverythingQueryBuilder.Parse("o");
+        var rows = DirectFolderListing.Read(_root, parsed, DialogFileTypeFilter.FoldersOnly);
+
+        Assert.Contains(rows, row => row.IsFolder && row.Name.Equals("tally-notes", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(rows, row => !row.IsFolder);
+    }
+
+    [Fact]
     public void Read_SkipsHiddenItems_KeepsASystemOnlyFolder()
     {
         string hiddenFolder = Path.Combine(_root, "memo-notes");

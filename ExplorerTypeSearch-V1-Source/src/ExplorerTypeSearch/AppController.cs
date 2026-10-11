@@ -455,7 +455,7 @@ public sealed class AppController : IDisposable
                 new SessionSelectionSync(dispatcher, dialogs),
                 settings,
                 host,
-                fileTypeCaption: DialogFileType.ReadCaption),
+                fileTypeFilter: DialogFileType.ReadFilter),
             popup,
             settings,
             dialogSync: dialogSync,

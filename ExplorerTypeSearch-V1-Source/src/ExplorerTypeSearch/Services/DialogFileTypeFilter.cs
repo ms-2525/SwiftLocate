@@ -1,24 +1,38 @@
 namespace ExplorerTypeSearch.Services;
 
 /// <summary>
-/// What an Open or Save file-type box is allowing. Pure: the caption is
-/// the text the box is showing, such as "PDF files (*.pdf)". Folders are
-/// always allowed so a folder can still be opened. "All files", a missing
-/// pattern, or a pattern this cannot express shows every file.
+/// What an Open, Save, or folder-pick dialog is accepting. Pure: from the
+/// file-type box caption ("PDF files (*.pdf)") or the picker kind. Folders
+/// are always allowed so a folder can still be opened; a folder pick
+/// (<see cref="FoldersOnly"/>) accepts NOTHING but folders — that window
+/// has no file-name box, so a file choice cannot be taken. "All files", a
+/// missing pattern, or a pattern this cannot express shows every file.
 /// </summary>
 public sealed class DialogFileTypeFilter
 {
     public const int MaxExtensions = 32;
     public const int MaxExtensionLength = 16;
 
-    public static readonly DialogFileTypeFilter ShowAll = new(null);
+    public static readonly DialogFileTypeFilter ShowAll = new(null, foldersOnly: false);
+
+    /// <summary>
+    /// A folder-pick dialog: folders only. Files are left out of the query,
+    /// the disk listing, and any row that still arrives.
+    /// </summary>
+    public static readonly DialogFileTypeFilter FoldersOnly = new(null, foldersOnly: true);
 
     private readonly IReadOnlySet<string>? _extensions;
+    private readonly bool _foldersOnly;
 
-    private DialogFileTypeFilter(SortedSet<string>? extensions)
+    private DialogFileTypeFilter(SortedSet<string>? extensions, bool foldersOnly)
     {
         _extensions = extensions;
-        QueryGroup = extensions is null ? null : BuildGroup(extensions);
+        _foldersOnly = foldersOnly;
+        QueryGroup = foldersOnly
+            ? SearchKindWords.EngineFolder
+            : extensions is null
+                ? null
+                : BuildGroup(extensions);
     }
 
     /// <summary>
@@ -34,20 +48,31 @@ public sealed class DialogFileTypeFilter
     public bool Restricts => QueryGroup is not null;
 
     /// <summary>
-    /// The group Everything was given (<c>&lt;ext:pdf;xlsx|folder:&gt;</c>).
-    /// Anything that is not that grammar shows every file.
+    /// What this dialog accepts, from its picker kind and file-type box
+    /// caption. A folder pick accepts folders only; every other picker
+    /// follows its caption.
+    /// </summary>
+    public static DialogFileTypeFilter ForPicker(FileDialogKind kind, string? typeCaption) =>
+        kind == FileDialogKind.FolderPicker ? FoldersOnly : Parse(typeCaption);
+
+    /// <summary>
+    /// The group Everything was given (<c>&lt;ext:pdf;xlsx|folder:&gt;</c>,
+    /// or the <c>folder:</c> macro for a folder pick). Anything that is not
+    /// that grammar shows every file.
     /// </summary>
     internal static DialogFileTypeFilter FromQueryGroup(string? group)
     {
         if (!EverythingQueryBuilder.IsSafeTypeGroup(group))
             return ShowAll;
+        if (string.Equals(group, SearchKindWords.EngineFolder, StringComparison.Ordinal))
+            return FoldersOnly;
         const string prefix = "<ext:";
         const string suffix = "|folder:>";
         string body = group!.Substring(prefix.Length, group.Length - prefix.Length - suffix.Length);
         var extensions = new SortedSet<string>(StringComparer.Ordinal);
         foreach (string ext in body.Split(';'))
             extensions.Add(ext);
-        return new DialogFileTypeFilter(extensions);
+        return new DialogFileTypeFilter(extensions, foldersOnly: false);
     }
 
     public static DialogFileTypeFilter Parse(string? caption)
@@ -74,13 +99,15 @@ public sealed class DialogFileTypeFilter
         }
         if (extensions.Count == 0)
             return ShowAll;
-        return new DialogFileTypeFilter(extensions);
+        return new DialogFileTypeFilter(extensions, foldersOnly: false);
     }
 
     public bool Allows(string? name, bool isFolder)
     {
         if (!Restricts)
             return true;
+        if (_foldersOnly)
+            return isFolder;
         if (isFolder)
             return true;
         string ext = ExtensionOf(name);

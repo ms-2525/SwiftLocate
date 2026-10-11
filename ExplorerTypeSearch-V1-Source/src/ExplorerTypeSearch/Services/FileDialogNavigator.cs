@@ -100,10 +100,15 @@ public interface IFileDialogNavigator
     /// Paints <paramref name="fullPath"/> into the dialog list, then calls
     /// <paramref name="completed"/> once. The shared highlight queue does
     /// not paint the next row until that call, so the row the user stopped
-    /// on is the one that stays. <paramref name="completed"/> may run after
-    /// this method returns. Never throws.
+    /// on is the one that stays. <paramref name="superseded"/> turns true
+    /// once a newer, different choice waits in that queue: the paint then
+    /// abandons its remaining work at the next step instead of burning its
+    /// confirm/fallback budget — it never touches the list again after
+    /// <paramref name="completed"/> runs, and the queue still starts the
+    /// next paint only after that call. <paramref name="completed"/> may
+    /// run after this method returns. Never throws.
     /// </summary>
-    void ApplyHighlight(IntPtr dialogHwnd, string fullPath, Action completed)
+    void ApplyHighlight(IntPtr dialogHwnd, string fullPath, Func<bool> superseded, Action completed)
     {
         try { TryHighlight(dialogHwnd, fullPath); }
         catch { }
@@ -868,7 +873,7 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
                 return false;
             if (dialogHwnd == IntPtr.Zero || !NativeMethods.IsWindow(dialogHwnd))
                 return false;
-            ApplyHighlight(dialogHwnd, fullPath, static () => { });
+            ApplyHighlight(dialogHwnd, fullPath, static () => false, static () => { });
             return true;
         }
         catch
@@ -878,7 +883,7 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
     }
 
     /// <inheritdoc/>
-    public void ApplyHighlight(IntPtr dialogHwnd, string fullPath, Action completed)
+    public void ApplyHighlight(IntPtr dialogHwnd, string fullPath, Func<bool> superseded, Action completed)
     {
         try
         {
@@ -900,9 +905,13 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
                 string miss = SelectionPaintMiss.NotReady;
                 try
                 {
-                    if (NativeMethods.IsWindow(dialogHwnd) && !InFlight.ContainsKey((nint)dialogHwnd))
+                    if (superseded())
                     {
-                        miss = SelectHighlighted(dialogHwnd, name, fullPath);
+                        miss = SelectionPaintMiss.Superseded;
+                    }
+                    else if (NativeMethods.IsWindow(dialogHwnd) && !InFlight.ContainsKey((nint)dialogHwnd))
+                    {
+                        miss = SelectHighlighted(dialogHwnd, name, fullPath, superseded);
                         painted = miss.Length == 0;
                     }
                 }
@@ -979,42 +988,60 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
     // re-reads the list, tries the items view then its parent then the
     // dialog, and stops when the selection or the file-name box shows the
     // name. It gives up inside ~800ms so the shared queue can light the
-    // next row. Never throws.
+    // next row — and at once when <paramref name="superseded"/> says a
+    // newer choice is already waiting. Never throws.
     // Returns selection.painted attribution: empty when the name shows,
     // else the last attempt's <see cref="SelectionPaintMiss"/> reason
     // (not-ready = window died mid-paint; not-found = no UIA row to click;
-    // not-shown = clicked but the verify never saw the name).
-    private static string SelectHighlighted(IntPtr dialogHwnd, string bareName, string fullPath)
+    // not-shown = clicked but the verify never saw the name; superseded =
+    // a newer choice took over and this paint stopped early).
+    private static string SelectHighlighted(
+        IntPtr dialogHwnd, string bareName, string fullPath, Func<bool> superseded)
     {
-        string miss = TrySelectUntil(dialogHwnd, bareName, out bool found);
+        string miss = TrySelectUntil(dialogHwnd, bareName, superseded, out bool found);
         if (found)
             return string.Empty;
         // A grouped list (Downloads) draws only the rows on screen and
         // will not name a file that is further up or down. One date
         // search brings that file onto the screen, then the same select
         // runs again. A list that is not newest-first is left where it is.
-        if (miss == SelectionPaintMiss.NotFound && BringIntoViewByDate(dialogHwnd, bareName, fullPath))
+        if (miss == SelectionPaintMiss.NotFound)
         {
-            miss = TrySelectUntil(dialogHwnd, bareName, out found);
-            if (found)
-                return string.Empty;
+            if (superseded())
+                return SelectionPaintMiss.Superseded;
+            if (BringIntoViewByDate(dialogHwnd, bareName, fullPath, superseded))
+            {
+                miss = TrySelectUntil(dialogHwnd, bareName, superseded, out found);
+                if (found)
+                    return string.Empty;
+            }
         }
         // A tile list such as CascadeProjects can draw the folders and
         // still not name them to UI Automation, so the lookup above misses
         // every row. The list's own typing selects that name. Downloads is
         // a real items view and is already handled above.
-        if (miss == SelectionPaintMiss.NotFound && TypeNameIntoList(dialogHwnd, bareName))
-            return string.Empty;
+        if (miss == SelectionPaintMiss.NotFound)
+        {
+            if (superseded())
+                return SelectionPaintMiss.Superseded;
+            if (TypeNameIntoList(dialogHwnd, bareName))
+                return string.Empty;
+        }
         return miss;
     }
 
-    private static string TrySelectUntil(IntPtr dialogHwnd, string bareName, out bool found)
+    private static string TrySelectUntil(
+        IntPtr dialogHwnd, string bareName, Func<bool> superseded, out bool found)
     {
         found = false;
         string miss = SelectionPaintMiss.NotFound;
         var deadline = DateTime.UtcNow.AddMilliseconds(HighlightConfirmTimeoutMs);
         while (true)
         {
+            // Before any work: a newer choice takes over, and the queue
+            // holds this paint's remaining budget to the next tick.
+            if (superseded())
+                return SelectionPaintMiss.Superseded;
             try
             {
                 if (dialogHwnd == IntPtr.Zero || !NativeMethods.IsWindow(dialogHwnd))
@@ -1139,10 +1166,13 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
     private const int DateScrollJumps = 6;
     private const int DateScrollSettleMs = 180;
 
-    private static bool BringIntoViewByDate(IntPtr dialogHwnd, string bareName, string fullPath)
+    private static bool BringIntoViewByDate(
+        IntPtr dialogHwnd, string bareName, string fullPath, Func<bool> superseded)
     {
         try
         {
+            if (superseded())
+                return false;
             if (string.IsNullOrEmpty(fullPath) || (!File.Exists(fullPath) && !Directory.Exists(fullPath)))
                 return false;
             string? folder = Path.GetDirectoryName(fullPath);
@@ -1166,6 +1196,11 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
             double hi = 100;
             for (int jump = 0; jump < DateScrollJumps; jump++)
             {
+                // Each further jump scrolls the user's list: stop the whole
+                // walk the moment a newer choice waits, so an obsolete row
+                // never moves the list around under the person.
+                if (superseded())
+                    return false;
                 if (!TryDrawnSpan(view, folder, out DateTime newest, out DateTime oldest))
                     return false;
                 if (NameIsDrawn(view, bareName))

@@ -113,6 +113,51 @@ public sealed class DialogFileTypeFilterTests
     }
 
     [Fact]
+    public void FolderPicker_IsFoldersOnly_WhateverTheTypeBoxSays()
+    {
+        var filter = DialogFileTypeFilter.ForPicker(FileDialogKind.FolderPicker, "PDF files (*.pdf)");
+        Assert.Same(DialogFileTypeFilter.FoldersOnly, filter);
+        Assert.True(filter.Restricts);
+        Assert.Equal("folder:", filter.QueryGroup);
+        Assert.Equal("folder:", filter.Key);
+        Assert.True(filter.Allows("Papers", true));
+        Assert.False(filter.Allows("Alpha.pdf", false));
+        Assert.False(filter.Allows("readme", false));
+    }
+
+    [Fact]
+    public void FolderPicker_Keep_DropsEveryFile()
+    {
+        IReadOnlyList<SearchResult> rows = new[]
+        {
+            new SearchResult("alpha.pdf", @"C:\Work\alpha.pdf", false),
+            new SearchResult("papers", @"C:\Work\papers", true),
+        };
+        var kept = DialogFileTypeFilter.FoldersOnly.Keep(rows);
+        Assert.Single(kept);
+        Assert.True(kept[0].IsFolder);
+    }
+
+    [Fact]
+    public void OpenAndSaveAndUnknown_FollowTheCaption()
+    {
+        Assert.Equal(
+            "<ext:pdf|folder:>",
+            DialogFileTypeFilter.ForPicker(FileDialogKind.Open, "PDF files (*.pdf)").QueryGroup);
+        Assert.False(DialogFileTypeFilter.ForPicker(FileDialogKind.Save, "All files (*.*)").Restricts);
+        Assert.False(DialogFileTypeFilter.ForPicker(FileDialogKind.Unknown, null).Restricts);
+    }
+
+    [Fact]
+    public void FromQueryGroup_FolderMacro_IsTheFoldersOnlyFilter()
+    {
+        var filter = DialogFileTypeFilter.FromQueryGroup("folder:");
+        Assert.Same(DialogFileTypeFilter.FoldersOnly, filter);
+        Assert.True(filter.Allows("Papers", true));
+        Assert.False(filter.Allows("alpha.pdf", false));
+    }
+
+    [Fact]
     public void QueryBuilder_InsertsASafeGroupAndIgnoresAnythingElse()
     {
         string plain = EverythingQueryBuilder.Build(@"C:\Test\A", "invoice");
@@ -124,6 +169,18 @@ public sealed class DialogFileTypeFilterTests
         Assert.Equal(plain, EverythingQueryBuilder.Build(@"C:\Test\A", "invoice", "ext:pdf|folder:"));
         Assert.Equal(plain, EverythingQueryBuilder.Build(@"C:\Test\A", "invoice", "<ext:pdf|folder:> | c:\\"));
         Assert.Equal(plain, EverythingQueryBuilder.Build(@"C:\Test\A", "invoice", "<ext:PDF|folder:>"));
+    }
+
+    [Fact]
+    public void QueryBuilder_InsertsTheFolderMacroForAFolderPicker()
+    {
+        Assert.Equal(
+            "parent:\"C:\\Test\\A\\\" folder: invoice",
+            EverythingQueryBuilder.Build(@"C:\Test\A", "invoice", "folder:"));
+        string plain = EverythingQueryBuilder.Build(@"C:\Test\A", "invoice");
+        Assert.Equal(plain, EverythingQueryBuilder.Build(@"C:\Test\A", "invoice", "folderx:"));
+        Assert.Equal(plain, EverythingQueryBuilder.Build(@"C:\Test\A", "invoice", " folder: "));
+        Assert.Equal(plain, EverythingQueryBuilder.Build(@"C:\Test\A", "invoice", "folder: file:"));
     }
 
     [Theory]

@@ -161,10 +161,11 @@ byte-identical in behaviour and tests.
 Eligibility of a foreground `#32770` window requires **all** of:
 
 1. **Picker gate** — reuse `FileDialogPickerKind.Classify(title, IDOK caption)`.
-   `NotPicker` (including any title containing `?`) is never eligible.
-   `Unknown` may be eligible only with the same address-band presence gate the
-   navigator already uses (`1001 ToolbarWindow32` or a `41477` Edit child);
-   this is the same gate that rejects a console window pumping `WM_NULL` and a
+   `NotPicker` (including any title containing `?`) is never eligible. Open,
+   Save, and Folder pick (IDOK `Select Folder`) are pickers. `Unknown` may be
+   eligible only with the same address-band presence gate the navigator
+   already uses (`1001 ToolbarWindow32` or a `41477` Edit child); this is the
+   same gate that rejects a console window pumping `WM_NULL` and a
    "Save changes?" box.
 2. **Focus gate (Win32 only)** — read the dialog thread's focus via
    `GetGUIThreadInfo` and identify the control with `GetDlgCtrlID` + class.
@@ -269,6 +270,12 @@ Enter still never presses IDOK.
     character that needs Shift is not lost. End the session.
   - **Open or Save + folder:** navigate via the address-bar steer (default
     button parked on Cancel for that Enter). Never press Open or Save.
+  - **Folder pick + folder:** same address-bar steer; never presses the
+    button. The step lands on the folder that was chosen.
+  - **Folder pick + file:** refuses. That window has no file-name box, so a
+    file choice cannot be committed; `DialogPlacePolicy` never returns
+    `CommitFile` for a folder pick. The search does not offer files in that
+    window anyway (see §4.6).
 - Every write repeats the gates at the last instant; any doubt fails closed
   and ends the session without writing. Session always ends on activation.
 - **Option B (fallback):** if the owner rejects the Save filename write, Save
@@ -311,9 +318,15 @@ Enter still never presses IDOK.
   file list (the same idea as Explorer's selection mirror). Shell.Windows
   does not contain the dialog, so `FileDialogNavigator` selects that name.
   A row the list has not built yet is realized, then scrolled into view
-  once after that row can be selected. The list is not paged.
+  once after that row becomes selectable. The list is not paged.
   A tile list that draws the files but does not name the rows is given
   that file's name directly. `DialogRowSelectPlan` is the realize decision.
+  One paint runs at a time. When a newer, DIFFERENT choice waits in the
+  shared queue, the running paint abandons its remaining work at once
+  (`selection.painted … miss=superseded`) instead of finishing its
+  confirm/fallback budget, so the newest row is painted one merge window
+  later instead of queueing seconds behind an obsolete miss. A re-request
+  for the same row is not supersession — identical work is never restarted.
 - Esc closes only the search. It is swallowed (`FilePickerKeyGate`) because
   the dialog would otherwise treat Esc as Cancel and close. The keyboard
   returns to the file list, on the file that list was already showing.
@@ -330,6 +343,15 @@ Enter still never presses IDOK.
   Everything query (`DialogFileTypeFilter`) and applied again to the rows.
   Changing the box while the search is open does not close the search; the
   current query runs again for the new type. Explorer search ignores the box.
+- A folder-pick window lists folders only. Its IDOK caption is "Select Folder"
+  (comdlg32 resource 439, overlayed with the English fallback like the
+  Open/Save button tokens), so `FileDialogPickerKind` classifies it as
+  `FolderPicker` and `DialogFileType.ReadFilter` answers
+  `DialogFileTypeFilter.FoldersOnly`: the Everything query carries the
+  `folder:` macro and the rows are filtered again, so a file can never be
+  offered in a window that cannot accept one. A typed `file:` word lists
+  nothing there (the same "impossible ask" rule as both kind words together).
+  The picker stays eligible everywhere an Open/Save picker is (§4.1).
 - The full path of the folder being searched is shown in italics above the
   search box, and wraps onto the next line when it does not fit. It changes
   when the next search is for a different folder. Explorer search does not

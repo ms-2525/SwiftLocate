@@ -34,7 +34,8 @@ public sealed class ExplorerSelectionValidationTests
     public void SelectionPaintedDetail_FormatsMissReason_AndRejectsUnknown()
     {
         // Miss attribution: not-found (no UIA row to click) vs not-shown
-        // (clicked, verify never saw it) vs not-ready (never attempted).
+        // (clicked, verify never saw it) vs not-ready (never attempted) vs
+        // superseded (a newer choice took over; the paint stopped early).
         // Unknown values fall back to the plain shape — the closed
         // vocabulary is structural, so a caller typo cannot smuggle text
         // into the log stream.
@@ -47,6 +48,9 @@ public sealed class ExplorerSelectionValidationTests
         Assert.Equal(
             "hwnd=0x1234;kind=dialog;ok=False;miss=not-ready",
             AppLogger.SelectionPaintedDetail(new IntPtr(0x1234), SelectionPaintKinds.Dialog, false, SelectionPaintMiss.NotReady));
+        Assert.Equal(
+            "hwnd=0x1234;kind=dialog;ok=False;miss=superseded",
+            AppLogger.SelectionPaintedDetail(new IntPtr(0x1234), SelectionPaintKinds.Dialog, false, SelectionPaintMiss.Superseded));
         Assert.Equal(
             "hwnd=0x1234;kind=dialog;ok=True",
             AppLogger.SelectionPaintedDetail(new IntPtr(0x1234), SelectionPaintKinds.Dialog, true, string.Empty));
@@ -408,13 +412,76 @@ public sealed class ExplorerSelectionValidationTests
     }
 
     [Fact]
+    public void Dialog_NewerDifferentChoice_SupersedesTheRunningPaint()
+    {
+        RunOnSta(dispatcher =>
+        {
+            string first = Path.GetTempFileName();
+            string last = Path.GetTempFileName();
+            var dialog = new HoldingDialogHighlight();
+            try
+            {
+                using var sync = new SessionSelectionSync(dispatcher, dialog, _ => true);
+                var hwnd = new IntPtr(0x76);
+                Assert.True(sync.TrySelect(hwnd, first));
+                Assert.True(PumpUntil(() => dialog.Started.Count >= 1, TimeSpan.FromSeconds(2)));
+                Func<bool> predicate = dialog.LastSuperseded!;
+                Assert.NotNull(predicate);
+                Assert.False(predicate()); // nothing newer is waiting
+
+                // A newer, DIFFERENT choice arrives: the running paint must
+                // be told to abandon its remaining work at once — the felt
+                // 2 s was an obsolete miss burning its full confirm/fallback
+                // budget while the newest row waited for the queue.
+                Assert.True(sync.TrySelect(hwnd, last));
+                Assert.True(predicate());
+            }
+            finally
+            {
+                dialog.FinishOpen();
+                TryDelete(first);
+                TryDelete(last);
+            }
+        });
+    }
+
+    [Fact]
+    public void Dialog_SameChoiceWhilePainting_IsNotSupersession()
+    {
+        RunOnSta(dispatcher =>
+        {
+            string file = Path.GetTempFileName();
+            var dialog = new HoldingDialogHighlight();
+            try
+            {
+                using var sync = new SessionSelectionSync(dispatcher, dialog, _ => true);
+                var hwnd = new IntPtr(0x77);
+                Assert.True(sync.TrySelect(hwnd, file));
+                Assert.True(PumpUntil(() => dialog.Started.Count >= 1, TimeSpan.FromSeconds(2)));
+                Func<bool> predicate = dialog.LastSuperseded!;
+
+                // The same row asked again is identical work: the running
+                // paint keeps its budget instead of restarting from zero.
+                Assert.True(sync.TrySelect(hwnd, file));
+                Assert.False(predicate());
+            }
+            finally
+            {
+                dialog.FinishOpen();
+                TryDelete(file);
+            }
+        });
+    }
+
+    [Fact]
     public void ApplyHighlight_GoneWindow_StillFinishes()
     {
         string file = Path.GetTempFileName();
         try
         {
             var finished = false;
-            new FileDialogNavigator().ApplyHighlight(IntPtr.Zero, file, () => finished = true);
+            new FileDialogNavigator().ApplyHighlight(
+                IntPtr.Zero, file, static () => false, () => finished = true);
             Assert.True(finished);
             Assert.False(new FileDialogNavigator().TryHighlight(IntPtr.Zero, file));
             Assert.False(new FileDialogNavigator().TryHighlight(new IntPtr(0x75), " "));
@@ -482,6 +549,9 @@ public sealed class ExplorerSelectionValidationTests
     /// <summary>
     /// Stands in for the Open/Save list. The first paint stays open until
     /// <see cref="FinishOpen"/>, the way a slow file-list update does.
+    /// <see cref="LastSuperseded"/> is the predicate the shared queue
+    /// handed the newest paint, so a test can ask whether a newer choice
+    /// has taken over.
     /// </summary>
     private sealed class HoldingDialogHighlight : IFileDialogNavigator
     {
@@ -491,12 +561,16 @@ public sealed class ExplorerSelectionValidationTests
 
         public bool Overlapped { get; private set; }
 
+        public Func<bool>? LastSuperseded { get; private set; }
+
         public bool TryNavigate(IntPtr dialogHwnd, string folder) => false;
 
         public string ReadAddressFingerprint(IntPtr dialogHwnd) => "none";
 
-        public void ApplyHighlight(IntPtr dialogHwnd, string fullPath, Action completed)
+        public void ApplyHighlight(
+            IntPtr dialogHwnd, string fullPath, Func<bool> superseded, Action completed)
         {
+            LastSuperseded = superseded;
             if (_open is not null)
                 Overlapped = true;
             Started.Add(fullPath);

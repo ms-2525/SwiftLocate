@@ -49,6 +49,31 @@ public sealed class FileDialogPickerKindTests
     }
 
     [Fact]
+    public void SelectFolderButton_IsAFolderPicker()
+    {
+        // Live: this dialog family titles itself ("Select Project Root"),
+        // so the IDOK caption (comdlg32 -439) is the tell, like Open/Save.
+        Assert.Equal(FileDialogKind.FolderPicker, Of("Select Project Root", "Select Folder"));
+        Assert.Equal(FileDialogKind.FolderPicker, Of("Select Project Root", "&Select Fold&er"));
+        Assert.Equal(FileDialogKind.FolderPicker, Of("Select Folder", null));
+    }
+
+    [Fact]
+    public void FolderButton_WinsOverAnOpenOrSaveTitle()
+    {
+        Assert.Equal(FileDialogKind.FolderPicker, Of("Open", "Select Folder"));
+        Assert.Equal(FileDialogKind.FolderPicker, Of("Save As", "Select Folder"));
+    }
+
+    [Fact]
+    public void FolderPicker_DoesNotSwallowOpenAndSave()
+    {
+        Assert.Equal(FileDialogKind.Open, Of("Open", "&Open"));
+        Assert.Equal(FileDialogKind.Save, Of("Save As", "&Save"));
+        Assert.Equal(FileDialogKind.Unknown, Of("Choose a destination", "OK"));
+    }
+
+    [Fact]
     public void ConfirmationQuestion_IsNotAPicker()
     {
         Assert.Equal(FileDialogKind.NotPicker, Of("Save changes?", "&Save"));

@@ -17,9 +17,9 @@ public enum DialogPlaceKind
 }
 
 /// <summary>
-/// Pure rule for placing a search choice into an Open or Save window.
-/// No window messages. The navigator gathers the facts and performs the
-/// write. Unknown and confirmation windows refuse.
+/// Pure rule for placing a search choice into an Open, Save, or folder-pick
+/// window. No window messages. The navigator gathers the facts and performs
+/// the write. Unknown and confirmation windows refuse.
 /// </summary>
 public static class DialogPlacePolicy
 {
@@ -32,6 +32,10 @@ public static class DialogPlacePolicy
     {
         if (!windowAlive || !foreground || !targetExists)
             return DialogPlaceKind.Refuse;
+        // A folder pick steps into the folder and refuses a file: that
+        // window has no file-name box, so a file choice cannot be taken.
+        if (kind == FileDialogKind.FolderPicker)
+            return isFolder ? DialogPlaceKind.NavigateFolder : DialogPlaceKind.Refuse;
         if (kind == FileDialogKind.Open || kind == FileDialogKind.Save)
             return isFolder ? DialogPlaceKind.NavigateFolder : DialogPlaceKind.CommitFile;
         return DialogPlaceKind.Refuse;

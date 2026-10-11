@@ -60,8 +60,21 @@ public sealed class DialogPlacePolicyTests
     {
         if (!alive || !foreground || !exists)
             return DialogPlaceKind.Refuse;
+        if (kind == FileDialogKind.FolderPicker)
+            return isFolder ? DialogPlaceKind.NavigateFolder : DialogPlaceKind.Refuse;
         if (kind == FileDialogKind.Open || kind == FileDialogKind.Save)
             return isFolder ? DialogPlaceKind.NavigateFolder : DialogPlaceKind.CommitFile;
         return DialogPlaceKind.Refuse;
+    }
+
+    [Fact]
+    public void FolderPicker_StepsIntoAFolder_AndRefusesAFile()
+    {
+        Assert.Equal(
+            DialogPlaceKind.NavigateFolder,
+            DialogPlacePolicy.Decide(FileDialogKind.FolderPicker, true, true, true, true));
+        Assert.Equal(
+            DialogPlaceKind.Refuse,
+            DialogPlacePolicy.Decide(FileDialogKind.FolderPicker, false, true, true, true));
     }
 }

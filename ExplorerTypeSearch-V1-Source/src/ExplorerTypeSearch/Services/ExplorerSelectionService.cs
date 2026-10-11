@@ -394,7 +394,7 @@ public sealed class ShellSelectionSync : ISelectionSync, IDisposable
         _timer.Tick += (_, _) => Flush();
     }
 
-    private static void PaintExplorer(IntPtr hwnd, string path, Action completed)
+    private static void PaintExplorer(IntPtr hwnd, string path, Func<bool> superseded, Action completed)
     {
         bool ok = false;
         try { ok = ExplorerSelectionService.TrySyncSelection(hwnd, path); }
@@ -407,7 +407,7 @@ public sealed class ShellSelectionSync : ISelectionSync, IDisposable
     }
 
     private static SelectionMirrorWork Adapt(Action<IntPtr, string> mirror) =>
-        (hwnd, path, completed) =>
+        (hwnd, path, superseded, completed) =>
         {
             try { mirror(hwnd, path); }
             finally { Signal(completed); }
@@ -496,8 +496,35 @@ public sealed class ShellSelectionSync : ISelectionSync, IDisposable
             Rearm();
         }
 
-        try { _mirror(hwnd, path, Finish); }
+        try { _mirror(hwnd, path, () => Superseded(path, hwnd), Finish); }
         catch { Finish(); }
+    }
+
+    /// <summary>
+    /// True when a newer request is waiting for a DIFFERENT choice (or a
+    /// different window): the running paint may abandon its remaining work
+    /// at once. Safe by construction — the queue never starts the next
+    /// paint before this one reports finished, so an abandoned paint can
+    /// never cover the newest row. A wait for the same row is not
+    /// supersession: restarting identical work would only slow the
+    /// highlight down.
+    /// </summary>
+    private bool Superseded(string path, IntPtr hwnd)
+    {
+        try
+        {
+            lock (_gate)
+            {
+                if (_path.Length == 0)
+                    return false;
+                return _hwnd != hwnd
+                    || !string.Equals(_path, path, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static void Signal(Action? completed)
@@ -575,8 +602,11 @@ public sealed class ShellSelectionSync : ISelectionSync, IDisposable
 /// <summary>
 /// Paints one highlighted path. Call <paramref name="completed"/> when the
 /// paint has finished, even if that is after the delegate returns.
+/// <paramref name="superseded"/> turns true once a newer, different choice
+/// waits in the queue: the paint may then abandon its remaining work at
+/// once — it never touches the target again after <paramref name="completed"/>.
 /// </summary>
-internal delegate void SelectionMirrorWork(IntPtr hwnd, string path, Action completed);
+internal delegate void SelectionMirrorWork(IntPtr hwnd, string path, Func<bool> superseded, Action completed);
 
 /// <summary>
 /// One selection mirror for File Explorer and for an Open or Save window.
@@ -606,7 +636,11 @@ public sealed class SessionSelectionSync : ISelectionSync, IDisposable
         if (dialogs is null)
             throw new ArgumentNullException(nameof(dialogs));
         var route = isDialog ?? IsDialog;
-        _shell = new ShellSelectionSync(dispatcher, (hwnd, path, done) =>
+        // A dialog paint can take a while (UIA find/realize/scroll on a
+        // foreign window), so it receives the queue's superseded predicate
+        // and abandons obsolete work as soon as a newer choice waits. The
+        // Explorer COM select is one quick call and ignores it.
+        _shell = new ShellSelectionSync(dispatcher, (hwnd, path, superseded, done) =>
         {
             if (!route(hwnd))
             {
@@ -615,7 +649,7 @@ public sealed class SessionSelectionSync : ISelectionSync, IDisposable
                 return;
             }
 
-            try { dialogs.ApplyHighlight(hwnd, path, done); }
+            try { dialogs.ApplyHighlight(hwnd, path, superseded, done); }
             catch { Signal(done); }
         });
     }

@@ -4,28 +4,35 @@ using ExplorerTypeSearch.Interop;
 namespace ExplorerTypeSearch.Services;
 
 /// <summary>
-/// Open vs Save vs not-a-picker, from the dialog title and IDOK caption.
-/// Pure over strings (OS token load is cached separately) so the fail-closed
-/// gate is unit-testable without a live dialog. Mirrors
+/// Open vs Save vs folder-pick vs not-a-picker, from the dialog title and
+/// IDOK caption. Pure over strings (OS token load is cached separately) so
+/// the fail-closed gate is unit-testable without a live dialog. Mirrors
 /// <see cref="DialogFolderSyncPolicy"/>: this class decides, the navigator
 /// refuses to send Alt+D / Enter until the kind is a file picker.
 /// <para/>
 /// Titles with '?' are confirmation boxes ("Save changes?"), never pickers.
 /// Unknown (custom title, still a common-item dialog) is a picker: the
 /// navigator uses the same address-bar path, never IDOK.
+/// <para/>
+/// <see cref="FolderPicker"/> is the folder-pick dialog (the one that
+/// cannot accept a file at all): IDOK says "Select Folder" (comdlg32
+/// resource 439). The title is app-chosen ("Select Project Root"), so the
+/// button is the tell — same rule as Open and Save.
 /// </summary>
 public enum FileDialogKind
 {
     NotPicker,
     Open,
     Save,
+    /// <summary>Folder pick: accepts folders only, no file-name box.</summary>
+    FolderPicker,
     Unknown,
 }
 
 /// <summary>
-/// Localized Open/Save title and button fragments. English fallbacks are
-/// baked in; <see cref="FileDialogPickerKind.SystemTokens"/> overlays the
-/// live comdlg32 / mmcndmgr strings when they resolve.
+/// Localized Open/Save/folder-pick title and button fragments. English
+/// fallbacks are baked in; <see cref="FileDialogPickerKind.SystemTokens"/>
+/// overlays the live comdlg32 / mmcndmgr strings when they resolve.
 /// </summary>
 public readonly record struct FileDialogKindTokens(
     string OpenTitle,
@@ -34,9 +41,10 @@ public readonly record struct FileDialogKindTokens(
     string OpenButton,
     string SaveButton,
     string Import,
-    string Export);
+    string Export,
+    string FolderButton);
 
-/// <summary>Sole owner of Open/Save title+button classification.</summary>
+/// <summary>Sole owner of Open / Save / folder-pick title+button classification.</summary>
 public static class FileDialogPickerKind
 {
     public static FileDialogKindTokens English { get; } = new(
@@ -46,7 +54,8 @@ public static class FileDialogPickerKind
         OpenButton: "Open",
         SaveButton: "Save",
         Import: "Import",
-        Export: "Export");
+        Export: "Export",
+        FolderButton: "Select Folder");
 
     /// <summary>
     /// English tokens overlaid with this machine's comdlg32 / mmcndmgr
@@ -65,7 +74,7 @@ public static class FileDialogPickerKind
     /// <summary>
     /// Classify a picker from its window title and IDOK caption. Button
     /// text wins over title (Office dialogs often put the document name in
-    /// the title). Never throws.
+    /// the title; a folder pick has an app-chosen title). Never throws.
     /// </summary>
     public static FileDialogKind Classify(string? title, string? defaultButtonText) =>
         Classify(title, defaultButtonText, SystemTokens());
@@ -91,6 +100,10 @@ public static class FileDialogPickerKind
 
             if (button.Length != 0)
             {
+                // Folder pick first: its button is the only reliable tell
+                // (every app titles the window differently).
+                if (CaptionEquals(button, tokens.FolderButton))
+                    return FileDialogKind.FolderPicker;
                 if (CaptionEquals(button, tokens.SaveButton)
                     || CaptionContains(button, tokens.Export))
                     return FileDialogKind.Save;
@@ -101,6 +114,8 @@ public static class FileDialogPickerKind
 
             if (heading.Length != 0)
             {
+                if (CaptionContains(heading, tokens.FolderButton))
+                    return FileDialogKind.FolderPicker;
                 if (CaptionContains(heading, tokens.SaveAsTitle)
                     || CaptionContains(heading, tokens.Export))
                     return FileDialogKind.Save;
@@ -133,7 +148,9 @@ public static class FileDialogPickerKind
             SaveButton: NormalizeCaption(
                 LoadResource(@"@%SystemRoot%\system32\comdlg32.dll,-369", en.SaveButton)),
             Import: LoadResource(@"@%SystemRoot%\system32\mmcndmgr.dll,-30178", en.Import),
-            Export: LoadResource(@"@%SystemRoot%\system32\mmcndmgr.dll,-30180", en.Export));
+            Export: LoadResource(@"@%SystemRoot%\system32\mmcndmgr.dll,-30180", en.Export),
+            FolderButton: NormalizeCaption(
+                LoadResource(@"@%SystemRoot%\system32\comdlg32.dll,-439", en.FolderButton)));
     }
 
     private static string LoadResource(string indirect, string fallback)

@@ -4,7 +4,9 @@ using Xunit;
 namespace ExplorerTypeSearch.Tests;
 
 /// <summary>
-/// A file-picker search follows the file-type box. Explorer search does not.
+/// A file-picker search follows what the dialog accepts: the file-type
+/// box for Open and Save, folders only for a folder pick. Explorer search
+/// does not.
 /// </summary>
 [Collection("LoggerSerial")]
 public sealed class FilePickerTypeSearchTests : IDisposable
@@ -74,7 +76,8 @@ public sealed class FilePickerTypeSearchTests : IDisposable
         var search = new MixedSearch();
         var popup = new ListingPopup();
         using var orch = new SearchOrchestrator(
-            search, popup, new InlineInvoker(), fileTypeCaption: _ => "PDF files (*.pdf)");
+            search, popup, new InlineInvoker(),
+            fileTypeFilter: _ => DialogFileTypeFilter.Parse("PDF files (*.pdf)"));
         await orch.StartSessionAsync(Hwnd, @"C:\Work", 'a', kind: SearchSessionKind.FilePicker);
 
         Assert.Equal("<ext:pdf|folder:>", search.Group);
@@ -84,12 +87,43 @@ public sealed class FilePickerTypeSearchTests : IDisposable
     }
 
     [Fact]
+    public async Task FolderPicker_ListsFoldersOnly()
+    {
+        var search = new MixedSearch();
+        var popup = new ListingPopup();
+        using var orch = new SearchOrchestrator(
+            search, popup, new InlineInvoker(), fileTypeFilter: _ => DialogFileTypeFilter.FoldersOnly);
+        await orch.StartSessionAsync(Hwnd, @"C:\Work", 'p', kind: SearchSessionKind.FilePicker);
+
+        Assert.Equal("folder:", search.Group);
+        Assert.Equal(1, search.Typed);
+        Assert.Equal(0, search.Plain);
+        Assert.Equal(new[] { "papers" }, popup.Names);
+    }
+
+    [Fact]
+    public async Task FolderPicker_TypedFileWord_ListsNothing()
+    {
+        var search = new MixedSearch();
+        var popup = new ListingPopup();
+        using var orch = new SearchOrchestrator(
+            search, popup, new InlineInvoker(), fileTypeFilter: _ => DialogFileTypeFilter.FoldersOnly);
+        await orch.StartSessionAsync(Hwnd, @"C:\Work", 'f', kind: SearchSessionKind.FilePicker);
+        foreach (char ch in "ile:")
+            await orch.AppendQueryAsync(ch);
+
+        Assert.Equal("folder:", search.Group);
+        Assert.Empty(popup.Names);
+    }
+
+    [Fact]
     public async Task FilePicker_AllFiles_ListsEveryFile()
     {
         var search = new MixedSearch();
         var popup = new ListingPopup();
         using var orch = new SearchOrchestrator(
-            search, popup, new InlineInvoker(), fileTypeCaption: _ => "All files (*.*)");
+            search, popup, new InlineInvoker(),
+            fileTypeFilter: _ => DialogFileTypeFilter.Parse("All files (*.*)"));
         await orch.StartSessionAsync(Hwnd, @"C:\Work", 'a', kind: SearchSessionKind.FilePicker);
 
         Assert.Null(search.Group);
@@ -100,11 +134,11 @@ public sealed class FilePickerTypeSearchTests : IDisposable
     [Fact]
     public async Task FilePicker_ChangingTheBox_ShowsTheOtherFiles()
     {
-        string caption = "PDF files (*.pdf)";
+        DialogFileTypeFilter filter = DialogFileTypeFilter.Parse("PDF files (*.pdf)");
         var search = new MixedSearch();
         var popup = new ListingPopup();
         using var orch = new SearchOrchestrator(
-            search, popup, new InlineInvoker(), fileTypeCaption: _ => caption);
+            search, popup, new InlineInvoker(), fileTypeFilter: _ => filter);
         await orch.StartSessionAsync(Hwnd, @"C:\Work", 'a', kind: SearchSessionKind.FilePicker);
         int typed = search.Typed;
 
@@ -112,18 +146,18 @@ public sealed class FilePickerTypeSearchTests : IDisposable
         Assert.Equal(typed, search.Typed);
         Assert.Equal(new[] { "alpha.pdf", "papers" }, popup.Names);
 
-        caption = "All files (*.*)";
+        filter = DialogFileTypeFilter.Parse("All files (*.*)");
         await orch.RefreshFileTypeAsync();
         Assert.Equal(new[] { "alpha.pdf", "alpha.txt", "papers" }, popup.Names);
     }
 
     [Fact]
-    public async Task FilePicker_UnreadableCaption_ShowsEveryFile()
+    public async Task FilePicker_UnreadableFilter_ShowsEveryFile()
     {
         var search = new MixedSearch();
         var popup = new ListingPopup();
         using var orch = new SearchOrchestrator(
-            search, popup, new InlineInvoker(), fileTypeCaption: _ => throw new InvalidOperationException("gone"));
+            search, popup, new InlineInvoker(), fileTypeFilter: _ => throw new InvalidOperationException("gone"));
         await orch.StartSessionAsync(Hwnd, @"C:\Work", 'a', kind: SearchSessionKind.FilePicker);
         Assert.Equal(new[] { "alpha.pdf", "alpha.txt", "papers" }, popup.Names);
     }
@@ -146,7 +180,8 @@ public sealed class FilePickerTypeSearchTests : IDisposable
         var search = new MixedSearch();
         var popup = new ListingPopup();
         using var orch = new SearchOrchestrator(
-            search, popup, new InlineInvoker(), fileTypeCaption: _ => "PDF files (*.pdf)");
+            search, popup, new InlineInvoker(),
+            fileTypeFilter: _ => DialogFileTypeFilter.Parse("PDF files (*.pdf)"));
         await orch.StartSessionAsync(Hwnd, @"C:\Work", 'a');
         Assert.Equal(0, search.Typed);
         Assert.Equal(new[] { "alpha.pdf", "alpha.txt", "papers" }, popup.Names);

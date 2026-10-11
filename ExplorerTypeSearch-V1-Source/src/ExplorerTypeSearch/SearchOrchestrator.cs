@@ -49,9 +49,10 @@ public sealed class SearchOrchestrator : IDisposable
     // result). Default is the real Shell service; tests inject a recording
     // fake. Production wires nothing — CreateDefault relies on the default.
     private readonly IFileDeleter _deleter;
-    // File-picker file-type caption. Null in tests and for Explorer: every
-    // file is shown. Production reads combo 1136. Never called for Explorer.
-    private readonly Func<IntPtr, string?>? _fileTypeCaption;
+    // File-picker accepted item kinds (folder pick → folders only; otherwise
+    // the file-type box caption). Null in tests and for Explorer: every file
+    // is shown. Production is DialogFileType.ReadFilter. Never called for Explorer.
+    private readonly Func<IntPtr, DialogFileTypeFilter>? _fileTypeFilter;
 
     private TextLineEditor _line = TextLineEditor.Empty;
     private string? _folder;
@@ -110,7 +111,7 @@ public sealed class SearchOrchestrator : IDisposable
         ISearchService search, ISearchPopup popup, IUiInvoker ui,
         ISelectionSync? sync = null, SearchSettings? settings = null,
         IEverythingHost? host = null, IFileDeleter? deleter = null,
-        Func<IntPtr, string?>? fileTypeCaption = null)
+        Func<IntPtr, DialogFileTypeFilter>? fileTypeFilter = null)
     {
         _search = search ?? throw new ArgumentNullException(nameof(search));
         _popup = popup ?? throw new ArgumentNullException(nameof(popup));
@@ -119,7 +120,7 @@ public sealed class SearchOrchestrator : IDisposable
         _settings = settings ?? new SearchSettings();
         _host = host ?? EverythingHostService.AlwaysReady;
         _deleter = deleter ?? new FileDeletionService();
-        _fileTypeCaption = fileTypeCaption;
+        _fileTypeFilter = fileTypeFilter;
     }
 
     /// <summary>True exactly while a session is active. Hook-thread safe.</summary>
@@ -837,16 +838,18 @@ public sealed class SearchOrchestrator : IDisposable
     }
 
     /// <summary>
-    /// File-picker file-type box, read once per search. Explorer, and a
-    /// picker with no reader, shows every file. A failed read shows every file.
+    /// What the file-picker dialog accepts, read once per search: a folder
+    /// pick (Select Folder) accepts folders only; otherwise the file-type
+    /// box decides. Explorer, and a picker with no reader, shows every file.
+    /// A failed read shows every file.
     /// </summary>
     private DialogFileTypeFilter CaptureFileType()
     {
-        if (_kindRaw != (int)SearchSessionKind.FilePicker || _fileTypeCaption is null || _hwnd == IntPtr.Zero)
+        if (_kindRaw != (int)SearchSessionKind.FilePicker || _fileTypeFilter is null || _hwnd == IntPtr.Zero)
             return DialogFileTypeFilter.ShowAll;
         try
         {
-            return DialogFileTypeFilter.Parse(_fileTypeCaption(_hwnd));
+            return _fileTypeFilter(_hwnd);
         }
         catch
         {

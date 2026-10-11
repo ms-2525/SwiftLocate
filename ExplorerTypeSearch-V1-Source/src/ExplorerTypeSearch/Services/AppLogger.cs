@@ -139,14 +139,17 @@ public static class SelectionPaintKinds
 /// not-ready = never attempted (bad name / dead window, queued paint
 /// skipped); not-found = no UIA row to click (virtualized / capped walk /
 /// suffix miss); not-shown = clicked but the verify never saw the name
-/// (select didn't stick). Empty (default) omits the miss slot — success
-/// and Explorer paints carry kind + ok only.
+/// (select didn't stick); superseded = a newer, different choice was
+/// queued and this paint abandoned its remaining work on purpose (the
+/// newest row is painted next, not a failure of the list). Empty (default)
+/// omits the miss slot — success and Explorer paints carry kind + ok only.
 /// </summary>
 public static class SelectionPaintMiss
 {
     public const string NotReady = "not-ready";
     public const string NotFound = "not-found";
     public const string NotShown = "not-shown";
+    public const string Superseded = "superseded";
 }
 
 /// <summary>
@@ -607,7 +610,8 @@ public static class AppLogger
     private static bool IsKnownMiss(string miss) =>
         miss == SelectionPaintMiss.NotReady
         || miss == SelectionPaintMiss.NotFound
-        || miss == SelectionPaintMiss.NotShown;
+        || miss == SelectionPaintMiss.NotShown
+        || miss == SelectionPaintMiss.Superseded;
 
     public static void ActivationDecision(long sessionId, string action, bool isFolder, bool exists) =>
         Enqueue(AppLogLevel.Information, AppLogCategories.Activation, AppLogEvents.ActivationDecision,

@@ -36,15 +36,17 @@ public static class FilePickerEligibility
     }
 
     /// <summary>
-    /// Open and Save are pickers. Unknown is a picker only when the address
-    /// band is present (the same gate that rejects a console window).
-    /// NotPicker, including every title that contains '?', is never a picker.
+    /// Open, Save, and folder-pick are pickers. Unknown is a picker only
+    /// when the address band is present (the same gate that rejects a
+    /// console window). NotPicker, including every title that contains '?',
+    /// is never a picker.
     /// </summary>
     public static bool KindAllows(FileDialogKind kind, bool addressBandPresent)
     {
         if (!addressBandPresent)
             return false;
-        return kind is FileDialogKind.Open or FileDialogKind.Save or FileDialogKind.Unknown;
+        return kind is FileDialogKind.Open or FileDialogKind.Save
+            or FileDialogKind.FolderPicker or FileDialogKind.Unknown;
     }
 
     /// <summary>
