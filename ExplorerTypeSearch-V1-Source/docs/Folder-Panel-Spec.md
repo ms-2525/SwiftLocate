@@ -28,6 +28,12 @@
 > Render test `ShowAt_ClampedRect_FitsContent_AndHoldsThePinnedPhysicalRect` proves both, and was
 > red-checked with the pin disabled.
 >
+> Fix 2026-10-11 (owner decision): a file window found back at its exact pre-park rect is parked
+> beside the panel again by any later look — the ~2 s settle limit is removed (live: the ChatGPT
+> picker returned to its opening spot 12 s after the park and sat under the panel). Guards are
+> unchanged: the pre-park rect must match in position AND size within 2 px, and a held mouse button
+> is never fought — so a user drag always wins.
+>
 > Work order and devil's-advocate gates: `.scratch/folder-panel/IMPLEMENT-PROMPT.md`.
 > Tickets: `.scratch/folder-panel/issues/`. Prototype (agreed look): `.scratch/folder-panel/folder-panel-prototype.html`.
 
@@ -118,7 +124,7 @@ it off, the app is today's app.
 - Chrome interface: one new toggle event + one paint method (enabled state), same shape as the existing subfolder pair.
 - Settings: new keys for enabled/favourites/history; writing must not disturb existing keys.
 - App controller: composition + toggle handler (same shape as the existing subfolder toggle) + forwards to the panel controller only while the feature is enabled.
-- Placement: the panel uses the pure bottom-left method (same DPI/shrink rules, no inset). The first time an Open or Save window is shown with that panel on, the window is moved 5 DIP past the panel (`AlignDialogBesidePanel`). A later show of the same open window leaves it where it is, including after a drag or after switching away and back — except the app jumping it straight back to where it opened within about 2 seconds, which is parked again. A different file window is moved on its own first show. The search list keeps the bottom-right corner. Turning the panel off puts each moved window back where it was before that first move.
+- Placement: the panel uses the pure bottom-left method (same DPI/shrink rules, no inset). The first time an Open or Save window is shown with that panel on, the window is moved 5 DIP past the panel (`AlignDialogBesidePanel`). A later show of the same open window leaves it where it is, including after a drag or after switching away and back — except the app jumping it straight back to where it opened, which is parked again by whichever look finds it, however late (owner decision 2026-10-11: no time limit; the ChatGPT picker came back 12 s after the park and the old 2 s bound let it sit under the panel). A different file window is moved on its own first show. The search list keeps the bottom-right corner. Turning the panel off puts each moved window back where it was before that first move.
 - Theme tokens: additive folder-colour + panel-geometry tokens.
 - The existing visit owner gains one additive visit notification so history reuses the single visit rule instead of duplicating it.
 

@@ -756,10 +756,11 @@ public static class AppLogger
     /// was attempted). Cheap placement proof: anchor + both rect sizes +
     /// where the window was + computed target + move result — integers and
     /// the HWND only, never paths or titles. Information: placements are
-    /// rare (one per new file window plus bounded settle re-parks), like
-    /// panel.show, so a "not at the gap" report can be attributed without
-    /// guessing: cur= far from target= with moved=True means the app moved
-    /// it back after the move (UpNote 2026-09-28).
+    /// rare (one per new file window, plus a re-park only when an app
+    /// undoes the move), like panel.show, so a "not at the gap" report can
+    /// be attributed without guessing: cur= far from target= with
+    /// moved=True means the app moved it back after the move (UpNote
+    /// 2026-09-28; the ChatGPT picker 2026-10-11 came back 12 s later).
     /// </summary>
     public static void DialogPlaced(
         IntPtr hwnd, int anchorPx,

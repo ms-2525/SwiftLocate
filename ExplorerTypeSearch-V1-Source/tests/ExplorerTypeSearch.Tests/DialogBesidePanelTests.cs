@@ -7,9 +7,11 @@ namespace ExplorerTypeSearch.Tests;
 
 /// <summary>
 /// An Open or Save window is parked 5 DIP past the folder panel the first
-/// time that window is shown. A later park of the same open window, including
-/// after a drag, leaves it alone. A second window is parked on its own first
-/// show. Turning the panel off puts each moved window back.
+/// time that window is shown. A later park of the same open window leaves it
+/// alone — except a window found back at exactly its pre-park rect (an app
+/// undoing the move), which is parked again however late; a drag anywhere
+/// else always wins. A second window is parked on its own first show.
+/// Turning the panel off puts each moved window back.
 /// </summary>
 public sealed class DialogBesidePanelTests
 {
@@ -215,12 +217,14 @@ public sealed class DialogBesidePanelTests
     }
 
     [Fact]
-    public void AppJumpBackToOriginal_WithinWindow_ReparksAtGap()
+    public void AppJumpBackToThePreParkRect_IsReparkedAtGap_HoweverLate()
     {
-        // Live UpNote shape: SetWindowPos reports success yet the dialog is
-        // found back at its pre-park rect (the app's own centering/restore
-        // racing the foreground notice). Only a jump straight back is
-        // re-parked — a drag anywhere else still wins (pinned above).
+        // Live shapes: UpNote raced the park right away (2026-09-28) and
+        // the ChatGPT picker came back to its pre-park rect 12 s after the
+        // park (2026-10-11) — past the old 2 s settle limit, which is why
+        // no time bound remains (owner decision 2026-10-11). Only a jump
+        // straight back is re-parked — a drag anywhere else still wins
+        // (pinned above).
         var windows = new FakeWindows();
         IntPtr dialog = windows.Open(100, 80, 480, 320, inset: 0);
         var park = new DialogBesidePanel(windows);
@@ -236,30 +240,23 @@ public sealed class DialogBesidePanelTests
     }
 
     [Fact]
-    public void AppJumpBack_AfterWindow_StaysWhereItIs()
+    public void BackAtTheOriginalSpotWithADifferentSize_LeavesTheWindowAlone()
     {
-        // Bounded: past the settle window every move is the user's, even one
-        // that lands back on the original spot. Never fights a late move.
-        // (-1 expires every park deterministically — no clock race.)
-        int saved = DialogBesidePanel.SettleWindowMs;
-        DialogBesidePanel.SettleWindowMs = -1;
-        try
-        {
-            var windows = new FakeWindows();
-            IntPtr dialog = windows.Open(100, 80, 480, 320, inset: 0);
-            var park = new DialogBesidePanel(windows);
-            park.Place(dialog, PanelRight, 0, 0, 1920, 1080, 1);
-            windows.Drag(dialog, 100, 80);
+        // The re-park shape is exact: same spot AND same size within the
+        // match tolerance. A resized window is never claimed to be the
+        // app's undo — a real user resize must win.
+        var windows = new FakeWindows();
+        IntPtr dialog = windows.Open(100, 80, 480, 320, inset: 0);
+        var park = new DialogBesidePanel(windows);
+        park.Place(dialog, PanelRight, 0, 0, 1920, 1080, 1);
 
-            park.Place(dialog, PanelRight, 0, 0, 1920, 1080, 1);
+        windows.Drag(dialog, 100, 80);
+        windows.Resize(dialog, 460, 320);
 
-            Assert.Equal(100, windows.Window(dialog).Left);
-            Assert.Equal(1, windows.MoveCount(dialog));
-        }
-        finally
-        {
-            DialogBesidePanel.SettleWindowMs = saved;
-        }
+        park.Place(dialog, PanelRight, 0, 0, 1920, 1080, 1);
+
+        Assert.Equal(100, windows.Window(dialog).Left);
+        Assert.Equal(1, windows.MoveCount(dialog));
     }
 
     [Fact]
@@ -331,6 +328,13 @@ public sealed class DialogBesidePanelTests
             Box box = _boxes[dialog];
             box.Left = left;
             box.Top = top;
+        }
+
+        public void Resize(IntPtr dialog, int width, int height)
+        {
+            Box box = _boxes[dialog];
+            box.Width = width;
+            box.Height = height;
         }
 
         public void Close(IntPtr dialog) => _boxes.Remove(dialog);

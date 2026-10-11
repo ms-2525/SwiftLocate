@@ -334,9 +334,11 @@ public sealed class FolderPanelController
     /// How many settle looks follow a dialog park (same 100ms cadence as
     /// <see cref="PickerSettleDelayMs"/> — about a second). Each look is one
     /// guarded <see cref="IDialogBesidePanel.Place"/>: a no-op unless the app
-    /// jumped the window back to its pre-park rect inside its window. Stops
-    /// early when the panel hides, switches dialog, or is turned off, so a
-    /// panel-off restore is never re-parked.
+    /// jumped the window back to its pre-park rect. A later look (a foreground
+    /// return, a re-show) corrects an app-undo too — re-parks are never
+    /// bounded by time (owner decision 2026-10-11). Stops early when the panel
+    /// hides, switches dialog, or is turned off, so a panel-off restore is
+    /// never re-parked.
     /// </summary>
     internal const int DialogSettleHops = 10;
 
@@ -1090,9 +1092,9 @@ public sealed class FolderPanelController
                 monitorScale);
             IntPtr dialog = placement.Value.DialogHwnd;
             // Already on screen for this file window: leave the pixels alone
-            // (no re-render) — except one guarded Place: its settle window
-            // re-parks an app-undone move and otherwise no-ops silently, so
-            // a foreground flicker can still correct a jump-back while a
+            // (no re-render) — except one guarded Place: it re-parks an
+            // app-undone move (however late) and otherwise no-ops silently,
+            // so a foreground flicker can still correct a jump-back while a
             // user drag is never touched.
             if (_wasVisible && _view is not null && _view.IsVisible
                 && dialog == _lastDialog
@@ -1133,11 +1135,12 @@ public sealed class FolderPanelController
                     placement.Value.WorkRightPx, placement.Value.WorkBottomPx,
                     monitorScale);
                 // Some apps reposition their own dialog just after it shows
-                // (centering/restore racing the foreground notice — the move
-                // above reports success yet the window sits at its old spot).
-                // A short settle schedule re-asserts; Place itself only
-                // re-parks a jump back to the pre-park rect inside its window
-                // and no-ops silently otherwise, so drags always win.
+                // — or much later (centering/restore racing the foreground
+                // notice — the move above reports success yet the window
+                // sits at its old spot). The settle schedule and every later
+                // look re-assert; Place itself only re-parks a jump back to
+                // the pre-park rect and no-ops silently otherwise, so drags
+                // always win.
                 SettleDialog(
                     dialog,
                     left + width,

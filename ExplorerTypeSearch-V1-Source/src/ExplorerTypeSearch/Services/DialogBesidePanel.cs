@@ -9,12 +9,15 @@ namespace ExplorerTypeSearch.Services;
 /// window it moved back when the panel is switched off. A user drag of the
 /// same still-open window always wins and is never touched. The one
 /// exception is an app-initiated jump straight back to the pre-park rect
-/// within a short settle window (the app's own centering/restore racing the
-/// foreground notice — live-proven on UpNote 2026-09-28, where SetWindowPos
-/// reported success yet the dialog sat at its original spot): that is
-/// parked again. The caller passes the panel's physical right edge and is
-/// expected to call <see cref="Place"/> again on a short settle schedule;
-/// every such call after the window is done is a silent no-op. Never throws.
+/// (the app's own centering/restore racing the foreground notice —
+/// live-proven on UpNote 2026-09-28, where SetWindowPos reported success
+/// yet the dialog sat at its original spot, and on the ChatGPT picker
+/// 2026-10-11, which jumped back past the old settle window): that is
+/// parked again by whichever look finds it, however late — never bounded
+/// by elapsed time (owner decision 2026-10-11). The caller passes the
+/// panel's physical right edge and may call <see cref="Place"/> again at
+/// any time; a call that finds the window anywhere else is a silent no-op.
+/// Never throws.
 /// </summary>
 public interface IDialogBesidePanel
 {
@@ -35,22 +38,16 @@ public interface IDialogBesidePanel
 /// window is parked with <see cref="NativeMethods.SetWindowPos"/>. The
 /// rect from before that move is kept so <see cref="Restore"/> can put it
 /// back and so an app-undo (back at that rect) can be told apart from a
-/// user drag (anywhere else). The same open window is recognised by a
-/// window property that dies when the window closes, so a reused handle is
-/// a new first show. A missing window is a no-op.
+/// user drag (anywhere else). An app-undo is parked again by any later
+/// look; elapsed time is never a reason to give up (owner decision
+/// 2026-10-11). The same open window is recognised by a window property
+/// that dies when the window closes, so a reused handle is a new first
+/// show. A missing window is a no-op.
 /// </summary>
 public sealed class DialogBesidePanel : IDialogBesidePanel
 {
     /// <summary>Property that marks a window this process has already parked.</summary>
     internal const string ParkMarkName = "SwiftLocate.DialogBeside";
-
-    /// <summary>
-    /// How long after the first park a jump back to the pre-park rect is
-    /// re-parked. Bounded so a late move — always the user's by then — is
-    /// never fought. Mutable for tests (same-assembly seam); production
-    /// never writes it.
-    /// </summary>
-    internal static int SettleWindowMs = 2000;
 
     /// <summary>
     /// Pixel tolerance for recognising "back where it opened" (and "at the
@@ -64,7 +61,7 @@ public sealed class DialogBesidePanel : IDialogBesidePanel
     private readonly Dictionary<IntPtr, ParkedDialog> _parked = new();
 
     /// <summary>
-    /// What a parked window opened at, where it was put, and when — so
+    /// What a parked window opened at and where it was put — so
     /// <see cref="Restore"/> can put it back and a settle re-park can tell
     /// an app-undo (back at <see cref="Original"/>) from a drag.
     /// </summary>
@@ -73,8 +70,7 @@ public sealed class DialogBesidePanel : IDialogBesidePanel
         int TargetLeft,
         int TargetTop,
         int TargetWidth,
-        int TargetHeight,
-        long ParkedAtMs);
+        int TargetHeight);
 
     public DialogBesidePanel()
         : this(NativeDialogWindow.Instance)
@@ -120,7 +116,7 @@ public sealed class DialogBesidePanel : IDialogBesidePanel
             }
 
             ParkAtGap(
-                dialog, window, visible, original: window, parkedAtMs: Environment.TickCount64,
+                dialog, window, visible, original: window,
                 panelRightPx, workLeftPx, workTopPx, workRightPx, workBottomPx, monitorScale,
                 logAlways: true);
         }
@@ -166,7 +162,6 @@ public sealed class DialogBesidePanel : IDialogBesidePanel
         NativeMethods.RECT window,
         NativeMethods.RECT visible,
         NativeMethods.RECT original,
-        long parkedAtMs,
         double panelRightPx,
         double workLeftPx,
         double workTopPx,
@@ -213,16 +208,18 @@ public sealed class DialogBesidePanel : IDialogBesidePanel
             }
             catch { }
             if (moved && _windows.TryMarkParked(dialog))
-                _parked[dialog] = new ParkedDialog(original, x, y, width, height, parkedAtMs);
+                _parked[dialog] = new ParkedDialog(original, x, y, width, height);
         }
         catch { }
     }
 
     /// <summary>
     /// Settle re-park for an already-parked window: re-parks only a jump
-    /// straight back to the pre-park rect inside <see cref="SettleWindowMs"/>
-    /// (the app undoing the move) while the user is not dragging. At the
-    /// gap, dragged elsewhere, or past the window: silent no-op.
+    /// straight back to the pre-park rect (the app undoing the move) while
+    /// the user is not dragging. No time limit — any look, however late,
+    /// corrects a late app-undo (live-proven on the ChatGPT picker
+    /// 2026-10-11, back at its rect 12 s after the park). At the gap,
+    /// dragged elsewhere, or past the window: silent no-op.
     /// </summary>
     private void ReassertIfUndone(
         IntPtr dialog,
@@ -238,8 +235,6 @@ public sealed class DialogBesidePanel : IDialogBesidePanel
     {
         try
         {
-            if (Environment.TickCount64 - parked.ParkedAtMs > SettleWindowMs)
-                return;
             if (_windows.IsUserDragging())
                 return;
             if (Near(window.Left, parked.TargetLeft) && Near(window.Top, parked.TargetTop)
@@ -251,7 +246,7 @@ public sealed class DialogBesidePanel : IDialogBesidePanel
                 || !Near(window.Bottom - window.Top, parked.Original.Bottom - parked.Original.Top))
                 return;
             ParkAtGap(
-                dialog, window, visible, parked.Original, parked.ParkedAtMs,
+                dialog, window, visible, parked.Original,
                 panelRightPx, workLeftPx, workTopPx, workRightPx, workBottomPx, monitorScale,
                 logAlways: false);
         }
