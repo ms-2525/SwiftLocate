@@ -334,15 +334,21 @@ Enter still never presses IDOK.
   file list so the next letter can start a search again. The file-name box
   still does not start a search.
 - The file-type box filters the list, on Open and on Save. A caption such as
-  "PDF files (*.pdf)" or "Excel workbook (*.xlsx)" lists only those files.
-  "All files (*.*)", a caption with no pattern, or a pattern that is not a
-  simple extension lists every file. Folders stay in the list so a folder can
-  still be opened. Open reads combo 1136. A current Windows Save dialog does
-  not use that id; the type box is the combo whose caption contains the
-  pattern. The file-name box is not that combo. The same rule is part of the
-  Everything query (`DialogFileTypeFilter`) and applied again to the rows.
-  Changing the box while the search is open does not close the search; the
-  current query runs again for the new type. Explorer search ignores the box.
+  "PDF files (*.pdf)" or "Excel workbook (*.xlsx)" lists only those files. A
+  `*.` token may carry `*`/`?` wildcards (Excel's "All Excel Files" begins
+  `*.xl*`); the token is matched as a glob against the file's extension and
+  kept in the Everything group. A caption with no pattern, a bare `*`/`*.*`,
+  or a token that is not a `*.` pattern lists every file (fail safe — never
+  hide a file the dialog would accept). Folders stay in the list so a folder
+  can still be opened. Open reads combo 1136. A current Windows Save dialog
+  does not use that id; the type box is the combo whose caption contains the
+  pattern. The file-name box is not that combo. The same set is part of the
+  Everything query (`DialogFileTypeFilter`) as `<ext:…|folder:>` and applied
+  again to the rows; the installed Everything 1.4 does not apply `ext:`
+  wildcards (a 1.5 feature), so the client-side row filter and the disk
+  listing are the authority for a wildcard token. Changing the box while the
+  search is open does not close the search; the current query runs again for
+  the new type. Explorer search ignores the box.
 - A folder-pick window lists folders only. Its IDOK caption is "Select Folder"
   (comdlg32 resource 439, overlayed with the English fallback like the
   Open/Save button tokens), so `FileDialogPickerKind` classifies it as

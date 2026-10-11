@@ -154,8 +154,9 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
     /// <summary>
     /// Tells the view whether the filter line currently owns the keyboard.
     /// The drawn caret paints only while active and the favourite prompt is
-    /// closed; the prompt's own caret paints only while active and open.
-    /// Never throws.
+    /// closed; the prompt's own caret paints only while active and open. The
+    /// selected-row tint follows the same rule, so an idle panel paints every
+    /// row plain. Never throws.
     /// </summary>
     void IFolderPanelView.SetFilterActive(bool active)
     {
@@ -163,6 +164,7 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
         {
             _filterActive = active;
             UpdateCaretVisibility();
+            ApplyRowHighlights();
         }
         catch { }
     }
@@ -568,7 +570,7 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
             MinHeight = 40,
             Padding = AppTheme.Thickness("RowContentMargin", new Thickness(10, 3, 10, 3)),
             CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", new CornerRadius(9)),
-            Background = selected ? AppTheme.Brush("SelectedBackground") : System.Windows.Media.Brushes.Transparent,
+            Background = RowBackground(selected),
             SnapsToDevicePixels = true,
             Cursor = System.Windows.Input.Cursors.Hand,
             ToolTip = row.Path,
@@ -585,18 +587,14 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
         {
             try
             {
-                if (!IsRowSelected(rowBorder))
+                if (!IsActiveSelection(rowBorder))
                     rowBorder.Background = AppTheme.Brush("HoverBackground");
             }
             catch { }
         };
         rowBorder.MouseLeave += (_, _) =>
         {
-            try
-            {
-                if (!IsRowSelected(rowBorder))
-                    rowBorder.Background = System.Windows.Media.Brushes.Transparent;
-            }
+            try { rowBorder.Background = RowBackground(IsRowSelected(rowBorder)); }
             catch { }
         };
         rowBorder.Tag = selected;
@@ -607,6 +605,45 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
     {
         try { return row.Tag is true; }
         catch { return false; }
+    }
+
+    /// <summary>
+    /// Row tint. The selected row shows the activated colour only while the
+    /// panel owns the keyboard — the same active-only rule the drawn caret
+    /// follows — so an idle panel paints every row plain and only hover (or
+    /// an active selection) tints a row. Never throws.
+    /// </summary>
+    private System.Windows.Media.Brush RowBackground(bool selected)
+    {
+        try
+        {
+            return selected && _filterActive
+                ? AppTheme.Brush("SelectedBackground")
+                : System.Windows.Media.Brushes.Transparent;
+        }
+        catch
+        {
+            return System.Windows.Media.Brushes.Transparent;
+        }
+    }
+
+    private bool IsActiveSelection(Border row) => _filterActive && IsRowSelected(row);
+
+    /// <summary>
+    /// Re-applies the row tint after keyboard ownership changes; the rows are
+    /// not rebuilt on that path. Never throws.
+    /// </summary>
+    private void ApplyRowHighlights()
+    {
+        try
+        {
+            foreach (object child in SectionsHost.Children)
+            {
+                if (child is Border row && row.Tag is bool selected)
+                    row.Background = RowBackground(selected);
+            }
+        }
+        catch { }
     }
 
     /// <summary>Small row glyph button (▲/▼/×). Vector paths, never glyphs.</summary>

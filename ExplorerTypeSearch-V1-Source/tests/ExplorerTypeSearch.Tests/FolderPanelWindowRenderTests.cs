@@ -409,6 +409,10 @@ public sealed class FolderPanelWindowRenderTests : IDisposable
             var empty = (Border)panel.FindName("PanelEmptyState")!;
             var count = (System.Windows.Documents.Run)panel.FindName("PanelStatusCount")!;
 
+            // The selected-row tint is active-only (the same rule as the
+            // drawn caret): the panel must own the keyboard for the first row
+            // to carry it.
+            ((IFolderPanelView)panel).SetFilterActive(true);
             ((IFolderPanelView)panel).RenderSections(result.Sections, 0, null, "", 3);
 
             // 3 headers (Open + header-only Favourites + History) + 3 rows;
@@ -433,6 +437,42 @@ public sealed class FolderPanelWindowRenderTests : IDisposable
                 throw new InvalidOperationException("empty card");
             if (count.Text != "3")
                 throw new InvalidOperationException($"count={count.Text}");
+        }, out var error, out var diag);
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
+    [Fact]
+    public void RowHighlight_IsActiveOnly_NoPersistentTint()
+    {
+        RunPanelCase(panel =>
+        {
+            var result = SampleFiltered("");
+            var host = (StackPanel)panel.FindName("SectionsHost")!;
+            var view = (IFolderPanelView)panel;
+            var selected = (System.Windows.Media.Brush)Application.Current.TryFindResource("SelectedBackground")!;
+
+            // Idle panel (keyboard never acquired): the selected row is plain,
+            // so nothing looks "activated" while the panel is unused.
+            view.RenderSections(result.Sections, 0, null, "", 3);
+            var row = (Border)host.Children[1];
+            if (row.Tag is not true)
+                throw new InvalidOperationException("row not tagged selected");
+            if (!((SolidColorBrush)row.Background).Color.Equals(Colors.Transparent))
+                throw new InvalidOperationException(
+                    $"idle tint={((SolidColorBrush)row.Background).Color}");
+
+            // Acquiring the keyboard tints the selected row; the tint reacts
+            // without a rebuild (the controller calls SetFilterActive alone).
+            view.SetFilterActive(true);
+            if (!((SolidColorBrush)row.Background).Color
+                .Equals(((SolidColorBrush)selected).Color))
+                throw new InvalidOperationException("active tint missing");
+
+            // Releasing it clears the tint again.
+            view.SetFilterActive(false);
+            if (!((SolidColorBrush)row.Background).Color.Equals(Colors.Transparent))
+                throw new InvalidOperationException(
+                    $"released tint={((SolidColorBrush)row.Background).Color}");
         }, out var error, out var diag);
         Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
     }

@@ -128,7 +128,13 @@ public static class EverythingQueryBuilder
     /// <c>&lt;ext:pdf;docx|folder:&gt;</c>, or the exact <c>folder:</c>
     /// macro of a folder-pick dialog. Lower-case extensions, grouped so the
     /// OR cannot escape the parent folder; the macro is a fixed literal, so
-    /// it can only narrow.
+    /// it can only narrow. A token may carry <c>*</c>/<c>?</c> wildcards
+    /// (Excel's <c>*.xl*</c>) and is accepted as-is. Everything 1.5 applies
+    /// <c>ext:</c> wildcards; the installed 1.4 matches nothing for such a
+    /// token, which only ever under-narrows the query — never widens it —
+    /// and the client-side row filter (see <see cref="DialogFileTypeFilter"/>)
+    /// restores the missing rows. No other character is allowed, so a
+    /// caption can never inject query operators.
     /// </summary>
     internal static bool IsSafeTypeGroup(string? group)
     {
@@ -150,7 +156,7 @@ public static class EverythingQueryBuilder
                 return false;
             foreach (char c in ext)
             {
-                if (c is not ((>= 'a' and <= 'z') or (>= '0' and <= '9')))
+                if (c is not ((>= 'a' and <= 'z') or (>= '0' and <= '9') or '*' or '?'))
                     return false;
             }
         }

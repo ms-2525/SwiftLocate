@@ -70,6 +70,58 @@ public sealed class DialogFileTypeFilterTests
     }
 
     [Fact]
+    public void WildcardExtensionToken_IsAHonoredGlob()
+    {
+        var filter = DialogFileTypeFilter.Parse("Excel (*.xl*;*.xlsx)");
+        Assert.True(filter.Restricts);
+        Assert.Equal("<ext:xl*;xlsx|folder:>", filter.QueryGroup);
+        Assert.True(filter.Allows("book.xlsx", false));
+        Assert.True(filter.Allows("book.xlsb", false));
+        Assert.True(filter.Allows("book.xl", false));
+        Assert.False(filter.Allows("book.txt", false));
+        Assert.False(filter.Allows("book", false));
+        Assert.True(filter.Allows("papers", true));
+    }
+
+    // The exact caption Excel's Open dialog reports on this machine (read
+    // live on 2026-10-11). The leading `*.xl*` wildcard used to fail the
+    // whole caption closed to "show every file"; it must now restrict.
+    [Fact]
+    public void ExcelAllFilesCaption_KeepsExcelFilesAndDropsEverythingElse()
+    {
+        var filter = DialogFileTypeFilter.Parse(
+            "All Excel Files (*.xl*;*.xlsx;*.xlsm;*.xlsb;*.xlam;*.xltx;*.xltm;" +
+            "*.xls;*.xlt;*.htm;*.html;*.mht;*.mhtml;*.xml;*.xla;*.xlm;*.xlw;*.odc;*.ods)");
+        Assert.True(filter.Restricts);
+        Assert.Contains("xl*", filter.QueryGroup);
+        Assert.True(filter.Allows("Tally Day Book.xlsb", false));
+        Assert.True(filter.Allows("tally schedule.xlsx", false));
+        Assert.True(filter.Allows("old.xls", false));
+        Assert.True(filter.Allows("addin.xlam", false));
+        Assert.False(filter.Allows("manual.pdf", false));
+        Assert.False(filter.Allows("setup.exe", false));
+        Assert.False(filter.Allows("bundle.rar", false));
+        Assert.True(filter.Allows("Downloads", true));
+    }
+
+    [Fact]
+    public void FromQueryGroup_RoundTripsAWildcardPattern()
+    {
+        var filter = DialogFileTypeFilter.FromQueryGroup("<ext:xl*;xlsx|folder:>");
+        Assert.True(filter.Restricts);
+        Assert.True(filter.Allows("a.xlsx", false));
+        Assert.True(filter.Allows("a.xlsb", false));
+        Assert.False(filter.Allows("a.pdf", false));
+    }
+
+    [Fact]
+    public void OverlongWildcardToken_ShowsEveryFile()
+    {
+        var filter = DialogFileTypeFilter.Parse("Odd (*." + new string('a', 16) + "*)");
+        Assert.False(filter.Restricts);
+    }
+
+    [Fact]
     public void ExtensionLongerThan16_ShowsEveryFile()
     {
         string ext = new string('a', 17);
@@ -169,6 +221,14 @@ public sealed class DialogFileTypeFilterTests
         Assert.Equal(plain, EverythingQueryBuilder.Build(@"C:\Test\A", "invoice", "ext:pdf|folder:"));
         Assert.Equal(plain, EverythingQueryBuilder.Build(@"C:\Test\A", "invoice", "<ext:pdf|folder:> | c:\\"));
         Assert.Equal(plain, EverythingQueryBuilder.Build(@"C:\Test\A", "invoice", "<ext:PDF|folder:>"));
+    }
+
+    [Fact]
+    public void QueryBuilder_KeepsAWildcardInTheGroup()
+    {
+        Assert.Equal(
+            "parent:\"C:\\Test\\A\\\" <ext:xl*;xlsx|folder:> invoice",
+            EverythingQueryBuilder.Build(@"C:\Test\A", "invoice", "<ext:xl*;xlsx|folder:>"));
     }
 
     [Fact]
