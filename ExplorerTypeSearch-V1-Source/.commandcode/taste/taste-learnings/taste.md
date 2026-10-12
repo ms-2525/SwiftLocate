@@ -2,8 +2,9 @@
 - Prefers using the "clean-maintainable-code" skill as the guide for coding tasks. Confidence: 0.9
 - Prefers systematic root-cause fixes over workarounds — wants bugs understood first and the underlying logic corrected so the app stays properly structured, not patched around. Confidence: 0.8
 - Prefers bounded, conservative behavior over unbounded behavior — when offered removing a safety/time limit entirely, leaned toward keeping a finite bound (e.g., proposed 5 seconds) instead. Confidence: 0.55
-- When asked to commit, prefers committing and pushing the entire codebase in one go — all pending changes plus untracked tool/settings folders (e.g. `.commandcode/`) — and pushing to the remote immediately, rather than a curated subset. Confidence: 0.7
-- Commit messages use a descriptive subject with a multi-paragraph body (what/why/how/verification) and end with the `Co-authored-by: CommandCodeBot <noreply@commandcode.ai>` trailer, which is described as required. Confidence: 0.6
+- When asked to commit, prefers committing and pushing the entire codebase in one go — all pending changes plus untracked tool/settings folders (e.g. `.commandcode/`) — and pushing to the remote immediately, rather than a curated subset. Confidence: 0.8
+- Commit messages use a descriptive subject with a multi-paragraph body (what/why/how/verification) and end with the `Co-authored-by: CommandCodeBot <noreply@commandcode.ai>` trailer, which is described as required. Confidence: 0.7
+- Before committing, reviews the full change set (diff stat, code/script/docs diffs, and any new untracked files) so the commit message accurately describes what changed. Confidence: 0.6
 - Prefers shipping binaries as GitHub releases and keeping exactly one downloadable asset — when publishing a new version, the previous version's zip is removed from GitHub so only the newest download remains, and stale release binaries (exe/zip) are also removed from the local project folder. Confidence: 0.8
 - Prefers the published release to be a freshly rebuilt binary from the exact committed source (rebuild → package → publish), rather than re-uploading a previously built exe. Confidence: 0.6
 - Wants the assistant to confirm it understood a requirement (restate the ask) before implementing — the user explicitly asks "did you understand the requirement". Confidence: 0.7
