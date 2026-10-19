@@ -213,6 +213,17 @@ public interface ISearchPopupChrome
     void ShowEngineStarting();
 
     void EnsureWarm();
+
+    /// <summary>
+    /// System-attention return (sleep/hibernate resume, unlock, display
+    /// change): drop stale placement state and re-arm the off-screen warm
+    /// window from scratch, so the next keystroke paints on the CURRENT
+    /// monitor instead of a pre-sleep rectangle. Never throws. A live session
+    /// is the controller's to end first (<c>ForegroundLost</c>); while one is
+    /// visible this is a no-op.
+    /// </summary>
+    void RecoverAfterResume() { }
+
     bool IsOwnWindow(IntPtr hwnd);
     bool IsMenuOpen { get; }
     void CloseMenu();

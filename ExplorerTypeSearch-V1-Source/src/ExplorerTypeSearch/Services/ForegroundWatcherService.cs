@@ -46,6 +46,31 @@ public sealed class ForegroundWatcherService : IDisposable
 
         _dispatch = dispatch ?? throw new ArgumentNullException(nameof(dispatch));
         _isActive = isActive;
+        Install();
+    }
+
+    /// <summary>
+    /// Re-installs the watcher with the same dispatch target. A WinEvent hook
+    /// can stop delivering after the desktop's attention was away (sleep,
+    /// lock) — the controller re-arms it together with the input hooks so
+    /// dismissal and dialog folder-follow keep working without a restart.
+    /// A no-op before <see cref="Start"/>; throws
+    /// <see cref="System.ComponentModel.Win32Exception"/> when the system
+    /// refuses the new hook (the caller logs and keeps running).
+    /// </summary>
+    public void Restart()
+    {
+        if (_dispatch is null) return;
+        if (_hook != IntPtr.Zero)
+        {
+            try { NativeMethods.UnhookWinEvent(_hook); } catch { }
+            _hook = IntPtr.Zero;
+        }
+        Install();
+    }
+
+    private void Install()
+    {
         _proc = WinEventCallback;
         _hook = NativeMethods.SetWinEventHook(
             EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND,

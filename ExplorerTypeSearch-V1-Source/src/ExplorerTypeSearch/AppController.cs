@@ -41,6 +41,11 @@ public sealed class AppController : IDisposable
     private readonly ToolStripMenuItem _startOnLoginItem;
     private readonly IEverythingHost _host;
     private readonly Func<IntPtr, int, int, bool> _fileTypeClick;
+    // System-attention return (sleep/hibernate resume, unlock, display
+    // change): re-arms the input hooks and the warm popup so typing survives
+    // a sleep instead of dying until the process restarts (see
+    // ResyncAfterSystemAttention).
+    private readonly PowerSessionWatcher _power;
     private DispatcherTimer? _fileTypeTimer;
     // Folder panel (Open/Save folder switcher): shown bottom-left of a
     // picker's monitor while that dialog is in front. Null in tests that do
@@ -64,7 +69,8 @@ public sealed class AppController : IDisposable
         IEverythingHost? host = null,
         Func<IntPtr, int, int, bool>? fileTypeClick = null,
         FolderPanelController? folderPanel = null,
-        Action? persistSettings = null)
+        Action? persistSettings = null,
+        PowerSessionWatcher? power = null)
     {
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _keyboard = keyboard ?? throw new ArgumentNullException(nameof(keyboard));
@@ -73,6 +79,7 @@ public sealed class AppController : IDisposable
         _explorer = explorer ?? throw new ArgumentNullException(nameof(explorer));
         _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
         _popup = popup ?? throw new ArgumentNullException(nameof(popup));
+        _power = power ?? new PowerSessionWatcher();
         _settings = settings ?? new SearchSettings();
         _dialogSync = dialogSync ?? new DialogFolderSyncService();
         _dialogNavigator = dialogNavigator ?? new FileDialogNavigator();
@@ -526,6 +533,19 @@ public sealed class AppController : IDisposable
             throw;
         }
 
+        // System-attention return (sleep/hibernate resume, unlock, display
+        // change). Best-effort: a watcher that cannot start must never fail
+        // the app; it only means a resume would keep today's restart-to-fix
+        // behaviour.
+        try
+        {
+            _power.Start(OnSystemAttention);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("power-watch", AppLogger.ErrorCategory(ex));
+        }
+
         // Idle warmup (best-effort, never throws): first WPF Show is
         // 500-800ms log-proven (session.start→popup.show on a fresh process
         // vs ~4ms when the HWND stays composited). EnsureWarm keeps that
@@ -611,6 +631,73 @@ public sealed class AppController : IDisposable
             }
             catch { }
         }
+    }
+
+    /// <summary>
+    /// System-attention return, on the SystemEvents thread: hop to the
+    /// dispatcher (the re-arm touches hooks, WPF windows, and Shell COM; none
+    /// of that may run there). Never throws.
+    /// </summary>
+    private void OnSystemAttention(SystemAttention attention)
+    {
+        try
+        {
+            // Background: the re-arm must never jump ahead of a keystroke
+            // already queued at Send priority (input always wins).
+            _dispatcher.BeginInvoke(
+                DispatcherPriority.Background, new Action(() => ResyncAfterSystemAttention(attention)));
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Re-arms everything Windows can silently take away while the machine
+    /// sleeps or the session is locked:
+    /// <list type="bullet">
+    /// <item>a live session is ended (attention was elsewhere);</item>
+    /// <item>the keyboard, mouse, and foreground hooks are re-installed —
+    /// Windows removes a low-level hook whose callback misses the system
+    /// timeout and the old handle stays non-zero, so nothing else can notice
+    /// that typing stopped working;</item>
+    /// <item>the popup drops its pre-sleep placement pin and rebuilds the
+    /// warm state from the current virtual screen (DPI/monitor may have
+    /// changed);</item>
+    /// <item>Shell COM and the fast-start Explorer prime are refreshed so the
+    /// first keystroke after resume is immediate and bound to the right
+    /// folder.</item>
+    /// </list>
+    /// One <c>hook.reinstalled</c> line per signal. Never throws: a failed
+    /// re-arm leaves the app running and the next signal retries.
+    /// </summary>
+    private void ResyncAfterSystemAttention(SystemAttention attention)
+    {
+        try
+        {
+            if (_sessions.IsSessionActive)
+                _sessions.ForegroundLost();
+        }
+        catch { }
+        string reason = attention switch
+        {
+            SystemAttention.Resume => "resume",
+            SystemAttention.Unlock => "unlock",
+            _ => "display",
+        };
+        // One try per hook: a refusal on one must never stop the other two
+        // from re-arming. Only a fully successful re-arm logs the one
+        // hook.reinstalled line; each failure is logged separately.
+        bool allReinstalled = true;
+        try { _keyboard.Restart(); }
+        catch (Exception ex) { allReinstalled = false; AppLogger.HookInstallFailed(AppLogger.ErrorCategory(ex)); }
+        try { _mouse.Restart(); }
+        catch (Exception ex) { allReinstalled = false; AppLogger.HookInstallFailed(AppLogger.ErrorCategory(ex)); }
+        try { _foreground.Restart(); }
+        catch (Exception ex) { allReinstalled = false; AppLogger.HookInstallFailed(AppLogger.ErrorCategory(ex)); }
+        if (allReinstalled)
+            AppLogger.HookReinstalled(reason);
+        try { _popup.RecoverAfterResume(); } catch { }
+        try { ShellWindowLocator.Warmup(); } catch { }
+        try { WarmForExplorer(NativeMethods.GetForegroundWindow()); } catch { }
     }
 
     /// <summary>
@@ -1558,6 +1645,7 @@ public sealed class AppController : IDisposable
         try { _fileTypeTimer?.Stop(); } catch { }
         try { _folderPanel?.SetEnabled(false); } catch { }
         _sessions.Dispose();
+        _power.Dispose();
         _keyboard.Dispose();
         _mouse.Dispose();
         _foreground.Dispose();

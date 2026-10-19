@@ -15,6 +15,7 @@ public abstract class GlobalHook : IDisposable
 {
     private IntPtr _hook;
     private HookProc? _proc;
+    private int _hookId;
 
     /// <summary>Low-level hook callback contract (shared by keyboard + mouse).</summary>
     protected delegate IntPtr HookProc(int nCode, IntPtr wParam, IntPtr lParam);
@@ -31,6 +32,7 @@ public abstract class GlobalHook : IDisposable
     {
         if (_hook != IntPtr.Zero) return;
 
+        _hookId = hookId;
         _proc = callback ?? throw new ArgumentNullException(nameof(callback));
         using var process = System.Diagnostics.Process.GetCurrentProcess();
         using var module = process.MainModule!;
@@ -42,6 +44,31 @@ public abstract class GlobalHook : IDisposable
 
         if (_hook == IntPtr.Zero)
             throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+    }
+
+    /// <summary>
+    /// Re-installs this hook on the SAME hook id and callback. Windows
+    /// silently removes a low-level hook whose callback misses
+    /// <c>LowLevelHooksTimeout</c> (sleep/hibernate resume, a long UI stall,
+    /// a locked desktop) and the old handle stays non-zero — so
+    /// <see cref="IsInstalled"/> cannot see the loss, and typing simply stops
+    /// until the process restarts. The controller calls this after every
+    /// system-attention return. A no-op before <see cref="Install"/>; throws
+    /// <see cref="System.ComponentModel.Win32Exception"/> when the system
+    /// refuses the new hook (the caller logs and keeps running — the next
+    /// resume retries).
+    /// </summary>
+    public void Restart()
+    {
+        if (_proc is null) return;
+        if (_hook != IntPtr.Zero)
+        {
+            // FALSE here means Windows already dropped it: exactly the state
+            // this method exists to repair. Never throw for that.
+            try { Native.UnhookWindowsHookEx(_hook); } catch { }
+            _hook = IntPtr.Zero;
+        }
+        Install(_hookId, _proc);
     }
 
     /// <summary>

@@ -1240,6 +1240,28 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     }
 
     /// <summary>
+    /// System-attention return (sleep/hibernate resume, unlock, display
+    /// change): abandon the pre-sleep placement pin (the monitor/DPI may have
+    /// changed) and rebuild the warm state from the CURRENT virtual screen,
+    /// so the next keystroke paints inside the screen instead of the old
+    /// rectangle. A live session is the controller's to end first
+    /// (<c>ForegroundLost</c>); while one is visible this is a no-op.
+    /// Never throws.
+    /// </summary>
+    public void RecoverAfterResume()
+    {
+        try
+        {
+            if (_sessionVisible)
+                return;
+            _placementPin.Unpin();
+            _warm = false;
+            EnsureWarm();
+        }
+        catch { }
+    }
+
+    /// <summary>
     /// Cheap keep-alive: HWND shown off-screen at opacity 0, click-through,
     /// no session AutomationId. No-op while a session is visible or when
     /// already warm. Invoked from idle startup and whenever Explorer is

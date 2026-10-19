@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.InteropServices;
 using ExplorerTypeSearch.Services;
 using Xunit;
 
@@ -53,6 +54,55 @@ public sealed class HookLifecycleTests
     {
         using var hook = new MouseHookService();
         Assert.Throws<ArgumentNullException>(() => hook.Start(null!));
+    }
+
+    [Fact]
+    public void Keyboard_Restart_ReinstallsAnAlreadyDroppedHook()
+    {
+        // The real failure: Windows silently removes a timed-out low-level
+        // hook while our handle field stays non-zero. Simulate exactly that
+        // (unhook behind the service's back), then Restart must produce a
+        // live hook again — proven by unhooking the NEW handle successfully.
+        using var hook = new KeyboardHookService();
+        hook.Start(static _ => { }, static _ => false);
+        IntPtr first = HookHandle(hook);
+        Assert.NotEqual(IntPtr.Zero, first);
+        Assert.True(UnhookWindowsHookEx(first)); // Windows dropped it, field unchanged
+
+        hook.Restart();
+        IntPtr second = HookHandle(hook);
+        Assert.NotEqual(IntPtr.Zero, second);
+        Assert.True(IsInstalled(hook));
+        Assert.True(UnhookWindowsHookEx(second)); // the new hook really exists
+    }
+
+    [Fact]
+    public void Mouse_Restart_ReinstallsAnAlreadyDroppedHook()
+    {
+        using var hook = new MouseHookService();
+        hook.Start(static _ => { }, static () => false);
+        IntPtr first = HookHandle(hook);
+        Assert.NotEqual(IntPtr.Zero, first);
+        Assert.True(UnhookWindowsHookEx(first));
+
+        hook.Restart();
+        IntPtr second = HookHandle(hook);
+        Assert.NotEqual(IntPtr.Zero, second);
+        Assert.True(IsInstalled(hook));
+        Assert.True(UnhookWindowsHookEx(second));
+    }
+
+    [Fact]
+    public void Restart_BeforeStart_IsSafeNoOp()
+    {
+        // The controller may call Restart on every system-attention return;
+        // before Start it must install nothing and never throw.
+        using var keyboard = new KeyboardHookService();
+        using var mouse = new MouseHookService();
+        keyboard.Restart();
+        mouse.Restart();
+        Assert.False(IsInstalled(keyboard));
+        Assert.False(IsInstalled(mouse));
     }
 
     [Fact]
@@ -115,4 +165,8 @@ public sealed class HookLifecycleTests
         (IntPtr)typeof(GlobalHook)
             .GetField("_hook", BindingFlags.NonPublic | BindingFlags.Instance)!
             .GetValue(hook)!;
+
+    /// <summary>Test-only: model Windows silently dropping a hook handle.</summary>
+    [DllImport("user32.dll")]
+    private static extern bool UnhookWindowsHookEx(IntPtr hhk);
 }

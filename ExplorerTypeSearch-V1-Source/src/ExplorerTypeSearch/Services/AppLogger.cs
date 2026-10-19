@@ -46,6 +46,7 @@ public static class AppLogEvents
     public const string AppUnhandled = "app.unhandled";
     public const string HookInstalled = "hook.installed";
     public const string HookRemoved = "hook.removed";
+    public const string HookReinstalled = "hook.reinstalled";
     public const string HookInstallFailed = "hook.install.failed";
     public const string KeyOwned = "hook.key.owned";
     public const string KeyDispatchWait = "key.dispatch";
@@ -382,6 +383,15 @@ public static class AppLogger
 
     public static void HookRemoved() =>
         Enqueue(AppLogLevel.Information, AppLogCategories.Hook, AppLogEvents.HookRemoved, null, null, "once=true");
+
+    /// <summary>
+    /// The global input hooks were re-armed after a system-attention return
+    /// (sleep/hibernate resume, unlock, display change). Detail is the closed
+    /// reason token only — no timestamps, no paths, no user content. One line
+    /// per signal, never per keystroke.
+    /// </summary>
+    public static void HookReinstalled(string reason) =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.Hook, AppLogEvents.HookReinstalled, null, null, $"reason={reason}");
 
     public static void HookInstallFailed(string errorCategory) =>
         Enqueue(AppLogLevel.Error, AppLogCategories.Hook, AppLogEvents.HookInstallFailed, null, null, $"cat={errorCategory}");
