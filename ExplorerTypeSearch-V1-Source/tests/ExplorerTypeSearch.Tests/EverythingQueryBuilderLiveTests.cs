@@ -134,7 +134,12 @@ public sealed class EverythingQueryBuilderLiveTests : IDisposable
             token.ThrowIfCancellationRequested();
             try
             {
-                var results = await service.SearchAsync(_root, "etsWcInv", 10, token);
+                // Wildcard on purpose: a plain word is also answered from
+                // DirectFolderListing, so it would report "indexed" before
+                // Everything caught up — exactly the shortcut the wildcard
+                // assertions below cannot use. "*etsWc*" therefore waits for
+                // the INDEX, which is what this helper promises.
+                var results = await service.SearchAsync(_root, "*etsWc*", 10, token);
                 bool hasInv = results.Any(r => r.FullPath.EndsWith("etsWcInv.txt", StringComparison.OrdinalIgnoreCase));
                 bool hasInvoice = results.Any(r => r.FullPath.EndsWith("etsWcInvoice.txt", StringComparison.OrdinalIgnoreCase));
                 bool hasEmbedded = results.Any(r => r.FullPath.EndsWith("my-etsWcInv.txt", StringComparison.OrdinalIgnoreCase));
