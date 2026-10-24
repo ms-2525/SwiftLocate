@@ -28,8 +28,9 @@ A compilation success is not a functional pass.
 - Click inside file view.
 - Type `invoice`.
 - Expected: popup appears and shows invoice matches from the current folder's
-  direct children only (owner decision 2026-09-10: `parent:` scope, subfolders
-  excluded — see P0-08).
+  direct children only, read from that folder. Everything is not required
+  for this list. Subfolders are excluded — see P0-08. A name with `*` or `?`
+  still asks Everything.
 
 ### P0-02 Incremental typing
 Type `i`, `in`, `inv`, `invo`, `invoi`, `invoice`.
@@ -68,9 +69,11 @@ Expected: B result is absent.
 
 ### P0-08 Nested scope (direct-children-only)
 Matching file exists in `A\Nested`.
-Expected: nested result is ABSENT — V1 search covers direct children of the
-current folder only (owner decision 2026-09-10, `parent:` scope, verified
-live: subfolder items excluded). SUPERSEDES the pre-2026-09-10 recursive rule.
+Expected: nested result is ABSENT while Include subfolders is off. That
+list is read from the open folder; Everything is not asked. SUPERSEDES the
+pre-2026-09-10 recursive rule and the 2026-09-10 `parent:`-only rule for
+this default search. Turning Include subfolders on may show the nested file
+once Everything answers. The open-folder names stay if Everything is stopped.
 
 ### P0-09 Non-Explorer safety
 Type in Notepad/Word/Chrome/Visual Studio.
@@ -97,14 +100,18 @@ Start search then close Explorer.
 Expected: popup closes, no crash.
 
 ### P0-15 Everything unavailable
-Stop Everything, then type in Explorer.
-Expected: no Explorer hang; SwiftLocate stays in the tray; if 64-bit
-Everything is installed it is started once (`-startup`) and search works;
-if start fails or only 32-bit / missing, the popup card and footer show
-**Everything x64 is not installed. Need x64.** (not "Search error").
-Lens is red when not running, green when running. Lens menu Everything
-row is status-only (Running / Not running / Not installed · Need x64)
-with a green/red dot. Tray icon is unchanged. Esc still closes.
+Stop Everything, then type a normal name in Explorer with Include
+subfolders off.
+Expected: no Explorer hang; SwiftLocate stays in the tray; the open
+folder's matching names still appear. Everything is not asked. A name
+with `*` or `?`, or Include subfolders on, is the part that needs
+Everything: if 64-bit Everything is installed it may be started once
+(`-startup`); if start fails or only 32-bit / missing, that search shows
+**Everything x64 is not installed. Need x64.** (not "Search error"), and
+any open-folder names already shown stay. Lens is red when not running,
+green when running. The lens Everything row is clickable (Running / Not
+running / Not installed · Need x64) with a green/red dot. Tray icon is
+unchanged. Esc still closes.
 
 ### P0-16 Foreground loss dismisses
 Start search, then Alt+Tab away (also: taskbar switch, Win key).

@@ -46,6 +46,11 @@ public sealed class AppController : IDisposable
     // a sleep instead of dying until the process restarts (see
     // ResyncAfterSystemAttention).
     private readonly PowerSessionWatcher _power;
+    // Keyboard listener on its own thread, on only while a file window is
+    // in front, with a backup so a dropped hook still opens the list.
+    // Null until Start. Tests that never call Start do not install a hook.
+    private FileWindowListener? _listener;
+    private bool _listeningToFileWindow;
     private DispatcherTimer? _fileTypeTimer;
     // Folder panel (Open/Save folder switcher): shown bottom-left of a
     // picker's monitor while that dialog is in front. Null in tests that do
@@ -462,7 +467,8 @@ public sealed class AppController : IDisposable
                 new SessionSelectionSync(dispatcher, dialogs),
                 settings,
                 host,
-                fileTypeFilter: DialogFileType.ReadFilter),
+                fileTypeFilter: DialogFileType.ReadFilter,
+                openFolder: ReadOpenFolder),
             popup,
             settings,
             dialogSync: dialogSync,
@@ -488,10 +494,16 @@ public sealed class AppController : IDisposable
             // always wins, and the stale-guard drops superseded renders when
             // the queue drains. Esc-to-hidden (400-750ms log-proven waits)
             // and second-keystroke appends were paying that queue.
-            _keyboard.Start(
+            // The listener thread, not this screen thread, owns the hook, so
+            // a busy window cannot make Windows drop it. It is installed
+            // only when a file window is already in front; otherwise the
+            // first foreground move turns it on.
+            _listener = new FileWindowListener(_keyboard);
+            _listener.Start(
                 e => _dispatcher.BeginInvoke(DispatcherPriority.Send, () => HandleKey(e)),
-                ShouldSwallowOnHookThread);
-            AppLogger.HookInstalled();
+                ShouldSwallowOnHookThread,
+                ListenNow());
+            FollowListener(NativeMethods.GetForegroundWindow());
         }
         catch (Exception ex)
         {
@@ -687,7 +699,12 @@ public sealed class AppController : IDisposable
         // from re-arming. Only a fully successful re-arm logs the one
         // hook.reinstalled line; each failure is logged separately.
         bool allReinstalled = true;
-        try { _keyboard.Restart(); }
+        // Keyboard reinstall runs on the listener thread. Restarting it here
+        // would move the hook onto this screen thread, which is how a stall
+        // makes Windows drop it again.
+        try { _listener?.Repair(); }
+        catch (Exception ex) { allReinstalled = false; AppLogger.HookInstallFailed(AppLogger.ErrorCategory(ex)); }
+        try { FollowListener(NativeMethods.GetForegroundWindow()); }
         catch (Exception ex) { allReinstalled = false; AppLogger.HookInstallFailed(AppLogger.ErrorCategory(ex)); }
         try { _mouse.Restart(); }
         catch (Exception ex) { allReinstalled = false; AppLogger.HookInstallFailed(AppLogger.ErrorCategory(ex)); }
@@ -718,6 +735,11 @@ public sealed class AppController : IDisposable
     /// </summary>
     private void HandleForeground(IntPtr foregroundHwnd)
     {
+        try { FollowListener(foregroundHwnd); }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("listener", AppLogger.ErrorCategory(ex));
+        }
         // Dialog folder-follow runs for EVERY foreground change, session or
         // not — the common case (picker open, no typing anywhere) has no
         // search session at all. Observe-only here; navigation is deferred to
@@ -799,6 +821,48 @@ public sealed class AppController : IDisposable
             return false;
         }
     }
+
+    /// <summary>
+    /// Arms or drops the keyboard listener for the window now in front, and
+    /// re-reads Explorer's folder list when we return to an Explorer window
+    /// (including after Explorer itself was restarted).
+    /// </summary>
+    private void FollowListener(IntPtr foregroundHwnd)
+    {
+        if (_listener is null)
+            return;
+        IntPtr root = ExplorerContextService.GetForegroundRoot(foregroundHwnd);
+        string rootClass = ExplorerContextService.RootClassOf(root);
+        bool own = root != IntPtr.Zero && (_popup.IsOwnWindow(root) || IsOwnProcessWindow(root));
+        bool want = FileWindowListenerPolicy.ShouldListen(rootClass, own);
+        if (want && !_listeningToFileWindow && ExplorerContextClassifier.IsExplorerRootClass(rootClass))
+        {
+            try { ShellWindowLocator.Warmup(); } catch { }
+        }
+        _listeningToFileWindow = want;
+        _listener.Follow(rootClass, own);
+    }
+
+    /// <summary>True when the window in front is one the listener should own.</summary>
+    private bool ListenNow()
+    {
+        try
+        {
+            IntPtr foreground = NativeMethods.GetForegroundWindow();
+            IntPtr root = ExplorerContextService.GetForegroundRoot(foreground);
+            string rootClass = ExplorerContextService.RootClassOf(root);
+            bool own = root != IntPtr.Zero && (_popup.IsOwnWindow(root) || IsOwnProcessWindow(root));
+            return FileWindowListenerPolicy.ShouldListen(rootClass, own);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static IReadOnlyList<SearchResult> ReadOpenFolder(
+        string folder, ParsedSearch parsed, DialogFileTypeFilter type, SearchMatchMode mode) =>
+        DirectFolderListing.Read(folder, parsed, type, mode);
 
     /// <summary>
     /// Cheap keep-alive: when an Explorer frame is focused and no session
@@ -1646,6 +1710,7 @@ public sealed class AppController : IDisposable
         try { _folderPanel?.SetEnabled(false); } catch { }
         _sessions.Dispose();
         _power.Dispose();
+        try { _listener?.Dispose(); } catch { }
         _keyboard.Dispose();
         _mouse.Dispose();
         _foreground.Dispose();

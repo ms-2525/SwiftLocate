@@ -15,7 +15,9 @@ namespace ExplorerTypeSearch.Services;
 /// </summary>
 public static class DirectFolderListing
 {
-    public static List<SearchResult> Read(string folder, ParsedSearch parsed, DialogFileTypeFilter type)
+    public static List<SearchResult> Read(
+        string folder, ParsedSearch parsed, DialogFileTypeFilter type,
+        SearchMatchMode mode = SearchMatchMode.And)
     {
         var rows = new List<SearchResult>();
         if (!parsed.CanSearch || string.IsNullOrWhiteSpace(folder))
@@ -43,7 +45,7 @@ public static class DirectFolderListing
         {
             foreach (FileSystemInfo info in dir.EnumerateFileSystemInfos())
             {
-                SearchResult? row = TryRow(info, parsed, type);
+                SearchResult? row = TryRow(info, parsed, type, mode);
                 if (row is not null)
                     rows.Add(row);
             }
@@ -83,7 +85,8 @@ public static class DirectFolderListing
         }
     }
 
-    private static SearchResult? TryRow(FileSystemInfo info, ParsedSearch parsed, DialogFileTypeFilter type)
+    private static SearchResult? TryRow(
+        FileSystemInfo info, ParsedSearch parsed, DialogFileTypeFilter type, SearchMatchMode mode)
     {
         bool isFolder;
         string name;
@@ -110,13 +113,39 @@ public static class DirectFolderListing
             return null;
         if (!type.Allows(name, isFolder))
             return null;
+        if (!WordsMatch(name, parsed, mode))
+            return null;
+
+        return new SearchResult(name, full, isFolder);
+    }
+
+    /// <summary>
+    /// AND, the default when a caller omits the mode, requires every word.
+    /// OR requires one word. The orchestrator passes the saved mode.
+    /// `EverythingSearchService` omits it and stays AND, because an any-word
+    /// search asks once per word above this read. A kind-only query has no
+    /// words and matches.
+    /// </summary>
+    private static bool WordsMatch(string name, ParsedSearch parsed, SearchMatchMode mode)
+    {
+        if (parsed.Words.Count == 0)
+            return true;
+        if (mode == SearchMatchMode.Or)
+        {
+            foreach (string word in parsed.Words)
+            {
+                if (NameMatcher.Matches(name, word))
+                    return true;
+            }
+            return false;
+        }
+
         foreach (string word in parsed.Words)
         {
             if (!NameMatcher.Matches(name, word))
-                return null;
+                return false;
         }
-
-        return new SearchResult(name, full, isFolder);
+        return true;
     }
 
     /// <summary>

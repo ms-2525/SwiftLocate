@@ -2,7 +2,7 @@
 
 1. Open this folder on a Windows 10/11 x64 development machine.
 2. Read docs/BRD.md, docs/TDD.md, docs/TEST-PLAN.md and docs/AGENT-INSTRUCTIONS.md.
-3. Verify Everything is installed and running.
+3. Verify Everything x64 is installed. It is required for subfolder matches and for names containing * or ?. A normal name in the open folder still lists files if Everything is stopped.
 4. Run:
    powershell -ExecutionPolicy Bypass -File scripts\Get-EverythingSdk.ps1
 5. Build (Release = the exe you run; Dev = diagnostics copy, logs Debug):

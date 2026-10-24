@@ -39,6 +39,26 @@ public sealed class DirectFolderListingTests : IDisposable
     }
 
     [Fact]
+    public void Read_OrMode_KeepsANameThatMatchesEitherWord()
+    {
+        ParsedSearch parsed = EverythingQueryBuilder.Parse("book notes");
+        var rows = DirectFolderListing.Read(_root, parsed, DialogFileTypeFilter.ShowAll, SearchMatchMode.Or);
+
+        Assert.Contains(rows, row => row.Name.Equals("Book1.xlsx", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(rows, row => row.Name.Equals("notes.txt", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(rows, row => row.Name.Equals("secret.txt", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void Read_AndMode_RequiresEveryWord()
+    {
+        ParsedSearch parsed = EverythingQueryBuilder.Parse("book notes");
+        var rows = DirectFolderListing.Read(_root, parsed, DialogFileTypeFilter.ShowAll);
+
+        Assert.Empty(rows);
+    }
+
+    [Fact]
     public void Read_FindsTheVisibleFile_AndNotAFileInsideASubfolder()
     {
         ParsedSearch parsed = EverythingQueryBuilder.Parse("book");

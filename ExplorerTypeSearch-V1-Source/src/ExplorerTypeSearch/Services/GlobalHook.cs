@@ -47,16 +47,31 @@ public abstract class GlobalHook : IDisposable
     }
 
     /// <summary>
+    /// Removes the hook but keeps the callback, so <see cref="Restart"/>
+    /// can put the same listener back. Used while no file window is in
+    /// front. A no-op before <see cref="Install"/> and when the hook is
+    /// already down (including when Windows already dropped it).
+    /// </summary>
+    public void Pause()
+    {
+        if (_hook == IntPtr.Zero)
+            return;
+        try { Native.UnhookWindowsHookEx(_hook); } catch { }
+        _hook = IntPtr.Zero;
+    }
+
+    /// <summary>
     /// Re-installs this hook on the SAME hook id and callback. Windows
     /// silently removes a low-level hook whose callback misses
     /// <c>LowLevelHooksTimeout</c> (sleep/hibernate resume, a long UI stall,
     /// a locked desktop) and the old handle stays non-zero — so
     /// <see cref="IsInstalled"/> cannot see the loss, and typing simply stops
-    /// until the process restarts. The controller calls this after every
-    /// system-attention return. A no-op before <see cref="Install"/>; throws
+    /// until the process restarts. The listener calls this on its own thread
+    /// after sleep, after a dropped hook, and on a short timer while a file
+    /// window is in front. A no-op before <see cref="Install"/>; throws
     /// <see cref="System.ComponentModel.Win32Exception"/> when the system
     /// refuses the new hook (the caller logs and keeps running — the next
-    /// resume retries).
+    /// tick retries).
     /// </summary>
     public void Restart()
     {

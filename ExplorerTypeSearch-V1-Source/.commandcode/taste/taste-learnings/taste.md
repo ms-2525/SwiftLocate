@@ -23,3 +23,4 @@
 - Prefers build/rebuild scripts to publish only and never auto-start the app — "do not start anything just publish the exe". Confidence: 0.9
 - Prefers the rebuild script to produce both a Release and a Dev executable (distinct names, e.g. SwiftLocate_Release / SwiftLocate_Dev) into their own publish folders and delete all other executable copies. Confidence: 0.85
 - When the user proposes a change as "should we X… if yes then do that", they are delegating the go/no-go decision to the agent — once the agent agrees, it should proceed to implement rather than wait for a second confirmation. Confidence: 0.7
+- Prefers user-facing documentation (READMEs, release notes, GitHub pages) written so "any layman" can understand it — plain everyday language and screenshots up front — with all technical detail (tech stack, architecture, developer instructions) pushed into a clearly separated "For developers" section at the very end rather than interleaved. Confidence: 0.85

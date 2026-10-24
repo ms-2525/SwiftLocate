@@ -28,7 +28,7 @@ If code conflicts with these documents, do not silently invent a new requirement
 
 Build a small Windows utility that provides a Listary-style type-to-search experience inside Windows File Explorer.
 
-Everything is mandatory.
+Everything is required for matches inside subfolders and for a name containing `*` or `?`. A normal name in the open folder is read from that folder.
 
 Do not build a search engine.
 
@@ -155,21 +155,21 @@ If unsure, prefer doing nothing over stealing user input.
 
 # 8. Everything Rules
 
-Everything is mandatory.
+Everything is required for matches inside subfolders and for a name containing `*` or `?`. A normal name in the open folder is read from that folder and does not ask Everything.
 
-Use the official SDK/IPC.
+Use the official SDK/IPC for the searches that need Everything.
 
 Do not:
 - scrape Everything UI;
 - start a new Everything process for each search;
 - build a custom index;
-- enumerate the filesystem synchronously;
+- walk the disk on the keyboard hook or the window thread (the open folder may be read on a worker);
 - search file contents.
 
 One-shot start of the official-installer 64-bit Everything.exe with
 `-startup` is the documented exception: at most once when SwiftLocate
 starts (silent), and at most once more if IPC is down when a typed
-search begins. Never per keystroke. Never start 32-bit Everything.
+search that needs Everything begins. A normal open-folder name does not. Never per keystroke. Never start 32-bit Everything.
 Never quit Everything when SwiftLocate exits.
 
 Keep Everything P/Invoke isolated.
@@ -184,15 +184,19 @@ Use asynchronous/background execution.
 
 V1 search:
 - current Explorer folder;
-- direct children only — subfolders excluded (owner decision 2026-09-10,
-  `parent:` scope; SUPERSEDES the pre-2026-09-10 recursive rule);
+- Include subfolders off: direct children only, read from that folder
+  (`SearchOrchestrator.CompleteFromFolderAsync`). Everything is not asked.
+  SUPERSEDES the 2026-09-10 `parent:`-only rule for this default;
+- a name with `*` or `?` still uses Everything `parent:` scope;
+- Include subfolders on: the open folder shows first, then Everything adds
+  deeper matches (`SubfolderQueryBuilder`);
 - files + folders;
 - case-insensitive;
 - partial filename;
 - regex off;
 - whole word off.
 
-Use Everything's documented folder/path syntax.
+Use Everything's documented folder/path syntax when Everything is asked.
 
 Do not accidentally turn a current-folder search into a global search.
 

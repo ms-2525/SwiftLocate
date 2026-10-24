@@ -53,6 +53,10 @@ public sealed class SearchOrchestrator : IDisposable
     // the file-type box caption). Null in tests and for Explorer: every file
     // is shown. Production is DialogFileType.ReadFilter. Never called for Explorer.
     private readonly Func<IntPtr, DialogFileTypeFilter>? _fileTypeFilter;
+    // Open-folder read, painted before Everything answers. Null in tests
+    // so a fake folder path is never enumerated on the machine. Production
+    // passes DirectFolderListing.Read.
+    private readonly Func<string, ParsedSearch, DialogFileTypeFilter, SearchMatchMode, IReadOnlyList<SearchResult>>? _openFolder;
 
     private TextLineEditor _line = TextLineEditor.Empty;
     private string? _folder;
@@ -106,12 +110,22 @@ public sealed class SearchOrchestrator : IDisposable
     // so a PDF list is not reshaped as if it were already "All files".
     private string _lastRowsTypeKey = string.Empty;
     private string _dispatchedTypeKey = string.Empty;
+    // Request whose Everything result has already painted. A late folder
+    // read must not replace that list.
+    private long _authoritativeRequestId;
+    // Request whose open-folder rows are already on screen. An Everything
+    // failure must not clear those rows.
+    private long _diskShownRequestId;
+
+    /// <summary>The in-flight open-folder paint. Tests await it. Production ignores it.</summary>
+    internal Task OpenFolderPaint { get; private set; } = Task.CompletedTask;
 
     public SearchOrchestrator(
         ISearchService search, ISearchPopup popup, IUiInvoker ui,
         ISelectionSync? sync = null, SearchSettings? settings = null,
         IEverythingHost? host = null, IFileDeleter? deleter = null,
-        Func<IntPtr, DialogFileTypeFilter>? fileTypeFilter = null)
+        Func<IntPtr, DialogFileTypeFilter>? fileTypeFilter = null,
+        Func<string, ParsedSearch, DialogFileTypeFilter, SearchMatchMode, IReadOnlyList<SearchResult>>? openFolder = null)
     {
         _search = search ?? throw new ArgumentNullException(nameof(search));
         _popup = popup ?? throw new ArgumentNullException(nameof(popup));
@@ -121,6 +135,7 @@ public sealed class SearchOrchestrator : IDisposable
         _host = host ?? EverythingHostService.AlwaysReady;
         _deleter = deleter ?? new FileDeletionService();
         _fileTypeFilter = fileTypeFilter;
+        _openFolder = openFolder;
     }
 
     /// <summary>True exactly while a session is active. Hook-thread safe.</summary>
@@ -820,13 +835,38 @@ public sealed class SearchOrchestrator : IDisposable
         PaintOptimistic(folder, query, sessionId, requestId, filter);
         _popup.SetSearching(true);
 
+        // The open folder is read from Windows. With Include subfolders off,
+        // that read IS the result list: Everything is not asked, so the names
+        // do not wait on it. With Include subfolders on, the same read shows
+        // first and Everything only adds the deeper rows. A wildcard stays
+        // with Everything. Tests pass no reader and keep today's engine path.
+        ParsedSearch early = EverythingQueryBuilder.Parse(query);
+        if (_openFolder is not null && early.CanSearch && !HasWildcard(early) && !SeparateSubfolderSlots)
+        {
+            Task folderAnswer = CompleteFromFolderAsync(
+                folder, query, early, hwnd, sessionId, requestId, sw, token, filter);
+            OpenFolderPaint = folderAnswer;
+            return folderAnswer;
+        }
+
+        Task paint = _openFolder is not null && early.CanSearch && !HasWildcard(early)
+            ? PaintOpenFolderAsync(folder, query, early, hwnd, sessionId, requestId, token, filter)
+            : Task.CompletedTask;
+        OpenFolderPaint = paint;
+        _ = paint.ContinueWith(
+            t => AppLogger.Unexpected(
+                "open-folder", AppLogger.ErrorCategory(t.Exception?.GetBaseException() ?? t.Exception!)),
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+
         // OR fan-out: one single-word SDK call per word, merged + ranked
         // below under the SAME request guards. No OR-query syntax is ever
         // emitted (no parser gamble), and ISearchService never learns the
         // mode. AND — and any single word — stays on the single-call path
         // with byte-identical behavior. A kind word travels with each word.
         // Both kind words list nothing and do not fan out.
-        ParsedSearch parsed = EverythingQueryBuilder.Parse(query);
+        ParsedSearch parsed = early;
         if (!parsed.IsConflict
             && _settings.MatchMode == SearchMatchMode.Or
             && parsed.Words.Count > 1)
@@ -997,6 +1037,129 @@ public sealed class SearchOrchestrator : IDisposable
         return filter.Keep(parsed.Keep(rows));
     }
 
+    private static bool HasWildcard(ParsedSearch parsed)
+    {
+        foreach (string word in parsed.Words)
+        {
+            if (NameMatcher.ContainsWildcard(word))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// The open folder is the whole answer. Reads it, paints it, and does
+    /// not ask Everything. An empty read is a real "no match".
+    /// </summary>
+    private async Task CompleteFromFolderAsync(
+        string folder, string query, ParsedSearch parsed, IntPtr hwnd,
+        long sessionId, long requestId, Stopwatch sw, CancellationToken token,
+        DialogFileTypeFilter filter)
+    {
+        IReadOnlyList<SearchResult> raw;
+        var fetchSw = Stopwatch.StartNew();
+        try
+        {
+            SearchMatchMode mode = _settings.MatchMode;
+            raw = await Task.Run(
+                () => _openFolder!(folder, parsed, filter, mode), token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            AppLogger.QueryCancelled(sessionId, requestId);
+            return;
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("open-folder", AppLogger.ErrorCategory(ex));
+            return;
+        }
+
+        if (token.IsCancellationRequested || !_requests.IsCurrent(requestId))
+        {
+            AppLogger.QueryCancelled(sessionId, requestId);
+            return;
+        }
+
+        IReadOnlyList<SearchResult> shaped = parsed.Words.Count == 0
+            ? SearchResultRanker.ShapeParsed(raw, parsed, EffectiveMaxResults)
+            : ShapeForMode(raw, parsed.Words, _settings.MatchMode, EffectiveMaxResults);
+        var (shown, truncated) = SearchResultRanker.Cap(shaped, DispatchShownCap);
+        fetchSw.Stop();
+        AppLogger.QueryFetch(sessionId, requestId, fetchSw.ElapsedMilliseconds);
+        bool rendered = await RenderResultsAsync(
+            shown, truncated, query, hwnd, sessionId, requestId, filter.Key).ConfigureAwait(false);
+        if (!rendered)
+        {
+            AppLogger.ResultStale(sessionId, requestId, "render-guard");
+            return;
+        }
+        AppLogger.QueryComplete(sessionId, requestId, shown.Count, sw.ElapsedMilliseconds);
+    }
+
+    /// <summary>
+    /// Paints names read from the open folder without waiting for Everything.
+    /// A late read never replaces the Everything list for this same keystroke.
+    /// Deeper rows already shown stay until that list arrives. Never throws.
+    /// </summary>
+    private async Task PaintOpenFolderAsync(
+        string folder, string query, ParsedSearch parsed, IntPtr hwnd,
+        long sessionId, long requestId, CancellationToken token, DialogFileTypeFilter filter)
+    {
+        foreach (string word in parsed.Words)
+        {
+            if (NameMatcher.ContainsWildcard(word))
+                return;
+        }
+
+        IReadOnlyList<SearchResult> raw;
+        try
+        {
+            SearchMatchMode mode = _settings.MatchMode;
+            raw = await Task.Run(
+                () => _openFolder!(folder, parsed, filter, mode), token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("open-folder", AppLogger.ErrorCategory(ex));
+            return;
+        }
+
+        if (token.IsCancellationRequested)
+            return;
+
+        IReadOnlyList<SearchResult> direct = parsed.Words.Count == 0
+            ? SearchResultRanker.ShapeParsed(raw, parsed, EffectiveMaxResults)
+            : ShapeForMode(raw, parsed.Words, _settings.MatchMode, EffectiveMaxResults);
+
+        SearchResult? top = null;
+        bool painted = await _ui.InvokeAsync(() =>
+        {
+            if (!IsCurrentRender(requestId, hwnd, query))
+                return false;
+            IEnumerable<SearchResult> deeper = _lastRows.Where(row => !string.IsNullOrEmpty(row.RelativeDir));
+            IReadOnlyList<SearchResult> previous = parsed.Words.Count == 0
+                ? SearchResultRanker.ShapeParsed(deeper, parsed, DispatchShownCap)
+                : ShapeForMode(deeper, parsed.Words, _settings.MatchMode, DispatchShownCap);
+            IReadOnlyList<SearchResult>? composed = EarlyDiskPaint.Compose(
+                direct, previous, _authoritativeRequestId == requestId, wildcard: false);
+            if (composed is null)
+                return false;
+            var (shown, truncated) = SearchResultRanker.Cap(composed, DispatchShownCap);
+            _popup.SetResults(shown, query, truncated);
+            _diskShownRequestId = requestId;
+            top = shown.Count > 0 ? shown[0] : null;
+            return true;
+        }).ConfigureAwait(false);
+
+        if (painted)
+            _ui.Post(() => TrySyncSelected(hwnd, sessionId, top));
+    }
+
     private Task ExecuteAsync(
         string folder, string query, IntPtr hwnd,
         long sessionId, long requestId, Stopwatch sw, CancellationToken token,
@@ -1106,7 +1269,8 @@ public sealed class SearchOrchestrator : IDisposable
                         if (!IsCurrentRender(requestId, hwnd, query))
                             return false;
                         _popup.SetEverythingStatus(retry);
-                        _popup.ShowEngineUnavailable();
+                        if (_diskShownRequestId != requestId)
+                            _popup.ShowEngineUnavailable();
                         _popup.SetSearching(false);
                         return true;
                     }).ConfigureAwait(false);
@@ -1147,7 +1311,8 @@ public sealed class SearchOrchestrator : IDisposable
                         if (!IsCurrentRender(requestId, hwnd, query))
                             return false;
                         _popup.SetEverythingStatus(recovered);
-                        _popup.ShowEngineUnavailable();
+                        if (_diskShownRequestId != requestId)
+                            _popup.ShowEngineUnavailable();
                         _popup.SetSearching(false);
                         return true;
                     }).ConfigureAwait(false);
@@ -1249,6 +1414,7 @@ public sealed class SearchOrchestrator : IDisposable
             _popup.SetResults(results, query, truncated);
             _popup.SetSearching(false);
             _popup.SetEverythingStatus(EverythingHostStatus.Running);
+            _authoritativeRequestId = requestId;
             // New authoritative base for the optimistic paint: later
             // extending keystrokes narrow THESE rows instantly.
             _lastRows = results;

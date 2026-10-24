@@ -43,7 +43,7 @@
 | 17 | One-result state | Not visible | Visual tests (one result) | SPECIFIED | SPECIFIED; visual UNVERIFIED |
 | 18 | Many-result state + result limit | 8 rows visible; total count unknown | TDD §10 bounded count, configurable | OBSERVED (8 visible) | Bounded limit (50 visible; status "Showing the top 50" when more exist) |
 | 19 | File vs folder result action | Rows include files (`.log`, `.exe`, `.docx`, `.DMP`, hero-screenshot) and one folder (`Listary`); action taken not visible | FR-014; file/folder distinction INT-004 | OBSERVED (icons differ) | Both listed; Enter opens either (folders open in Explorer) |
-| 20 | Hidden items | Not visible | Listed in BRD §9 observation set | UNVERIFIED | Follow Everything default; no separate hidden-file logic in V1 |
+| 20 | Hidden items | Not visible | Listed in BRD §9 observation set | UNVERIFIED | Hidden files and folders stay out of the list, including Documents' My Music, My Pictures, and My Videos. System-only items stay listed |
 | 21 | Duplicate names in different paths | Rows show same-name items (`Listary.Diagnostics.exe` ×3) distinguished by path | FR-012 path/context | OBSERVED (screenshot) | OWNER OVERRIDE 2026-09-10: name-only rows, no path line — duplicates distinguished by icon/pill only; same-name file+folder collision picks first match (known limitation, ledger debt #6) |
 | 22 | Long names/paths | One row heavily truncated (`655f6daa…-p-108…`, `D:\output\…`) with ellipsis | P1-09/P1-10 | OBSERVED | Ellipsis truncation, no layout break |
 | 23 | Multiple Explorer windows | One Explorer window visible | FR-019, E2E-007 | UNVERIFIED | Context always follows foreground Explorer; stale-window use is a defect |
@@ -57,7 +57,7 @@
 | 31 | Multi-monitor | One monitor visible | FR-017, second monitor at negative coords exists here | UNVERIFIED | Monitor-aware positioning from Explorer HWND (Step 12) |
 | 32 | DPI scaling | Unknown (screenshot DPI unknown; this machine is 96 DPI) | FR-018 | UNVERIFIED | Per-monitor DPI awareness + tested at 100/125/150% (Step 12) |
 | 33 | Explorer restart during search | Not visible | FR-020, E2E-008 | SPECIFIED | SPECIFIED: end session, hide popup, no crash, auto re-resolve |
-| 34 | Everything restart/unavailable | Not visible | FR-021, E2E-009 | SPECIFIED | SPECIFIED: graceful error state, no crash, recover |
+| 34 | Everything restart/unavailable | Not visible | FR-006, US-10 | SPECIFIED | A normal open-folder name still lists. The need-x64 card is for a search that needs Everything (subfolders, or a name with * or ?). No crash |
 | 35 | Popup dismissal (when it closes) | Popup open; close trigger not visible | UX-010, FR-006 | SPECIFIED (Esc) + UNVERIFIED (focus loss, click-away) | Esc + activation close it; click-away/focus-loss behaviour UNVERIFIED |
 | 36 | Result activation target (same vs new window) | Explorer behind shows `listary_log.log` selected AND popup top result is the same file — suggests sync, mechanism unknown | FR-014b | IMPLEMENTATION DECISION (owner 2026-09-10): popup selection mirrored into Explorer native selection via Shell SelectItem (verified live); Enter opens what both sides show |
 | 37 | Mouse: hover select / click / double-click | No cursor interaction visible | FR-015 | SPECIFIED (support mouse) + UNVERIFIED (exact gestures) | Single click selects, double click / Enter opens; hover-select UNVERIFIED |

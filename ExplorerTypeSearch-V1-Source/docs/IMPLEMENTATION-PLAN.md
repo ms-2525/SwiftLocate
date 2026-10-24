@@ -1,5 +1,7 @@
 # IMPLEMENTATION PLAN — Audit findings F-001…F-014
 
+> Snapshot of the 2026-09-12 audit plan. F-008's `parent:` wording is historical. Current same-folder search is the open-folder read in `AI_LEDGER.md`.
+
 Source: full-application audit (2026-09-12). Owner intent: fix all known issues/gaps
 following `clean-maintainable-code` (smallest valid change, reuse siblings, SSOT,
 no new dependencies, tests with every behaviour change).

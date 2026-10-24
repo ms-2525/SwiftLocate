@@ -6,11 +6,13 @@
 
 # Subfolder Search — End-to-End Spec (for AI agents)
 
-> **Status:** SPEC ONLY — no production code changed.
-> **Authority:** additive to `docs/BRD.md` / `docs/TDD.md` / `docs/TEST-PLAN.md`.
-> Where this doc conflicts with the current direct-children-only rule, this doc
-> wins **only when the subfolder toggle is ON**; when OFF, shipped behaviour
-> (`parent:` direct-children-only) is byte-identical.
+> **Status:** Shipped. `AI_LEDGER.md` wins if this spec disagrees.
+> **OFF now:** `SearchOrchestrator.CompleteFromFolderAsync` reads the open
+> folder. Everything is not asked. A `*` or `?` name still uses `parent:`.
+> **ON now:** that folder read shows first. Everything adds one deeper query
+> from `SubfolderQueryBuilder` (each name word matches the file name or
+> `path:` under the folder, no `parent:`, match-path off). A stopped
+> Everything leaves the open-folder names.
 > **Prototype (final visual reference):** `prototype-subfolder-wireframe.html`
 > (repo root of `ExplorerTypeSearch-V1-Source`) — single polished Variant A,
 > interactive (type/filter, ↑/↓, lens menu with working subfolder toggle).
@@ -34,10 +36,10 @@
    to 25 in the open folder and up to 25 from subfolders. `SubfolderShare`
    is still saved and no longer divides the list.
 6. **Modularity:** the feature is removable by deleting its files plus its
-   clearly-marked integration regions, **without touching the existing
-   code path** (OFF = single direct-children query, today's exact behavior).
-7. **Speed:** no filesystem walk, no custom index — Everything indexed
-   queries only. No UI-thread blocking, no hook-thread work.
+   clearly-marked integration regions. OFF stays the open-folder read.
+7. **Speed:** no custom index and no walk of subfolders. The open folder
+   is read on a worker. Deeper matches are one Everything query. No
+   UI-thread blocking, no hook-thread work.
 
 ## 2. UX contract
 
@@ -68,13 +70,16 @@
 
 ## 3. Search semantics
 
-- **OFF (default):** single query, today's exact string:
-  `parent:"<folder>\" w1 w2 …` (per-word escaped AND join).
-- **ON:** two scoped Everything queries, serialized through the existing
-  STATIC SDK gate, same `CancellationToken`:
-  - Q1 direct: `parent:"<folder>\" w1 w2 …` (unchanged builder).
-  - Q2 recursive: `"<folder>\" w1 w2 …` (bare quoted scope = recursive;
-    same per-word escaping; new `SubfolderQueryBuilder`, no raw concat).
+- **OFF (default):** no Everything query. The open folder is read and that
+  list is the answer. A `*` or `?` name still uses
+  `parent:"<folder>\" w1 w2 …`.
+- **ON:** the same folder read is painted first. Then one deeper Everything
+  query, serialized through the existing STATIC SDK gate, same
+  `CancellationToken`:
+  - Direct names: the folder read, not a second owner.
+  - Deeper: `SubfolderQueryBuilder` — each name word is the file name or
+    `path:"<folder>\*word*"` under that folder. No `parent:`. Match-path
+    stays off. No raw concatenation.
   - OR mode: existing fan-out stays in the orchestrator; the decorator
     applies per-word single-word scoped calls for Q1/Q2 identically —
     no OR-query syntax is ever emitted.
@@ -104,7 +109,7 @@ New files ONLY (prefix `Subfolder` — no `*V2/*New` renames of existing files):
 | `Services/SubfolderSearchOptions.cs` | `IncludeSubfolders` (default false) + `SubfolderShare` (default 0.5) + split math + nested `subfolders` JSON load/save |
 | `Services/SubfolderQueryBuilder.cs` | recursive scoped query string only |
 | `Services/SubfolderRanker.cs` | relative-dir match + tier rank + group cap |
-| `Services/SubfolderSearchDecorator.cs` | `ISearchService` decorator: OFF → pure pass-through to inner service (one call, byte-identical); ON → Q1+Q2 + merge + split caps; recursive failure → direct-only + log (fail-soft) |
+| `Services/SubfolderSearchDecorator.cs` | Called when Include subfolders is on, or when a `*`/`?` name asks Everything. ON adds one deeper query and keeps the direct hits if that query fails. A normal OFF search does not call this (`CompleteFromFolderAsync`) |
 | `UI/SubfolderTemplates.xaml` | divider style + two-line row path style + `SubPathForeground` token reference |
 | `tests/.../Subfolder*.cs` | builder/split/rank/merge/divider-nav tests |
 

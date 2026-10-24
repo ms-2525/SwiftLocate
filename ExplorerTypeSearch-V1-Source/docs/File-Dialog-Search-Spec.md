@@ -39,7 +39,7 @@ though the search engine already knows it.
 While the keyboard focus is in the **file list area of a native Open or Save
 As dialog**, typing a printable character shows the existing search popup,
 anchored to the dialog, searching the **dialog's currently shown folder —
-direct children only** (same scope, ranking, and popup as Explorer sessions).
+direct children only**, read from that folder the same way as Explorer (Everything is not asked unless the name contains `*` or `?`). Include subfolders does not add deeper rows.
 The user refines the query, navigates results, and presses Enter; Enter
 **places the choice and, for a file, presses the dialog's button**:
 

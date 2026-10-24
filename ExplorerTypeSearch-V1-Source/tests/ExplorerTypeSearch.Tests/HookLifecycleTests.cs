@@ -93,6 +93,24 @@ public sealed class HookLifecycleTests
     }
 
     [Fact]
+    public void Keyboard_Pause_DropsTheHook_RestartPutsItBack()
+    {
+        using var hook = new KeyboardHookService();
+        hook.Start(static _ => { }, static _ => false);
+        Assert.True(IsInstalled(hook));
+
+        hook.Pause();
+        Assert.False(IsInstalled(hook));
+        Assert.Equal(IntPtr.Zero, HookHandle(hook));
+
+        hook.Restart();
+        IntPtr again = HookHandle(hook);
+        Assert.NotEqual(IntPtr.Zero, again);
+        Assert.True(IsInstalled(hook));
+        Assert.True(UnhookWindowsHookEx(again));
+    }
+
+    [Fact]
     public void Restart_BeforeStart_IsSafeNoOp()
     {
         // The controller may call Restart on every system-attention return;

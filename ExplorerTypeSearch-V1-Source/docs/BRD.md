@@ -125,7 +125,7 @@ As a user, I want Esc to dismiss the search overlay and return to normal Explore
 As a keyboard user, I want Up/Down to change the selected result and Enter to activate it.
 
 ### US-06 — Folder awareness
-As a user in a particular Explorer folder, I want results restricted to that folder and its descendants, not an unrelated global result list.
+As a user in a particular Explorer folder, I want results from that folder. With Include subfolders off, only the files and folders directly in it. With Include subfolders on, matches inside subfolders may be added. Not an unrelated list from the rest of the PC.
 
 ### US-07 — Multiple Explorer windows
 As a user with several Explorer windows open, I want the search to apply to the currently active Explorer window only.
@@ -137,7 +137,7 @@ As a user, I want the utility to stay completely out of the way when I am typing
 As a user, I expect the popup and results to feel instantaneous and never make Explorer hang.
 
 ### US-10 — Failure recovery
-As a user, if Everything stops or is unavailable, I want a clear recoverable error rather than a frozen utility or frozen Explorer.
+As a user, if Everything stops, I still want the names in the open folder. I want a clear recoverable error only when Everything is actually required: a name containing `*` or `?`, or matches inside subfolders. Explorer and SwiftLocate must not freeze.
 
 ---
 
@@ -156,9 +156,12 @@ The application shall identify Explorer windows using robust Windows APIs and sh
 The application shall resolve the active Explorer window's current filesystem folder.
 
 ### FR-005 — Current folder search
-The search query shall be constrained to the current Explorer folder's direct
-children only (owner decision 2026-09-10, `parent:` scope — see §9; SUPERSEDES
-the pre-2026-09-10 recursive rule).
+The search shall list the current Explorer folder's direct children only,
+read from that folder at the moment of typing (SUPERSEDES the 2026-09-10
+`parent:`-only rule for this default search). Everything is not asked, so
+the list stays when Everything is stopped. A name containing `*` or `?`
+still asks Everything. Include subfolders still adds Everything's deeper
+matches, and those wait if Everything is slow or stopped. See §9.
 
 Example:
 
@@ -168,26 +171,30 @@ Query:
 
 `invoice`
 
-Conceptual Everything query:
-
-`"C:\Projects\MyApp\" invoice`
+The default list is that folder's own names that contain `invoice`.
+Everything is not asked. A name containing `*` or `?` uses the §9
+expression.
 
 ### FR-006 — Everything dependency
-The application shall use the official Everything SDK/IPC. Search requires
-**64-bit Everything from the official installer** running in the background.
-SwiftLocate does not index the PC and does not download or install Everything.
+The application shall use the official Everything SDK/IPC for subfolder
+matches and for a name containing `*` or `?`. A normal name in the open
+folder is read from that folder and does not need Everything.
+**64-bit Everything from the official installer** is required for those
+Everything searches. SwiftLocate does not index the PC and does not
+download or install Everything.
 
 If 64-bit Everything is installed but not running, SwiftLocate starts that
-copy once at launch (tray only, `-startup`) and at most once more if the
-user types after Everything was closed. It never starts a new process per
-keystroke, never starts 32-bit Everything, and never quits Everything on
+copy once at launch (tray only, `-startup`) and at most once more when a
+search that needs Everything finds it closed. It never starts a new process
+per keystroke, never starts 32-bit Everything, and never quits Everything on
 exit. SwiftLocate stays in the tray even when Everything is missing.
 
 If 64-bit Everything is missing (not installed, or only 32-bit) or a start
-attempt fails, the popup empty-state card and footer show:
-**Everything x64 is not installed. Need x64.** Idle ("Type to search") and
-real no-match ("No match found") wording stay unchanged. No download page,
-installer, portable-folder picker, or Windows message box.
+attempt fails, a search that needs Everything shows the empty-state card
+and footer **Everything x64 is not installed. Need x64.** A normal
+same-folder list stays. Idle ("Type to search") and real no-match
+("No match found") wording stay unchanged. No download page, installer,
+portable-folder picker, or Windows message box.
 
 The search-bar lens is green when Everything is running and red otherwise.
 The lens menu has an Everything row — the LAST row — with subtitle Running /
@@ -444,7 +451,7 @@ Search should default to:
 
 The exact search expression must be isolated behind `ISearchProvider` so future changes do not affect UI code.
 
-Everything's official search syntax supports restricting searches to a folder using a trailing backslash (recursive), and supports `parent:` for direct children. The product requirement since 2026-09-10 is current-folder-only search via `parent:` (verified live: subfolder items excluded, drive-root scope verified).
+Everything's official search syntax supports restricting searches to a folder using a trailing backslash (recursive), and supports `parent:` for direct children. The default search (Include subfolders off, no `*` or `?`) does not send that query: it reads the open folder. `parent:` is still the expression when a wildcard name asks Everything, and for the direct half of an Include-subfolders search. Deeper matches are a separate Everything query. A stopped Everything leaves the open-folder names on screen.
 
 ---
 
@@ -525,7 +532,7 @@ V1 is not complete until all critical criteria pass on a real Windows machine:
 
 1. Everything running → app starts successfully.
 2. Explorer open → typing a character shows popup.
-3. Results are limited to the current folder's direct children only (`parent:` scope).
+3. With Include subfolders off, results are the current folder's direct children, read from that folder. Everything is not required for that list. A `*` or `?` name still uses Everything. Nested files stay absent until Include subfolders is on.
 4. Results update while typing.
 5. Backspace works.
 6. Esc closes.

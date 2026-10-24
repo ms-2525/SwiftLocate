@@ -1,5 +1,7 @@
 # FULL APPLICATION — CLAIMS, WIRING & END-TO-END AUDIT
 
+> Snapshot of 2026-09-13. Where this audit says search is Everything `parent:` only, that is no longer the default. Current behavior is `AI_LEDGER.md`: a normal name is read from the open folder.
+
 **Product:** SwiftLocate (Explorer Type Search)  
 **Date:** 2026-09-13  
 **Scope:** Entire current application, including uncommitted working-tree files  

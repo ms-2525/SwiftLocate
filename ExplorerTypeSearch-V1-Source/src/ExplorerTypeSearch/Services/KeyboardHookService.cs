@@ -98,7 +98,9 @@ public sealed class KeyboardHookService : GlobalHook
         return Chain(nCode, wParam, lParam);
     }
 
-    private static bool IsDown(int vk) => (NativeMethods.GetKeyState(vk) & 0x8000) != 0;
+    // GetAsyncKeyState, not GetKeyState. The hook runs on the listener
+    // thread, and GetKeyState only sees keys that thread has pumped.
+    private static bool IsDown(int vk) => (NativeMethods.GetAsyncKeyState(vk) & 0x8000) != 0;
 
     /// <summary>
     /// Alt state = event-time flag OR live key state. The KBDLLHOOKSTRUCT
@@ -186,14 +188,25 @@ public sealed record KeyboardEvent(
 
     public (char? Character, bool IsPrintable, bool IsModified) Translate()
     {
-        bool ctrl = (NativeMethods.GetKeyState(0x11) & 0x8000) != 0;
-        bool alt = (NativeMethods.GetKeyState(0x12) & 0x8000) != 0;
-        bool win = (NativeMethods.GetKeyState(0x5B) & 0x8000) != 0 || (NativeMethods.GetKeyState(0x5C) & 0x8000) != 0;
-        bool modified = ctrl || alt || win;
-        if (modified) return (null, false, true);
+        // Press-time modifiers, captured on the listener thread. Re-reading
+        // GetKeyState here would see the screen thread, which does not.
+        if (Ctrl || Alt || Win)
+            return (null, false, true);
 
         var state = new byte[256];
-        Native.GetKeyboardState(state);
+        for (int vk = 0; vk < 256; vk++)
+        {
+            if ((NativeMethods.GetAsyncKeyState(vk) & 0x8000) != 0)
+                state[vk] = 0x80;
+        }
+        if (Shift)
+            state[0x10] = 0x80;
+        // Caps, Num, and Scroll toggles are global. The down bit stays from
+        // the async read above.
+        state[0x14] = (byte)(state[0x14] | (NativeMethods.GetKeyState(0x14) & 1));
+        state[0x90] = (byte)(state[0x90] | (NativeMethods.GetKeyState(0x90) & 1));
+        state[0x91] = (byte)(state[0x91] | (NativeMethods.GetKeyState(0x91) & 1));
+
         var sb = new StringBuilder(4);
         int rc = Native.ToUnicode((uint)VirtualKey, Native.MapVirtualKey((uint)VirtualKey, 0), state, sb, sb.Capacity, 0);
         if (rc <= 0) return (null, false, false);
@@ -204,9 +217,6 @@ public sealed record KeyboardEvent(
 
     private static class Native
     {
-        [DllImport("user32.dll")]
-        public static extern bool GetKeyboardState(byte[] lpKeyState);
-
         [DllImport("user32.dll")]
         public static extern uint MapVirtualKey(uint uCode, uint uMapType);
 

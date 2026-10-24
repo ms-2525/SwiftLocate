@@ -5,10 +5,10 @@ A small Windows utility that adds a Listary-style type-to-search interaction to 
 ## Product boundary
 
 - Windows 10/11 x64.
-- Everything is mandatory and is the search/indexing engine.
-- The utility only activates while a File Explorer window is foreground.
+- A normal name in the open folder is read from that folder. Everything is required for matches inside subfolders and for a name containing `*` or `?`.
+- Typing starts a search in a File Explorer file list, and in the file list of an Open, Save, or Select Folder window.
 - Typing a printable character starts a search session.
-- Search is restricted recursively to the current Explorer folder.
+- Include subfolders is off until it is turned on. Off lists only the open folder. On adds matches inside subfolders.
 - Results are shown in a borderless WPF popup attached to the Explorer window.
 - Esc cancels. Backspace edits. Up/Down changes selection. Enter opens/selects.
 - The popup never becomes the normal application main window.
@@ -27,10 +27,11 @@ Run `scripts/Get-EverythingSdk.ps1` on Windows to download the official SDK and 
 ## Build
 
 ```powershell
-dotnet restore
-dotnet build -c Debug
-dotnet run --project src/ExplorerTypeSearch
+dotnet build -p:Platform=x64 -warnaserror
+dotnet test -p:Platform=x64 -warnaserror --filter Category!=Live
 ```
+
+The program to run is the Release publish `src\ExplorerTypeSearch\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\SwiftLocate_Release.exe`, produced by `scripts\Build-Release.ps1`. Do not use `PublishSingleFile`.
 
 ## Publish
 

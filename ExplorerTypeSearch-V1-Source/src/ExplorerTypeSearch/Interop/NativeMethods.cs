@@ -216,6 +216,9 @@ public static class NativeMethods
     [DllImport("user32.dll")]
     public static extern short GetKeyState(int nVirtKey);
 
+    [DllImport("user32.dll")]
+    public static extern short GetAsyncKeyState(int vKey);
+
     /// <summary>
     /// Parent window of a child control (dialog folder-follow notifies the
     /// address combo that its edit changed — the notification goes to the

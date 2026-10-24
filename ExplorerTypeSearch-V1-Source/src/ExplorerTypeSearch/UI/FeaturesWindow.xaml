@@ -106,7 +106,7 @@
                                Foreground="{StaticResource PrimaryText}"
                                TextWrapping="Wrap"/>
                     <TextBlock x:Name="FeaturesBody1"
-                               Text="Start typing in an Explorer window and SwiftLocate lists the matching files from that folder. Only the current folder is searched until you turn on Include subfolders in the search menu. Off leaves subfolders out. Typing inv still finds invoice. * means any characters (Inv* matches Inv and Invoice) and ? means exactly one character. Type folder: to list only folders, or file: to list only files. Either word can sit anywhere. On its own, folder: lists every folder and file: lists every file. Both words together list nothing."
+                               Text="Start typing in an Explorer window and SwiftLocate lists the matching files from that folder. Only the current folder is searched until you turn on Include subfolders in the search menu. Off leaves subfolders out. Those names are read from the folder you have open, including older files, and they stay if Everything is stopped. Typing inv still finds invoice. * means any characters (Inv* matches Inv and Invoice) and ? means exactly one character. A name with * or ? uses Everything. Type folder: to list only folders, or file: to list only files. Either word can sit anywhere. On its own, folder: lists every folder and file: lists every file. Both words together list nothing."
                                FontSize="{StaticResource StatusFontSize}"
                                Foreground="{StaticResource SecondaryText}"
                                TextWrapping="Wrap"
@@ -139,7 +139,7 @@
                                Foreground="{StaticResource PillPdfForeground}"
                                TextWrapping="Wrap"/>
                     <TextBlock x:Name="FeaturesBody3"
-                               Text="Everything x64 must be installed and running. During setup choose Install Everything Service (not Run as administrator). Everything Lite is not supported — search will fail."
+                               Text="Everything x64 is needed for matches inside subfolders, and for a name that contains * or ?. A normal name in the open folder still lists if Everything is stopped. During setup choose Install Everything Service (not Run as administrator). Everything Lite is not supported."
                                FontSize="{StaticResource StatusFontSize}"
                                Foreground="{StaticResource SecondaryText}"
                                TextWrapping="Wrap"

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using ExplorerTypeSearch.Services;
 using Xunit;
 
@@ -5,9 +6,9 @@ namespace ExplorerTypeSearch.Tests;
 
 /// <summary>
 /// Pins <see cref="KeyboardEvent.FromVirtualKey"/> flag mapping (pure,
-/// deterministic). <c>Translate()</c> is deliberately NOT covered here: it
-/// reads live keyboard state (GetKeyState/ToUnicode), so it belongs to the
-/// live UIA harness, not to deterministic unit tests.
+/// deterministic). <c>Translate()</c> uses the press-time Shift flag plus
+/// the async key state, so a Shift character still works when the hook
+/// thread and the screen thread are not the same.
 /// </summary>
 public sealed class KeyboardEventTests
 {
@@ -43,6 +44,28 @@ public sealed class KeyboardEventTests
         Assert.Equal(home, e.IsHome);
         Assert.Equal(end, e.IsEnd);
     }
+
+    [Fact]
+    public void Translate_PressTimeShift_ChangesTheCharacter_OnAnotherThread()
+    {
+        // The screen thread is not the hook thread. Shift is the flag
+        // captured at the press, not whatever this thread's key state says.
+        short shiftNow = GetAsyncKeyState(0x10);
+        var shifted = KeyboardEvent.FromVirtualKey(0xBD, shift: true).Translate();
+        var plain = KeyboardEvent.FromVirtualKey(0xBD, shift: false).Translate();
+        if ((shiftNow & 0x8000) != 0)
+        {
+            Assert.Equal(shifted.Character, plain.Character);
+            return;
+        }
+
+        Assert.True(shifted.IsPrintable);
+        Assert.True(plain.IsPrintable);
+        Assert.NotEqual(plain.Character, shifted.Character);
+    }
+
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int vKey);
 
     [Fact]
     public void FromVirtualKey_CarriesShift_DefaultsFalse()

@@ -123,9 +123,14 @@ Reason:
 Modern .NET LTS, x64.
 
 ## 4.4 Search
-Everything SDK.
+Open-folder read, plus the Everything SDK when a search needs it.
 
-Everything's SDK provides a DLL/IPC interface and requires Everything to be running in the background. It exposes search configuration, query execution, result enumeration, sorting and result metadata.
+A normal name, with Include subfolders off, is read from the open folder
+(`DirectFolderListing` through `SearchOrchestrator.CompleteFromFolderAsync`).
+Everything is not asked. Include subfolders, and a name containing `*` or
+`?`, use the Everything SDK. That SDK is a DLL/IPC interface and requires
+Everything to be running. It exposes search configuration, query execution,
+result enumeration, sorting and result metadata.
 
 ## 4.5 Explorer discovery
 Windows Shell COM / `Shell.Application` / `IShellWindows` concepts.
@@ -163,8 +168,9 @@ Start
  +-- verify Everything DLL availability
  +-- one-shot start of official-installer Everything x64 (`-startup`) if
  |   installed but IPC is down (background, timeout, fail-soft)
- +-- verify Everything IPC availability on first query (start once more
- |   if IPC went down after launch; never per keystroke)
+ +-- verify Everything IPC when a search actually asks Everything
+ |   (start once more if IPC went down after launch; never per keystroke;
+ |   a normal open-folder name does not ask)
  +-- install keyboard hook
  |
  v
@@ -416,7 +422,7 @@ Do not crash.
 
 # 9. Everything Integration
 
-Everything is mandatory.
+Everything is required for subfolder matches and for names containing `*` or `?`. A normal name in the open folder does not ask it (§9.1).
 
 The application must use the official `Everything64.dll` SDK.
 
@@ -431,7 +437,13 @@ The SDK documentation explicitly supports:
 
 ## 9.1 Search expression
 
-For current-folder-only search (direct children, no subfolders):
+With Include subfolders off and no `*` or `?` in the name, there is no
+Everything query. `SearchOrchestrator.CompleteFromFolderAsync` reads the
+open folder (`DirectFolderListing`) and that read is the whole list.
+A stopped or missing Everything leaves that list up.
+
+When Everything is asked — a wildcard name, or the direct half of an
+Include-subfolders search — the expression is direct children only:
 
 ```text
 parent:"<folder>\" <userQuery>
@@ -650,11 +662,13 @@ Production target:
 # 15. Error Handling
 
 ### Everything unavailable
-If 64-bit official-installer Everything is missing (or only 32-bit) or a
-one-shot start fails, paint the existing empty-state card and footer with
-**Everything x64 is not installed. Need x64.** Do not use the generic
-"Search error" string for this case. Do not open a download page or
-installer. Do not freeze Explorer. SwiftLocate stays in the tray.
+If a search needs Everything and 64-bit official-installer Everything is
+missing (or only 32-bit) or a one-shot start fails, paint the existing
+empty-state card and footer with **Everything x64 is not installed. Need
+x64.** A normal open-folder list is not that card: those names stay. Do not
+use the generic "Search error" string for a missing engine. Do not open a
+download page or installer. Do not freeze Explorer. SwiftLocate stays in
+the tray.
 
 Locate order: IPC already up → Windows install record (any folder) →
 `C:\Program Files\Everything\Everything.exe`. Ignore
@@ -662,11 +676,14 @@ Locate order: IPC already up → Windows install record (any folder) →
 scope unless IPC is already up.
 
 The lens stroke is green when IPC is up, red otherwise. The lens menu
-Everything row is status-only (green/red dot, not a toggle). The tray
-icon is not recoloured.
+Everything row is clickable (green/red dot, not a toggle): a running
+engine restarts, a stopped one starts, a missing engine does nothing.
+The tray icon is not recoloured.
 
 ### Everything query failure
-Cancel the current query and present a recoverable error.
+When the search needed Everything, cancel that query. If open-folder names
+are already on screen, leave them. Otherwise present a recoverable error.
+Do not freeze Explorer.
 
 ### Explorer disappears
 Close popup and cancel the session.
@@ -736,7 +753,7 @@ Target:
 - popup creation/reuse no visible delay;
 - search query dispatch under 50 ms on a healthy local system;
 - no UI thread blocking;
-- no synchronous filesystem enumeration;
+- no filesystem enumeration on the UI thread or the keyboard hook (the open folder is read on a worker);
 - no process creation per query;
 - no global polling loop faster than necessary.
 
@@ -929,7 +946,7 @@ Do not build an installer until the application behaviour is stable.
 8. Never claim a test passed without actually running it.
 9. Never fix a symptom without identifying the root cause.
 10. Never add unrelated features during bug fixing.
-11. Never replace Everything with custom search unless the BRD is explicitly changed.
+11. Never replace Everything for subfolder matches or for `*` / `?` names. The open-folder read in §9.1 is the allowed exception. Do not build a private index.
 12. Never declare production-ready based solely on successful compilation.
 
 ---

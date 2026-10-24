@@ -1,5 +1,7 @@
 # AUDIT REPORT — Explorer Type Search (SwiftLocate)
 
+> Snapshot of 2026-09-12. Where this report says a same-folder search uses Everything `parent:` scope, that is no longer the default. Current behavior is `AI_LEDGER.md`: a normal name is read from the open folder.
+
 **Date:** 2026-09-12 · **Auditor:** AI agent (audit-only pass) + implementation pass
 **Scope:** entire application — claims, wiring, end-to-end behaviour
 **Standard:** prove it, don't assume it. Code existence ≠ feature works.

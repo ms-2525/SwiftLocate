@@ -6,7 +6,9 @@ namespace ExplorerTypeSearch.Services;
 /// Whether a native Open or Save window may start a search. Pure over
 /// facts the probe already gathered: picker kind, address-band presence,
 /// Win32 focus, and whether a real folder was read. No OS calls.
-/// Fail closed. Not wired to the keyboard — dialogs still do not search.
+/// Fail closed. The controller calls this from the slow path
+/// (`AppController.TryReadFilePicker`). A dialog that fails it does not
+/// start a search.
 /// </summary>
 public readonly record struct FilePickerFacts(
     FileDialogKind Kind,
