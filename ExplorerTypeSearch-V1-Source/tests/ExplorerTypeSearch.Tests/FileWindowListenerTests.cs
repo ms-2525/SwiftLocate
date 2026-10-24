@@ -105,6 +105,24 @@ public sealed class FileWindowListenerTests
     }
 
     [Fact]
+    public void WhileOff_AQuietMomentLooksAtTheWindowInFront()
+    {
+        int looks = 0;
+        using var keyboard = new KeyboardHookService();
+        using var listener = new FileWindowListener(keyboard);
+        try
+        {
+            listener.Start(static _ => { }, static _ => false, listenNow: false, lookAgain: () => looks++);
+            listener.Pulse();
+            Assert.Equal(1, looks);
+        }
+        finally
+        {
+            listener.Dispose();
+        }
+    }
+
+    [Fact]
     public void Start_NullDispatch_Throws()
     {
         using var keyboard = new KeyboardHookService();

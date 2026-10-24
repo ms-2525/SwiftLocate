@@ -158,7 +158,7 @@ Dialog sessions are a **new eligible context**, not an extension of
 FilePicker`; do not overload `Dialog`). The Explorer `FileList` path must stay
 byte-identical in behaviour and tests.
 
-Eligibility of a foreground `#32770` window requires **all** of:
+Eligibility of the file window requires **all** of the gates below. That window is the foreground root when the root is the dialog. When Alt+Tab has put the owning program in front and the Open or Save window is still its enabled popup, the window is that popup — the same check the folder panel uses (`FileWindowTarget` + `FolderPanelForeground`). A letter in the file-name box still does not start search.
 
 1. **Picker gate** — reuse `FileDialogPickerKind.Classify(title, IDOK caption)`.
    `NotPicker` (including any title containing `?`) is never eligible. Open,

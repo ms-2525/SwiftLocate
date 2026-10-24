@@ -23,6 +23,7 @@ public sealed class FileWindowListener : IDisposable
     private bool _loggedInstall;
     private bool _booted;
     private bool _disposed;
+    private Action? _lookAgain;
 
     public FileWindowListener(KeyboardHookService keyboard)
         : this(keyboard, new ListenerThread(), new KeyBackupListener(), ownsThread: true)
@@ -38,12 +39,14 @@ public sealed class FileWindowListener : IDisposable
         _ownsThread = ownsThread;
     }
 
-    public void Start(Action<KeyboardEvent> dispatch, Func<KeyPress, bool>? swallow, bool listenNow)
+    public void Start(
+        Action<KeyboardEvent> dispatch, Func<KeyPress, bool>? swallow, bool listenNow, Action? lookAgain = null)
     {
         if (_disposed)
             throw new ObjectDisposedException(nameof(FileWindowListener));
         _dispatch = dispatch ?? throw new ArgumentNullException(nameof(dispatch));
         _swallow = swallow;
+        _lookAgain = lookAgain;
         _thread.Start();
         _booted = true;
         _thread.Invoke(() => _backup.Create(OnBackupKey, OnTick));
@@ -90,6 +93,17 @@ public sealed class FileWindowListener : IDisposable
                 AppLogger.HookInstallFailed(AppLogger.ErrorCategory(ex));
             }
         });
+    }
+
+    /// <summary>
+    /// One quiet moment while the listener is off. Tests call this instead of
+    /// waiting for the one-second timer. The timer calls it too.
+    /// </summary>
+    internal void Pulse()
+    {
+        if (_disposed || !_booted)
+            return;
+        _thread.Invoke(OnTick);
     }
 
     /// <summary>Blocks until follow/repair work already queued has finished.</summary>
@@ -179,7 +193,13 @@ public sealed class FileWindowListener : IDisposable
             return;
         }
         if (!_listening)
+        {
+            // A file window that was already open never sends a "came to
+            // the front" signal. Ask the controller to look again.
+            try { _lookAgain?.Invoke(); }
+            catch (Exception ex) { AppLogger.Unexpected("listener", AppLogger.ErrorCategory(ex)); }
             return;
+        }
         try { _keyboard.Restart(); }
         catch (Exception ex)
         {

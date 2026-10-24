@@ -297,7 +297,7 @@ public sealed class LiveFolderPanelProbe : IFolderPanelProbe
     /// The shared picker gate for one top-level window. Non-dialogs fail
     /// before any child walk. Never throws past the caller.
     /// </summary>
-    private static bool IsPickerWindow(IntPtr hwnd)
+    internal static bool IsPickerWindow(IntPtr hwnd)
     {
         string rootClass = ExplorerContextService.RootClassOf(hwnd);
         if (!ExplorerContextClassifier.IsDialogRootClass(rootClass))

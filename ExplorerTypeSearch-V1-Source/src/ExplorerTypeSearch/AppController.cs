@@ -496,14 +496,16 @@ public sealed class AppController : IDisposable
             // and second-keystroke appends were paying that queue.
             // The listener thread, not this screen thread, owns the hook, so
             // a busy window cannot make Windows drop it. It is installed
-            // only when a file window is already in front; otherwise the
-            // first foreground move turns it on.
+            // only when a file window is in front. A window that was already
+            // open is checked now, again when the screen settles, and once
+            // a second until the listener turns on.
             _listener = new FileWindowListener(_keyboard);
             _listener.Start(
                 e => _dispatcher.BeginInvoke(DispatcherPriority.Send, () => HandleKey(e)),
                 ShouldSwallowOnHookThread,
-                ListenNow());
-            FollowListener(NativeMethods.GetForegroundWindow());
+                ListenNow(),
+                () => _dispatcher.BeginInvoke(ArmForWindowInFront));
+            ArmForWindowInFront();
         }
         catch (Exception ex)
         {
@@ -633,6 +635,10 @@ public sealed class AppController : IDisposable
             try { _ = System.Windows.Forms.Screen.AllScreens.Length; } catch { }
             try { ShellWindowLocator.Warmup(); } catch { }
             try { SystemFileIcons.Warmup(); } catch { }
+            // The window in front may already be File Explorer. It will not
+            // send a "came to the front" signal for a window that was open
+            // before this program started.
+            try { ArmForWindowInFront(); } catch { }
         }
         finally
         {
@@ -765,7 +771,8 @@ public sealed class AppController : IDisposable
         if (IsOwnProcessWindow(root))
             return;
         if (SessionDismissalPolicy.ShouldDismissOnForeground(
-                true, _sessions.SessionHwnd, root))
+                true, _sessions.SessionHwnd, root)
+            && FileWindowInFront(foregroundHwnd) != _sessions.SessionHwnd)
         {
             _sessions.ForegroundLost();
             try { _popup.CloseMenu(); } catch { }
@@ -823,6 +830,51 @@ public sealed class AppController : IDisposable
     }
 
     /// <summary>
+    /// Looks at the window already in front. Used at startup and while the
+    /// listener is still off, because a File Explorer that was open before
+    /// SwiftLocate started never sends a foreground-change signal.
+    /// </summary>
+    private void ArmForWindowInFront()
+    {
+        IntPtr foreground = NativeMethods.GetForegroundWindow();
+        try { FollowListener(foreground); }
+        catch (Exception ex) { AppLogger.Unexpected("listener", AppLogger.ErrorCategory(ex)); }
+        try { WarmForExplorer(foreground); }
+        catch (Exception ex) { AppLogger.Unexpected("listener", AppLogger.ErrorCategory(ex)); }
+    }
+
+    /// <summary>
+    /// The file window the keyboard follows. The window actually in front
+    /// when that window is Explorer, a dialog, or our own menu. Otherwise
+    /// the Open or Save window that program still has up — the same window
+    /// the folder panel follows after a switch back. Zero means stay off.
+    /// </summary>
+    private IntPtr FileWindowInFront(IntPtr reportedHwnd)
+    {
+        try
+        {
+            IntPtr reported = reportedHwnd == IntPtr.Zero
+                ? IntPtr.Zero
+                : ExplorerContextService.GetForegroundRoot(reportedHwnd);
+            IntPtr liveRaw = NativeMethods.GetForegroundWindow();
+            IntPtr live = liveRaw == IntPtr.Zero
+                ? IntPtr.Zero
+                : ExplorerContextService.GetForegroundRoot(liveRaw);
+            IntPtr look = FolderPanelForeground.NextLook(reported, live);
+            string rootClass = ExplorerContextService.RootClassOf(look);
+            bool own = look != IntPtr.Zero && (_popup.IsOwnWindow(look) || IsOwnProcessWindow(look));
+            return FileWindowTarget.Resolve(
+                look, rootClass, own,
+                LiveFolderPanelProbe.IsPickerWindow,
+                NativeMethods.GetEnabledPopup);
+        }
+        catch
+        {
+            return IntPtr.Zero;
+        }
+    }
+
+    /// <summary>
     /// Arms or drops the keyboard listener for the window now in front, and
     /// re-reads Explorer's folder list when we return to an Explorer window
     /// (including after Explorer itself was restarted).
@@ -831,16 +883,16 @@ public sealed class AppController : IDisposable
     {
         if (_listener is null)
             return;
-        IntPtr root = ExplorerContextService.GetForegroundRoot(foregroundHwnd);
-        string rootClass = ExplorerContextService.RootClassOf(root);
-        bool own = root != IntPtr.Zero && (_popup.IsOwnWindow(root) || IsOwnProcessWindow(root));
-        bool want = FileWindowListenerPolicy.ShouldListen(rootClass, own);
+        IntPtr target = FileWindowInFront(foregroundHwnd);
+        string rootClass = ExplorerContextService.RootClassOf(target);
+        bool own = target != IntPtr.Zero && (_popup.IsOwnWindow(target) || IsOwnProcessWindow(target));
+        bool want = target != IntPtr.Zero && FileWindowListenerPolicy.ShouldListen(rootClass, own);
         if (want && !_listeningToFileWindow && ExplorerContextClassifier.IsExplorerRootClass(rootClass))
         {
             try { ShellWindowLocator.Warmup(); } catch { }
         }
         _listeningToFileWindow = want;
-        _listener.Follow(rootClass, own);
+        _listener.Follow(want ? rootClass : null, want && own);
     }
 
     /// <summary>True when the window in front is one the listener should own.</summary>
@@ -848,11 +900,7 @@ public sealed class AppController : IDisposable
     {
         try
         {
-            IntPtr foreground = NativeMethods.GetForegroundWindow();
-            IntPtr root = ExplorerContextService.GetForegroundRoot(foreground);
-            string rootClass = ExplorerContextService.RootClassOf(root);
-            bool own = root != IntPtr.Zero && (_popup.IsOwnWindow(root) || IsOwnProcessWindow(root));
-            return FileWindowListenerPolicy.ShouldListen(rootClass, own);
+            return FileWindowInFront(NativeMethods.GetForegroundWindow()) != IntPtr.Zero;
         }
         catch
         {
@@ -1012,8 +1060,9 @@ public sealed class AppController : IDisposable
     }
 
     /// <summary>
-    /// True when the session window is the foreground root. Fail-open
-    /// (false) when the root cannot be read. Two user32 reads, no COM.
+    /// True when the session window is the foreground root, or an Open/Save
+    /// search is still the enabled popup of that root. Fail-open (false)
+    /// when the root cannot be read. A few user32 reads, no COM.
     /// </summary>
     private bool ForegroundIsSession()
     {
@@ -1034,7 +1083,21 @@ public sealed class AppController : IDisposable
         {
             foregroundRoot = IntPtr.Zero;
         }
-        return SessionDismissalPolicy.IsForegroundOnSession(session, foregroundRoot);
+        return SessionDismissalPolicy.IsForegroundOnSession(session, foregroundRoot)
+            || FilePickerRemains(foregroundRoot);
+    }
+
+    /// <summary>
+    /// True when an Open or Save search is still the enabled popup of the
+    /// program in front. The compare is <see cref="FileWindowTarget.IsEnabledPopup"/>
+    /// (one user32 read, no dialog walk) because this runs on the hook thread.
+    /// </summary>
+    private bool FilePickerRemains(IntPtr foregroundRoot)
+    {
+        if (_sessions.SessionKind != SearchSessionKind.FilePicker)
+            return false;
+        return FileWindowTarget.IsEnabledPopup(
+            foregroundRoot, _sessions.SessionHwnd, NativeMethods.GetEnabledPopup);
     }
 
     /// <summary>
@@ -1256,10 +1319,11 @@ public sealed class AppController : IDisposable
             // A window switch skips CaptureWindowBinding's UIA read entirely
             // and falls to the slow verified path below; same-window bursts
             // reuse the focus-class read inside the capture (250ms TTL).
+            IntPtr foregroundRoot = ExplorerContextService.GetForegroundRoot(
+                NativeMethods.GetForegroundWindow());
             if (fast.Intent != KeyIntent.Ignore &&
-                ExplorerContextService.IsSameWindow(
-                    _sessions.SessionHwnd,
-                    ExplorerContextService.GetForegroundRoot(NativeMethods.GetForegroundWindow())) &&
+                (ExplorerContextService.IsSameWindow(_sessions.SessionHwnd, foregroundRoot)
+                    || FilePickerRemains(foregroundRoot)) &&
                 _sessions.IsBoundToWindow(bindingNow) &&
                 _sessions.FolderBinding is string boundFolder &&
                 PickerFastPathStillValid())
@@ -1367,12 +1431,9 @@ public sealed class AppController : IDisposable
         isDialog = false;
         try
         {
-            IntPtr foreground = NativeMethods.GetForegroundWindow();
-            if (foreground == IntPtr.Zero)
-                return false;
-            IntPtr root = NativeMethods.GetRootWindow(foreground);
+            IntPtr root = FileWindowInFront(NativeMethods.GetForegroundWindow());
             if (root == IntPtr.Zero)
-                root = foreground;
+                return false;
             var cls = new StringBuilder(64);
             if (NativeMethods.GetClassName(root, cls, cls.Capacity) <= 0
                 || !ExplorerContextClassifier.IsDialogRootClass(cls.ToString()))
