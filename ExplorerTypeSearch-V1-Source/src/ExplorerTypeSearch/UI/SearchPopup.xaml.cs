@@ -229,10 +229,13 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     /// and then resolves once for the current rows — rapid typing pays zero
     /// shell calls. ONE owner: every schedule site reads this, never a
     /// literal delay elsewhere. Change this one line to retune the pause.
-    /// Short (250ms): with placeholder glyphs in every row the wait reads as
-    /// progressive enhancement, not lag — icons chase the text, never block it.
+    /// Short (125ms): half the previous 250ms pause. Placeholder glyphs stay
+    /// in every row, so icons still chase the text and never block it.
+    /// Rapid typing still restarts this timer and pays zero shell calls.
+    /// The shorter wait does not add threads, cache entries, or a larger
+    /// shell burst — only the idle pauses are halved.
     /// </summary>
-    public const int IconRevealDelayMs = 250;
+    public const int IconRevealDelayMs = 125;
 
     // Trailing icon reveal (see IconRevealDelayMs): restarted on every render;
     // the tick paints only its own generation while a session is visible, so
@@ -253,12 +256,19 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     /// interleave between batches instead of waiting behind 50 shell calls.
     /// Small (4): each EnsureIcon is a shell round trip, and a tick already
     /// running when Esc arrives cannot be preempted — smaller batches shrink
-    /// that worst-case wait. Icons still fill progressively via the 30ms gap.
+    /// that worst-case wait. Icons still fill progressively via the gap below.
+    /// Stays 4 when the pauses are shortened: a faster list must not enlarge
+    /// the shell burst or the Esc stall.
     /// </summary>
-    private const int IconBatchSize = 4;
+    public const int IconBatchSize = 4;
 
-    /// <summary>Gap between icon batches (the first wait stays IconRevealDelayMs).</summary>
-    private static readonly TimeSpan IconBatchGap = TimeSpan.FromMilliseconds(30);
+    /// <summary>
+    /// Gap between icon batches, in milliseconds. Half the previous 30ms,
+    /// so a full list fills about twice as fast after the first wait
+    /// (<see cref="IconRevealDelayMs"/>). One owner, same as that pause.
+    /// Same number of shell calls; the ticks are just closer together.
+    /// </summary>
+    public const int IconBatchGapMs = 15;
 
     public SearchPopup()
     {
@@ -1562,7 +1572,7 @@ public partial class SearchPopup : Window, ISearchPopupChrome
             {
                 if (_iconScheduledGeneration != _iconGeneration || !_sessionVisible)
                     return;
-                _iconTimer.Interval = IconBatchGap;
+                _iconTimer.Interval = TimeSpan.FromMilliseconds(IconBatchGapMs);
                 _iconTimer.Start();
             }
         }

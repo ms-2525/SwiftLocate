@@ -1812,6 +1812,157 @@ public sealed partial class SearchPopupRenderTests
     }
 
     /// <summary>
+    /// Icon schedule is half the previous pause (250ms, then 30ms between
+    /// batches of 4) so icons finish about twice as soon. The batch stays 4:
+    /// shortening the waits must not pull more shell work onto one tick.
+    /// </summary>
+    [Fact]
+    public void IconSchedule_IsHalfThePreviousPause_BatchStaysSmall()
+    {
+        Assert.Equal(125, SearchPopup.IconRevealDelayMs);
+        Assert.Equal(15, SearchPopup.IconBatchGapMs);
+        Assert.Equal(4, SearchPopup.IconBatchSize);
+    }
+
+    /// <summary>
+    /// The pause is real and it is the short one. Right after the names
+    /// paint, and still after one dispatcher slice, the icon slot is empty.
+    /// The icon then lands before the old quarter-second pause would have
+    /// allowed. A timer that ignores <see cref="SearchPopup.IconRevealDelayMs"/>
+    /// and keeps waiting 250ms fails this. Cache is warmed first so the
+    /// Windows lookup is not what the clock is measuring.
+    /// </summary>
+    [Fact]
+    public void Icons_StayBlankThroughTheFirstSlice_ThenLandBeforeTheOldPause()
+    {
+        RunIconPopup(
+            popup =>
+            {
+                WarmIconCache();
+                var list = PrepareIconList(popup);
+                var sw = Stopwatch.StartNew();
+                BindFileRows(popup, list, "n", "notes.txt");
+                if (RowHasIcon(list, 0))
+                    throw new InvalidOperationException("icon painted with the text");
+                PumpOneSlice();
+                if (sw.ElapsedMilliseconds < 110 && RowHasIcon(list, 0))
+                    throw new InvalidOperationException(
+                        $"icon painted at {sw.ElapsedMilliseconds}ms, before the pause");
+                // 200ms is inside the old 250ms pause, so this fails if the
+                // wait was not actually shortened. One cached icon is a
+                // dictionary hit; the clock starts at SetResults, not at
+                // opening the window.
+                const int budgetMs = 200;
+                bool landed = sw.ElapsedMilliseconds <= budgetMs && PumpUntil(
+                    () => RowHasIcon(list, 0),
+                    TimeSpan.FromMilliseconds(Math.Max(0, budgetMs - sw.ElapsedMilliseconds)));
+                if (!landed || sw.ElapsedMilliseconds > budgetMs)
+                    throw new InvalidOperationException(
+                        $"landed={landed} at {sw.ElapsedMilliseconds}ms");
+            });
+    }
+
+    /// <summary>
+    /// A full group is 4. All four icons land on the first tick, inside the
+    /// same 200ms budget as a single row. The fifth row is the one past that
+    /// group: it must land too, and still before the old schedule
+    /// (250ms plus a 30ms gap) would have painted it.
+    /// </summary>
+    [Fact]
+    public void Icons_FourRowsLandTogether_FifthRowFollowsBeforeTheOldSchedule()
+    {
+        RunIconPopup(
+            popup =>
+            {
+                WarmIconCache();
+                string[] names = ["a.txt", "b.pdf", "c.docx", "d.xlsx", "e.png"];
+                var list = PrepareIconList(popup);
+                var sw = Stopwatch.StartNew();
+                BindFileRows(popup, list, "a", names);
+                // 260ms is still under the old schedule for five rows
+                // (250ms pause plus one 30ms gap). The clock starts when
+                // the rows are set, after the window is already open.
+                const int budgetMs = 260;
+                bool all = sw.ElapsedMilliseconds <= budgetMs && PumpUntil(
+                    () => RevealedIconCount(list) == names.Length,
+                    TimeSpan.FromMilliseconds(Math.Max(0, budgetMs - sw.ElapsedMilliseconds)));
+                int shown = RevealedIconCount(list);
+                if (!all || sw.ElapsedMilliseconds > budgetMs || shown != names.Length)
+                    throw new InvalidOperationException(
+                        $"shown={shown}/{names.Length} at {sw.ElapsedMilliseconds}ms items={list.Items.Count}");
+            });
+    }
+
+    /// <summary>
+    /// A folder uses the shared folder icon, not a file-type icon. It still
+    /// waits out the same shortened pause instead of painting with the text.
+    /// </summary>
+    [Fact]
+    public void Icons_FolderRow_LandsInsideTheShorterPause()
+    {
+        RunIconPopup(
+            popup =>
+            {
+                WarmIconCache();
+                var list = PrepareIconList(popup);
+                var sw = Stopwatch.StartNew();
+                popup.SetResults(
+                    new[] { new SearchResult("Docs", @"C:\Docs", true) },
+                    "d");
+                LayoutList(list);
+                if (RowHasIcon(list, 0))
+                    throw new InvalidOperationException("folder icon painted with the text");
+                const int budgetMs = 200;
+                bool landed = sw.ElapsedMilliseconds <= budgetMs && PumpUntil(
+                    () => RowHasIcon(list, 0),
+                    TimeSpan.FromMilliseconds(Math.Max(0, budgetMs - sw.ElapsedMilliseconds)));
+                if (!landed || sw.ElapsedMilliseconds > budgetMs)
+                    throw new InvalidOperationException(
+                        $"landed={landed} at {sw.ElapsedMilliseconds}ms");
+            });
+    }
+
+    /// <summary>
+    /// Zero rows stop the icon timer. Clearing a list that was about to
+    /// receive icons must not throw and must not leave a row behind.
+    /// </summary>
+    [Fact]
+    public void Icons_ClearedList_StaysEmpty()
+    {
+        RunIconPopup(
+            popup =>
+            {
+                var list = PrepareIconList(popup);
+                BindFileRows(popup, list, "n", "notes.txt");
+                popup.SetResults(Array.Empty<SearchResult>(), "zzz");
+                LayoutList(list);
+                PumpFor(TimeSpan.FromMilliseconds(400));
+                if (list.Items.Count != 0)
+                    throw new InvalidOperationException($"items={list.Items.Count}");
+            });
+    }
+
+    /// <summary>
+    /// Esc (Hide) before the pause: the row stays blank. A tick that
+    /// arrives late must not paint a session that has already closed.
+    /// </summary>
+    [Fact]
+    public void Icons_HideBeforePause_LeavesTheRowBlank()
+    {
+        RunIconPopup(
+            popup =>
+            {
+                var list = PrepareIconList(popup);
+                BindFileRows(popup, list, "n", "notes.txt");
+                popup.Hide();
+                PumpFor(TimeSpan.FromMilliseconds(400));
+                LayoutList(list);
+                if (RowHasIcon(list, 0))
+                    throw new InvalidOperationException("icon painted after Hide");
+            });
+    }
+
+    /// <summary>
     /// Row icon placeholder: iconless rows show the glyph (never a blank
     /// hole, no layout shift when the real icon lands); once the trailing
     /// reveal fills the Source, the placeholder hides — with no new render.
@@ -2229,6 +2380,96 @@ public sealed partial class SearchPopupRenderTests
         thread.Start();
         Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Render thread hung.");
         Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
+    /// <summary>
+    /// One STA popup session. The body runs on the dispatcher thread and
+    /// reports failure by throwing; this wrapper surfaces that as the
+    /// xUnit error, same shape as the other render tests.
+    /// </summary>
+    private static void RunIconPopup(Action<SearchPopup> body)
+    {
+        Exception? error = null;
+        var thread = new Thread(() =>
+        {
+            SearchPopup? popup = null;
+            try
+            {
+                EnsureTestApplication();
+                popup = new SearchPopup();
+                body(popup);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+            finally
+            {
+                try { popup?.Close(); } catch { }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(20)), "Render thread hung.");
+        Assert.True(error is null, error?.ToString());
+    }
+
+    /// <summary>
+    /// Pulls the common type icons and the folder icon into the process
+    /// cache so a later row pays a dictionary hit, not a shell call.
+    /// </summary>
+    private static void WarmIconCache()
+    {
+        SystemFileIcons.Lookup("notes.txt", null, false);
+        SystemFileIcons.Lookup("a.txt", null, false);
+        SystemFileIcons.Lookup("b.pdf", null, false);
+        SystemFileIcons.Lookup("c.docx", null, false);
+        SystemFileIcons.Lookup("d.xlsx", null, false);
+        SystemFileIcons.Lookup("e.png", null, false);
+        SystemFileIcons.Lookup("Docs", @"C:\Docs", true);
+    }
+
+    private static ListBox PrepareIconList(SearchPopup popup)
+    {
+        popup.ShowFor(IntPtr.Zero, "C:\\");
+        return (ListBox)popup.FindName("ResultsList")!;
+    }
+
+    private static void BindFileRows(SearchPopup popup, ListBox list, string query, params string[] names)
+    {
+        popup.SetResults(
+            names.Select(name => new SearchResult(name, @"C:\docs\" + name, false)).ToArray(),
+            query);
+        LayoutList(list);
+    }
+
+    private static void LayoutList(ListBox list)
+    {
+        list.Measure(new Size(500, 600));
+        list.Arrange(new Rect(0, 0, 500, 600));
+        list.UpdateLayout();
+        if (list.Items.Count > 0)
+            list.ScrollIntoView(list.Items[list.Items.Count - 1]);
+        list.UpdateLayout();
+    }
+
+    private static bool RowHasIcon(ListBox list, int index)
+    {
+        if (index < 0 || index >= list.Items.Count)
+            return false;
+        var container = list.ItemContainerGenerator.ContainerFromIndex(index) as DependencyObject;
+        return FindRowImage(container)?.Source is not null;
+    }
+
+    private static int RevealedIconCount(ListBox list)
+    {
+        int shown = 0;
+        for (int i = 0; i < list.Items.Count; i++)
+        {
+            if (RowHasIcon(list, i))
+                shown++;
+        }
+        return shown;
     }
 
     /// <summary>State-based dispatcher pump: nested frames until ready() or timeout.</summary>

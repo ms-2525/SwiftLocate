@@ -656,6 +656,7 @@ Production target:
 - obtain the real Windows Shell icon for each result;
 - cache icons by extension/path where appropriate;
 - never perform icon extraction synchronously on the UI thread for a large result set.
+- After the last keystroke, wait 125ms, then extract 4 rows at a time with 15ms between batches. Halving those two waits (they were 250ms and 30ms) makes the list fill about twice as fast. The batch stays 4 so one tick still cannot stall Esc, and the shell is not asked for more work at once.
 
 ---
 
