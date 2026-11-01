@@ -1000,6 +1000,58 @@
                                         </Grid>
                                     </MenuItem.Header>
                                 </MenuItem>
+                                <!-- Diagnostics (session-only log-level switch):
+                                      same two-line + pill toggle chrome as the
+                                      rows above. ON lifts the live log level
+                                      to Debug so per-keystroke classification
+                                      reaches log.md while a flaky window is
+                                      reproduced; OFF (or any restart) drops
+                                      back to Information. Pure view. -->
+                                <MenuItem x:Name="DiagnosticsItem"
+                                          AutomationProperties.AutomationId="ExplorerTypeSearch.DiagnosticsMenu"
+                                          AutomationProperties.Name="Diagnostics"
+                                          StaysOpenOnClick="True"
+                                          Click="DiagnosticsItem_Click">
+                                    <MenuItem.Header>
+                                        <Grid MinWidth="{StaticResource MenuRowMinWidth}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <TextBlock x:Name="DiagnosticsTitle"
+                                                           Text="Diagnostics"
+                                                           FontSize="{StaticResource ResultNameFontSize}"
+                                                           FontWeight="{StaticResource TitleFontWeight}"
+                                                           Foreground="{StaticResource PrimaryText}"/>
+                                                <TextBlock x:Name="DiagnosticsSubtitle"
+                                                           Text="OFF · Turn on to log"
+                                                           FontSize="{StaticResource StatusFontSize}"
+                                                           Foreground="{StaticResource HintText}"
+                                                           Margin="{StaticResource MenuRowSubtitleMargin}"/>
+                                            </StackPanel>
+                                            <Border Grid.Column="1"
+                                                    MinWidth="{StaticResource PillMinWidth}"
+                                                    Height="{StaticResource PillHeight}"
+                                                    Padding="{StaticResource PillPadding}"
+                                                    Margin="{StaticResource MenuRowPillMargin}"
+                                                    Background="{StaticResource SelectedBackground}"
+                                                    BorderBrush="{StaticResource QueryBarBorder}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="{StaticResource SmallCornerRadius}"
+                                                    VerticalAlignment="Center">
+                                                <TextBlock x:Name="DiagnosticsPillText"
+                                                           Text="OFF"
+                                                           FontSize="{StaticResource PillFontSize}"
+                                                           FontWeight="{StaticResource PillFontWeight}"
+                                                           Foreground="{StaticResource PrimaryText}"
+                                                           HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center"
+                                                           AutomationProperties.AutomationId="ExplorerTypeSearch.DiagnosticsToggle"/>
+                                            </Border>
+                                        </Grid>
+                                    </MenuItem.Header>
+                                </MenuItem>
                                 <!-- Popup size (owner request): same two-line +
                                      pill + slider chrome as the max-results
                                      row above. The slider picks ANY scale

@@ -159,6 +159,13 @@ public interface ISearchPopupChrome
     event EventHandler? FolderPanelToggled;
 
     /// <summary>
+    /// Diagnostics row. The popup only paints and raises the click.
+    /// The controller flips the live log level (session-only: a restart
+    /// always resets to Information) and repaints the pill.
+    /// </summary>
+    event EventHandler? DiagnosticsToggled;
+
+    /// <summary>
     /// Raised when the user clicks the Everything row (owner decision
     /// 2026-09-15: the row is the fast repair action; 2026-09-16: a stopped
     /// engine also starts from this click). The popup only dispatches; the
@@ -184,6 +191,11 @@ public interface ISearchPopupChrome
     void SetIncludeSubfolders(bool enabled, double share);
     // SUBFOLDER-EXT: end — delete with the Subfolder feature
     void SetFolderPanelEnabled(bool enabled);
+    /// <summary>
+    /// Paints the Diagnostics row from the live log level (Debug = ON).
+    /// Session-only: never persisted, so a restart always repaints OFF.
+    /// </summary>
+    void SetDiagnosticsEnabled(bool enabled);
     void SetEverythingStatus(EverythingHostStatus status);
 
     /// <summary>

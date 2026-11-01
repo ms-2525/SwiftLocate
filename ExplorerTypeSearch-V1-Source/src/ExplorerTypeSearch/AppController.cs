@@ -39,6 +39,12 @@ public sealed class AppController : IDisposable
     // own Opened/Closed events — never via foreground heuristics.
     private bool _trayMenuOpen;
     private readonly ToolStripMenuItem _startOnLoginItem;
+    // Tray mirrors of the lens-menu toggles: the tray is the only chrome
+    // reachable when no session (and no popup) is showing, so the same
+    // flips live here too. Checked state is the paint (same tick shape as
+    // Start on login); the controller re-syncs all three on every open.
+    private readonly ToolStripMenuItem _folderPanelItem;
+    private readonly ToolStripMenuItem _diagnosticsItem;
     private readonly IEverythingHost _host;
     private readonly Func<IntPtr, int, int, bool> _fileTypeClick;
     // System-attention return (sleep/hibernate resume, unlock, display
@@ -120,12 +126,25 @@ public sealed class AppController : IDisposable
         };
         _startOnLoginItem.Click += (_, _) => ToggleStartOnLogin();
         menu.Items.Add(_startOnLoginItem);
+        _folderPanelItem = new ToolStripMenuItem("Folder panel")
+        {
+            Name = "FolderPanel",
+        };
+        _folderPanelItem.Click += (_, _) => ToggleFolderPanel();
+        menu.Items.Add(_folderPanelItem);
+        _diagnosticsItem = new ToolStripMenuItem("Diagnostics")
+        {
+            Name = "Diagnostics",
+        };
+        _diagnosticsItem.Click += (_, _) => ToggleDiagnostics();
+        menu.Items.Add(_diagnosticsItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => System.Windows.Application.Current.Shutdown());
-        // Re-read the shortcut file every time the menu opens: the file is
-        // the tick's source of truth, so a hand-delete via shell:startup
-        // cannot leave a stale check.
-        menu.Opening += (_, _) => SyncStartOnLoginUi();
+        // Re-read every source of truth each time the menu opens: the
+        // shortcut file (a hand-delete via shell:startup cannot leave a
+        // stale check), the live log level, and the saved panel switch —
+        // so a level or switch changed anywhere cannot lie here.
+        menu.Opening += (_, _) => SyncTrayUi();
         menu.Opened += (_, _) => _trayMenuOpen = true;
         menu.Closed += (_, _) => _trayMenuOpen = false;
         _tray.ContextMenuStrip = menu;
@@ -187,6 +206,7 @@ public sealed class AppController : IDisposable
         {
             SyncStartOnLoginUi();
             SyncEverythingStatusUi();
+            SyncDiagnosticsUi();
         };
         _popup.StartOnLoginClicked += (_, _) => ToggleStartOnLogin();
         // SUBFOLDER-EXT: start — delete with the Subfolder feature
@@ -199,6 +219,12 @@ public sealed class AppController : IDisposable
         // hide the panel. Pure view: no re-search.
         _popup.SetFolderPanelEnabled(_settings.FolderPanel.Enabled);
         _popup.FolderPanelToggled += (_, _) => ToggleFolderPanel();
+        // Diagnostics row (session-only log-level switch, default OFF):
+        // flip the live level, repaint the pill. Never persisted — a
+        // restart always repaints OFF from the startup level above. Pure
+        // view: no re-search.
+        _popup.SetDiagnosticsEnabled(AppLogger.MinimumLevel <= AppLogLevel.Debug);
+        _popup.DiagnosticsToggled += (_, _) => ToggleDiagnostics();
         // Folder-panel lens button: same shared menu, dispatched from the
         // panel. The popup still owns every row; the panel never does.
         if (_folderPanel is not null)
@@ -216,7 +242,7 @@ public sealed class AppController : IDisposable
         // probe → paint → action → re-search order, and a missing engine
         // stays a dead click (nothing to start).
         _popup.EverythingRestartClicked += (_, _) => _ = RestartEverythingAsync();
-        SyncStartOnLoginUi();
+        SyncTrayUi();
         SyncEverythingStatusUi();
     }
 
@@ -302,7 +328,21 @@ public sealed class AppController : IDisposable
         _settings.FolderPanel.Enabled = !_settings.FolderPanel.Enabled;
         PersistSettings();
         _popup.SetFolderPanelEnabled(_settings.FolderPanel.Enabled);
+        try { _folderPanelItem.Checked = _settings.FolderPanel.Enabled; } catch { }
         try { _folderPanel?.SetEnabled(_settings.FolderPanel.Enabled); } catch { }
+    }
+
+    /// <summary>
+    /// Re-syncs every tray tick from its source of truth (shortcut file,
+    /// live log level, saved panel switch) each time the menu opens, so a
+    /// change made anywhere — lens row, another click, a test — cannot show
+    /// a stale tick here.
+    /// </summary>
+    private void SyncTrayUi()
+    {
+        SyncStartOnLoginUi();
+        try { _folderPanelItem.Checked = _settings.FolderPanel.Enabled; } catch { }
+        SyncDiagnosticsUi();
     }
 
     private void SyncStartOnLoginUi()
@@ -310,6 +350,42 @@ public sealed class AppController : IDisposable
         bool on = StartupShortcutService.IsEnabled;
         _startOnLoginItem.Checked = on;
         _popup.SetStartOnLogin(on);
+    }
+
+    /// <summary>
+    /// Paint the Diagnostics pill from the live log level (the row's SSOT —
+    /// never settings.json) and mirror it onto the tray tick. Re-read on
+    /// every menu open so a level changed anywhere (toggle, test) cannot
+    /// leave either chrome lying.
+    /// </summary>
+    private void SyncDiagnosticsUi()
+    {
+        try
+        {
+            bool on = AppLogger.MinimumLevel <= AppLogLevel.Debug;
+            _popup.SetDiagnosticsEnabled(on);
+            _diagnosticsItem.Checked = on;
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Flip the live log level between Information and Debug and repaint the
+    /// pill from the new level. Session-only: nothing is persisted, so the
+    /// next restart starts quiet again. Lets the owner log a flaky window
+    /// (per-keystroke <c>context.classified</c> lines) without swapping to
+    /// the dev exe — turn on, reproduce, turn off.
+    /// </summary>
+    private void ToggleDiagnostics()
+    {
+        try
+        {
+            AppLogger.MinimumLevel = AppLogger.MinimumLevel <= AppLogLevel.Debug
+                ? AppLogLevel.Information
+                : AppLogLevel.Debug;
+        }
+        catch { }
+        SyncDiagnosticsUi();
     }
 
     /// <summary>

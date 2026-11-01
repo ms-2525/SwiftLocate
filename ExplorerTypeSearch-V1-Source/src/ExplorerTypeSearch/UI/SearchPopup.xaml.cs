@@ -79,6 +79,12 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     public event EventHandler? FolderPanelToggled;
 
     /// <summary>
+    /// Diagnostics row. The popup only paints and raises the click.
+    /// The controller flips the live log level and repaints the pill.
+    /// </summary>
+    public event EventHandler? DiagnosticsToggled;
+
+    /// <summary>
     /// Raised when the user clicks the Everything row (owner decision
     /// 2026-09-15: the row is the fast repair action; 2026-09-16: a stopped
     /// engine also starts from this click). The popup only dispatches; the
@@ -104,6 +110,9 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     private double _subfolderShare = SubfolderSearchOptions.DefaultShare;
     // SUBFOLDER-EXT: end — delete with the Subfolder feature
     private bool _folderPanelEnabled;
+    // Diagnostics row (session-only log-level switch): true while the live
+    // log level is Debug. Never persisted — a restart resets to OFF.
+    private bool _diagnosticsEnabled;
     private bool _fixingSelection;
     // Read on the hook thread via IsMenuOpen (menu-open Esc swallow), so
     // volatile: a stale read would pass one Esc to the dialog.
@@ -524,6 +533,21 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     }
 
     /// <summary>
+    /// Paints the Diagnostics row from the live log level. ON means Debug
+    /// lines (per-keystroke classification) reach log.md until the row is
+    /// clicked again or the app restarts. Same two-line + pill chrome as the
+    /// toggles above; pure view, no re-search.
+    /// </summary>
+    public void SetDiagnosticsEnabled(bool enabled)
+    {
+        _diagnosticsEnabled = enabled;
+        DiagnosticsSubtitle.Text = _diagnosticsEnabled
+            ? "ON · Detailed log — turn off after"
+            : "OFF · Turn on to log";
+        DiagnosticsPillText.Text = _diagnosticsEnabled ? "ON" : "OFF";
+    }
+
+    /// <summary>
     /// Paints the lens stroke and the status-only Everything row from the
     /// host enum. No IPC, locate, or process start here.
     /// </summary>
@@ -812,6 +836,15 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     private void FolderPanelItem_Click(object sender, RoutedEventArgs e)
     {
         FolderPanelToggled?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Diagnostics toggle (StaysOpenOnClick, same as the toggles above):
+    /// the menu stays open so the repainted ON/OFF pill is visible in place.
+    /// </summary>
+    private void DiagnosticsItem_Click(object sender, RoutedEventArgs e)
+    {
+        DiagnosticsToggled?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>

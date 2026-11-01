@@ -44,13 +44,23 @@ public sealed class TestHarnessTests
                 Dispatcher.CurrentDispatcher.Invoke(static () => { }, DispatcherPriority.Send);
                 Dispatcher.CurrentDispatcher.Invoke(static () => { }, DispatcherPriority.Background);
                 alive = Application.Current is not null;
-                explicitMode = Application.Current!.ShutdownMode == ShutdownMode.OnExplicitShutdown;
-                productionBooted = typeof(App)
-                    .GetField("_controller", BindingFlags.NonPublic | BindingFlags.Instance)!
-                    .GetValue(Application.Current) is not null;
-                guardAcquired = typeof(App)
-                    .GetField("_instanceGuard", BindingFlags.NonPublic | BindingFlags.Instance)!
-                    .GetValue(Application.Current) is not null;
+                if (alive)
+                {
+                    // The shared Application lives on the harness's dedicated
+                    // thread (never a throwaway worker), so its
+                    // DispatcherObject state is read through its own
+                    // dispatcher — the same assertions, without depending on
+                    // this test running first.
+                    var current = Application.Current!;
+                    explicitMode = (bool)current.Dispatcher.Invoke(
+                        new Func<bool>(() => current.ShutdownMode == ShutdownMode.OnExplicitShutdown));
+                    productionBooted = typeof(App)
+                        .GetField("_controller", BindingFlags.NonPublic | BindingFlags.Instance)!
+                        .GetValue(current) is not null;
+                    guardAcquired = typeof(App)
+                        .GetField("_instanceGuard", BindingFlags.NonPublic | BindingFlags.Instance)!
+                        .GetValue(current) is not null;
+                }
             }
             catch (Exception ex)
             {
