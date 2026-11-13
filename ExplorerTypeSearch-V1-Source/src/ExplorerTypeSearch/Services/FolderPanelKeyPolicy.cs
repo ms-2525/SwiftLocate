@@ -234,7 +234,13 @@ public static class FolderPanelKeyPolicy
             KeyOwnershipPolicy.VkBack => editorOpen
                 ? FolderPanelKeyAction.EditorBackspace
                 : FolderPanelKeyAction.BackspaceQuery,
-            KeyOwnershipPolicy.VkDelete => FolderPanelKeyAction.DeleteChar,
+            // The add-favourite line draws its caret at the end, so Delete has
+            // nothing to the right; it clears the whole line instead (spec:
+            // "Delete clears the add line"). The filter line keeps the
+            // forward-delete behaviour.
+            KeyOwnershipPolicy.VkDelete => editorOpen
+                ? FolderPanelKeyAction.EditorClearAll
+                : FolderPanelKeyAction.DeleteChar,
             KeyOwnershipPolicy.VkLeft => FolderPanelKeyAction.MoveLeft,
             KeyOwnershipPolicy.VkRight => FolderPanelKeyAction.MoveRight,
             KeyOwnershipPolicy.VkHome => FolderPanelKeyAction.MoveHome,

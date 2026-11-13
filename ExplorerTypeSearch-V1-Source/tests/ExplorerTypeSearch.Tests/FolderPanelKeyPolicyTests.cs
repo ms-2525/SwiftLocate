@@ -210,7 +210,7 @@ public sealed class FolderPanelKeyPolicyTests
     {
         Assert.Equal(FolderPanelKeyAction.EditorBackspace,
             Decide(true, false, Key(0x08), NonPrintable(), editorOpen: true));
-        Assert.Equal(FolderPanelKeyAction.DeleteChar,
+        Assert.Equal(FolderPanelKeyAction.EditorClearAll,
             Decide(true, false, Key(0x2E), NonPrintable(), editorOpen: true));
         Assert.Equal(FolderPanelKeyAction.BackspaceQuery,
             Decide(true, false, Key(0x08), NonPrintable(), editorOpen: false));
@@ -248,7 +248,7 @@ public sealed class FolderPanelKeyPolicyTests
         Assert.Equal(FolderPanelKeyAction.EditorBackspace,
             FolderPanelKeyPolicy.DecideOnHook(
                 new KeyPress(0x08, false, false, false), true, false, editorOpen: true));
-        Assert.Equal(FolderPanelKeyAction.DeleteChar,
+        Assert.Equal(FolderPanelKeyAction.EditorClearAll,
             FolderPanelKeyPolicy.DecideOnHook(
                 new KeyPress(0x2E, false, false, false), true, false, editorOpen: true));
         Assert.Equal(FolderPanelKeyAction.BackspaceQuery,

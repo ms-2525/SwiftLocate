@@ -68,6 +68,44 @@ public sealed class SnippetEngineTests
     }
 
     [Fact]
+    public void Row3_TypingSignature_ExpandsOnTheG_AndNeverAgain()
+    {
+        // docs/Snippets-Logic.md Section 6 row 3: the letter trigger fires on
+        // the 'g' (Bucket 2 — warned, never blocked), so continuing to type
+        // "signature" yields the expansion plus "nature", and exactly ONE
+        // expansion is produced.
+        SnippetEngine engine = Engine(new SnippetItem("sig", "Best regards,", true));
+
+        var fired = new List<SnippetExpansion>();
+        foreach (char c in "signature")
+        {
+            SnippetExpansion? step = engine.Type(c);
+            if (step is not null)
+                fired.Add(step.Value);
+        }
+
+        Assert.Single(fired);
+        Assert.Equal("sig", fired[0].Trigger);
+        Assert.Equal("Best regards,", fired[0].Text);
+    }
+
+    [Fact]
+    public void Row15_ClearingTheBuffer_LeavesNoTailToMatch()
+    {
+        // docs/Snippets-Logic.md Section 6 row 15: a modifier-held keystroke
+        // clears the tail (the host calls Clear() for Ctrl/Alt/Win), so the
+        // trigger typed before it can never fire, and nothing fires after.
+        SnippetEngine engine = Engine(new SnippetItem("@gm@", "gmail.com", true));
+
+        Assert.Null(TypeAll(engine, "@gm"));
+        engine.Clear();               // the host's modifier-held / context-change path
+        SnippetExpansion? fired = engine.Type('@');
+
+        Assert.Null(fired);
+        Assert.Equal(1, engine.BufferLength);
+    }
+
+    [Fact]
     public void EmptyExpansion_IsAllowed()
     {
         SnippetEngine engine = Engine(new SnippetItem("zz", "", true));

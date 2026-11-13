@@ -31,3 +31,7 @@
 - Prefers search keywords to be configurable settings expressed as a trailing-colon word (e.g. `folder:`) — typing with no keyword searches everything, and typing a keyword narrows the scope — applied consistently across search surfaces rather than hardcoded or unlabeled terms. Confidence: 0.7
 - Prefers keyboard shortcuts as the primary way to invoke common row actions (e.g. Ctrl+K for the context menu, Ctrl+Enter to open a file's containing folder), keeping the launcher mouse-optional. Confidence: 0.6
 - Wants the assistant to proactively suggest additional features/improvements while building a feature — asks "what other features to add?" rather than only executing the stated scope. Confidence: 0.7
+- Prefers the repository kept clean — proactively deletes unused/unnecessary files and folders (dead artifacts, stale snapshots, junk, duplicate docs) rather than leaving them in place. Confidence: 0.6
+- Prefers audits/reviews carried out systematically module-by-module (scoped, per-module analysis) rather than one monolithic pass over the whole codebase. Confidence: 0.5
+- Values adherence to clean-code principles (KISS, DRY, SOLID) — asks that the codebase be checked against them and held to them, not merely functionally correct. Confidence: 0.6
+- When challenged on whether a change broke something ("what was the real impact?"), wants an honest, evidence-based account of the real impact — including admitting the assistant's own mistakes, regressions, or diff noise it introduced — rather than a defensive or self-congratulatory summary. Confidence: 0.6

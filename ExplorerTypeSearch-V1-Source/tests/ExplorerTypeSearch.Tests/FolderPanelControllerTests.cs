@@ -419,10 +419,12 @@ public sealed class FolderPanelControllerTests : IDisposable
         controller.SetEnabled(true);
 
         controller.Observe(Foreground);
-        for (int i = 0; i < FolderPanelController.PickerSettleAttempts; i++)
-            pending.Dequeue().Invoke();
 
+        // A window that can never become a picker (a question box) is looked at
+        // once and the gate is asked once; no recheck is scheduled, so nothing
+        // can appear later.
         Assert.Empty(pending);
+        Assert.Equal(1, scope.Probe.PendingCalls);
         Assert.Empty(scope.View.Shown);
         Assert.Equal(0, scope.Created);
     }
@@ -435,6 +437,9 @@ public sealed class FolderPanelControllerTests : IDisposable
         var switcher = new IntPtr(0x5117);
         IntPtr live = switcher;
         scope.Probe.OnProbe = hwnd => hwnd == Foreground ? Placement : null;
+        // The window the notice names is a dialog that may still become the
+        // picker, so the later look is allowed (the retry gate).
+        scope.Probe.MayBecome = true;
         var controller = scope.Build(pending.Enqueue, () => live);
         controller.SetEnabled(true);
 

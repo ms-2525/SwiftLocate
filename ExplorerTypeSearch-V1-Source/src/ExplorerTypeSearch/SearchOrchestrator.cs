@@ -629,6 +629,10 @@ public sealed class SearchOrchestrator : IDisposable
     {
         if (_sync is null || !_sessionActive || hwnd == IntPtr.Zero || selected is null)
             return;
+        // A mirror queued by an older render must never paint into a window
+        // this session no longer owns: the session's own HWND is the authority.
+        if (hwnd != _hwnd)
+            return;
         bool ok = false;
         try
         {
@@ -919,6 +923,10 @@ public sealed class SearchOrchestrator : IDisposable
     {
         try
         {
+            // Same currency authority as every other render site: a superseded
+            // request must not reshape the list even on the synchronous path.
+            if (!_requests.IsCurrent(requestId))
+                return;
             // Both kind words list nothing, even when the line got shorter.
             ParsedSearch parsed = EverythingQueryBuilder.Parse(query);
             if (parsed.IsConflict)
@@ -1437,8 +1445,15 @@ public sealed class SearchOrchestrator : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        // Same invalidation as CancelSession: cancel + drop the CTS so a later
+        // park/dispatch can never touch a disposed token source, and bump the
+        // tracker so an in-flight request fails the render guard instead of
+        // painting into a popup that is about to be closed.
         _searchCts?.Cancel();
         _searchCts?.Dispose();
+        _searchCts = null;
+        _requests.Next();
+        _sessionActive = false;
         // Production sync owns a dispatcher merge timer (trailing Explorer
         // mirror): stop it so no COM fires after teardown. Fakes are not
         // disposable — the cast is a no-op for them.

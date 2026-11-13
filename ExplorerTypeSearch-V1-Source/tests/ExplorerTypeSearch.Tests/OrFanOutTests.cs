@@ -173,6 +173,9 @@ public sealed class OrFanOutTests
         // Default AND: every dispatch carries the FULL progressive query as
         // ONE call — the second word is never searched standalone.
         Assert.Equal("annual report", search.SeenTexts[^1]);
+        // xUnit's signature is StartsWith(expectedStart, actual): this asserts
+        // every dispatch IS a prefix of the full query (progressive typing),
+        // never a standalone second word.
         Assert.All(search.SeenTexts, t => Assert.StartsWith(t, "annual report"));
         Assert.DoesNotContain("report", search.SeenTexts);
     }

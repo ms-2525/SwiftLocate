@@ -3,6 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Width="720"
         Height="640"
+        MinWidth="420"
+        MinHeight="320"
         WindowStyle="None"
         ResizeMode="NoResize"
         ShowInTaskbar="False"
@@ -80,6 +82,7 @@
                                        VerticalAlignment="Center"/>
                         </Border>
                         <Border Grid.Column="3"
+                                x:Name="CloseHotspot"
                                 Width="26"
                                 Height="22"
                                 Margin="8,0,0,0"
@@ -90,7 +93,9 @@
                                 ToolTip="Close"
                                 AutomationProperties.AutomationId="ExplorerTypeSearch.SnippetClose"
                                 AutomationProperties.Name="Close"
-                                MouseLeftButtonDown="Close_Click">
+                                MouseLeftButtonDown="Close_Click"
+                                MouseEnter="CloseHotspot_MouseEnter"
+                                MouseLeave="CloseHotspot_MouseLeave">
                             <Path x:Name="CloseGlyphIcon"
                                   Width="9" Height="9"
                                   Stretch="Uniform"

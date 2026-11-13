@@ -751,18 +751,14 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
             Margin = new Thickness(6, 0, 0, 0),
         };
         actions.Children.Add(BuildToggleChip(
-            "PANEL",
+            FavouriteChipText.PanelLabel,
             entry.ShowInPanel,
-            entry.ShowInPanel
-                ? "Shown in the Open/Save folder panel — click to hide"
-                : "Hidden in the Open/Save folder panel — click to show",
+            FavouriteChipText.PanelTooltip(entry.ShowInPanel),
             () => FavouritePanelVisibilityRequested?.Invoke(actionPath)));
         actions.Children.Add(BuildToggleChip(
-            "SEARCH",
+            FavouriteChipText.SearchLabel,
             entry.ShowInGlobalSearch,
-            entry.ShowInGlobalSearch
-                ? "Shown in Global Search — click to hide"
-                : "Hidden in Global Search — click to show",
+            FavouriteChipText.SearchTooltip(entry.ShowInGlobalSearch),
             () => FavouriteGlobalVisibilityRequested?.Invoke(actionPath)));
         actions.Children.Add(BuildRowButton(
             MoveUpGlyphGeometry, "Move up", index > 0,

@@ -71,7 +71,7 @@
                                  PreviewKeyDown="QueryBox_PreviewKeyDown"/>
                         <TextBlock x:Name="QueryPlaceholder"
                                    Grid.Column="1"
-                                   Text="Search folders… · ~ also matches the path"
+                                   Text="Search files and folders… · ~ also matches the path"
                                    IsHitTestVisible="False"
                                    Foreground="{StaticResource HintText}"
                                    FontSize="{StaticResource QueryFontSize}"

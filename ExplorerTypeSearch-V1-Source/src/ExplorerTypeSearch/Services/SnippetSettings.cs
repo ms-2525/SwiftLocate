@@ -94,10 +94,7 @@ public sealed class SnippetSettings
         {
             if (options is null || IsFactoryDefault(options))
                 return settingsJson;
-            if (string.IsNullOrEmpty(settingsJson) || settingsJson[^1] != '}')
-                return settingsJson;
-
-            string nested = JsonSerializer.Serialize(new
+            return SettingsJson.Append(settingsJson, "snippets", new
             {
                 enabled = options.Enabled,
                 items = options.Items.Select(item => new
@@ -107,11 +104,6 @@ public sealed class SnippetSettings
                     enabled = item.Enabled,
                 }).ToArray(),
             });
-            return string.Concat(
-                settingsJson.AsSpan(0, settingsJson.Length - 1),
-                ",\"snippets\":",
-                nested,
-                "}");
         }
         catch
         {

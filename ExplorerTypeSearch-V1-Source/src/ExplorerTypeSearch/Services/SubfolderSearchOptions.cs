@@ -103,18 +103,12 @@ public sealed class SubfolderSearchOptions
     /// </summary>
     public static string MergeSavedJson(string settingsJson, SubfolderSearchOptions? options)
     {
-        if (IsFactoryDefault(options) || string.IsNullOrEmpty(settingsJson) || settingsJson[^1] != '}')
+        if (IsFactoryDefault(options))
             return settingsJson;
-
-        string nested = JsonSerializer.Serialize(new
+        return SettingsJson.Append(settingsJson, "subfolders", new
         {
             include = options!.IncludeSubfolders,
             share = options.SubfolderShare,
         });
-        return string.Concat(
-            settingsJson.AsSpan(0, settingsJson.Length - 1),
-            ",\"subfolders\":",
-            nested,
-            "}");
     }
 }

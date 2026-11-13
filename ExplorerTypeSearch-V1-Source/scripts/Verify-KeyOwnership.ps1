@@ -248,7 +248,7 @@ try {
     Check 'Everything indexed keydir' $indexed
     if (-not $indexed) { throw 'Keydir not indexed; aborting.' }
 
-    Get-Process -Name SwiftLocate -ErrorAction SilentlyContinue | Stop-Process -Force
+    Get-Process -Name 'SwiftLocate_Release','SwiftLocate_Dev','SwiftLocate' -ErrorAction SilentlyContinue | Stop-Process -Force
     try {
         # Close stale probe windows from earlier runs (unique kb* names only;
         # never touch the editor process itself — it may host user tabs).
@@ -280,7 +280,7 @@ try {
     $sh = New-Object -ComObject WScript.Shell
 
     # Log window: slice the log file from here so case L only sees this run.
-    $logPath = Join-Path $env:LOCALAPPDATA "ExplorerTypeSearch\logs\ets-$((Get-Date).ToUniversalTime().ToString('yyyyMMdd')).log"
+    $logPath = Join-Path (Join-Path $env:LOCALAPPDATA 'SwiftLocate') 'log.md'
     Start-Sleep -Seconds 1
     $logBase = 0
     if (Test-Path $logPath) { $logBase = @(Get-Content $logPath).Count }

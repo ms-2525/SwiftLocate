@@ -219,6 +219,24 @@ public sealed class StaleOrderingTests : IDisposable
         return sink.Count >= count;
     }
 
+    /// <summary>
+    /// Waits until the sink holds at least one event of this kind. A total
+    /// event count is NOT a safe gate for a specific-event assertion: the
+    /// drain thread may deliver a different event as the Nth one, so
+    /// <c>WaitForCount(n)</c> followed by <c>Assert.Single(EventsFor(kind))</c>
+    /// can fail spuriously. Wait on what you assert.
+    /// </summary>
+    private static bool WaitForEvent(MemorySink sink, string eventName, int timeoutMs = 5000)
+    {
+        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (EventsFor(sink, eventName).Count > 0) return true;
+            Thread.Sleep(25);
+        }
+        return EventsFor(sink, eventName).Count > 0;
+    }
+
     private static async Task<bool> WaitForPendingAsync(CapturingInvoker invoker, int count, int timeoutMs = 5000)
     {
         var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
@@ -281,7 +299,7 @@ public sealed class StaleOrderingTests : IDisposable
         // Correlation: one session, strictly monotonic request IDs, exact stages.
         // A rejects via the cancellation branch (its token died when B
         // dispatched); B completes and renders. No superseded/render-guard.
-        Assert.True(WaitForCount(sink, 6), "start+show+2 dispatches+complete+cancelled must arrive");
+        Assert.True(WaitForEvent(sink, AppLogEvents.QueryComplete), "the newer request must log a completion");
         var dispatches = EventsFor(sink, AppLogEvents.QueryDispatch);
         Assert.Equal(2, dispatches.Count);
         Assert.True(dispatches[1].RequestId > dispatches[0].RequestId);
@@ -294,6 +312,7 @@ public sealed class StaleOrderingTests : IDisposable
         Assert.Equal(reqB, complete.RequestId);
         Assert.Contains("results=1", complete.Detail);
 
+        Assert.True(WaitForEvent(sink, AppLogEvents.QueryCancelled), "the superseded request must log a cancellation");
         var stale = Assert.Single(EventsFor(sink, AppLogEvents.QueryCancelled));
         Assert.Equal(session, stale.SessionId);
         Assert.Equal(reqA, stale.RequestId);
@@ -540,8 +559,7 @@ public sealed class StaleOrderingTests : IDisposable
         Assert.Empty(popup.DeliveredLists);
 
         Assert.True(WaitForCount(sink, 6), "start+show+dispatch+end+hide+cancelled must arrive");
-        var cancelled = Assert.Single(EventsFor(sink, AppLogEvents.QueryCancelled));
-        Assert.Equal(AppLogEvents.QueryCancelled, cancelled.Event);
+        Assert.Single(EventsFor(sink, AppLogEvents.QueryCancelled));
         Assert.Empty(EventsFor(sink, AppLogEvents.QueryComplete));
         Assert.Empty(EventsFor(sink, AppLogEvents.ResultStale));
         var end = Assert.Single(EventsFor(sink, AppLogEvents.SessionEnd));
@@ -1052,6 +1070,30 @@ public sealed class StaleOrderingTests : IDisposable
         Assert.True(WaitForCount(sink, 5), "session log chain must drain");
         Assert.Contains(EventsFor(sink, AppLogEvents.SelectionSynced),
             e => e.Detail.Contains("ok=True"));
+    }
+
+    [Fact]
+    public async Task SupersededRenderMirror_NeverPaintsIntoTheOldWindow()
+    {
+        // The post-paint mirror captures HWND+session; a queued mirror from a
+        // superseded render must not push a highlight into a window this
+        // session no longer owns (TDD §6 rebind).
+        var search = new GatedFakeSearch();
+        var popup = new RecordingPopup();
+        var sync = new RecordingSync();
+        using var orch = OrchWithSync(search, popup, sync);
+
+        Task tA = orch.StartSessionAsync(HwndA, FolderA, 'x');
+        orch.ContextLost();
+        Task tB = orch.StartSessionAsync(HwndB, FolderB, 'y');
+        search.CompleteWithResults(1, Results(("b.txt", FolderB + @"\b.txt")));
+        await tB;
+        search.CompleteWithResults(0, Results(("a.txt", FolderA + @"\a.txt")));
+        await tA;
+
+        // Every mirrored call targets the CURRENT session window only.
+        Assert.All(sync.Calls, call => Assert.Equal(HwndB, call.Hwnd));
+        Assert.Contains(sync.Calls, call => call.Path == FolderB + @"\b.txt");
     }
 
     [Fact]

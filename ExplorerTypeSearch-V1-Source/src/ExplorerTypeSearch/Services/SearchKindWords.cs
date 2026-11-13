@@ -170,18 +170,11 @@ public static class SearchKindWords
                 : SearchKeywords.Default;
             if (normalized == SearchKeywords.Default)
                 return settingsJson;
-            if (string.IsNullOrEmpty(settingsJson) || settingsJson[^1] != '}')
-                return settingsJson;
-            string nested = JsonSerializer.Serialize(new
+            return SettingsJson.Append(settingsJson, "searchKeywords", new
             {
                 folder = normalized.Folder,
                 file = normalized.File,
             });
-            return string.Concat(
-                settingsJson.AsSpan(0, settingsJson.Length - 1),
-                ",\"searchKeywords\":",
-                nested,
-                "}");
         }
         catch
         {

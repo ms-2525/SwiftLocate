@@ -249,7 +249,7 @@ public sealed class GlobalSearchFilterTests
             [@"D:\Gone\Folder", @"D:\Work\Clients"], null, null, "",
             exists: path => !path.Contains("Gone", StringComparison.OrdinalIgnoreCase));
 
-        Assert.Equal("A pinned folder was not found. Remove it with ×.", result.Notice);
+        Assert.Equal("A pinned folder was not found.", result.Notice);
         Assert.Equal(2, result.VisibleCount);
     }
 
@@ -258,6 +258,31 @@ public sealed class GlobalSearchFilterTests
     {
         GlobalSearchResult result = GlobalSearchFilter.Apply(
             Pins, null, null, "", exists: _ => true);
+        Assert.Null(result.Notice);
+    }
+
+    [Fact]
+    public void DeadPin_IsFlaggedOnItsOwnRow_LikeTheFolderPanel()
+    {
+        // docs/Favourites-Logic.md rule 5: the dead row itself carries the
+        // flag (the view paints "Folder not found"), and its live sibling does
+        // not — the panel's own list behaves exactly this way.
+        GlobalSearchResult result = GlobalSearchFilter.Apply(
+            [@"D:\Gone\Folder", @"D:\Work\Clients"], null, null, "",
+            exists: path => !path.Contains("Gone", StringComparison.OrdinalIgnoreCase));
+
+        GlobalSearchRow gone = result.FlatRows.First(r => r.Path == @"D:\Gone\Folder");
+        GlobalSearchRow live = result.FlatRows.First(r => r.Path == @"D:\Work\Clients");
+        Assert.False(gone.Exists);
+        Assert.True(live.Exists);
+    }
+
+    [Fact]
+    public void NoExistsPredicate_LeavesEveryPinLive()
+    {
+        // The view-only path (no disk answer) must never paint a false alarm.
+        GlobalSearchResult result = GlobalSearchFilter.Apply(Pins, null, null, "");
+        Assert.All(result.FlatRows, row => Assert.True(row.Exists));
         Assert.Null(result.Notice);
     }
 

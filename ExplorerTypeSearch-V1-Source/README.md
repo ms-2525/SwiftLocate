@@ -19,7 +19,7 @@ This repository is a development starter, not a signed production installer.
 
 1. Windows 10/11 x64.
 2. .NET 10 SDK.
-3. Everything 1.5+ running in the background.
+3. Everything x64 running in the background (verified against 1.4.1; a newer x64 build is fine — no version gate in code).
 4. Everything SDK `Everything64.dll` copied to `src/ExplorerTypeSearch/Native/Everything64.dll`.
 
 Run `scripts/Get-EverythingSdk.ps1` on Windows to download the official SDK and copy the x64 DLL.

@@ -144,7 +144,13 @@ public sealed class SnippetExpander : ISnippetExpander
             });
         }
         catch { }
-        try { _thread.Dispose(); } catch { }
+        // Only the thread this instance created may be disposed; an injected
+        // listener thread belongs to its owner (same rule as the sibling
+        // listeners).
+        if (_ownsThread)
+        {
+            try { _thread.Dispose(); } catch { }
+        }
         try { _hook.Dispose(); } catch { }
     }
 
@@ -237,8 +243,13 @@ public sealed class SnippetExpander : ISnippetExpander
                 return;
             // Our own injected output: never typed into the buffer, so an
             // expansion whose text recreates its trigger fires exactly once.
+            // The buffer is cleared here too (not only by the engine's own
+            // reset) so the marker contract holds on its own.
             if ((ulong)extraInfo == SnippetInjector.Marker)
+            {
+                _engine.Clear();
                 return;
+            }
             if (IsDown(VkControl) || IsDown(VkMenu) || IsDown(VkLWin) || IsDown(VkRWin))
             {
                 _engine.Clear();

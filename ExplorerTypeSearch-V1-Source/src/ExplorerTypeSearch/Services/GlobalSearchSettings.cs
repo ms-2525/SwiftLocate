@@ -101,20 +101,14 @@ public sealed class GlobalSearchSettings
             bool factory = options.Enabled
                 && options.Gesture().ToSaved() == ShortcutGesture.DefaultText
                 && options.ShowHistory;
-            if (factory || string.IsNullOrEmpty(settingsJson) || settingsJson[^1] != '}')
+            if (factory)
                 return settingsJson;
-
-            string nested = JsonSerializer.Serialize(new
+            return SettingsJson.Append(settingsJson, "globalSearch", new
             {
                 enabled = options.Enabled,
                 shortcut = options.Gesture().ToSaved(),
                 showHistory = options.ShowHistory,
             });
-            return string.Concat(
-                settingsJson.AsSpan(0, settingsJson.Length - 1),
-                ",\"globalSearch\":",
-                nested,
-                "}");
         }
         catch
         {

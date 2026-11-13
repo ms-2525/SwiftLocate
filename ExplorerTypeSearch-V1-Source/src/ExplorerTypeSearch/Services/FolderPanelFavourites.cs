@@ -8,6 +8,32 @@ namespace ExplorerTypeSearch.Services;
 public sealed record FavouriteEntry(string Path, bool ShowInPanel, bool ShowInGlobalSearch);
 
 /// <summary>
+/// The one owner of the Favourites page's two switch labels and their
+/// tooltips. Both surfaces (the folder panel's page and Global Search's page)
+/// render the SAME two switches for the SAME shared list, so the words may
+/// exist exactly once — a drifted tooltip in one window would silently tell
+/// the owner something untrue about the other.
+/// </summary>
+public static class FavouriteChipText
+{
+    /// <summary>The Open/Save folder-panel switch label.</summary>
+    public const string PanelLabel = "PANEL";
+
+    /// <summary>The Global Search switch label.</summary>
+    public const string SearchLabel = "SEARCH";
+
+    /// <summary>Tooltip for the panel switch in its current state.</summary>
+    public static string PanelTooltip(bool shown) => shown
+        ? "Shown in the Open/Save folder panel — click to hide"
+        : "Hidden in the Open/Save folder panel — click to show";
+
+    /// <summary>Tooltip for the Global Search switch in its current state.</summary>
+    public static string SearchTooltip(bool shown) => shown
+        ? "Shown in Global Search — click to hide"
+        : "Hidden in Global Search — click to show";
+}
+
+/// <summary>
 /// Ordered favourite folders (the panel's Favourites section, pink). Add /
 /// remove / reorder with validation (existing folders only; pasted slashes
 /// normalised; duplicates ignored) and the two per-entry display switches.
@@ -310,15 +336,7 @@ public sealed class FolderPanelFavourites
         return null;
     }
 
-    private static string Normalize(string? raw)
-    {
-        string path = (raw ?? string.Empty).Trim().Replace('/', '\\');
-        while (path.Length >= 2 && path[0] == '"' && path[path.Length - 1] == '"')
-            path = path.Substring(1, path.Length - 2).Trim();
-        if (path.Length > 3)
-            path = path.TrimEnd('\\');
-        return path;
-    }
+    private static string Normalize(string? raw) => FolderPathNormalizer.Normalize(raw);
 
     private bool Contains(string path) => IndexOf(path) >= 0;
 

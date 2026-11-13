@@ -112,4 +112,32 @@ public sealed class GlobalShortcutServiceTests
         service.Dispose();
         Assert.False(service.IsActive);
     }
+
+    [Fact]
+    public void ARestoredGesture_IsReported_AndTheWorkingOneStaysLive()
+    {
+        // docs/Global-Search-Spec.md rule 9: a chord another app already owns
+        // is reported AND the working shortcut stays active. The desktop may
+        // allow the chord, so the physical refusal is environment-dependent —
+        // what is pinned here is that Apply never downgrades a live shortcut
+        // to nothing and always reports through its return value.
+        using var service = new GlobalShortcutService(() => { });
+        Assert.Null(service.Apply(ShortcutGesture.Default, enabled: true));
+        Assert.True(service.IsActive);
+
+        string? error = service.Apply(ShortcutGesture.Parse("ctrl+alt+shift+f10"), enabled: true);
+
+        if (error is null)
+        {
+            Assert.True(service.IsActive);
+        }
+        else
+        {
+            // Refused: the working gesture must be back, still active.
+            Assert.True(service.IsActive);
+            Assert.Equal(ShortcutGesture.DefaultText, service.Gesture.ToSaved());
+            Assert.Equal(error, service.LastError);
+        }
+        service.Stop();
+    }
 }

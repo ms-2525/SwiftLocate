@@ -152,10 +152,12 @@ public sealed class GlobalSearchController : IDisposable
 
     /// <summary>
     /// Raised after the master switch or the gesture changes, so the
-    /// composition root can re-apply the global shortcut. Carries the gesture
-    /// and whether the component is on. Never thrown by listeners.
+    /// composition root can re-apply the global shortcut. Returns the
+    /// plain-English refusal (null when the shortcut is live), so the page can
+    /// say why a gesture was not accepted instead of silently losing it
+    /// (docs/Global-Search-Spec.md rule 9). Never thrown by listeners.
     /// </summary>
-    public event Action<ShortcutGesture, bool>? ShortcutNeedsApply;
+    public event Func<ShortcutGesture, bool, string?>? ShortcutNeedsApply;
 
     /// <summary>
     /// Opens Global Search (shortcut). No-op while the component is off —
@@ -712,7 +714,7 @@ public sealed class GlobalSearchController : IDisposable
             string folder = fullPath;
             if (!_folderExists(folder))
             {
-                _footer = "That folder was not found. Remove it with ×.";
+                _footer = "That folder was not found.";
                 Paint(view);
                 return;
             }
@@ -1014,6 +1016,11 @@ public sealed class GlobalSearchController : IDisposable
                     break;
             }
             Paint(view);
+            // The list is SHARED with the folder panel: every mutation must
+            // repaint the other surface (docs/Favourites-Logic.md), exactly as
+            // the two toggle handlers and the panel's own page do.
+            if (outcome == FolderPanelFavourites.AddResult.Added)
+                try { Changed?.Invoke(); } catch { }
         }
         catch (Exception ex)
         {
@@ -1031,6 +1038,7 @@ public sealed class GlobalSearchController : IDisposable
             SyncFavouriteSettings();
             Persist();
             Paint(view);
+            try { Changed?.Invoke(); } catch { }
         }
         catch (Exception ex)
         {
@@ -1048,6 +1056,7 @@ public sealed class GlobalSearchController : IDisposable
             Persist();
             _footer = "Removed from favourites.";
             Paint(view);
+            try { Changed?.Invoke(); } catch { }
         }
         catch (Exception ex)
         {
@@ -1380,11 +1389,24 @@ public sealed class GlobalSearchController : IDisposable
         try
         {
             ShortcutGesture gesture = ShortcutGesture.Parse(saved);
+            string previous = _settings.Shortcut;
             _settings.Shortcut = gesture.ToSaved();
+            // Apply BEFORE saving: a gesture another app owns must not replace
+            // the one that works (docs/Global-Search-Spec.md rule 9).
+            string? error = ApplyShortcut();
+            if (error is not null)
+            {
+                _settings.Shortcut = previous;
+                Persist();
+                // Keep the recorder open so the refusal is readable, and leave
+                // the page showing the shortcut that is actually live.
+                view.SetRecorder(true, null, error);
+                Paint(view);
+                return;
+            }
             Persist();
             view.SetRecorder(false, null, null);
             Paint(view);
-            ApplyShortcut();
             AppLogger.GlobalSearchShortcutSet();
         }
         catch (Exception ex)
@@ -1398,9 +1420,15 @@ public sealed class GlobalSearchController : IDisposable
         try
         {
             _settings.Shortcut = ShortcutGesture.DefaultText;
+            string? error = ApplyShortcut();
+            if (error is not null)
+            {
+                view.SetRecorder(true, null, error);
+                Paint(view);
+                return;
+            }
             Persist();
             Paint(view);
-            ApplyShortcut();
         }
         catch (Exception ex)
         {
@@ -1502,14 +1530,17 @@ public sealed class GlobalSearchController : IDisposable
 
     /// <summary>
     /// Asks the composition root to re-apply the global shortcut after the
-    /// switch or gesture changed. Never throws.
+    /// switch or gesture changed, and returns its refusal (null = live).
+    /// Never throws.
     /// </summary>
-    private void ApplyShortcut()
+    private string? ApplyShortcut()
     {
-        try { ShortcutNeedsApply?.Invoke(Gesture, _settings.Enabled); }
-        catch { }
+        string? error = null;
+        try { error = ShortcutNeedsApply?.Invoke(Gesture, _settings.Enabled); }
+        catch { error = null; }
         try { Changed?.Invoke(); }
         catch { }
+        return error;
     }
 
     /// <summary>

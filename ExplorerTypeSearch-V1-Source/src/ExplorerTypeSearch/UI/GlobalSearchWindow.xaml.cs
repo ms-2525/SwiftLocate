@@ -63,6 +63,8 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     private string _fileKeyword = string.Empty;
     private string? _keywordError;
     private bool _suppressQuery;
+    // True while the row action menu is open (Esc closes it first — rule 14).
+    private bool _rowMenuOpen;
     private double _monitorScale = 1.0;
     private readonly WindowPlacementPin _pin = new();
     // Foreground watchdog: WPF's Deactivated is the fast path, but tool /
@@ -385,7 +387,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
                 {
                     GlobalSearchRow row = section.Rows![i];
                     bool selected = flat == selectedIndex;
-                    Border border = BuildRow(row, selected, flat, enabled, words);
+                    Border border = BuildRow(row, selected, flat, words);
                     SectionsHost.Children.Add(border);
                     _visibleRows.Add(row);
                     if (selected)
@@ -408,7 +410,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
                 else
                 {
                     EmptyText.Text = q.Length == 0
-                        ? "No folders yet\nUse the sliders button on the Favourites header to add one. Recent folders appear as you browse."
+                        ? "No folders yet — click the sliders button to manage favourites."
                         : $"No files or folders match “{q}”\nTry fewer words, or check Everything is running.";
                 }
             }
@@ -521,7 +523,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     }
 
     private Border BuildRow(
-        GlobalSearchRow row, bool selected, int flatIndex, bool enabled,
+        GlobalSearchRow row, bool selected, int flatIndex,
         IReadOnlyList<string> words)
     {
         Brush iconBrush = row.Kind switch
@@ -552,7 +554,10 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         HighlightPartsBehavior.SetGapBrush(name, AppTheme.Brush("PrimaryText"));
         HighlightPartsBehavior.SetParts(
             name, MatchHighlighter.MultiSplit(GlobalSearchFilter.NameOfPath(row.Path), words));
-        bool dead = row.Kind == GlobalSearchSectionKind.Favourites && !enabled;
+        // A dead pin is the row's OWN folder existence, never the component
+        // master switch (docs/Favourites-Logic.md rule 5, parity with the
+        // folder panel's list).
+        bool dead = !row.Exists;
         var pathText = new TextBlock
         {
             FontSize = AppTheme.FontSize("SubPathFontSize", 12),
@@ -711,6 +716,9 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             foreach (GlobalSearchMenuEntry entry in items)
             {
                 var item = new MenuItem { Header = entry.Label };
+                // One stable AutomationId per menu row (docs/Global-Search-Files-Logic.md §7).
+                System.Windows.Automation.AutomationProperties.SetAutomationId(
+                    item, "ExplorerTypeSearch.GlobalSearchMenu" + entry.Action);
                 GlobalSearchAction action = entry.Action;
                 item.Click += (_, _) =>
                 {
@@ -719,6 +727,15 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
                 };
                 menu.Items.Add(item);
             }
+            // Rule 14: the first Esc closes the menu only; a second Esc closes
+            // Global Search. The flag is what makes that split possible — a
+            // ContextMenu's own Esc is consumed by its popup, so the window
+            // only ever sees the SECOND one.
+            _rowMenuOpen = true;
+            menu.Closed += (_, _) =>
+            {
+                try { _rowMenuOpen = false; } catch { }
+            };
             menu.IsOpen = true;
         }
         catch (Exception ex)
@@ -1405,12 +1422,23 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         }
     }
 
-    private Border BuildFavouritesPageRow(FavouriteEntry entry, int index, int count)
+    /// <summary>
+    /// The one management-row scaffold shared by the Favourites, Excluded
+    /// folders, and Folder aliases pages: folder glyph, a title line, a path
+    /// line that reads <c>Folder not found</c> when the folder is gone, then
+    /// whatever action buttons the page supplies. One owner, so the three
+    /// pages can never drift apart in spacing, colour, or the dead-folder
+    /// sentence (docs/Favourites-Logic.md, Excluded-Paths-Logic.md,
+    /// Folder-Aliases-Logic.md). Never throws.
+    /// </summary>
+    private Border BuildPageRow(
+        string title, string path, bool exists, FrameworkElement actions,
+        string iconBrush = "FolderFavouriteForeground")
     {
         var icon = new Path
         {
             Data = FolderGeometry,
-            Fill = AppTheme.Brush("FolderFavouriteForeground"),
+            Fill = AppTheme.Brush(iconBrush),
             Width = 20,
             Height = 20,
             Stretch = Stretch.Uniform,
@@ -1420,54 +1448,25 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         var iconHost = new Border { Width = 32, Child = icon };
         var name = new TextBlock
         {
-            Text = GlobalSearchFilter.NameOfPath(entry.Path),
+            Text = title,
             FontSize = AppTheme.FontSize("ResultNameFontSize", 14),
             Foreground = AppTheme.Brush("PrimaryText"),
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
-        var path = new TextBlock
+        var pathText = new TextBlock
         {
-            Text = FolderPathText.ForDisplay(entry.Path),
+            Text = exists ? FolderPathText.ForDisplay(path) : "Folder not found",
             FontSize = AppTheme.FontSize("SubPathFontSize", 12),
-            FontStyle = AppTheme.EmphasisFontStyle(),
-            Foreground = AppTheme.Brush("SubPathForeground"),
+            FontStyle = exists ? AppTheme.EmphasisFontStyle() : FontStyles.Normal,
+            Foreground = exists
+                ? AppTheme.Brush("SubPathForeground")
+                : AppTheme.Brush("EngineStatusStopped"),
             TextWrapping = TextWrapping.Wrap,
         };
-        System.Windows.Automation.AutomationProperties.SetName(path, entry.Path);
+        System.Windows.Automation.AutomationProperties.SetName(pathText, path);
         var text = new StackPanel();
         text.Children.Add(name);
-        text.Children.Add(path);
-
-        string actionPath = entry.Path;
-        var actions = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(8, 0, 0, 0),
-        };
-        actions.Children.Add(BuildToggleChip(
-            "PANEL",
-            entry.ShowInPanel,
-            entry.ShowInPanel
-                ? "Shown in the Open/Save folder panel — click to hide"
-                : "Hidden in the Open/Save folder panel — click to show",
-            () => FavouritePanelVisibilityRequested?.Invoke(actionPath)));
-        actions.Children.Add(BuildToggleChip(
-            "SEARCH",
-            entry.ShowInGlobalSearch,
-            entry.ShowInGlobalSearch
-                ? "Shown in Global Search — click to hide"
-                : "Hidden in Global Search — click to show",
-            () => FavouriteGlobalVisibilityRequested?.Invoke(actionPath)));
-        actions.Children.Add(BuildGlyphButton(
-            UpGeometry, false, "Move up", null,
-            () => FavouriteMoveUpRequested?.Invoke(actionPath), enabled: index > 0));
-        actions.Children.Add(BuildGlyphButton(
-            DownGeometry, false, "Move down", null,
-            () => FavouriteMoveDownRequested?.Invoke(actionPath), enabled: index < count - 1));
-        actions.Children.Add(BuildGlyphButton(
-            RemoveGeometry, false, "Remove from favourites", null,
-            () => FavouriteRemoveRequested?.Invoke(actionPath), danger: true));
+        text.Children.Add(pathText);
 
         var content = new Grid();
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -1487,12 +1486,48 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", new CornerRadius(9)),
             Background = Brushes.Transparent,
             Child = content,
-            ToolTip = entry.Path,
+            ToolTip = path,
             SnapsToDevicePixels = true,
             Margin = new Thickness(0, 0, 0, 2),
         };
         RenderOptions.SetClearTypeHint(row, ClearTypeHint.Enabled);
         return row;
+    }
+
+    /// <summary>Action strip for a management row (right-aligned, shared gap).</summary>
+    private static StackPanel PageRowActions() => new()
+    {
+        Orientation = Orientation.Horizontal,
+        VerticalAlignment = VerticalAlignment.Center,
+        Margin = new Thickness(8, 0, 0, 0),
+    };
+
+    private Border BuildFavouritesPageRow(FavouriteEntry entry, int index, int count)
+    {
+        string actionPath = entry.Path;
+        StackPanel actions = PageRowActions();
+        actions.Children.Add(BuildToggleChip(
+            FavouriteChipText.PanelLabel,
+            entry.ShowInPanel,
+            FavouriteChipText.PanelTooltip(entry.ShowInPanel),
+            () => FavouritePanelVisibilityRequested?.Invoke(actionPath)));
+        actions.Children.Add(BuildToggleChip(
+            FavouriteChipText.SearchLabel,
+            entry.ShowInGlobalSearch,
+            FavouriteChipText.SearchTooltip(entry.ShowInGlobalSearch),
+            () => FavouriteGlobalVisibilityRequested?.Invoke(actionPath)));
+        actions.Children.Add(BuildGlyphButton(
+            UpGeometry, false, "Move up", null,
+            () => FavouriteMoveUpRequested?.Invoke(actionPath), enabled: index > 0));
+        actions.Children.Add(BuildGlyphButton(
+            DownGeometry, false, "Move down", null,
+            () => FavouriteMoveDownRequested?.Invoke(actionPath), enabled: index < count - 1));
+        actions.Children.Add(BuildGlyphButton(
+            RemoveGeometry, false, "Remove from favourites", null,
+            () => FavouriteRemoveRequested?.Invoke(actionPath), danger: true));
+
+        return BuildPageRow(
+            GlobalSearchFilter.NameOfPath(entry.Path), entry.Path, exists: true, actions);
     }
 
     // ================= excluded folders page =================
@@ -1554,74 +1589,15 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
 
     private Border BuildExcludedRow(ExcludedPathEntry entry)
     {
-        var icon = new Path
-        {
-            Data = FolderGeometry,
-            Fill = AppTheme.Brush(entry.Exists ? "FolderFavouriteForeground" : "MutedText"),
-            Width = 20,
-            Height = 20,
-            Stretch = Stretch.Uniform,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        var iconHost = new Border { Width = 32, Child = icon };
-        var name = new TextBlock
-        {
-            Text = GlobalSearchFilter.NameOfPath(entry.Path),
-            FontSize = AppTheme.FontSize("ResultNameFontSize", 14),
-            Foreground = AppTheme.Brush("PrimaryText"),
-            TextTrimming = TextTrimming.CharacterEllipsis,
-        };
-        var path = new TextBlock
-        {
-            Text = entry.Exists ? FolderPathText.ForDisplay(entry.Path) : "Folder not found",
-            FontSize = AppTheme.FontSize("SubPathFontSize", 12),
-            FontStyle = entry.Exists ? AppTheme.EmphasisFontStyle() : FontStyles.Normal,
-            Foreground = entry.Exists
-                ? AppTheme.Brush("SubPathForeground")
-                : AppTheme.Brush("EngineStatusStopped"),
-            TextWrapping = TextWrapping.Wrap,
-        };
-        System.Windows.Automation.AutomationProperties.SetName(path, entry.Path);
-        var text = new StackPanel();
-        text.Children.Add(name);
-        text.Children.Add(path);
-
         string actionPath = entry.Path;
-        var actions = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(8, 0, 0, 0),
-        };
+        StackPanel actions = PageRowActions();
         actions.Children.Add(BuildGlyphButton(
             RemoveGeometry, false, "Remove from excluded folders", null,
             () => ExcludedPathRemoveRequested?.Invoke(actionPath), danger: true));
 
-        var content = new Grid();
-        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(iconHost, 0);
-        Grid.SetColumn(text, 1);
-        Grid.SetColumn(actions, 2);
-        content.Children.Add(iconHost);
-        content.Children.Add(text);
-        content.Children.Add(actions);
-
-        var row = new Border
-        {
-            MinHeight = 46,
-            Padding = AppTheme.Thickness("RowContentMargin", new Thickness(10, 5, 10, 5)),
-            CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", new CornerRadius(9)),
-            Background = Brushes.Transparent,
-            Child = content,
-            ToolTip = entry.Path,
-            SnapsToDevicePixels = true,
-            Margin = new Thickness(0, 0, 0, 2),
-        };
-        RenderOptions.SetClearTypeHint(row, ClearTypeHint.Enabled);
-        return row;
+        return BuildPageRow(
+            GlobalSearchFilter.NameOfPath(entry.Path), entry.Path, entry.Exists, actions,
+            iconBrush: entry.Exists ? "FolderFavouriteForeground" : "MutedText");
     }
 
     // ================= folder aliases page =================
@@ -1692,74 +1668,15 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     /// </summary>
     private Border BuildAliasRow(FolderAliasPageEntry entry)
     {
-        var icon = new Path
-        {
-            Data = FolderGeometry,
-            Fill = AppTheme.Brush(entry.Exists ? "FolderFavouriteForeground" : "MutedText"),
-            Width = 20,
-            Height = 20,
-            Stretch = Stretch.Uniform,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        var iconHost = new Border { Width = 32, Child = icon };
-        var name = new TextBlock
-        {
-            Text = "@" + entry.Alias,
-            FontSize = AppTheme.FontSize("ResultNameFontSize", 14),
-            Foreground = AppTheme.Brush("PrimaryText"),
-            TextTrimming = TextTrimming.CharacterEllipsis,
-        };
-        var path = new TextBlock
-        {
-            Text = entry.Exists ? FolderPathText.ForDisplay(entry.Path) : "Folder not found",
-            FontSize = AppTheme.FontSize("SubPathFontSize", 12),
-            FontStyle = entry.Exists ? AppTheme.EmphasisFontStyle() : FontStyles.Normal,
-            Foreground = entry.Exists
-                ? AppTheme.Brush("SubPathForeground")
-                : AppTheme.Brush("EngineStatusStopped"),
-            TextWrapping = TextWrapping.Wrap,
-        };
-        System.Windows.Automation.AutomationProperties.SetName(path, entry.Path);
-        var text = new StackPanel();
-        text.Children.Add(name);
-        text.Children.Add(path);
-
         string actionAlias = entry.Alias;
-        var actions = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(8, 0, 0, 0),
-        };
+        StackPanel actions = PageRowActions();
         actions.Children.Add(BuildGlyphButton(
             RemoveGeometry, false, "Remove folder alias", null,
             () => AliasRemoveRequested?.Invoke(actionAlias), danger: true));
 
-        var content = new Grid();
-        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(iconHost, 0);
-        Grid.SetColumn(text, 1);
-        Grid.SetColumn(actions, 2);
-        content.Children.Add(iconHost);
-        content.Children.Add(text);
-        content.Children.Add(actions);
-
-        var row = new Border
-        {
-            MinHeight = 46,
-            Padding = AppTheme.Thickness("RowContentMargin", new Thickness(10, 5, 10, 5)),
-            CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", new CornerRadius(9)),
-            Background = Brushes.Transparent,
-            Child = content,
-            ToolTip = entry.Path,
-            SnapsToDevicePixels = true,
-            Margin = new Thickness(0, 0, 0, 2),
-        };
-        RenderOptions.SetClearTypeHint(row, ClearTypeHint.Enabled);
-        return row;
+        return BuildPageRow(
+            "@" + entry.Alias, entry.Path, entry.Exists, actions,
+            iconBrush: entry.Exists ? "FolderFavouriteForeground" : "MutedText");
     }
 
     private Border BuildToggleChip(string label, bool on, string tooltip, Action onClick)
@@ -2276,6 +2193,14 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             if (e.Key == Key.Escape)
             {
                 e.Handled = true;
+                // Rule 14: with the action menu open, the first Esc closes only
+                // the menu. (The ContextMenu normally swallows its own Esc; this
+                // guard keeps the contract true on every WPF path.)
+                if (_rowMenuOpen)
+                {
+                    _rowMenuOpen = false;
+                    return;
+                }
                 DismissRequested?.Invoke(this, EventArgs.Empty);
                 return;
             }

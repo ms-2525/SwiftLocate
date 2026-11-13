@@ -253,7 +253,7 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
             // until the dialog has processed the key (WaitForAddressMove).
             // Restoring in the same method as PostMessage raced the queue
             // and put Save back as default before Enter landed.
-            int originalDef = ReadDefId(dialogHwnd);
+            bool hadDefId = TryReadDefId(dialogHwnd, out int originalDef);
             try
             {
                 SetDefId(dialogHwnd, NativeMethods.IDCANCEL);
@@ -279,8 +279,11 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
             }
             finally
             {
-                if (NativeMethods.IsWindow(dialogHwnd))
-                    SetDefId(dialogHwnd, originalDef == 0 ? NativeMethods.IDOK : originalDef);
+                // Restore only a default id we actually read: re-programming a
+                // guessed IDOK after a failed DM_GETDEFID would arm the Save
+                // that parking on Cancel exists to prevent.
+                if (hadDefId && NativeMethods.IsWindow(dialogHwnd))
+                    SetDefId(dialogHwnd, originalDef);
             }
         }
         catch
@@ -802,18 +805,36 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
         }
     }
 
-    private static int ReadDefId(IntPtr dialogHwnd)
+    /// <summary>
+    /// Reads the dialog's current default button id. False when the reply
+    /// could not be trusted (timeout, no window, or an empty DM_GETDEFID
+    /// reply) — a failed read must NOT be read as "the default was IDOK",
+    /// because restoring it would re-arm a Save the Cancel parking exists to
+    /// prevent.
+    /// </summary>
+    private static bool TryReadDefId(IntPtr dialogHwnd, out int id)
     {
+        id = 0;
         try
         {
-            NativeMethods.SendMessageTimeout(
+            if (!NativeMethods.IsWindow(dialogHwnd) || !IsDialogClass(dialogHwnd))
+                return false;
+            IntPtr result;
+            IntPtr ok = NativeMethods.SendMessageTimeout(
                 dialogHwnd, NativeMethods.DM_GETDEFID, IntPtr.Zero, IntPtr.Zero,
-                NativeMethods.SMTO_NORMAL, CommitTimeoutMs, out IntPtr result);
-            return unchecked((int)((ulong)(nint)result & 0xFFFF));
+                NativeMethods.SMTO_NORMAL, CommitTimeoutMs, out result);
+            if (ok == IntPtr.Zero)
+                return false;
+            int value = unchecked((int)((ulong)(nint)result & 0xFFFF));
+            if (value == 0)
+                return false;
+            id = value;
+            return true;
         }
         catch
         {
-            return 0;
+            id = 0;
+            return false;
         }
     }
 

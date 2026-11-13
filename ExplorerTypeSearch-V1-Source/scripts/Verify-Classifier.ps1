@@ -240,7 +240,7 @@ try {
     Check 'Everything indexed fixture' $indexed
     if (-not $indexed) { throw 'Fixture not indexed; aborting.' }
 
-    Get-Process -Name SwiftLocate -ErrorAction SilentlyContinue | Stop-Process -Force
+    Get-Process -Name 'SwiftLocate_Release','SwiftLocate_Dev','SwiftLocate' -ErrorAction SilentlyContinue | Stop-Process -Force
     Get-Process -Name Notepad -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep -Seconds 1
     Start-Process 'explorer.exe' -ArgumentList "`"$Fixture`""

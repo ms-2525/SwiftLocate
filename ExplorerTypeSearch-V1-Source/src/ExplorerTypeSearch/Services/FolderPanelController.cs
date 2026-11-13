@@ -1176,9 +1176,13 @@ public sealed class FolderPanelController
                 HidePanel();
                 // One miss is not the end. The switcher can still be the
                 // window in front, and a file window can appear before its
-                // address band exists. A few later looks read the window
-                // actually in front again.
-                if (_watchAttempts < PickerSettleAttempts)
+                // address band exists. Only a dialog that can still BECOME a
+                // picker is looked at again — a finished question box or any
+                // other window is never re-examined.
+                bool mayStillOpen = false;
+                try { mayStillOpen = _probe.MayStillBecomePicker(foregroundHwnd); }
+                catch { mayStillOpen = false; }
+                if (mayStillOpen && _watchAttempts < PickerSettleAttempts)
                 {
                     _watchAttempts++;
                     int attemptGen = gen;
@@ -1722,7 +1726,14 @@ public sealed class FolderPanelController
                 return;
             try { AppLogger.PanelJumped(ok); } catch { }
             if (!ok)
+            {
+                // A failed steer must say so: silently doing nothing looks like
+                // a missed keypress (docs/Folder-Panel-Spec.md — every jump
+                // ends in a footer sentence).
+                _pendingMessage = "Could not switch to that folder.";
+                Render();
                 return;
+            }
             try { _history?.RecordVisit(target); } catch { }
             try { _persist?.Invoke(); } catch { }
             _favouritesPageOpen = false;

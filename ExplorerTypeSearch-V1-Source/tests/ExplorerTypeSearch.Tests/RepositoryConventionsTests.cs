@@ -124,7 +124,41 @@ public sealed class RepositoryConventionsTests
             .ToList();
     }
 
+    /// <summary>
+    /// The settings-write rule (a factory-default section must leave the file
+    /// byte-identical) has ONE owner: `SettingsJson.Append`. A new
+    /// `MergeSavedJson` that hand-rolls the splice is a silent-failure fork —
+    /// it compiles, it usually works, and it drifts. This fails the gate
+    /// instead.
+    /// </summary>
+    private static IReadOnlyList<string> FindHandRolledSettingsSplices(
+        IEnumerable<(string Path, string Text)> files) =>
+        files.Where(f => f.Path.EndsWith("SettingsJson.cs", StringComparison.OrdinalIgnoreCase) == false
+                      && (f.Text.Contains("settingsJson[^1] != '}'", StringComparison.Ordinal)
+                          || f.Text.Contains("settingsJson.AsSpan(0, settingsJson.Length - 1)", StringComparison.Ordinal)))
+             .Select(f => f.Path)
+             .ToList();
+
     // ---- synthetic inputs: prove each checker can catch a violation ----
+
+    [Fact]
+    public void SettingsSpliceChecker_FlagsAHandRolledCopy_AndPassesTheOwner()
+    {
+        var files = new (string Path, string Text)[]
+        {
+            ("src/ExplorerTypeSearch/Services/SettingsJson.cs",
+                "return string.Concat(settingsJson[..^1], value);"),
+            ("src/ExplorerTypeSearch/Services/Bad.cs",
+                "if (string.IsNullOrEmpty(settingsJson) || settingsJson[^1] != '}') return settingsJson;"),
+        };
+        Assert.Equal(
+            new[] { "src/ExplorerTypeSearch/Services/Bad.cs" },
+            FindHandRolledSettingsSplices(files));
+    }
+
+    [Fact]
+    public void SettingsSplices_LiveOnlyInTheirOneOwner() =>
+        Assert.Empty(FindHandRolledSettingsSplices(ReadSources(FindRepoRoot())));
 
     [Fact]
     public void ServicesUiChecker_FlagsAViolatingFile_AndPassesACleanOne()

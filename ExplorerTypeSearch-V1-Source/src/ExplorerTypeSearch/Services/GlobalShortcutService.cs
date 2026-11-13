@@ -63,7 +63,9 @@ public sealed class GlobalShortcutService : IDisposable
     /// <summary>
     /// Applies (or replaces) the gesture. Off tears everything down first, so
     /// switching shapes never leaves a stale registration behind. Returns the
-    /// plain-English error, or null on success. Never throws.
+    /// plain-English error, or null on success. A refused gesture never costs
+    /// the owner a working shortcut: the previous one is put back before this
+    /// returns (docs/Global-Search-Spec.md rule 9). Never throws.
     /// </summary>
     public string? Apply(ShortcutGesture gesture, bool enabled)
     {
@@ -71,20 +73,19 @@ public sealed class GlobalShortcutService : IDisposable
         {
             if (_disposed)
                 return null;
-            Stop();
-            _gesture = gesture ?? ShortcutGesture.Default;
-            LastError = null;
-            if (!enabled)
-                return null;
-            if (!_gesture.IsValid())
-            {
-                _gesture = ShortcutGesture.Default;
-                LastError = "That shortcut is not allowed. Using Ctrl Ctrl.";
-            }
-
-            if (_gesture.IsDoubleTap)
-                return StartDoubleTap();
-            return StartChord();
+            ShortcutGesture previous = _gesture;
+            bool wasActive = _active;
+            string? error = ApplyCore(gesture, enabled);
+            if (error is null || !enabled || !wasActive)
+                return error;
+            // The new gesture was refused (or could not start). Put the one
+            // that worked back, so a refused change is never a downgrade to
+            // "no shortcut at all".
+            _gesture = previous;
+            if (ApplyCore(previous, enabled: true) is not null)
+                AppLogger.GlobalSearchShortcutSetFailed("restore", 0);
+            LastError = error;
+            return error;
         }
         catch (Exception ex)
         {
@@ -92,6 +93,24 @@ public sealed class GlobalShortcutService : IDisposable
             AppLogger.Unexpected("shortcut", AppLogger.ErrorCategory(ex));
             return LastError;
         }
+    }
+
+    private string? ApplyCore(ShortcutGesture gesture, bool enabled)
+    {
+        Stop();
+        _gesture = gesture ?? ShortcutGesture.Default;
+        LastError = null;
+        if (!enabled)
+            return null;
+        if (!_gesture.IsValid())
+        {
+            _gesture = ShortcutGesture.Default;
+            LastError = "That shortcut is not allowed. Using Ctrl Ctrl.";
+        }
+
+        if (_gesture.IsDoubleTap)
+            return StartDoubleTap();
+        return StartChord();
     }
 
     /// <summary>Tears the registration down (component off, exit, resume).</summary>

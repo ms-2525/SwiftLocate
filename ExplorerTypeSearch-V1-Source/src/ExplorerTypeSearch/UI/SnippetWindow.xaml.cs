@@ -41,6 +41,11 @@ public partial class SnippetWindow : Window, ISnippetView
     private Func<string, bool>? _aliasOwner;
     private string? _editingTrigger;
     private bool _duplicateHint;
+    // The mid-word note the form derives from the live trigger box (null when
+    // the trigger does not end in a letter or digit).
+    private string? _localWarning;
+    // The controller's post-save note (shown while the form is closed).
+    private string? _controllerWarning;
     private bool _visible;
     private bool _enabled;
 
@@ -118,8 +123,8 @@ public partial class SnippetWindow : Window, ISnippetView
             _duplicateHint = false;
             PaintEnabledPill();
             HeaderCount.Text = _items.Count == 1
-                ? "1 snippet"
-                : $"{_items.Count} snippets";
+                ? "(1 snippet)"
+                : $"({_items.Count} snippets)";
             StatusLine.Text = state.Enabled
                 ? "Type a trigger anywhere."
                 : "Snippets are off. Nothing expands.";
@@ -141,11 +146,11 @@ public partial class SnippetWindow : Window, ISnippetView
             ErrorText.Visibility = string.IsNullOrEmpty(state.Error)
                 ? Visibility.Collapsed
                 : Visibility.Visible;
-            WarningText.Text = state.Warning ?? string.Empty;
-            WarningText.Visibility = string.IsNullOrEmpty(state.Warning)
-                ? Visibility.Collapsed
-                : Visibility.Visible;
-            RefreshDraftState();
+            // The mid-word note is derived, never stored: the box itself is the
+            // source of truth while the form is open (docs/Snippets-Logic.md
+            // §7), and the controller's post-save note covers the closed form.
+            _controllerWarning = state.Warning;
+            RefreshWarning(_controllerWarning);
         }
         catch { }
     }
@@ -267,7 +272,7 @@ public partial class SnippetWindow : Window, ISnippetView
         bool on = item.Enabled;
         var label = new TextBlock
         {
-            Text = on ? "ON" : "PAUSED",
+            Text = on ? "ON" : "PAUSE",
             FontSize = 9,
             FontWeight = AppTheme.PillFontWeight(),
             Foreground = AppTheme.Brush(on ? "MatchHighlight" : "SecondaryText"),
@@ -395,6 +400,20 @@ public partial class SnippetWindow : Window, ISnippetView
         DismissRequested?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>
+    /// Shared × chrome (owner decision 2026-11-13): the header close brightens
+    /// exactly like a row delete, so every × in the app behaves the same.
+    /// </summary>
+    private void CloseHotspot_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        try { CloseGlyphIcon.Stroke = AppTheme.Brush("CloseGlyphHover"); } catch { }
+    }
+
+    private void CloseHotspot_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        try { CloseGlyphIcon.Stroke = AppTheme.Brush("CloseGlyph"); } catch { }
+    }
+
     private void EnabledPill_Click(object sender, MouseButtonEventArgs e)
     {
         e.Handled = true;
@@ -468,6 +487,30 @@ public partial class SnippetWindow : Window, ISnippetView
                 ErrorText.Text = string.Empty;
                 ErrorText.Visibility = Visibility.Collapsed;
             }
+            RefreshWarning(_controllerWarning);
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Paints the yellow mid-word note. While the add/edit form is open the
+    /// live trigger box decides first (docs/Snippets-Logic.md §7 — the note
+    /// appears as it is typed); otherwise the controller's note is shown, so a
+    /// supplied sentence is never hidden. Never throws.
+    /// </summary>
+    private void RefreshWarning(string? controllerWarning)
+    {
+        try
+        {
+            bool formOpen = AddCard.Visibility == Visibility.Visible;
+            _localWarning = formOpen && SnippetStore.EndsMidWord(TriggerBox.Text)
+                ? SnippetStore.MidWordWarning
+                : null;
+            string text = _localWarning ?? controllerWarning ?? string.Empty;
+            WarningText.Text = text;
+            WarningText.Visibility = string.IsNullOrEmpty(text)
+                ? Visibility.Collapsed
+                : Visibility.Visible;
         }
         catch { }
     }

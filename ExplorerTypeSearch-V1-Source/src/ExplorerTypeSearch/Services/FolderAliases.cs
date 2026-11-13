@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace ExplorerTypeSearch.Services;
 
 /// <summary>One saved folder alias: the short name and the folder it scopes.</summary>
@@ -295,17 +293,10 @@ public sealed class FolderAliases
     /// <summary>
     /// Trims, normalises separators, strips one or more wrapping
     /// <c>"</c> pairs, and drops trailing separators except roots — the same
-    /// shape the favourites and exclusions stores use. Never throws.
+    /// shape the favourites and exclusions stores use (one owner:
+    /// <see cref="FolderPathNormalizer"/>). Never throws.
     /// </summary>
-    public static string NormalizePath(string? raw)
-    {
-        string path = (raw ?? string.Empty).Trim().Replace('/', '\\');
-        while (path.Length >= 2 && path[0] == '"' && path[path.Length - 1] == '"')
-            path = path.Substring(1, path.Length - 2).Trim();
-        if (path.Length > 3)
-            path = path.TrimEnd('\\');
-        return path;
-    }
+    public static string NormalizePath(string? raw) => FolderPathNormalizer.Normalize(raw);
 
     /// <summary>
     /// Appends the root <c>folderAliases</c> array to serializer-built
@@ -334,14 +325,7 @@ public sealed class FolderAliases
             }
             if (cleaned.Count == 0)
                 return settingsJson;
-            if (string.IsNullOrEmpty(settingsJson) || settingsJson[^1] != '}')
-                return settingsJson;
-            string array = JsonSerializer.Serialize(cleaned);
-            return string.Concat(
-                settingsJson.AsSpan(0, settingsJson.Length - 1),
-                ",\"folderAliases\":",
-                array,
-                "}");
+            return SettingsJson.Append(settingsJson, "folderAliases", cleaned);
         }
         catch
         {

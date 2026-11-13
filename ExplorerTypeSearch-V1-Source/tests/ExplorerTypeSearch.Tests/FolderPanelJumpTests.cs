@@ -145,7 +145,7 @@ public sealed class FolderPanelJumpTests
     }
 
     [Fact]
-    public void Jump_Failure_IsSilent_PanelUnchanged()
+    public void Jump_Failure_SaysSoAndLeavesThePanelUsable()
     {
         var scope = new Scope();
         scope.Navigator.OnNavigate = (_, _) => false;
@@ -158,12 +158,13 @@ public sealed class FolderPanelJumpTests
         scope.WaitForNavigations(1);
 
         // Navigated once (attempted), but: no history, query kept, keyboard
-        // kept, no message, panel still visible — the dialog keeps working.
+        // kept, panel still visible — and the failure is stated, so a refused
+        // steer never looks like a missed keypress.
         Assert.Single(scope.Navigator.Navigations);
         Assert.Empty(scope.History.Entries);
         Assert.Equal("u", controller.Query);
         Assert.True(controller.OwnsKeyboard);
-        Assert.All(scope.View.Renders, r => Assert.Null(r.FooterMessage));
+        Assert.Equal("Could not switch to that folder.", scope.View.Renders[^1].FooterMessage);
         Assert.True(((IFolderPanelView)scope.View).IsVisible);
     }
 

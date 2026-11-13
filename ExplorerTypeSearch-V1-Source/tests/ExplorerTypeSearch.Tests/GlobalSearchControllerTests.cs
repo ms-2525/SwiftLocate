@@ -528,7 +528,7 @@ public sealed class GlobalSearchControllerTests
         h.View.Activate(Pinned);
 
         Assert.Empty(h.Navigated);
-        Assert.Equal("That folder was not found. Remove it with ×.", h.View.Footer);
+        Assert.Equal("That folder was not found.", h.View.Footer);
         Assert.True(h.View.IsVisible);
     }
 

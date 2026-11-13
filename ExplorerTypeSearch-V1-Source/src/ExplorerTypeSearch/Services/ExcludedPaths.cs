@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace ExplorerTypeSearch.Services;
 
 /// <summary>
@@ -199,17 +197,10 @@ public sealed class ExcludedPaths
     /// Trims, normalises separators, strips one or more wrapping
     /// <c>"</c> pairs, and drops trailing separators except roots — the same
     /// shape the favourites store uses, so a pasted Copy-as-path value
-    /// matches the bare path. Never throws.
+    /// matches the bare path (one owner: <see cref="FolderPathNormalizer"/>).
+    /// Never throws.
     /// </summary>
-    public static string Normalize(string? raw)
-    {
-        string path = (raw ?? string.Empty).Trim().Replace('/', '\\');
-        while (path.Length >= 2 && path[0] == '"' && path[path.Length - 1] == '"')
-            path = path.Substring(1, path.Length - 2).Trim();
-        if (path.Length > 3)
-            path = path.TrimEnd('\\');
-        return path;
-    }
+    public static string Normalize(string? raw) => FolderPathNormalizer.Normalize(raw);
 
     /// <summary>
     /// Appends the root <c>excludedPaths</c> array to serializer-built
@@ -234,14 +225,7 @@ public sealed class ExcludedPaths
             }
             if (cleaned.Count == 0)
                 return settingsJson;
-            if (string.IsNullOrEmpty(settingsJson) || settingsJson[^1] != '}')
-                return settingsJson;
-            string array = JsonSerializer.Serialize(cleaned);
-            return string.Concat(
-                settingsJson.AsSpan(0, settingsJson.Length - 1),
-                ",\"excludedPaths\":",
-                array,
-                "}");
+            return SettingsJson.Append(settingsJson, "excludedPaths", cleaned);
         }
         catch
         {

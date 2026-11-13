@@ -700,9 +700,12 @@ public sealed class AppController : IDisposable
         {
             try
             {
-                shortcut.Apply(gesture, enabled);
+                return shortcut.Apply(gesture, enabled);
             }
-            catch { }
+            catch
+            {
+                return null;
+            }
         };
         globalSearch.Changed += () =>
         {
@@ -1566,6 +1569,85 @@ public sealed class AppController : IDisposable
         try { _dialogNavigator.FocusItemsView(hwnd); } catch { }
     }
 
+    /// <summary>
+    /// Executes one folder-panel key action. Returns true when the key was
+    /// consumed; false only for <see cref="FolderPanelKeyAction.Release"/>,
+    /// which hands the keyboard back and lets the key route as it does
+    /// everywhere else. The panel owns the keyboard only after a search-bar
+    /// click, and every action here is that panel's own — nothing reaches
+    /// Explorer or the dialog while this returns true. Never throws.
+    /// </summary>
+    private bool ApplyPanelKey(FolderPanelKeyAction action, bool shift)
+    {
+        if (_folderPanel is null)
+            return false;
+        switch (action)
+        {
+            case FolderPanelKeyAction.MoveUp:
+                _folderPanel.MoveHighlight(-1);
+                return true;
+            case FolderPanelKeyAction.MoveDown:
+                _folderPanel.MoveHighlight(1);
+                return true;
+            case FolderPanelKeyAction.Confirm:
+                _folderPanel.ConfirmSelection();
+                return true;
+            case FolderPanelKeyAction.ClearText:
+                _folderPanel.ClearQuery();
+                return true;
+            case FolderPanelKeyAction.CancelEditor:
+                _folderPanel.CancelFavouriteEditor();
+                return true;
+            case FolderPanelKeyAction.BackspaceQuery:
+                _folderPanel.BackspaceQuery();
+                return true;
+            case FolderPanelKeyAction.DeleteChar:
+                _folderPanel.DeleteChar();
+                return true;
+            case FolderPanelKeyAction.MoveLeft:
+                _folderPanel.MoveCaret(TextCaretMove.Left, shift);
+                return true;
+            case FolderPanelKeyAction.MoveRight:
+                _folderPanel.MoveCaret(TextCaretMove.Right, shift);
+                return true;
+            case FolderPanelKeyAction.MoveHome:
+                _folderPanel.MoveCaret(TextCaretMove.Home, shift);
+                return true;
+            case FolderPanelKeyAction.MoveEnd:
+                _folderPanel.MoveCaret(TextCaretMove.End, shift);
+                return true;
+            case FolderPanelKeyAction.MoveWordLeft:
+                _folderPanel.MoveCaret(TextCaretMove.WordLeft, shift);
+                return true;
+            case FolderPanelKeyAction.MoveWordRight:
+                _folderPanel.MoveCaret(TextCaretMove.WordRight, shift);
+                return true;
+            case FolderPanelKeyAction.SelectAll:
+                _folderPanel.SelectAll();
+                return true;
+            case FolderPanelKeyAction.DeleteWordBackward:
+                _folderPanel.DeleteWord(forward: false);
+                return true;
+            case FolderPanelKeyAction.DeleteWordForward:
+                _folderPanel.DeleteWord(forward: true);
+                return true;
+            case FolderPanelKeyAction.EditorBackspace:
+                _folderPanel.BackspaceFavouriteEditor();
+                return true;
+            case FolderPanelKeyAction.EditorClearAll:
+                _folderPanel.ClearFavouriteEditor();
+                return true;
+            case FolderPanelKeyAction.PasteFromClipboard:
+                _folderPanel.PasteClipboardIntoEditor();
+                return true;
+            case FolderPanelKeyAction.Release:
+                try { _folderPanel.ReleaseKeyboard(); } catch { }
+                return false;
+            default:
+                return false;
+        }
+    }
+
     private void HandleKey(KeyboardEvent e)
     {
         // Hook-thread press stamp (0 = unknown/synthetic): threaded into
@@ -1615,71 +1697,10 @@ public sealed class AppController : IDisposable
                 true, _folderPanel!.HasQueryText, e, _folderPanel.EditorOpen);
             if (keyed.HasValue)
             {
-                switch (keyed.Value)
-                {
-                    case FolderPanelKeyAction.MoveUp:
-                        _folderPanel.MoveHighlight(-1);
-                        return;
-                    case FolderPanelKeyAction.MoveDown:
-                        _folderPanel.MoveHighlight(1);
-                        return;
-                    case FolderPanelKeyAction.Confirm:
-                        _folderPanel.ConfirmSelection();
-                        return;
-                    case FolderPanelKeyAction.ClearText:
-                        _folderPanel.ClearQuery();
-                        return;
-                    case FolderPanelKeyAction.CancelEditor:
-                        _folderPanel.CancelFavouriteEditor();
-                        return;
-                    case FolderPanelKeyAction.BackspaceQuery:
-                        _folderPanel.BackspaceQuery();
-                        return;
-                    case FolderPanelKeyAction.DeleteChar:
-                        _folderPanel.DeleteChar();
-                        return;
-                    case FolderPanelKeyAction.MoveLeft:
-                        _folderPanel.MoveCaret(TextCaretMove.Left, e.Shift);
-                        return;
-                    case FolderPanelKeyAction.MoveRight:
-                        _folderPanel.MoveCaret(TextCaretMove.Right, e.Shift);
-                        return;
-                    case FolderPanelKeyAction.MoveHome:
-                        _folderPanel.MoveCaret(TextCaretMove.Home, e.Shift);
-                        return;
-                    case FolderPanelKeyAction.MoveEnd:
-                        _folderPanel.MoveCaret(TextCaretMove.End, e.Shift);
-                        return;
-                    case FolderPanelKeyAction.MoveWordLeft:
-                        _folderPanel.MoveCaret(TextCaretMove.WordLeft, e.Shift);
-                        return;
-                    case FolderPanelKeyAction.MoveWordRight:
-                        _folderPanel.MoveCaret(TextCaretMove.WordRight, e.Shift);
-                        return;
-                    case FolderPanelKeyAction.SelectAll:
-                        _folderPanel.SelectAll();
-                        return;
-                    case FolderPanelKeyAction.DeleteWordBackward:
-                        _folderPanel.DeleteWord(forward: false);
-                        return;
-                    case FolderPanelKeyAction.DeleteWordForward:
-                        _folderPanel.DeleteWord(forward: true);
-                        return;
-                    case FolderPanelKeyAction.EditorBackspace:
-                        _folderPanel.BackspaceFavouriteEditor();
-                        return;
-                    case FolderPanelKeyAction.EditorClearAll:
-                        _folderPanel.ClearFavouriteEditor();
-                        return;
-                    case FolderPanelKeyAction.PasteFromClipboard:
-                        _folderPanel.PasteClipboardIntoEditor();
-                        return;
-                    case FolderPanelKeyAction.Release:
-                        try { _folderPanel.ReleaseKeyboard(); } catch { }
-                        break;
-                    default:
-                        break;
-                }
+                if (ApplyPanelKey(keyed.Value, e.Shift))
+                    return;
+                // Only Release falls through (it hands the keyboard back and
+                // the key still routes as today).
             }
             else
             {

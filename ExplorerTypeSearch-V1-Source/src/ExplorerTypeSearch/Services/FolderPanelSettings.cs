@@ -147,6 +147,11 @@ public sealed class FolderPanelSettings
                     {
                         value.GlobalSearch = global.GetBoolean();
                     }
+                    // The dictionary is case-insensitive, so a hand-edited file
+                    // carrying "D:\A" and "d:\a" would throw here and cost every
+                    // key after this block. First spelling wins.
+                    if (options.FavouriteDisplay.ContainsKey(entry.Name))
+                        continue;
                     options.FavouriteDisplay[entry.Name] = value;
                 }
             }
@@ -186,7 +191,7 @@ public sealed class FolderPanelSettings
     {
         try
         {
-            if (IsFactoryDefault(options) || string.IsNullOrEmpty(settingsJson) || settingsJson[^1] != '}')
+            if (IsFactoryDefault(options))
                 return settingsJson;
 
             var payload = new Dictionary<string, object?>
@@ -199,12 +204,7 @@ public sealed class FolderPanelSettings
             };
             if (options.FavouriteDisplay.Count != 0)
                 payload["favouriteDisplay"] = options.FavouriteDisplay;
-            string nested = JsonSerializer.Serialize(payload);
-            return string.Concat(
-                settingsJson.AsSpan(0, settingsJson.Length - 1),
-                ",\"folderPanel\":",
-                nested,
-                "}");
+            return SettingsJson.Append(settingsJson, "folderPanel", payload);
         }
         catch
         {

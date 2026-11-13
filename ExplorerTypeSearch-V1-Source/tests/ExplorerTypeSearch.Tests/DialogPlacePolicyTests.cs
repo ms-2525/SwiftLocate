@@ -55,16 +55,30 @@ public sealed class DialogPlacePolicyTests
         Assert.True(DialogPlacePolicy.IsBareFileName(name));
     }
 
+    /// <summary>
+    /// The locked grid from docs/File-Dialog-Search-Spec.md §4.4, transcribed
+    /// literally. It is deliberately NOT a copy of the policy's branch order:
+    /// the three refusals are listed first as one fact ("gone, behind another
+    /// window, or a target that no longer exists changes nothing"), then the
+    /// two real pickers, then everything else.
+    /// </summary>
     private static DialogPlaceKind Expected(
         FileDialogKind kind, bool isFolder, bool alive, bool foreground, bool exists)
     {
+        // A dead window, a window that is not in front, or a vanished target
+        // never acts, whatever the kind.
         if (!alive || !foreground || !exists)
             return DialogPlaceKind.Refuse;
-        if (kind == FileDialogKind.FolderPicker)
-            return isFolder ? DialogPlaceKind.NavigateFolder : DialogPlaceKind.Refuse;
-        if (kind == FileDialogKind.Open || kind == FileDialogKind.Save)
-            return isFolder ? DialogPlaceKind.NavigateFolder : DialogPlaceKind.CommitFile;
-        return DialogPlaceKind.Refuse;
+        return kind switch
+        {
+            // Only an Open or Save dialog can take a file, and only those two
+            // step into a folder.
+            FileDialogKind.Open or FileDialogKind.Save =>
+                isFolder ? DialogPlaceKind.NavigateFolder : DialogPlaceKind.CommitFile,
+            // A folder pick steps into a folder and refuses a file (no file-name box).
+            FileDialogKind.FolderPicker when isFolder => DialogPlaceKind.NavigateFolder,
+            _ => DialogPlaceKind.Refuse,
+        };
     }
 
     [Fact]

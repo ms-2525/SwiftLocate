@@ -235,7 +235,7 @@ try {
     Check 'Everything indexed both fixtures' $indexed
     if (-not $indexed) { throw 'Fixtures not indexed; aborting.' }
 
-    Get-Process -Name SwiftLocate -ErrorAction SilentlyContinue | Stop-Process -Force
+    Get-Process -Name 'SwiftLocate_Release','SwiftLocate_Dev','SwiftLocate' -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep -Seconds 1
     Start-Process 'explorer.exe' -ArgumentList "`"$StaleDir`""
     Start-Process 'explorer.exe' -ArgumentList "`"$StaleDirB`""
@@ -263,7 +263,7 @@ try {
     Check 'App running' (-not $app.HasExited)
     $sh = New-Object -ComObject WScript.Shell
 
-    $logPath = Join-Path $env:LOCALAPPDATA "ExplorerTypeSearch\logs\ets-$((Get-Date).ToUniversalTime().ToString('yyyyMMdd')).log"
+    $logPath = Join-Path (Join-Path $env:LOCALAPPDATA 'SwiftLocate') 'log.md'
     Start-Sleep -Seconds 1
     $logBase = 0
     if (Test-Path $logPath) { $logBase = @(Get-Content $logPath).Count }

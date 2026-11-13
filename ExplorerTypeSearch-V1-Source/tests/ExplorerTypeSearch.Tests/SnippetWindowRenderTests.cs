@@ -90,7 +90,7 @@ public sealed class SnippetWindowRenderTests : IDisposable
                 t => t.Text == "Best regards, Mayan");
             Border chip = Descendants<Border>(rows[1]).Single(
                 b => AutomationProperties.GetAutomationId(b) == "ExplorerTypeSearch.SnippetRowToggle");
-            Assert.Contains(Descendants<TextBlock>(chip), t => t.Text == "PAUSED");
+            Assert.Contains(Descendants<TextBlock>(chip), t => t.Text == "PAUSE");
         });
     }
 

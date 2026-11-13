@@ -11,10 +11,13 @@ public enum GlobalSearchSectionKind
 /// <summary>
 /// One visible Global Search row (name + full path, plus where it came from).
 /// <see cref="IsFolder"/> is always true for the two folder lists; only disk
-/// rows can be files.
+/// rows can be files. <see cref="Exists"/> is false only for a pinned folder
+/// that is gone: the row stays visible (so it can be removed) but paints
+/// <c>Folder not found</c>, exactly like the folder panel's own favourites
+/// list (docs/Favourites-Logic.md rule 5).
 /// </summary>
 public sealed record GlobalSearchRow(
-    string Path, GlobalSearchSectionKind Kind, bool IsFolder = true);
+    string Path, GlobalSearchSectionKind Kind, bool IsFolder = true, bool Exists = true);
 
 /// <summary>One visible section: header text plus its rows (empty sections are omitted).</summary>
 public sealed record GlobalSearchSection(
@@ -111,23 +114,20 @@ public static class GlobalSearchFilter
                 {
                     if (filtering && !NameMatcher.Matches(path, word))
                         continue;
-                    pinRows.Add(new GlobalSearchRow(path, GlobalSearchSectionKind.Favourites));
+                    // A dead pin is shown (so it can be removed) but flagged on
+                    // its own row — the folder panel flags the exact row, and
+                    // docs/Favourites-Logic.md requires both surfaces to match.
+                    bool ok = true;
+                    if (exists is not null)
+                    {
+                        try { ok = exists(path); } catch { ok = false; }
+                    }
+                    pinRows.Add(new GlobalSearchRow(
+                        path, GlobalSearchSectionKind.Favourites, IsFolder: true, Exists: ok));
                     shown.Add(path);
                 }
-                // A dead pin is shown (so it can be removed) but flagged.
-                if (pinRows.Count != 0 && exists is not null)
-                {
-                    foreach (GlobalSearchRow row in pinRows)
-                    {
-                        bool ok = false;
-                        try { ok = exists(row.Path); } catch { ok = false; }
-                        if (!ok)
-                        {
-                            notice = "A pinned folder was not found. Remove it with ×.";
-                            break;
-                        }
-                    }
-                }
+                if (pinRows.Any(row => !row.Exists))
+                    notice = "A pinned folder was not found.";
                 if (pinRows.Count != 0 || !filtering)
                 {
                     sections.Add(new GlobalSearchSection(
