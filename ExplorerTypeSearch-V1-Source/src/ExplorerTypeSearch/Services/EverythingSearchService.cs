@@ -29,6 +29,19 @@ public sealed class EverythingSearchService : ISearchService
     // SDK list.
     private const int FetchLimit = 100;
 
+    private readonly ExcludedPaths? _exclusions;
+
+    /// <summary>
+    /// Creates the engine boundary. <paramref name="exclusions"/> is the one
+    /// live exclusion list (docs/Excluded-Paths-Logic.md); every row it holds
+    /// is dropped before ranking or returning, so no search surface can show
+    /// an excluded path. Null means no exclusions (tests, pre-feature files).
+    /// </summary>
+    public EverythingSearchService(ExcludedPaths? exclusions = null)
+    {
+        _exclusions = exclusions;
+    }
+
     public Task<IReadOnlyList<SearchResult>> SearchAsync(
         string folder, string text, int maxResults, CancellationToken cancellationToken) =>
         SearchCore(folder, text, maxResults, null, cancellationToken);
@@ -69,6 +82,15 @@ public sealed class EverythingSearchService : ISearchService
                     search, Math.Max(maxResults, FetchLimit), matchPath: false, cancellationToken);
                 DirectFolderListing.Merge(list, disk);
 
+                // Exclusions run BEFORE ranking so the kept slots backfill
+                // from the rest of the fetched candidates (one rule owner:
+                // ExcludedPaths.Keep). This covers the Explorer popup, the
+                // dialog popup, the file-picker search, the subfolder deeper
+                // query, and Global Search's whole-disk source.
+                IReadOnlyList<SearchResult> candidates = _exclusions is null
+                    ? list
+                    : _exclusions.Keep(list);
+
                 // Ground truth shaping (filter + tiered rank + cap):
                 // the SDK list is alphabetical and version-dependent, the
                 // popup list is relevance-ordered by contract. Single words
@@ -77,7 +99,7 @@ public sealed class EverythingSearchService : ISearchService
                 // above (one single-word call per word) and re-ranked there,
                 // so this service never needs to know the user's mode.
                 // A kind word alone has no name word: alphabetical of that kind.
-                return SearchResultRanker.ShapeParsed(list, parsed, maxResults);
+                return SearchResultRanker.ShapeParsed(candidates, parsed, maxResults);
             }
             finally
             {
@@ -108,8 +130,11 @@ public sealed class EverythingSearchService : ISearchService
                 if (string.IsNullOrWhiteSpace(preparedQuery))
                     throw new ArgumentException("Prepared query must be non-empty.", nameof(preparedQuery));
                 int budget = Math.Clamp(fetchLimit, 1, FetchLimit);
-                return (IReadOnlyList<SearchResult>)QueryNative(
+                IReadOnlyList<SearchResult> rows = QueryNative(
                     preparedQuery, budget, matchPath, cancellationToken);
+                // Prepared queries feed Global Search's whole-disk list and
+                // the subfolder deeper query; both must honour exclusions.
+                return _exclusions is null ? rows : _exclusions.Keep(rows);
             }
             finally
             {

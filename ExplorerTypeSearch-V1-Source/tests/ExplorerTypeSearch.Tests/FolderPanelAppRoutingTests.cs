@@ -72,9 +72,33 @@ public sealed class FolderPanelAppRoutingTests : IDisposable
 
         public Scope()
         {
+            // The panel now stays hidden unless the file window could actually
+            // be parked beside it (unmovable/elevated dialogs stay hidden).
+            // This harness proves key routing, not parking, so the placement
+            // reports success — same shape as the panel's own tests.
             Panel = new FolderPanelController(
-                () => { Created++; return View; }, Probe, () => 1.0);
+                () => { Created++; return View; }, Probe, () => 1.0,
+                dialogPlacement: AlwaysPlaced.Instance);
         }
+    }
+
+    private sealed class AlwaysPlaced : IDialogBesidePanel
+    {
+        public static readonly AlwaysPlaced Instance = new();
+
+        public bool Place(
+            IntPtr dialog,
+            double panelRightPx,
+            double workLeftPx, double workTopPx,
+            double workRightPx, double workBottomPx,
+            double monitorScale,
+            bool reclaimOffTarget = false) => true;
+
+        public void Restore() { }
+
+        public void KeepInFront(IntPtr dialog) => _ = dialog;
+
+        public void ReleaseFront() { }
     }
 
     public void Dispose()
@@ -316,7 +340,7 @@ public sealed class FolderPanelAppRoutingTests : IDisposable
             using var controller = BuildController(orch, new SearchPopup(), scope, settings);
             scope.Panel.SetEnabled(true);
             scope.Panel.Observe(new IntPtr(0xF07D));
-            scope.View.RaiseFavouriteAddRequested();
+            scope.View.RaiseFavouritesManageRequested();
             if (!scope.Panel.EditorOpen)
                 throw new InvalidOperationException("Editor did not open.");
 
@@ -350,7 +374,7 @@ public sealed class FolderPanelAppRoutingTests : IDisposable
             using var controller = BuildController(orch, new SearchPopup(), scope, settings);
             scope.Panel.SetEnabled(true);
             scope.Panel.Observe(new IntPtr(0xF07D));
-            scope.View.RaiseFavouriteAddRequested();
+            scope.View.RaiseFavouritesManageRequested();
             if (!scope.Panel.EditorOpen)
                 throw new InvalidOperationException("Editor did not open.");
 
@@ -384,7 +408,7 @@ public sealed class FolderPanelAppRoutingTests : IDisposable
             using var controller = BuildController(orch, new SearchPopup(), scope, settings);
             scope.Panel.SetEnabled(true);
             scope.Panel.Observe(new IntPtr(0xF07D));
-            scope.View.RaiseFavouriteAddRequested();
+            scope.View.RaiseFavouritesManageRequested();
             scope.Panel.AppendChar('C');
             scope.Panel.AppendChar('D');
 
@@ -426,7 +450,7 @@ public sealed class FolderPanelAppRoutingTests : IDisposable
             scope.Probe.OnProbe = _ => new FolderPanelPlacement(root, 0, 0, 1920, 1080, 1.0);
             scope.Panel.SetEnabled(true);
             scope.Panel.Observe(new IntPtr(0xF07D));
-            scope.View.RaiseFavouriteAddRequested();
+            scope.View.RaiseFavouritesManageRequested();
 
             swallowed = Swallow(controller, 0x41);
         }, out var error);

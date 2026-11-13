@@ -690,22 +690,14 @@ public sealed class FolderPanelWindowRenderTests : IDisposable
         throw new InvalidOperationException("no favourites header");
     }
 
-    private static Border StarButton(Border headerWrapper)
+    private static Border ManageButton(Border headerWrapper)
     {
         var grid = (Grid)headerWrapper.Child;
-        var star = (Border)grid.Children[3];
-        string id = AutomationProperties.GetAutomationId(star);
-        if (id != "ExplorerTypeSearch.FolderPanelFavouriteAdd")
-            throw new InvalidOperationException($"star id={id}");
-        return star;
-    }
-
-    private static StackPanel RowActions(Border row)
-    {
-        var grid = (Grid)row.Child;
-        if (grid.Children.Count != 3)
-            throw new InvalidOperationException("row has no actions");
-        return (StackPanel)grid.Children[2];
+        var manage = (Border)grid.Children[3];
+        string id = AutomationProperties.GetAutomationId(manage);
+        if (id != "ExplorerTypeSearch.FolderPanelFavouritesManage")
+            throw new InvalidOperationException($"manage id={id}");
+        return manage;
     }
 
     private static void ClickLeft(UIElement element) =>
@@ -716,29 +708,26 @@ public sealed class FolderPanelWindowRenderTests : IDisposable
         });
 
     [Fact]
-    public void Favourites_Star_Adds_PinkRows_WithWorkingButtons()
+    public void Favourites_ManageButton_OpensPage_AndNormalRowsStayFlat()
     {
         RunPanelCase(panel =>
         {
             var result = SampleWithFavourites();
             var host = (StackPanel)panel.FindName("SectionsHost")!;
 
-            bool addClicked = false;
-            string? movedDown = null;
-            string? removed = null;
+            bool manageClicked = false;
             var view = (IFolderPanelView)panel;
-            view.FavouriteAddRequested += (_, _) => addClicked = true;
-            view.FavouriteMoveDownRequested += p => movedDown = p;
-            view.FavouriteRemoveRequested += p => removed = p;
+            view.FavouritesManageRequested += (_, _) => manageClicked = true;
             view.RenderSections(result.Sections, 0, null, "", 3);
 
-            // ★ on the Favourites header; click notifies.
+            // Sliders manage button on the Favourites header; click notifies.
             var header = FavouritesHeader(host);
-            ClickLeft(StarButton(header));
-            if (!addClicked)
-                throw new InvalidOperationException("star click");
+            ClickLeft(ManageButton(header));
+            if (!manageClicked)
+                throw new InvalidOperationException("manage click");
 
-            // Favourite rows: pink icon, full path tooltip, 3 buttons.
+            // Favourite rows: pink icon, full path tooltip, no row actions
+            // (management lives on the Favourites page).
             // Children: [0] Open header, [1] Open row, [2] Fav header,
             // [3]/[4] fav rows.
             var first = (Border)host.Children[3];
@@ -746,73 +735,44 @@ public sealed class FolderPanelWindowRenderTests : IDisposable
                 throw new InvalidOperationException("pink");
             if (RowTooltip(first) != @"C:\F\One")
                 throw new InvalidOperationException("fav path");
-            var actions = RowActions(first);
-            if (actions.Children.Count != 3)
-                throw new InvalidOperationException($"buttons={actions.Children.Count}");
-            // Up disabled at the visible top; down + remove work.
-            if (((Border)actions.Children[0]).Opacity != 0.25)
-                throw new InvalidOperationException("up not disabled");
-            ClickLeft((Border)actions.Children[1]);
-            if (movedDown != @"C:\F\One")
-                throw new InvalidOperationException($"down={movedDown}");
-            var second = (Border)host.Children[4];
-            ClickLeft((Border)RowActions(second).Children[2]);
-            if (removed != @"C:\F\Two")
-                throw new InvalidOperationException($"remove={removed}");
+            var grid = (Grid)first.Child;
+            if (grid.Children.Count != 2)
+                throw new InvalidOperationException($"row children={grid.Children.Count}");
         }, out var error, out var diag);
         Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
     }
 
     [Fact]
-    public void FavouriteEditor_ShowsText_Error_AndCloses()
+    public void FavouritesPage_ShowsEntriesAndBothSwitches_AndCloses()
     {
         RunPanelCase(panel =>
         {
-            var result = SampleWithFavourites();
-            var host = (StackPanel)panel.FindName("SectionsHost")!;
             var view = (IFolderPanelView)panel;
-            view.RenderSections(result.Sections, 0, null, "", 3);
+            var page = (System.Windows.Controls.Grid)panel.FindName("FavouritesPage")!;
+            var list = (StackPanel)panel.FindName("FavouritesPageList")!;
+            var add = (TextBox)panel.FindName("FavouriteAddText")!;
+            var hint = (TextBlock)panel.FindName("FavouriteAddHint")!;
 
-            view.SetFavouriteEditor(true, @"C:\part", null);
-            Border? editor = null;
-            foreach (var child in host.Children)
+            var entries = new[]
             {
-                if (child is Border b && b.Tag as string == "FavEditor")
-                    editor = b;
-            }
-            if (editor is null)
-                throw new InvalidOperationException("no editor");
-            string editorId = AutomationProperties.GetAutomationId(editor);
-            if (editorId != "ExplorerTypeSearch.FolderPanelFavouriteEditor")
-                throw new InvalidOperationException($"editor id={editorId}");
-            // Editor sits right under the Favourites header.
-            int headerAt = host.Children.IndexOf(FavouritesHeader(host));
-            if (host.Children.IndexOf(editor) != headerAt + 1)
-                throw new InvalidOperationException("editor position");
+                new FavouriteEntry(@"C:\F\One", ShowInPanel: true, ShowInGlobalSearch: false),
+                new FavouriteEntry(@"C:\F\Two", ShowInPanel: false, ShowInGlobalSearch: true),
+            };
+            view.SetFavouritesPage(true, entries);
+            view.SetFavouriteEditor(true, @"C:\part", "That folder was not found.");
 
-            view.SetFavouriteEditor(true, @"C:\part", "Enter a full folder path");
-            Border? edited = null;
-            foreach (var child in host.Children)
-            {
-                if (child is Border b && b.Tag as string == "FavEditor")
-                    edited = b;
-            }
-            if (edited is null)
-                throw new InvalidOperationException("no editor after error paint");
-            var stack = (StackPanel)edited.Child;
-            var hint = (TextBlock)stack.Children[1];
-            if (hint.Text != "Enter a full folder path")
+            if (page.Visibility != Visibility.Visible)
+                throw new InvalidOperationException("page hidden");
+            if (list.Children.Count != 2)
+                throw new InvalidOperationException($"rows={list.Children.Count}");
+            if (add.Text != @"C:\part")
+                throw new InvalidOperationException($"add text={add.Text}");
+            if (hint.Text != "That folder was not found.")
                 throw new InvalidOperationException($"hint={hint.Text}");
-            string hintId = AutomationProperties.GetAutomationId(hint);
-            if (hintId != "ExplorerTypeSearch.FolderPanelFavouriteEditorHint")
-                throw new InvalidOperationException($"hint id={hintId}");
 
-            view.SetFavouriteEditor(false, string.Empty, null);
-            foreach (var child in host.Children)
-            {
-                if (child is Border b && b.Tag as string == "FavEditor")
-                    throw new InvalidOperationException("editor not removed");
-            }
+            view.SetFavouritesPage(false, Array.Empty<FavouriteEntry>());
+            if (page.Visibility != Visibility.Collapsed)
+                throw new InvalidOperationException("page not collapsed");
         }, out var error, out var diag);
         Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
     }
@@ -883,7 +843,7 @@ public sealed class FolderPanelWindowRenderTests : IDisposable
     }
 
     [Fact]
-    public void Favourites_EmptyUnfiltered_ShowsHeaderOnly_WithStar()
+    public void Favourites_EmptyUnfiltered_ShowsHeaderOnly_WithManageButton()
     {
         RunPanelCase(panel =>
         {
@@ -893,11 +853,12 @@ public sealed class FolderPanelWindowRenderTests : IDisposable
 
             ((IFolderPanelView)panel).RenderSections(result.Sections, 0, null, "", 1);
 
-            // Header-only: ★ stays reachable before the first favourite.
+            // Header-only: the manage button stays reachable before the
+            // first favourite.
             var header = FavouritesHeader(host);
             if (HeaderLabelText(header) != "Favourites · 0")
                 throw new InvalidOperationException("header count");
-            StarButton(header);
+            ManageButton(header);
 
             // While filtering with no match the section hides entirely.
             var filtered = FolderPanelFilter.Apply(

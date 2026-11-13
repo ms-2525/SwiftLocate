@@ -1,0 +1,227 @@
+namespace ExplorerTypeSearch.Services;
+
+/// <summary>Global Search section identity. Fixed order: Favourites, Recent, Results.</summary>
+public enum GlobalSearchSectionKind
+{
+    Favourites,
+    Recent,
+    Results,
+}
+
+/// <summary>
+/// One visible Global Search row (name + full path, plus where it came from).
+/// <see cref="IsFolder"/> is always true for the two folder lists; only disk
+/// rows can be files.
+/// </summary>
+public sealed record GlobalSearchRow(
+    string Path, GlobalSearchSectionKind Kind, bool IsFolder = true);
+
+/// <summary>One visible section: header text plus its rows (empty sections are omitted).</summary>
+public sealed record GlobalSearchSection(
+    GlobalSearchSectionKind Kind,
+    string Title,
+    string HeaderText,
+    IReadOnlyList<GlobalSearchRow> Rows);
+
+/// <summary>
+/// Global Search filter output: visible sections in fixed order, the flat selection
+/// order, the total visible count, and the partial footer sentence a dead
+/// pinned folder produces (null when everything resolved).
+/// </summary>
+public sealed record GlobalSearchResult(
+    IReadOnlyList<GlobalSearchSection> Sections,
+    IReadOnlyList<GlobalSearchRow> FlatRows,
+    int VisibleCount,
+    string? Notice);
+
+/// <summary>
+/// Pure Global Search filter (docs/Global-Search-Files-Logic.md). One typed
+/// query over the shared pinned/recent lists and the whole-disk rows:
+/// <list type="bullet">
+/// <item>local matching is case-insensitive contains over the FULL PATH via
+/// <see cref="NameMatcher"/> (one match owner, so <c>*</c>/<c>?</c> behave
+/// exactly like the rest of the app);</item>
+/// <item>the typed keyword decides the kind: no keyword keeps Favourites and
+/// Recent, the file keyword hides them (they are all folders), a conflict
+/// lists nothing;</item>
+/// <item>disk rows are name-filtered the same way, then de-duplicated against
+/// every path already shown above (no path appears twice);</item>
+/// <item>headers carry <c>N</c>, or <c>N of M</c> while filtering.</item>
+/// </list>
+/// The controller passes only the favourites whose per-entry Global Search
+/// switch is ON. The Favourites header is kept when that list is empty and
+/// nothing is being filtered, because the manage button lives there.
+/// Never throws.
+/// </summary>
+public static class GlobalSearchFilter
+{
+    /// <summary>Section titles (fixed order).</summary>
+    public const string FavouritesTitle = "Favourites";
+    public const string RecentTitle = "Recent";
+    public const string ResultsTitle = "Search results";
+
+    /// <summary>
+    /// Applies the filter. <paramref name="favourites"/> is already limited to
+    /// the entries shown in Global Search; <paramref name="showHistory"/>
+    /// remains the whole-section Recent switch; null disk rows mean "no disk
+    /// answer yet" (the section is then omitted, never painted as empty).
+    /// <paramref name="kind"/> is the parsed keyword result: Files hides both
+    /// folder lists, Conflict lists nothing. <paramref name="scoped"/> is an
+    /// <c>@alias</c> scope being live: both folder lists are skipped entirely
+    /// (including the Favourites manage header), because the box itself is the
+    /// scope indicator (docs/Folder-Aliases-Logic.md §2 rule 3). Never throws.
+    /// </summary>
+    public static GlobalSearchResult Apply(
+        IReadOnlyList<string>? favourites,
+        IReadOnlyList<string>? recent,
+        IReadOnlyList<SearchResult>? disk,
+        string? query,
+        bool showHistory = true,
+        SearchKind kind = SearchKind.Any,
+        Func<string, bool>? exists = null,
+        bool scoped = false)
+    {
+        try
+        {
+            if (kind == SearchKind.Conflict)
+            {
+                return new GlobalSearchResult(
+                    Array.Empty<GlobalSearchSection>(),
+                    Array.Empty<GlobalSearchRow>(),
+                    0,
+                    null);
+            }
+
+            string word = GlobalSearchQuery.MatchText(query);
+            bool filtering = word.Length != 0;
+            bool active = filtering || kind is SearchKind.Folders or SearchKind.Files;
+            // A live alias scope hides Favourites and Recent outright: those
+            // paths are outside the aliased folder by definition.
+            bool showFolders = kind != SearchKind.Files && !scoped;
+            var sections = new List<GlobalSearchSection>(3);
+            var flat = new List<GlobalSearchRow>();
+            var shown = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string? notice = null;
+
+            if (showFolders)
+            {
+                List<string> allPins = Clean(favourites);
+                var pinRows = new List<GlobalSearchRow>();
+                foreach (string path in allPins)
+                {
+                    if (filtering && !NameMatcher.Matches(path, word))
+                        continue;
+                    pinRows.Add(new GlobalSearchRow(path, GlobalSearchSectionKind.Favourites));
+                    shown.Add(path);
+                }
+                // A dead pin is shown (so it can be removed) but flagged.
+                if (pinRows.Count != 0 && exists is not null)
+                {
+                    foreach (GlobalSearchRow row in pinRows)
+                    {
+                        bool ok = false;
+                        try { ok = exists(row.Path); } catch { ok = false; }
+                        if (!ok)
+                        {
+                            notice = "A pinned folder was not found. Remove it with ×.";
+                            break;
+                        }
+                    }
+                }
+                if (pinRows.Count != 0 || !filtering)
+                {
+                    sections.Add(new GlobalSearchSection(
+                        GlobalSearchSectionKind.Favourites,
+                        FavouritesTitle,
+                        Header(FavouritesTitle, pinRows.Count, allPins.Count, filtering),
+                        pinRows));
+                    flat.AddRange(pinRows);
+                }
+            }
+
+            if (showHistory && showFolders)
+            {
+                List<string> allRecent = Clean(recent);
+                var rows = new List<GlobalSearchRow>();
+                foreach (string path in allRecent)
+                {
+                    if (filtering && !NameMatcher.Matches(path, word))
+                        continue;
+                    rows.Add(new GlobalSearchRow(path, GlobalSearchSectionKind.Recent));
+                    shown.Add(path);
+                }
+                if (rows.Count != 0)
+                {
+                    sections.Add(new GlobalSearchSection(
+                        GlobalSearchSectionKind.Recent,
+                        RecentTitle,
+                        Header(RecentTitle, rows.Count, allRecent.Count, filtering),
+                        rows));
+                    flat.AddRange(rows);
+                }
+            }
+
+            // The disk section exists only while a query or keyword is active:
+            // an empty box is the two local lists, never a whole-disk dump.
+            if (active && disk is not null)
+            {
+                var rows = new List<GlobalSearchRow>();
+                foreach (SearchResult hit in disk)
+                {
+                    if (hit is null || string.IsNullOrWhiteSpace(hit.FullPath))
+                        continue;
+                    // The source already kind-filters; repeat it here so the
+                    // visible list can never disagree with the typed keyword.
+                    if (kind == SearchKind.Files && hit.IsFolder)
+                        continue;
+                    if (kind == SearchKind.Folders && !hit.IsFolder)
+                        continue;
+                    if (!shown.Add(hit.FullPath))
+                        continue;
+                    rows.Add(new GlobalSearchRow(
+                        hit.FullPath, GlobalSearchSectionKind.Results, hit.IsFolder));
+                }
+                sections.Add(new GlobalSearchSection(
+                    GlobalSearchSectionKind.Results,
+                    ResultsTitle,
+                    Header(ResultsTitle, rows.Count, rows.Count, filtering: false),
+                    rows));
+                flat.AddRange(rows);
+            }
+
+            return new GlobalSearchResult(sections, flat, flat.Count, notice);
+        }
+        catch
+        {
+            return new GlobalSearchResult(
+                Array.Empty<GlobalSearchSection>(),
+                Array.Empty<GlobalSearchRow>(),
+                0,
+                null);
+        }
+    }
+
+    /// <summary>Display name of a row (last segment; roots keep the full path).</summary>
+    public static string NameOfPath(string? path) => FolderPanelFilter.NameOfPath(path);
+
+    /// <summary><c>Title · N</c>, or <c>Title · N of M</c> while filtering.</summary>
+    private static string Header(string title, int shown, int total, bool filtering) =>
+        filtering && total != shown ? $"{title} · {shown} of {total}" : $"{title} · {shown}";
+
+    /// <summary>Trimmed, non-empty paths, order preserved, duplicates dropped.</summary>
+    private static List<string> Clean(IReadOnlyList<string>? paths)
+    {
+        var list = new List<string>();
+        if (paths is null)
+            return list;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string raw in paths)
+        {
+            string path = (raw ?? string.Empty).Trim();
+            if (path.Length == 0 || !seen.Add(path))
+                continue;
+            list.Add(path);
+        }
+        return list;
+    }
+}

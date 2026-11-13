@@ -142,7 +142,7 @@ public sealed class FolderPanelKeyboardTests
         Assert.Equal(string.Empty, controller.Query);
 
         controller = scope.EnabledWithKeyboard();
-        controller.OpenFavouriteEditor();
+        controller.OpenFavouritesPage();
         controller.AppendChar('g');
         controller.BackspaceQuery();
         Assert.Equal(string.Empty, controller.Query);

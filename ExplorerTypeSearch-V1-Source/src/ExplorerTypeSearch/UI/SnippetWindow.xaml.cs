@@ -1,0 +1,518 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using ExplorerTypeSearch.Services;
+using KeyEventArgs = System.Windows.Input.KeyEventArgs;
+using Brush = System.Windows.Media.Brush;
+using Brushes = System.Windows.Media.Brushes;
+using Cursors = System.Windows.Input.Cursors;
+using Orientation = System.Windows.Controls.Orientation;
+using HorizontalAlignment = System.Windows.HorizontalAlignment;
+using VerticalAlignment = System.Windows.VerticalAlignment;
+using Path = System.Windows.Shapes.Path;
+using TextBox = System.Windows.Controls.TextBox;
+
+namespace ExplorerTypeSearch.UI;
+
+/// <summary>
+/// Snippets page (docs/Snippets-Logic.md § 7): master switch, add/edit form,
+/// and the saved list with pause and ▲▼×. Renders state and dispatches
+/// intents only — validation, ordering, and persistence live in
+/// <see cref="SnippetsController"/>. Never throws out of a handed event.
+/// </summary>
+public partial class SnippetWindow : Window, ISnippetView
+{
+    private static readonly Geometry UpGeometry = Freeze("M1,6.5 L5,2.5 L9,6.5");
+    private static readonly Geometry DownGeometry = Freeze("M1,1.5 L5,5.5 L9,1.5");
+    private static readonly Geometry RemoveGeometry = Freeze("M1.5,1.5 L8.5,8.5 M8.5,1.5 L1.5,8.5");
+
+    /// <summary>The exact refusal, reused for the live duplicate hint.</summary>
+    private static readonly string DuplicateMessage =
+        SnippetStore.Message(SnippetStore.SaveResult.Duplicate) ?? "That trigger is already used.";
+
+    /// <summary>The exact refusal for a word a folder alias already owns.</summary>
+    private static readonly string AliasReservedMessage =
+        SnippetStore.Message(SnippetStore.SaveResult.ReservedByAlias)
+            ?? "That word is a folder alias — pick a different trigger.";
+
+    private readonly WindowPlacementPin _pin = new();
+    private IReadOnlyList<SnippetItem> _items = Array.Empty<SnippetItem>();
+    private Func<string, bool>? _aliasOwner;
+    private string? _editingTrigger;
+    private bool _duplicateHint;
+    private bool _visible;
+    private bool _enabled;
+
+    public SnippetWindow()
+    {
+        InitializeComponent();
+        TriggerBox.Focusable = true;
+    }
+
+    private static Geometry Freeze(string data)
+    {
+        try
+        {
+            Geometry geometry = Geometry.Parse(data);
+            geometry.Freeze();
+            return geometry;
+        }
+        catch
+        {
+            return Geometry.Empty;
+        }
+    }
+
+    // ================= view contract =================
+
+    bool ISnippetView.IsVisible => _visible;
+
+    void ISnippetView.ShowAt(
+        double left, double top, double width, double height, double monitorScale)
+    {
+        try
+        {
+            double scale = double.IsFinite(monitorScale) && monitorScale > 0 ? monitorScale : 1.0;
+            double dipW = PopupPlacement.FitDip(SnippetsController.BaseWidth, scale, width);
+            double dipH = PopupPlacement.FitDip(SnippetsController.BaseHeight, scale, height);
+            if (double.IsFinite(dipW) && dipW > 0 && Math.Abs(Width - dipW) > 0.5)
+                Width = dipW;
+            if (double.IsFinite(dipH) && dipH > 0 && Math.Abs(Height - dipH) > 0.5)
+                Height = dipH;
+            int leftPx = (int)Math.Round(left);
+            int topPx = (int)Math.Round(top);
+            int widthPx = (int)Math.Round(width);
+            int heightPx = (int)Math.Round(height);
+            _pin.Pin(leftPx, topPx, widthPx, heightPx);
+            WindowPlacementPin.MovePhysical(this, leftPx, topPx, widthPx, heightPx);
+            if (!_visible)
+            {
+                Show();
+                _visible = true;
+            }
+            Activate();
+        }
+        catch { }
+    }
+
+    void ISnippetView.Hide()
+    {
+        try
+        {
+            _visible = false;
+            _pin.Unpin();
+            Hide();
+        }
+        catch { }
+    }
+
+    void ISnippetView.Render(SnippetPageState state)
+    {
+        try
+        {
+            _enabled = state.Enabled;
+            _items = state.Items ?? Array.Empty<SnippetItem>();
+            _editingTrigger = state.EditingTrigger;
+            _aliasOwner = state.AliasOwner;
+            _duplicateHint = false;
+            PaintEnabledPill();
+            HeaderCount.Text = _items.Count == 1
+                ? "1 snippet"
+                : $"{_items.Count} snippets";
+            StatusLine.Text = state.Enabled
+                ? "Type a trigger anywhere."
+                : "Snippets are off. Nothing expands.";
+            StatusLine.Foreground = AppTheme.Brush(state.Enabled ? "SecondaryText" : "MutedText");
+
+            bool editing = state.EditingTrigger is not null;
+            FormTitle.Text = editing ? "Editing " + state.EditingTrigger : "New snippet";
+            SubmitLabel.Text = editing ? "Save" : "Add";
+            // Cancel belongs to the whole form: it closes a new snippet too.
+            CancelButton.Visibility = state.AddFormOpen ? Visibility.Visible : Visibility.Collapsed;
+            AddCard.Visibility = state.AddFormOpen ? Visibility.Visible : Visibility.Collapsed;
+
+            SnippetList.Children.Clear();
+            for (int i = 0; i < _items.Count; i++)
+                SnippetList.Children.Add(BuildRow(_items[i], i, _items.Count));
+            EmptyText.Visibility = _items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+            ErrorText.Text = state.Error ?? string.Empty;
+            ErrorText.Visibility = string.IsNullOrEmpty(state.Error)
+                ? Visibility.Collapsed
+                : Visibility.Visible;
+            WarningText.Text = state.Warning ?? string.Empty;
+            WarningText.Visibility = string.IsNullOrEmpty(state.Warning)
+                ? Visibility.Collapsed
+                : Visibility.Visible;
+            RefreshDraftState();
+        }
+        catch { }
+    }
+
+    void ISnippetView.SetDraft(string trigger, string text)
+    {
+        try
+        {
+            TriggerBox.Text = trigger ?? string.Empty;
+            ExpansionBox.Text = text ?? string.Empty;
+            TriggerBox.CaretIndex = TriggerBox.Text.Length;
+        }
+        catch { }
+    }
+
+    void ISnippetView.FocusTrigger()
+    {
+        try
+        {
+            Activate();
+            TriggerBox.Focus();
+            Keyboard.Focus(TriggerBox);
+            TriggerBox.CaretIndex = TriggerBox.Text.Length;
+        }
+        catch { }
+    }
+
+    // ================= painting =================
+
+    private void PaintEnabledPill()
+    {
+        try
+        {
+            EnabledPillText.Text = _enabled ? "ON" : "OFF";
+            EnabledPill.Background = AppTheme.Brush(
+                _enabled ? "BrandPillBackground" : "QueryBarBackground");
+            EnabledPill.BorderBrush = AppTheme.Brush(
+                _enabled ? "MatchHighlight" : "PillBorder");
+            EnabledPillText.Foreground = AppTheme.Brush(
+                _enabled ? "MatchHighlight" : "SecondaryText");
+            EnabledPill.ToolTip = _enabled
+                ? "Snippets are on — click to turn off"
+                : "Snippets are off — click to turn on";
+        }
+        catch { }
+    }
+
+    private Border BuildRow(SnippetItem item, int index, int count)
+    {
+        var trigger = new TextBlock
+        {
+            Text = item.Trigger,
+            FontSize = 15,
+            FontWeight = AppTheme.PillFontWeight(),
+            Foreground = AppTheme.Brush("MatchHighlight"),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        var preview = new TextBlock
+        {
+            Text = PreviewOf(item.Text),
+            FontSize = AppTheme.FontSize("SubPathFontSize", 12),
+            Foreground = AppTheme.Brush("SecondaryText"),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Margin = new Thickness(0, 1, 0, 0),
+        };
+        var text = new StackPanel { Background = Brushes.Transparent, Cursor = Cursors.Hand };
+        text.Children.Add(trigger);
+        text.Children.Add(preview);
+        string actionTrigger = item.Trigger;
+        text.MouseLeftButtonDown += (_, e) =>
+        {
+            e.Handled = true;
+            EditRequested?.Invoke(actionTrigger);
+        };
+
+        var actions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(8, 0, 0, 0),
+        };
+        actions.Children.Add(BuildPauseChip(item));
+        actions.Children.Add(BuildGlyphButton(
+            UpGeometry, "Move up", "Up", enabled: index > 0,
+            () => MoveUpRequested?.Invoke(actionTrigger)));
+        actions.Children.Add(BuildGlyphButton(
+            DownGeometry, "Move down", "Down", enabled: index < count - 1,
+            () => MoveDownRequested?.Invoke(actionTrigger)));
+        actions.Children.Add(BuildGlyphButton(
+            RemoveGeometry, "Delete snippet", "Remove", enabled: true,
+            () => RemoveRequested?.Invoke(actionTrigger), danger: true));
+
+        var content = new Grid();
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(text, 0);
+        Grid.SetColumn(actions, 1);
+        content.Children.Add(text);
+        content.Children.Add(actions);
+
+        var row = new Border
+        {
+            MinHeight = 52,
+            Padding = AppTheme.Thickness("RowContentMargin", new Thickness(10, 6, 10, 6)),
+            CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", new CornerRadius(9)),
+            Background = Brushes.Transparent,
+            Child = content,
+            ToolTip = item.Trigger,
+            SnapsToDevicePixels = true,
+            Margin = new Thickness(0, 0, 0, 2),
+        };
+        System.Windows.Automation.AutomationProperties.SetName(row, item.Trigger);
+        RenderOptions.SetClearTypeHint(row, ClearTypeHint.Enabled);
+        return row;
+    }
+
+    private Border BuildPauseChip(SnippetItem item)
+    {
+        bool on = item.Enabled;
+        var label = new TextBlock
+        {
+            Text = on ? "ON" : "PAUSED",
+            FontSize = 9,
+            FontWeight = AppTheme.PillFontWeight(),
+            Foreground = AppTheme.Brush(on ? "MatchHighlight" : "SecondaryText"),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var chip = new Border
+        {
+            Height = 21,
+            Padding = new Thickness(7, 0, 7, 0),
+            CornerRadius = new CornerRadius(6),
+            BorderThickness = new Thickness(1),
+            Background = AppTheme.Brush(on ? "BrandPillBackground" : "QueryBarBackground"),
+            BorderBrush = AppTheme.Brush(on ? "MatchHighlight" : "PillBorder"),
+            Child = label,
+            Cursor = Cursors.Hand,
+            ToolTip = on
+                ? "Fires when its trigger is typed — click to pause"
+                : "Paused — click to turn on",
+            Margin = new Thickness(2, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        chip.SetValue(
+            System.Windows.Automation.AutomationProperties.AutomationIdProperty,
+            "ExplorerTypeSearch.SnippetRowToggle");
+        chip.MouseLeftButtonDown += (_, e) =>
+        {
+            e.Handled = true;
+            ToggleRequested?.Invoke(item.Trigger);
+        };
+        chip.MouseEnter += (_, _) => chip.Background = AppTheme.Brush("HoverBackground");
+        chip.MouseLeave += (_, _) => chip.Background = AppTheme.Brush(
+            on ? "BrandPillBackground" : "QueryBarBackground");
+        return chip;
+    }
+
+    private Border BuildGlyphButton(
+        Geometry geometry, string tooltip, string idSuffix, bool enabled,
+        Action onClick, bool danger = false)
+    {
+        var glyph = new Path
+        {
+            Data = geometry,
+            Width = 9,
+            Height = 9,
+            Stretch = Stretch.Uniform,
+            Stroke = AppTheme.Brush(danger ? "CloseGlyph" : "MutedText"),
+            StrokeThickness = 1.5,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            StrokeLineJoin = PenLineJoin.Round,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var button = new Border
+        {
+            Width = 22,
+            Height = 20,
+            CornerRadius = new CornerRadius(6),
+            BorderThickness = new Thickness(1),
+            BorderBrush = Brushes.Transparent,
+            Background = Brushes.Transparent,
+            Child = glyph,
+            ToolTip = tooltip,
+            Margin = new Thickness(2, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Cursor = enabled ? Cursors.Hand : Cursors.Arrow,
+            Opacity = enabled ? 1.0 : 0.25,
+        };
+        button.SetValue(
+            System.Windows.Automation.AutomationProperties.AutomationIdProperty,
+            "ExplorerTypeSearch.SnippetRow" + idSuffix);
+        if (!enabled)
+        {
+            button.MouseLeftButtonDown += (_, e) => e.Handled = true;
+            return button;
+        }
+        button.MouseLeftButtonDown += (_, e) =>
+        {
+            e.Handled = true;
+            onClick();
+        };
+        button.MouseEnter += (_, _) =>
+        {
+            button.Background = AppTheme.Brush("HoverBackground");
+            if (danger)
+                glyph.Stroke = AppTheme.Brush("CloseGlyphHover");
+        };
+        button.MouseLeave += (_, _) =>
+        {
+            button.Background = Brushes.Transparent;
+            if (danger)
+                glyph.Stroke = AppTheme.Brush("CloseGlyph");
+        };
+        return button;
+    }
+
+    private static string PreviewOf(string? text)
+    {
+        string value = text ?? string.Empty;
+        if (value.Length == 0)
+            return "(deletes the trigger)";
+        return value
+            .Replace("\r\n", " ⏎ ", StringComparison.Ordinal)
+            .Replace('\r', ' ')
+            .Replace('\n', ' ')
+            .Replace("\t", " ⇥ ", StringComparison.Ordinal);
+    }
+
+    // ================= events =================
+
+    private void Header_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        try
+        {
+            if (e.ButtonState == MouseButtonState.Pressed)
+                DragMove();
+        }
+        catch { }
+    }
+
+    private void Close_Click(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        DismissRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void EnabledPill_Click(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        EnabledChanged?.Invoke(!_enabled);
+    }
+
+    private void Add_Click(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        AddRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void Submit_Click(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        Submitted?.Invoke(TriggerBox.Text, ExpansionBox.Text);
+    }
+
+    private void CancelEdit_Click(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        EditCancelled?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void Box_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        try
+        {
+            TriggerPlaceholder.Visibility = string.IsNullOrEmpty(TriggerBox.Text)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            ExpansionPlaceholder.Visibility = string.IsNullOrEmpty(ExpansionBox.Text)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            RefreshDraftState();
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Refuses a trigger that is already saved BEFORE Add is pressed: the
+    /// exact sentence is shown and the button is dimmed. The same applies to a
+    /// word a folder alias already owns (an alias and a snippet can never be
+    /// the same word). Editing a snippet with its own trigger is never a
+    /// duplicate (owner rule).
+    /// </summary>
+    private void RefreshDraftState()
+    {
+        try
+        {
+            string typed = (TriggerBox.Text ?? string.Empty).Trim();
+            bool duplicate = typed.Length > 0
+                && !string.Equals(typed, _editingTrigger, StringComparison.OrdinalIgnoreCase)
+                && _items.Any(item =>
+                    string.Equals(item.Trigger, typed, StringComparison.OrdinalIgnoreCase));
+            bool reserved = !duplicate
+                && !string.Equals(typed, _editingTrigger, StringComparison.OrdinalIgnoreCase)
+                && SnippetStore.IsReservedByAlias(typed, _aliasOwner);
+            bool blocked = duplicate || reserved;
+            SubmitButton.IsHitTestVisible = !blocked;
+            SubmitButton.Opacity = blocked ? 0.5 : 1.0;
+            if (blocked)
+            {
+                _duplicateHint = true;
+                ErrorText.Text = duplicate ? DuplicateMessage : AliasReservedMessage;
+                ErrorText.Visibility = Visibility.Visible;
+            }
+            else if (_duplicateHint)
+            {
+                _duplicateHint = false;
+                ErrorText.Text = string.Empty;
+                ErrorText.Visibility = Visibility.Collapsed;
+            }
+        }
+        catch { }
+    }
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        try
+        {
+            if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                if (AddCard.Visibility == Visibility.Visible)
+                    EditCancelled?.Invoke(this, EventArgs.Empty);
+                else
+                    DismissRequested?.Invoke(this, EventArgs.Empty);
+                return;
+            }
+            bool submit = e.Key == Key.Enter
+                && AddCard.Visibility == Visibility.Visible
+                && (Keyboard.Modifiers == ModifierKeys.Control || TriggerBox.IsKeyboardFocusWithin);
+            if (submit)
+            {
+                e.Handled = true;
+                Submitted?.Invoke(TriggerBox.Text, ExpansionBox.Text);
+            }
+        }
+        catch { }
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        try { _pin.Attach(this); } catch { }
+    }
+
+    // ================= view events =================
+
+    public event Action<string, string>? Submitted;
+    public event EventHandler? AddRequested;
+    public event EventHandler? EditCancelled;
+    public event Action<string>? EditRequested;
+    public event Action<string>? RemoveRequested;
+    public event Action<string>? MoveUpRequested;
+    public event Action<string>? MoveDownRequested;
+    public event Action<string>? ToggleRequested;
+    public event Action<bool>? EnabledChanged;
+    public event EventHandler? DismissRequested;
+}

@@ -58,6 +58,60 @@ public sealed class SearchResultRankerTests
         Assert.Equal("apple.txt", shaped[0].Name);
     }
 
+    // ---- ~ path mode (docs/Global-Search-Path-Logic.md) ----
+
+    [Fact]
+    public void PathMode_KeepsPathOnlyRows_BelowNameMatches()
+    {
+        SearchResult name = new("GST Reconciliation", @"E:\Compliance\GST Reconciliation", true);
+        SearchResult path = new("Notices 2026", @"D:\Work\GST Returns\Notices 2026", true);
+        SearchResult none = new("Photos", @"D:\Pictures", true);
+
+        var shaped = SearchResultRanker.Shape(
+            [path, none, name], ["gst"], SearchMatchMode.And, 12, matchPath: true);
+
+        Assert.Equal(["GST Reconciliation", "Notices 2026"], shaped.Select(r => r.Name));
+    }
+
+    [Fact]
+    public void PathModeOff_KeepsTodaysNameOnlyFilter()
+    {
+        SearchResult name = new("GST Reconciliation", @"E:\Compliance\GST Reconciliation", true);
+        SearchResult path = new("Notices 2026", @"D:\Work\GST Returns\Notices 2026", true);
+
+        var shaped = SearchResultRanker.Shape(
+            [path, name], ["gst"], SearchMatchMode.And, 12);
+
+        Assert.Single(shaped);
+        Assert.Equal("GST Reconciliation", shaped[0].Name);
+    }
+
+    [Fact]
+    public void PathMode_PhraseBeatsSameOrderBeatsAnyOrder()
+    {
+        SearchResult phrase = new("Notices", @"D:\Work\GST Returns\Notices", true);
+        SearchResult sameOrder = new("Archive", @"D:\Work\GST\Returns\Archive", true);
+        SearchResult anyOrder = new("Audit", @"D:\Work\Returns\GST\Audit", true);
+
+        var shaped = SearchResultRanker.Shape(
+            [anyOrder, sameOrder, phrase], ["gst", "returns"], SearchMatchMode.And, 12,
+            matchPath: true);
+
+        Assert.Equal(["Notices", "Archive", "Audit"], shaped.Select(r => r.Name));
+    }
+
+    [Fact]
+    public void PathMode_SameNameRows_AreDeterministicByFullPath()
+    {
+        SearchResult b = new("Clients", @"D:\B\Clients", true);
+        SearchResult a = new("Clients", @"D:\A\Clients", true);
+
+        var shaped = SearchResultRanker.Shape(
+            [b, a], ["clients"], SearchMatchMode.And, 12, matchPath: true);
+
+        Assert.Equal([@"D:\A\Clients", @"D:\B\Clients"], shaped.Select(r => r.FullPath));
+    }
+
     [Fact]
     public void SingleWord_MatchesLegacyOverloadInBothModes()
     {

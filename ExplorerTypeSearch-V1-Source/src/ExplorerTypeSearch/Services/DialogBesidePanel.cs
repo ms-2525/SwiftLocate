@@ -7,42 +7,64 @@ namespace ExplorerTypeSearch.Services;
 /// Moves the Open or Save window so its visible left edge is 5 DIP past
 /// the folder panel the first time that window is shown, and puts every
 /// window it moved back when the panel is switched off. A user drag of the
-/// same still-open window always wins and is never touched. The one
-/// exception is an app-initiated jump straight back to the pre-park rect
-/// (the app's own centering/restore racing the foreground notice —
-/// live-proven on UpNote 2026-09-28, where SetWindowPos reported success
-/// yet the dialog sat at its original spot, and on the ChatGPT picker
-/// 2026-10-11, which jumped back past the old settle window): that is
-/// parked again by whichever look finds it, however late — never bounded
-/// by elapsed time (owner decision 2026-10-11). The caller passes the
-/// panel's physical right edge and may call <see cref="Place"/> again at
-/// any time; a call that finds the window anywhere else is a silent no-op.
-/// Never throws.
+/// same still-open window always wins and is never touched. Two app moves
+/// are put back: a jump straight back to the pre-park rect, however late
+/// (UpNote 2026-09-28, ChatGPT 2026-10-11; owner decision 2026-10-11 — no
+/// time limit), and, only during the opening settle, a layout to any other
+/// spot that is not a drag
+/// (ZCode Select Folder 2026-11-10: parked beside the panel, then laid out
+/// on top of it). A later look that finds the window anywhere else is a
+/// silent no-op. Never throws.
 /// </summary>
 public interface IDialogBesidePanel
 {
-    void Place(
+    /// <summary>
+    /// Parks <paramref name="dialog"/> beside the panel.
+    /// <paramref name="reclaimOffTarget"/> is true only on the opening
+    /// settle ticks: an off-target window is put back unless the user has
+    /// held the mouse button (that drag stays for the rest of the opening).
+    /// </summary>
+    bool Place(
         IntPtr dialog,
         double panelRightPx,
         double workLeftPx,
         double workTopPx,
         double workRightPx,
         double workBottomPx,
-        double monitorScale);
+        double monitorScale,
+        bool reclaimOffTarget = false);
 
     void Restore();
+
+    /// <summary>
+    /// Puts the file window above the topmost folder panel so the panel
+    /// cannot cover it. Paired with <see cref="ReleaseFront"/> when the
+    /// panel hides. Never throws.
+    /// </summary>
+    void KeepInFront(IntPtr dialog);
+
+    /// <summary>
+    /// Drops every window <see cref="KeepInFront"/> raised, and places each
+    /// one behind whatever is in front now so leaving the file window does
+    /// not leave it floating over the next app. Never throws.
+    /// </summary>
+    void ReleaseFront();
 }
 
 /// <summary>
 /// Production <see cref="IDialogBesidePanel"/>. The first show of a file
-/// window is parked with <see cref="NativeMethods.SetWindowPos"/>. The
-/// rect from before that move is kept so <see cref="Restore"/> can put it
-/// back and so an app-undo (back at that rect) can be told apart from a
-/// user drag (anywhere else). An app-undo is parked again by any later
-/// look; elapsed time is never a reason to give up (owner decision
-/// 2026-10-11). The same open window is recognised by a window property
-/// that dies when the window closes, so a reused handle is a new first
-/// show. A missing window is a no-op.
+/// window is parked with <see cref="NativeMethods.SetWindowPos"/>, then
+/// read back: a move that does not land (the window procedure put it
+/// somewhere else, or UIPI denied it) is a failure so the panel stays
+/// hidden instead of covering the dialog. The rect from before that move
+/// is kept so <see cref="Restore"/> can put it back and so an app-undo
+/// (back at that rect) can be told apart from a user drag (anywhere else).
+/// An app-undo is parked again by any later look; elapsed time is never a
+/// reason to give up (owner decision 2026-10-11). During the opening
+/// settle the caller also asks to reclaim any other off-target spot, unless
+/// the mouse button was held — that latches and the drag wins. The same
+/// open window is recognised by a window property that dies when the window
+/// closes, so a reused handle is a new first show. A missing window is a no-op.
 /// </summary>
 public sealed class DialogBesidePanel : IDialogBesidePanel
 {
@@ -59,6 +81,7 @@ public sealed class DialogBesidePanel : IDialogBesidePanel
     private static readonly IntPtr ParkMarkValue = new(1);
     private readonly IDialogWindow _windows;
     private readonly Dictionary<IntPtr, ParkedDialog> _parked = new();
+    private readonly HashSet<IntPtr> _inFront = new();
 
     /// <summary>
     /// What a parked window opened at and where it was put — so
@@ -70,7 +93,8 @@ public sealed class DialogBesidePanel : IDialogBesidePanel
         int TargetLeft,
         int TargetTop,
         int TargetWidth,
-        int TargetHeight);
+        int TargetHeight,
+        bool HandClaimed);
 
     public DialogBesidePanel()
         : this(NativeDialogWindow.Instance)
@@ -82,24 +106,25 @@ public sealed class DialogBesidePanel : IDialogBesidePanel
         _windows = windows;
     }
 
-    public void Place(
+    public bool Place(
         IntPtr dialog,
         double panelRightPx,
         double workLeftPx,
         double workTopPx,
         double workRightPx,
         double workBottomPx,
-        double monitorScale)
+        double monitorScale,
+        bool reclaimOffTarget = false)
     {
         try
         {
             ForgetClosed();
             if (dialog == IntPtr.Zero || !_windows.IsAlive(dialog))
-                return;
+                return true;
             if (!_windows.TryRead(dialog, out var window, out var visible))
-                return;
+                return true;
             if (window.Right <= window.Left || window.Bottom <= window.Top)
-                return;
+                return true;
             if (visible.Right <= visible.Left || visible.Bottom <= visible.Top)
                 visible = window;
 
@@ -109,18 +134,18 @@ public sealed class DialogBesidePanel : IDialogBesidePanel
             // again even if the old property is still there.
             if (_parked.TryGetValue(dialog, out ParkedDialog parked) && _windows.HasParkMark(dialog))
             {
-                ReassertIfUndone(
+                return ReassertIfUndone(
                     dialog, window, visible, parked,
-                    panelRightPx, workLeftPx, workTopPx, workRightPx, workBottomPx, monitorScale);
-                return;
+                    panelRightPx, workLeftPx, workTopPx, workRightPx, workBottomPx, monitorScale,
+                    reclaimOffTarget);
             }
 
-            ParkAtGap(
+            return ParkAtGap(
                 dialog, window, visible, original: window,
                 panelRightPx, workLeftPx, workTopPx, workRightPx, workBottomPx, monitorScale,
-                logAlways: true);
+                logAlways: true, handClaimed: false);
         }
-        catch { }
+        catch { return true; }
     }
 
     public void Restore()
@@ -149,6 +174,40 @@ public sealed class DialogBesidePanel : IDialogBesidePanel
         finally
         {
             _parked.Clear();
+            ReleaseFront();
+        }
+    }
+
+    public void KeepInFront(IntPtr dialog)
+    {
+        try
+        {
+            if (dialog == IntPtr.Zero || !_windows.IsAlive(dialog))
+                return;
+            _windows.KeepInFront(dialog);
+            _inFront.Add(dialog);
+        }
+        catch { }
+    }
+
+    public void ReleaseFront()
+    {
+        try
+        {
+            foreach (IntPtr dialog in _inFront)
+            {
+                try
+                {
+                    if (_windows.IsAlive(dialog))
+                        _windows.ReleaseFront(dialog);
+                }
+                catch { }
+            }
+        }
+        catch { }
+        finally
+        {
+            _inFront.Clear();
         }
     }
 
@@ -157,7 +216,7 @@ public sealed class DialogBesidePanel : IDialogBesidePanel
     /// proof) and every settle re-park; a settle tick that finds the window
     /// already there stays silent so the log is not spammed.
     /// </summary>
-    private void ParkAtGap(
+    private bool ParkAtGap(
         IntPtr dialog,
         NativeMethods.RECT window,
         NativeMethods.RECT visible,
@@ -168,7 +227,8 @@ public sealed class DialogBesidePanel : IDialogBesidePanel
         double workRightPx,
         double workBottomPx,
         double monitorScale,
-        bool logAlways)
+        bool logAlways,
+        bool handClaimed)
     {
         try
         {
@@ -193,8 +253,13 @@ public sealed class DialogBesidePanel : IDialogBesidePanel
                 && Near(width, window.Right - window.Left)
                 && Near(height, window.Bottom - window.Top);
             if (alreadyThere && !logAlways)
-                return;
+                return true;
             bool moved = alreadyThere || _windows.TryMove(dialog, x, y, width, height);
+            // SetWindowPos can report success while the window procedure
+            // drops the rect (or UIPI no-ops it). Trust the rect we read
+            // back, not the bool, or the topmost panel covers the dialog.
+            if (moved && !alreadyThere && !Landed(dialog, x, y, width, height))
+                moved = false;
             try
             {
                 AppLogger.DialogPlaced(
@@ -208,20 +273,42 @@ public sealed class DialogBesidePanel : IDialogBesidePanel
             }
             catch { }
             if (moved && _windows.TryMarkParked(dialog))
-                _parked[dialog] = new ParkedDialog(original, x, y, width, height);
+                _parked[dialog] = new ParkedDialog(original, x, y, width, height, handClaimed);
+            return moved;
         }
-        catch { }
+        catch { return true; }
     }
 
     /// <summary>
-    /// Settle re-park for an already-parked window: re-parks only a jump
-    /// straight back to the pre-park rect (the app undoing the move) while
-    /// the user is not dragging. No time limit — any look, however late,
-    /// corrects a late app-undo (live-proven on the ChatGPT picker
-    /// 2026-10-11, back at its rect 12 s after the park). At the gap,
-    /// dragged elsewhere, or past the window: silent no-op.
+    /// True when the window rect is the one just requested. A failed read
+    /// is not landed — the caller hides the panel rather than covering a
+    /// dialog it could not place.
     /// </summary>
-    private void ReassertIfUndone(
+    private bool Landed(IntPtr dialog, int x, int y, int width, int height)
+    {
+        try
+        {
+            if (!_windows.TryRead(dialog, out NativeMethods.RECT window, out _))
+                return false;
+            return Near(window.Left, x) && Near(window.Top, y)
+                && Near(window.Right - window.Left, width)
+                && Near(window.Bottom - window.Top, height);
+        }
+        catch { return false; }
+    }
+
+    /// <summary>
+    /// Settle re-park for an already-parked window. A jump straight back to
+    /// the pre-park rect is parked again on any look, however late
+    /// (ChatGPT picker 2026-10-11, back at its rect 12 s after the park).
+    /// During the opening settle (<paramref name="reclaimOffTarget"/>), a
+    /// move to any other spot is the app's own layout (ZCode Select Folder
+    /// 2026-11-10 sat on top of the panel) and is parked again too — unless
+    /// the mouse button is down, which latches for the rest of the opening
+    /// so the drag wins after release. A later look leaves any other spot
+    /// alone. At the gap: silent no-op.
+    /// </summary>
+    private bool ReassertIfUndone(
         IntPtr dialog,
         NativeMethods.RECT window,
         NativeMethods.RECT visible,
@@ -231,26 +318,36 @@ public sealed class DialogBesidePanel : IDialogBesidePanel
         double workTopPx,
         double workRightPx,
         double workBottomPx,
-        double monitorScale)
+        double monitorScale,
+        bool reclaimOffTarget)
     {
         try
         {
             if (_windows.IsUserDragging())
-                return;
+            {
+                if (!parked.HandClaimed)
+                    _parked[dialog] = parked with { HandClaimed = true };
+                return true;
+            }
             if (Near(window.Left, parked.TargetLeft) && Near(window.Top, parked.TargetTop)
                 && Near(window.Right - window.Left, parked.TargetWidth)
                 && Near(window.Bottom - window.Top, parked.TargetHeight))
-                return;
-            if (!Near(window.Left, parked.Original.Left) || !Near(window.Top, parked.Original.Top)
-                || !Near(window.Right - window.Left, parked.Original.Right - parked.Original.Left)
-                || !Near(window.Bottom - window.Top, parked.Original.Bottom - parked.Original.Top))
-                return;
-            ParkAtGap(
+                return true;
+            bool backHome = Near(window.Left, parked.Original.Left)
+                && Near(window.Top, parked.Original.Top)
+                && Near(window.Right - window.Left, parked.Original.Right - parked.Original.Left)
+                && Near(window.Bottom - window.Top, parked.Original.Bottom - parked.Original.Top);
+            // Opening only: the app laid the dialog out somewhere that is
+            // neither the gap nor where it opened. A latched drag is not that.
+            bool appLayout = reclaimOffTarget && !parked.HandClaimed && !backHome;
+            if (!backHome && !appLayout)
+                return true;
+            return ParkAtGap(
                 dialog, window, visible, parked.Original,
                 panelRightPx, workLeftPx, workTopPx, workRightPx, workBottomPx, monitorScale,
-                logAlways: false);
+                logAlways: false, handClaimed: parked.HandClaimed);
         }
-        catch { }
+        catch { return true; }
     }
 
     private static bool Near(int actual, int expected) =>
@@ -293,6 +390,15 @@ public sealed class DialogBesidePanel : IDialogBesidePanel
         /// progress), so a settle tick never fights the user's hand.
         /// </summary>
         bool IsUserDragging();
+
+        /// <summary>Raises the file window above the topmost panel. Never throws.</summary>
+        void KeepInFront(IntPtr dialog);
+
+        /// <summary>
+        /// Drops the file window out of the topmost band and places it
+        /// behind the window currently in front. Never throws.
+        /// </summary>
+        void ReleaseFront(IntPtr dialog);
     }
 
     /// <summary>
@@ -336,6 +442,14 @@ public sealed class DialogBesidePanel : IDialogBesidePanel
 
         private const int VirtualKeyLeftButton = 0x01;
 
+        /// <summary>
+        /// Owners that were not topmost before <see cref="KeepInFront"/>
+        /// and must be dropped again. Raising an owned file window also
+        /// raises its owner; leaving that owner topmost would pin the whole
+        /// program above every other app after the panel hides.
+        /// </summary>
+        private readonly Dictionary<IntPtr, IntPtr> _ownersToDrop = new();
+
         public bool IsAlive(IntPtr dialog) => NativeMethods.IsWindow(dialog);
 
         public bool TryRead(IntPtr dialog, out NativeMethods.RECT window, out NativeMethods.RECT visible)
@@ -361,6 +475,49 @@ public sealed class DialogBesidePanel : IDialogBesidePanel
         public bool IsUserDragging()
         {
             try { return (NativeMethods.GetKeyState(VirtualKeyLeftButton) & 0x8000) != 0; }
+            catch { return false; }
+        }
+
+        public void KeepInFront(IntPtr dialog)
+        {
+            try
+            {
+                if (!_ownersToDrop.ContainsKey(dialog))
+                {
+                    IntPtr owner = NativeMethods.GetOwner(dialog);
+                    if (owner != IntPtr.Zero && !IsTopmost(owner))
+                        _ownersToDrop[dialog] = owner;
+                }
+                NativeMethods.SetWindowPos(
+                    dialog, NativeMethods.HWND_TOPMOST, 0, 0, 0, 0,
+                    NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
+            }
+            catch { }
+        }
+
+        public void ReleaseFront(IntPtr dialog)
+        {
+            _ownersToDrop.Remove(dialog, out IntPtr owner);
+            try
+            {
+                const uint flags = NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE;
+                NativeMethods.SetWindowPos(dialog, NativeMethods.HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+                if (owner != IntPtr.Zero && NativeMethods.IsWindow(owner))
+                    NativeMethods.SetWindowPos(owner, NativeMethods.HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+                IntPtr foreground = NativeMethods.GetForegroundWindow();
+                if (foreground != IntPtr.Zero && foreground != dialog && NativeMethods.IsWindow(foreground))
+                    NativeMethods.SetWindowPos(dialog, foreground, 0, 0, 0, 0, flags);
+            }
+            catch { }
+        }
+
+        private static bool IsTopmost(IntPtr hwnd)
+        {
+            try
+            {
+                return (NativeMethods.GetWindowLong(hwnd, NativeMethods.GWL_EXSTYLE)
+                    & NativeMethods.WS_EX_TOPMOST) != 0;
+            }
             catch { return false; }
         }
 

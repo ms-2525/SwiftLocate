@@ -1,0 +1,386 @@
+# Global Search — Spec
+
+> Product name: **Global Search**. Types use the
+> `GlobalSearch*` prefix and the `globalSearch` settings key.
+> Status: **awaiting owner approval**. Captured 2026-11-11 from the owner conversation.
+> **2026-11-12 addendum:** files, editable search keywords, and the row shortcuts
+> (Ctrl+K / Ctrl+Enter / Ctrl+C / Alt+Enter) are frozen in
+> `docs/Global-Search-Files-Logic.md`. Where this file still says folders-only,
+> that logic sheet wins.
+> **2026-11-13 addendum:** excluded folders are frozen in
+> `docs/Excluded-Paths-Logic.md`: one app-wide root `excludedPaths` list managed
+> from the settings page (Excluded folders → Manage…). Search hits everywhere are
+> filtered; Favourites, Recent, and the folder panel's own lists stay visible.
+> This file is the contract for Global Search only. `docs/BRD.md`,
+> `docs/TDD.md`, `docs/TEST-PLAN.md`, `docs/Folder-Panel-Spec.md` and `AI_LEDGER.md` stay
+> authoritative for everything that already ships.
+
+## Problem
+
+The app can already type-to-search inside Explorer, and the Open/Save **folder panel** already
+shows Open folders, favourite folders and recent folders. But the recent/favourite lists are only
+reachable inside a save/open dialog, and the panel only takes the keyboard after a mouse click.
+The owner wants a Raycast-style surface that opens anywhere, lists recent and pinned folders, and
+filters them by typing — with the full folder path under each name. Files were added on
+2026-11-12 (one mixed results list, open with the default app).
+
+## Settled decisions (owner answers 2026-11-11)
+
+| # | Decision | Owner choice |
+|---|----------|--------------|
+| D1 | How it opens | A global shortcut, from any app, with no Explorer window required |
+| D2 | Default shortcut | `Ctrl` twice (`double-ctrl`), and **the owner can change it** |
+| D3 | What typing searches | Pinned + recent folders first, then files and folders on the PC through Everything; the shared `folder:` / `file:` keyword limits the kind |
+| D4 | Lists | **One** shared pinned list and **one** shared recent list. Each favourite has its own `panel` / `globalSearch` flags (default both ON), changed from the Favourites page. Recent keeps one whole-section switch per surface. |
+| D5 | Packaging | A **separate, removable component** with one master ON/OFF switch, exactly like the Open/Save folder panel: off means no hook, no window, no query, no writes |
+
+## Separate component (owner requirement 2026-11-11)
+
+The Global Search surface is its own module, not a mode bolted onto the Explorer search popup:
+
+- Its own settings object (`globalSearch`), its own controller (`GlobalSearchController`), its
+  own window (`UI/GlobalSearchWindow`), its own shortcut service (`GlobalShortcutService`), and
+  its own filter/query helpers.
+- The only shared pieces are deliberate: the pinned/Recent stores, the Everything boundary, the
+  Explorer navigation call, the theme tokens, and the one settings-write funnel.
+- **One master switch**, in two always-reachable places:
+  - Lens menu row **Global Search** with an ON/OFF pill (click toggles, menu stays open).
+  - Tray menu check **Global Search** (re-synced from settings on every open).
+- OFF is fully inert: the shortcut registration/listener is removed, the window closes, any
+  in-flight disk query is cancelled, and no Global Search setting is written except `enabled: false`.
+  The shared lists stay saved and reappear untouched when it is turned back on.
+- ON/OFF never changes the Explorer search popup, the Open/Save folder panel, or Quick Switch.
+  Global Search settings (shortcut, Recent switch) are reachable from the lens row even while it
+  is off; favourites are per entry on the Favourites page.
+
+## Settled terms
+
+- **Global Search** — the centred Raycast-style window this feature adds.
+- **Pin / favourite** — a folder the owner keeps on purpose. One shared list; every entry carries its own `panel` and `globalSearch` display switches.
+- **Favourites page** — the management page opened by the sliders **Manage favourites** button on the Favourites header: add, remove, sort, and set both per-entry switches.
+- **Recent** — folders the owner visited in Explorer or opened from either surface. One shared
+  list, newest first, capped at 20.
+- **Shortcut gesture** — what opens Global Search: either a modifier tapped twice (`double-ctrl`,
+  `double-shift`, `double-alt`) or a chord with at least one modifier (`ctrl+alt+space`).
+
+## User stories
+
+1. As the owner, I press my shortcut in any app and Global Search opens centred on the monitor my
+   mouse is on, so I do not have to find an Explorer window first.
+2. As the owner, I see my pinned folders first (pink folder), then my recent folders (grey folder),
+   each with the full path under the name, so two folders with the same name are never confused.
+3. As the owner, I type and the two lists filter instantly, case-insensitively, over the full path.
+4. As the owner, if nothing local matches — or in addition to local matches — Global Search asks
+   Everything for files and folders on the whole disk and shows them in a **Search results** section
+   below, never repeating a path already shown above.
+5. As the owner, Up/Down moves, Enter opens the highlighted row (a folder navigates, a file opens),
+   Esc closes Global Search (with or without text, and from its settings page), clicking outside
+   also closes it, and pressing the shortcut again when it is already open closes it too.
+6. As the owner, Enter goes to the folder in the Explorer window I already have open; if none is
+   open, a new Explorer window opens there.
+7. As the owner, I pin the folder I am looking at, reorder pins, and remove them, and the same pins
+   are available inside the Open/Save folder panel if I leave that switch on.
+8. As the owner, I can change the shortcut (double-tap or chord) inside Global Search, and the change
+   survives a restart.
+9. As the owner, I can choose per favourite whether it appears in the folder panel and in
+   Global Search (one PANEL and one SEARCH switch each), and hide Recent per surface, so each
+   surface shows only what I want there.
+10. As the owner, the feature never types into, deletes from, or submits anything in another app;
+    it only observes the keys it needs to recognise my shortcut.
+11. As the owner, if Everything is stopped or missing, my pins and recents still work and the
+    Global Search says plainly that whole-disk search needs Everything.
+12. As the owner, an old settings file keeps working and no existing search, dialog, or panel
+    behaviour changes.
+
+## Hard rules (Bucket 1 — enforce in code and tests)
+
+1. **Never swallow or rewrite unrelated keys.** The shortcut listener always passes every key to
+   the next hook. It only observes key-down/key-up and timing.
+2. **Never log key content or folder paths.** The existing closed log vocabulary gains counts and
+   outcome words only (`ok=`, `mode=`, `count=`).
+3. **Only existing folders can be pinned.** A missing folder is never silently added. A pin that
+   later disappears is shown as `Folder not found` and can only be removed, never opened.
+4. **Opening a folder never deletes, moves, or renames anything.** It is a navigation only
+   (`TryNavigateExistingWindow`, else a new Explorer window).
+5. **Opening is explicit and never destructive.** Enter/click opens a folder or a file with its
+   default app; the action menu never carries delete, move, or rename. Global Search never presses
+   Enter/Open/Save in a file dialog.
+6. **Shared lists are never lost on upgrade.** Favourites and history stay in the existing
+   `folderPanel` settings object; old files load unchanged.
+7. **Disabled means inert.** With Global Search switch off: no shortcut hook, no Global Search window, no
+   Everything query, no settings writes, and no change to today's app.
+8. **One lifecycle per surface.** Opening Global Search closes any live Explorer search session, so
+   two lists never compete for the keyboard.
+9. **A shortcut must be valid and available.** Invalid saved values fall back to `double-ctrl`;
+   a chord already owned by another app is reported and the old shortcut stays active.
+10. **No blocking work on the UI thread.** Everything queries and folder opening run off-thread or
+    through the existing async seams; every result is stale-guarded.
+
+## Soft warnings (Bucket 2 — allow with a plain message)
+
+- A saved pin whose folder no longer exists: shown greyed with `Folder not found`; Enter is a
+  no-op; × removes it.
+- Everything stopped/not installed: local lists still work; the disk section shows
+  `Whole-disk search needs Everything x64 running.`
+- Shortcut refused by Windows (already used): the recorder says
+  `That shortcut is used by another app — try another.` and keeps the previous gesture.
+- Explorer navigation fails: open a new Explorer window; if that also fails, Global Search says
+  `Could not open that folder.` and stays open.
+
+## Owner responsibility (Bucket 3 — guide only, no code)
+
+- Choosing a shortcut that does not clash with the owner's other tools.
+- Deciding which favourites each surface shows (one `panel` and one `globalSearch` switch per entry), and whether Recent shows in each surface.
+- Which folders are worth pinning.
+
+## Behaviour
+
+### Activation
+
+- Default: `double-ctrl`. Two Ctrl presses with a release between them, each tap within **400 ms**
+  of the previous release, and **no other key pressed while Ctrl was held**, opens Global Search.
+  The fire happens on the **second Ctrl release**, so `Ctrl+C` can never open it.
+- Also supported: `double-shift`, `double-alt`, and any chord made of
+  `ctrl`/`alt`/`shift`/`win` + one non-modifier key (`ctrl+alt+space`, `win+shift+f`, …).
+- Refused: bare letters/numbers, a lone modifier, `ctrl+alt+del`, `alt+tab`, `alt+f4`, `win+l`,
+  `ctrl+esc`, `win+tab`.
+- The shortcut is ignored while Global Search is already open and while the shortcut recorder is
+  open.
+- The Global Search is reachable from the lens menu row and the tray menu even when the shortcut is
+  unavailable. Tray → **Global Search** toggles the master switch; the lens row always opens
+  Global Search in settings mode.
+
+### Layout (Raycast-like)
+
+- 1040 × 780 DIP at 100% (the prototype's 640 × 520 plus the owner's +25% width and +50% height,
+  then a further +30% width on 2026-11-13),
+  centred on the monitor under the mouse; shrinks to fit a small work area.
+- Search bar at the top (real WPF text box, focused on open; the caret shows only while Global Search
+  is the active window).
+- Sections below, fixed order: **Favourites** (pink), **Recent** (grey), **Search results**
+  (blue-ish folder). A hidden or empty section is omitted.
+- Each row: folder glyph, folder name, and the full path underneath in italics, wrapped at
+  separators (shared `FolderPathText`).
+- Footer: row count / state, hint keys, and a gear button. The gear opens settings:
+  enable/disable, shortcut recorder + reset, and the four show switches.
+- Esc closes Global Search (with or without text, and from its settings page). Clicking outside
+  closes. Losing foreground closes — a watchdog enforces this even when Windows skips the
+  deactivate event, and a Global Search that never becomes active closes itself. The shortcut is a
+  toggle: pressing it while Global Search is open closes it. Opening Global Search never steals focus
+  back after it closes.
+
+### Search
+
+- Empty text: Favourites then Recent (subject to the switches).
+- Typing: instant local filter (case-insensitive contains over the full path via `NameMatcher`),
+  then a **300 ms debounce** asks Everything for files and folders on the whole disk.
+- Disk query: every word must appear in the name, files and folders both, no `parent:` scope,
+  wildcards `*`/`?` passed through, at most 8 words, limit `SearchSettings.MaxResults`. The shared
+  folder keyword appends Everything's `folder:` macro, the shared file keyword appends `file:`; no
+  keyword appends neither; both keywords send no query and show
+  `Use folder: or file:, not both.` A keyword alone lists that whole kind. File rows hide the two
+  folder lists. Full contract: `docs/Global-Search-Files-Logic.md`.
+- Path marker (`~`, contract: `docs/Global-Search-Path-Logic.md`): a `~` anywhere in the box turns
+  path matching on for the **whole** disk query — every word may match anywhere in the folder's
+  full path (folder name included); the marker itself is never matched. Name matches still rank
+  above path-only matches. Without `~` the disk query stays folder-name-only. Pinned/Recent keep
+  matching the full path as today. A box with only `~` behaves as empty (no disk query).
+- Disk rows are ranked by the existing `SearchResultRanker` (prefix first, then contains,
+  alphabetical), and any path already visible in Favourites/Recent is removed from Search results.
+- A newer keystroke cancels/supersedes the older disk request; stale rows never paint.
+- Pins and recents are shown even when the disk query is still running or fails.
+
+### Opening
+
+- Enter/click on a row: navigate the most recent Explorer window to that folder
+  (`ExplorerSelectionService.TryNavigateExistingWindow`); if none, start a new Explorer window at
+  that folder. Never `/select`, never a file launch.
+- The opened folder is recorded in Recent (newest first, cap 20), then Global Search closes.
+- Enter on a `Folder not found` pin does nothing.
+
+### Pins
+
+- The sliders **Manage favourites** button in the Favourites header opens the Favourites page
+  (same page as the folder panel): type/paste a path, Add or Enter appends, Esc clears then goes
+  back, invalid path shows a plain message, duplicates ignored, forward slashes accepted.
+- The page lists every favourite with **PANEL ON/OFF**, **SEARCH ON/OFF**, ▲/▼ and ×.
+  Changes save immediately and every other surface repaints on its next paint.
+- The normal list rows only open the folder; management lives on the page.
+
+### Settings
+
+Existing nested object keeps the lists (upgrade-safe):
+
+```json
+"folderPanel": {
+  "enabled": false,
+  "showHistory": true,
+  "favourites": ["D:\\Work\\Clients"],
+  "favouriteDisplay": {
+    "D:\\Work\\Clients": { "panel": true, "globalSearch": false }
+  },
+  "history": ["D:\\Work\\Audit FY25-26"]
+}
+```
+
+New nested object:
+
+```json
+"globalSearch": {
+  "enabled": true,
+  "shortcut": "double-ctrl",
+  "showHistory": true
+}
+```
+
+Shared keyword pair (root level, used by Global Search **and** the Explorer popup):
+
+```json
+"searchKeywords": {
+  "folder": "folder:",
+  "file": "file:"
+}
+```
+
+- `searchKeywords` defaults to `folder:` / `file:` when missing; the factory pair is omitted so an
+  untouched file stays byte-identical. Each word is one run of 1–12 letters/numbers plus the
+  trailing colon; the colon is added automatically; the two words must differ; an invalid pair
+  falls back to the factory words.
+
+- `showHistory` defaults to `true` when missing; an entry missing from `favouriteDisplay` is shown
+  in both surfaces, so an existing file looks exactly as it does today. An old section-level
+  `showFavourites` is read once and applied to the existing entries, then never written again.
+- `globalSearch` defaults to on (the owner asked for this feature); the factory default is
+  written once so the choice is explicit.
+- History records while **either** surface is enabled; with both off nothing is recorded or saved.
+
+### Folder aliases (addendum — full contract in `docs/Folder-Aliases-Logic.md`)
+
+An **@alias** typed as the FIRST word of the box limits the search to that alias's folder.
+`@od gst` is recursive; `@od~ gst` is that folder's own files and folders only. Nothing after the
+first word is ever read as an alias, so `gst @od` stays an ordinary search.
+
+- The whole typed query turns green (`EngineStatusRunning`) while the first word matches a saved
+  alias **and** that folder exists. The box is one plain text field, so the whole text is green.
+- An unknown or invalid `@word` is an ordinary search word in the normal colour — never a refusal.
+- A saved alias whose folder is gone keeps the scope (Favourites and Recent stay hidden) but paints
+  the card `The folder for @od was not found.`, keeps the normal colour, and sends no query.
+- A bare `@od` (or `@od~`) is a jump: green, card `Type what to find in OneDrive, or press Enter to
+  open the folder.`, no query; Enter opens the folder like a folder row and closes Global Search.
+  A keyword alone is still a real search (`@od file:` lists files under the alias).
+- A live scope always hides Favourites and Recent (including the Favourites manage header).
+  `folder:` / `file:`, the standalone `~` path marker, exclusions, the 300 ms debounce, ranking, and
+  the visible limit all behave exactly as they do without an alias.
+- Aliases are Global Search only: the Explorer popup, the Open/Save dialog search, and the folder
+  panel never understand `@od`.
+- Management lives at Global Search settings → **Folder aliases** → **Manage…**, on the same page
+  chrome as Favourites and Excluded folders (Back returns to settings). Add takes an alias and an
+  existing folder; every action saves immediately and applies to the next query.
+- An **i** button sits beside **Manage…** on that row: it reveals a compact rules card comparing a
+  folder alias with a snippet trigger (starts with `@`, allowed characters, length, case, extra
+  `@`, trailing `~`, examples). It is a toggle on the settings page — nothing is saved, and the
+  card survives a repaint until it is closed or Global Search closes.
+- Persistence: root `folderAliases` array, `[{"alias":"od","path":"D:\\OneDrive"}]`; an empty list
+  omits the key, so an untouched file stays byte-identical.
+- Nothing about an alias or its folder path is ever logged.
+
+## Four shadow paths
+
+| Path | What the owner sees |
+|------|---------------------|
+| 1. Happy | Shortcut opens Global Search; pins, recents, then disk matches; Enter navigates and closes. |
+| 2. Blank input | Empty box shows Favourites + Recent only; no Everything query is sent. |
+| 3. Zero/boundary | No pins, no recents, nothing on disk → one card: `No folders yet — click the sliders button to manage favourites.` A single character searches. The 50-row cap and 8-word cap hold. |
+| 4. Upstream error | Everything stopped/failing → local lists remain, footer says whole-disk search needs Everything. Shortcut unavailable → plain settings message, Global Search still opens from tray/lens. Navigation failure → new Explorer window; if that fails, `Could not open that folder.` |
+
+## Flowchart
+
+```mermaid
+flowchart TD
+  A[Owner presses the shortcut] --> B{Global Search enabled and shortcut available?}
+  B -- No --> Z[Nothing happens; tray/lens still open Global Search]
+  B -- Yes --> C{Global Search already open or recorder open?}
+  C -- Yes --> D[Ignore]
+  C -- No --> E[Close any live Explorer search session]
+  E --> F[Show Global Search centred on the mouse monitor]
+  F --> G[Search box focused]
+  G --> H{Text empty?}
+  H -- Yes --> I[Show Favourites then Recent]
+  H -- No --> J[Filter Favourites and Recent instantly]
+  J --> K[After 300 ms ask Everything for folders on the whole disk]
+  K --> L[Merge: Favourites, Recent, Search results without duplicates]
+  I --> M{Up/Down + Enter, click, or Esc}
+  L --> M
+  M -- Enter / click --> N[Open in existing Explorer window, else new window]
+  N --> O[Record in Recent, close Global Search]
+  M -- Esc --> R[Close Global Search]
+  M -- Click outside / focus loss --> R
+  M -- Shortcut again --> R
+```
+
+## Walkthrough table (hard-coded expectations — use these literals in tests)
+
+Fixture pins, in this order:
+`D:\Work\Clients`, `D:\Work\GST Returns`, `D:\Work\Invoices 2026-27`
+
+Fixture recents, newest first:
+`D:\Work\Audit FY25-26`, `D:\Work\GST Audit 2025-26`, `E:\Compliance\GST Notices`,
+`D:\Work\Clients`, `F:\Archive\GST Returns 2025`
+
+| # | Action | Exact expected result |
+|---|--------|-----------------------|
+| 1 | Fresh install, tap Ctrl twice (second tap within 400 ms) | Global Search opens, 1040 × 780, centred on the mouse monitor; `Favourites · 3`, `Recent · 5`; 0 disk queries sent. Tap Ctrl twice again: Global Search closes. |
+| 2 | Press `Ctrl+C`, then `Ctrl+V` within 300 ms | Global Search does **not** open. |
+| 3 | Tap Ctrl, wait 1 s, tap Ctrl | Global Search does **not** open. |
+| 4 | Type `gst` | `Favourites · 1` = `GST Returns`; `Recent · 3` = `GST Audit 2025-26`, `GST Notices`, `GST Returns 2025`; after 300 ms `Search results · 1` = `E:\Compliance\GST Reconciliation`. No path appears twice. |
+| 5 | Press Down 4× then Enter on `E:\Compliance\GST Reconciliation` | The existing Explorer window navigates there; Global Search closes; recents become `E:\Compliance\GST Reconciliation`, `D:\Work\Audit FY25-26`, … (cap 20). |
+| 6 | Open Global Search with no Explorer window in existence, Enter on a row | A new Explorer window opens at that folder. |
+| 7 | Manage favourites → type `D:\Work\New Folder` (exists) → Add | `Favourites · 4`, new pin last with `PANEL ON`, `SEARCH ON`; folder panel shows it on its next render. |
+| 8 | Manage favourites → type `D:\Nope` → Add | Plain message `That folder was not found.`; count stays 3. |
+| 9 | ▲ on the last pin | It moves one row up; order persists after restart. |
+| 10 | × on `D:\Work\Clients` | Row disappears; count 2; folder panel loses it too. |
+| 11 | `PANEL OFF` on `D:\Work\GST Returns` | Open/Save panel shows `Favourites · 2`; Global Search still shows `Favourites · 3`. |
+| 12 | Turn **Recent in Global Search** off | Global Search hides Recent; folder panel still shows History. |
+| 13 | Settings → Change → press `Ctrl+Alt+Space` | Saved as `ctrl+alt+space`; Ctrl twice no longer opens; `Ctrl+Alt+Space` does. |
+| 14 | Settings → Change → press `Ctrl` twice | Saved as `double-ctrl`; the chord stops working. |
+| 15 | Settings → Change → press `A` (bare) | Refused: `Add Ctrl, Alt, Shift or Win to that key.` |
+| 16 | Everything stopped, type `gst` | Favourites/Recent still filter; `Search results` section shows `Whole-disk search needs Everything x64 running.` |
+| 17 | Delete Global Search switch from `settings.json` | Next start: Global Search on, shortcut `double-ctrl`, both lists shown; every favourite shows in both surfaces. |
+| 18 | Corrupt `shortcut` value in `settings.json` | Next start: `double-ctrl`; one log line `Global Search.shortcut ... ok=fallback`. |
+| 19 | Type `~clients` | Search results include a folder under `D:\Work\Clients` whose own name does not contain `clients`; name matches stay above it, and no path appears twice. Type `~` alone: same screen as an empty box, 0 disk queries. |
+
+## Out of scope (this build)
+
+- The real Windows shell context menu (Open with, Send to, Cut, Delete, Rename, shell extensions).
+- Ctrl+Shift+Enter (new Explorer window) and Ctrl+D (direct pin hotkey) — not chosen; pinning lives in the action menu.
+- File rows in Favourites or Recent (those lists stay folders only).
+- Renaming or moving the shared lists out of `folderPanel` (kept for upgrade safety).
+- Windows 11 tab enumeration limits (the existing known issue).
+- A second global shortcut.
+
+## Internal AI note — pre-agreed test seams
+
+- `Services/ShortcutGesture.cs` — parse / format / validate / is-refused.
+- `Services/DoubleTapDetector.cs` — pure state machine: `Observe(vk, isDown, timestamp)` → fires
+  only for a clean double tap within 400 ms.
+- `Services/GlobalSearchSettings.cs` — `Read` / `MergeSavedJson` / defaults.
+- `Services/GlobalSearchQuery.cs` — `Build(words)` → Everything text (both kinds, keyword macro, no `parent:`).
+- `Services/GlobalSearchFilter.cs` — sections, local matches, merge + dedupe, counts, keyword kind.
+- `Services/SearchKindWords.cs` — current/saved keyword pair, normalise/validate/apply/read/merge.
+- `Services/GlobalSearchController.cs` — fake view + fake search + fake navigator; lifecycle,
+  debounce, stale guards, history gating, row actions, keyword save.
+- `Services/ShellProperties.cs` — native Properties dialog (one Shell call).
+- `UI/GlobalSearchWindow.xaml(.cs)` — render only; file glyph and the keyword boxes are
+  render-tested; controller tests pin the action-menu entries.
+
+## Slice plan (each ≤ 3 production files)
+
+1. Shortcut gesture + double-tap detector (+ tests).
+2. Settings: shared-list switches + `globalSearch` object (+ tests).
+3. Global shortcut service (chord via `RegisterHotKey`, double-tap via the private listener
+   thread; repair on resume; never swallows keys).
+4. Global Search query + filter (pure, + tests).
+5. Global Search controller + view interface (+ fake-based tests).
+6. Global Search window + theme tokens (+ render tests).
+7. Composition: lens row, tray menu, history gate, session hand-off, shortcut recorder.
+8. Docs/ledger update + owner click-through on the real Release exe.

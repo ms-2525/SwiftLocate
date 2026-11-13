@@ -138,9 +138,14 @@ public static class SearchResultRanker
     /// function over data — fully unit-testable, no Everything/COM/UI. <paramref name="words"/> must be
     /// non-empty (use <see cref="EverythingQueryBuilder.Tokenize"/>);
     /// the phrase is the single-spaced join of the words.
+    /// <paramref name="matchPath"/> keeps rows whose folder NAME does not
+    /// match but whose full path contains every word (Global Search's <c>~</c>
+    /// mode). Name matches always rank above path-only rows; path-only rows
+    /// are then ordered phrase → same order → any order, alphabetical inside.
     /// </summary>
     public static IReadOnlyList<SearchResult> Shape(
-        IEnumerable<SearchResult> candidates, IReadOnlyList<string> words, SearchMatchMode mode, int maxResults)
+        IEnumerable<SearchResult> candidates, IReadOnlyList<string> words, SearchMatchMode mode, int maxResults,
+        bool matchPath = false)
     {
         if (candidates is null) throw new ArgumentNullException(nameof(candidates));
         if (words is null || words.Count == 0)
@@ -157,14 +162,23 @@ public static class SearchResultRanker
         foreach (var r in candidates)
         {
             int tier = TierOf(r.Name, words, phrase, orMode);
+            if (tier < 0 && matchPath)
+                tier = PathTierOf(r.FullPath, words, phrase);
             if (tier >= 0)
                 scored.Add((r, tier));
         }
 
-        return scored
+        IOrderedEnumerable<(SearchResult Result, int Tier)> ordered = scored
             .OrderBy(t => t.Tier)
             .ThenBy(t => t.Result.Name, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(t => t.Result.Name, StringComparer.Ordinal)
+            .ThenBy(t => t.Result.Name, StringComparer.Ordinal);
+        if (matchPath)
+        {
+            ordered = ordered
+                .ThenBy(t => t.Result.FullPath, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(t => t.Result.FullPath, StringComparer.Ordinal);
+        }
+        return ordered
             .Take(maxResults)
             .Select(t => t.Result)
             .ToList();
@@ -226,6 +240,21 @@ public static class SearchResultRanker
             .Take(maxResults)
             .Select(t => t.Result)
             .ToList();
+    }
+
+    /// <summary>
+    /// Path-only tier for <c>matchPath</c> shaping; -1 = no path match.
+    /// Starts at 6 so every name tier (0–3, and OR partials 4–5) ranks first.
+    /// </summary>
+    private static int PathTierOf(string path, IReadOnlyList<string> words, string phrase)
+    {
+        path ??= string.Empty;
+        if (!NameMatcher.ContainsWildcard(phrase)
+            && path.Contains(phrase, StringComparison.OrdinalIgnoreCase))
+            return 6;
+        if (!ContainsAll(path, words))
+            return -1;
+        return InSameOrder(path, words) ? 7 : 8;
     }
 
     /// <summary>Tier per the class table; -1 = filtered out.</summary>

@@ -43,7 +43,6 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
     // Geometry.Parse per icon per row on every RenderSections (every
     // keystroke), which showed up as typing lag. Frozen shareables.
     private static readonly Geometry FolderGlyphGeometry = FreezeGeom("M2,6 L2,18 L20,18 L20,8 L11,8 L9,6 Z");
-    private static readonly Geometry StarGlyphGeometry = FreezeGeom("M12,3 L14.5,8.8 L21,9.6 L16.4,14 L17.6,20.5 L12,17.4 L6.4,20.5 L7.6,14 L3,9.6 L9.5,8.8 Z");
     private static readonly Geometry MoveUpGlyphGeometry = FreezeGeom("M1,6.5 L5,2.5 L9,6.5");
     private static readonly Geometry MoveDownGlyphGeometry = FreezeGeom("M1,1.5 L5,5.5 L9,1.5");
     private static readonly Geometry RemoveGlyphGeometry = FreezeGeom("M1.5,1.5 L8.5,8.5 M8.5,1.5 L1.5,8.5");
@@ -199,46 +198,7 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
         catch { }
     }
 
-    private InsertionCaret? FindEditorCaret()
-    {
-        try
-        {
-            foreach (object child in SectionsHost.Children)
-            {
-                if (child is Border editor && editor.Tag as string == "FavEditor")
-                {
-                    return FindDescendantCaret(editor);
-                }
-            }
-        }
-        catch { }
-        return null;
-    }
-
-    private static InsertionCaret? FindDescendantCaret(DependencyObject root)
-    {
-        try
-        {
-            int count = VisualTreeHelper.GetChildrenCount(root);
-            for (int i = 0; i < count; i++)
-            {
-                DependencyObject child = VisualTreeHelper.GetChild(root, i);
-                if (child is InsertionCaret caret)
-                    return caret;
-                InsertionCaret? nested = FindDescendantCaret(child);
-                if (nested is not null)
-                    return nested;
-            }
-            if (root is Border border && border.Child is DependencyObject single)
-            {
-                if (single is InsertionCaret direct)
-                    return direct;
-                return FindDescendantCaret(single);
-            }
-        }
-        catch { }
-        return null;
-    }
+    private InsertionCaret? FindEditorCaret() => FavouriteAddCaret;
 
     /// <summary>
     /// Raised when the search bar is clicked (the only keyboard-acquire
@@ -316,8 +276,20 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
     /// </summary>
     public event Action<string>? FolderRowActivated;
 
-    /// <summary>Raised when the ★ in the Favourites header is clicked.</summary>
-    public event EventHandler? FavouriteAddRequested;
+    /// <summary>Raised when the Favourites header's manage button is clicked.</summary>
+    public event EventHandler? FavouritesManageRequested;
+
+    /// <summary>Raised by the page's Back button.</summary>
+    public event EventHandler? FavouritesPageClosed;
+
+    /// <summary>Raised by the page's Add button (Enter is the keyboard path).</summary>
+    public event EventHandler? FavouriteSubmitRequested;
+
+    /// <summary>Raised by a page row's PANEL switch. Carries the row path.</summary>
+    public event Action<string>? FavouritePanelVisibilityRequested;
+
+    /// <summary>Raised by a page row's SEARCH switch. Carries the row path.</summary>
+    public event Action<string>? FavouriteGlobalVisibilityRequested;
 
     /// <summary>Raised by a favourite row's ▲ button. Carries the row path.</summary>
     public event Action<string>? FavouriteMoveUpRequested;
@@ -426,46 +398,55 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
         header.Children.Add(left);
         header.Children.Add(label);
         header.Children.Add(right);
-        // The ★ asks for a favourite path (the only add path). It lives on
-        // the Favourites header so an empty list still shows it (the section
-        // renders header-only then, never rows).
+        // The manage button opens the Favourites page (add / sort / remove /
+        // per-entry switches). It lives on the Favourites header so an empty
+        // list still shows it (the section renders header-only then).
         if (section.Kind == FolderPanelSectionKind.Favourites)
         {
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            Border star = BuildHeaderButton(
-                StarGlyphGeometry,
-                true,
-                "Add a favourite folder",
-                "ExplorerTypeSearch.FolderPanelFavouriteAdd");
-            star.MouseLeftButtonDown += (_, _) =>
+            Border manage = BuildManageButton();
+            manage.MouseLeftButtonDown += (_, e) =>
             {
-                try { FavouriteAddRequested?.Invoke(this, EventArgs.Empty); } catch { }
+                try
+                {
+                    e.Handled = true;
+                    FavouritesManageRequested?.Invoke(this, EventArgs.Empty);
+                }
+                catch { }
             };
-            Grid.SetColumn(star, 3);
-            header.Children.Add(star);
+            Grid.SetColumn(manage, 3);
+            header.Children.Add(manage);
         }
         var wrapper = new Border { Child = header };
         wrapper.Tag = "Header:" + section.Kind;
         return wrapper;
     }
 
-    /// <summary>Small header glyph button (★). Vector path, never a glyph.</summary>
-    private Border BuildHeaderButton(
-        Geometry geometry, bool filled, string tooltip, string automationId)
+    /// <summary>
+    /// Sliders "Manage favourites" header button. Vector paths, never a
+    /// glyph; same 26×20 chrome as the old star so the header rhythm holds.
+    /// </summary>
+    private Border BuildManageButton()
     {
-        System.Windows.Shapes.Path glyph = new()
+        var lines = new System.Windows.Shapes.Path
         {
-            Data = geometry,
-            Width = 13,
-            Height = 13,
-            Stretch = System.Windows.Media.Stretch.Uniform,
-            HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
-            VerticalAlignment = System.Windows.VerticalAlignment.Center,
+            Data = FreezeGeom("M1,3.2 L12,3.2 M1,7 L12,7 M1,10.8 L12,10.8"),
+            Stroke = AppTheme.Brush("MutedText"),
+            StrokeThickness = 1.2,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
         };
-        if (filled)
-            glyph.Fill = AppTheme.Brush("MutedText");
-        else
-            glyph.Stroke = AppTheme.Brush("MutedText");
+        var knobs = new System.Windows.Shapes.Path
+        {
+            Data = FreezeGeom(
+                "M4,1.9 A1.3,1.3 0 1,1 4,4.5 A1.3,1.3 0 1,1 4,1.9 Z "
+                + "M8.5,5.7 A1.3,1.3 0 1,1 8.5,8.3 A1.3,1.3 0 1,1 8.5,5.7 Z "
+                + "M5.5,9.5 A1.3,1.3 0 1,1 5.5,12.1 A1.3,1.3 0 1,1 5.5,9.5 Z"),
+            Fill = AppTheme.Brush("MutedText"),
+        };
+        var glyph = new Grid { Width = 13, Height = 13 };
+        glyph.Children.Add(lines);
+        glyph.Children.Add(knobs);
         var button = new Border
         {
             Width = 26,
@@ -476,11 +457,16 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
             Background = System.Windows.Media.Brushes.Transparent,
             Child = glyph,
             Cursor = System.Windows.Input.Cursors.Hand,
-            ToolTip = tooltip,
+            ToolTip = "Manage favourites",
             Margin = new Thickness(6, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
-        button.SetValue(System.Windows.Automation.AutomationProperties.AutomationIdProperty, automationId);
+        button.SetValue(
+            System.Windows.Automation.AutomationProperties.AutomationIdProperty,
+            "ExplorerTypeSearch.FolderPanelFavouritesManage");
+        button.SetValue(
+            System.Windows.Automation.AutomationProperties.NameProperty,
+            "Manage favourites");
         button.MouseEnter += (_, _) =>
         {
             try { button.Background = AppTheme.Brush("HoverBackground"); } catch { }
@@ -520,10 +506,12 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
         };
         var path = new TextBlock
         {
-            Text = FolderPathText.ForDisplay(row.Path),
+            Text = row.Missing ? "Folder not found" : FolderPathText.ForDisplay(row.Path),
             FontSize = AppTheme.FontSize("SubPathFontSize", 12),
-            FontStyle = AppTheme.EmphasisFontStyle(),
-            Foreground = AppTheme.Brush("SubPathForeground"),
+            FontStyle = row.Missing ? System.Windows.FontStyles.Normal : AppTheme.EmphasisFontStyle(),
+            Foreground = row.Missing
+                ? AppTheme.Brush("EngineStatusStopped")
+                : AppTheme.Brush("SubPathForeground"),
             TextWrapping = TextWrapping.Wrap,
         };
         // The display text carries zero-width break opportunities after each
@@ -540,31 +528,6 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
         Grid.SetColumn(text, 1);
         content.Children.Add(iconHost);
         content.Children.Add(text);
-        // Favourite rows manage the list in place: ▲/▼ reorder (disabled at
-        // the visible ends), × removes. Other sections have no actions.
-        if (row.Kind == FolderPanelSectionKind.Favourites)
-        {
-            content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var actions = new StackPanel
-            {
-                Orientation = System.Windows.Controls.Orientation.Horizontal,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(8, 0, 0, 0),
-            };
-            string actionPath = row.Path;
-            actions.Children.Add(BuildRowButton(
-                MoveUpGlyphGeometry, "Move up", rowIndex > 0,
-                () => FavouriteMoveUpRequested?.Invoke(actionPath)));
-            actions.Children.Add(BuildRowButton(
-                MoveDownGlyphGeometry, "Move down", rowIndex < rowCount - 1,
-                () => FavouriteMoveDownRequested?.Invoke(actionPath)));
-            Border remove = BuildRowButton(
-                RemoveGlyphGeometry, "Remove from favourites", true,
-                () => FavouriteRemoveRequested?.Invoke(actionPath));
-            actions.Children.Add(remove);
-            Grid.SetColumn(actions, 2);
-            content.Children.Add(actions);
-        }
         var rowBorder = new Border
         {
             MinHeight = 40,
@@ -647,12 +610,13 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
     }
 
     /// <summary>Small row glyph button (▲/▼/×). Vector paths, never glyphs.</summary>
-    private Border BuildRowButton(Geometry geometry, string tooltip, bool enabled, Action onClick)
+    private Border BuildRowButton(
+        Geometry geometry, string tooltip, bool enabled, Action onClick, bool danger = false)
     {
         var glyph = new System.Windows.Shapes.Path
         {
             Data = geometry,
-            Stroke = AppTheme.Brush("MutedText"),
+            Stroke = AppTheme.Brush(danger ? "CloseGlyph" : "MutedText"),
             StrokeThickness = 1.5,
             StrokeStartLineCap = PenLineCap.Round,
             StrokeEndLineCap = PenLineCap.Round,
@@ -700,167 +664,257 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
             };
             button.MouseEnter += (_, _) =>
             {
-                try { button.Background = AppTheme.Brush("HoverBackground"); } catch { }
+                try
+                {
+                    button.Background = AppTheme.Brush("HoverBackground");
+                    if (danger)
+                        glyph.Stroke = AppTheme.Brush("CloseGlyphHover");
+                }
+                catch { }
             };
             button.MouseLeave += (_, _) =>
             {
-                try { button.Background = System.Windows.Media.Brushes.Transparent; } catch { }
+                try
+                {
+                    button.Background = System.Windows.Media.Brushes.Transparent;
+                    if (danger)
+                        glyph.Stroke = AppTheme.Brush("CloseGlyph");
+                }
+                catch { }
             };
         }
         return button;
     }
 
+    // ================= favourites page =================
+
+    void IFolderPanelView.SetFavouritesPage(bool open, IReadOnlyList<FavouriteEntry> entries)
+    {
+        try
+        {
+            FavouritesPage.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            if (!open)
+                return;
+            FavouritesPageList.Children.Clear();
+            IReadOnlyList<FavouriteEntry> list = entries ?? Array.Empty<FavouriteEntry>();
+            FavouritesPageCount.Text = list.Count == 1 ? "1 favourite" : $"{list.Count} favourites";
+            FavouritesPageEmpty.Visibility = list.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            for (int i = 0; i < list.Count; i++)
+                FavouritesPageList.Children.Add(BuildFavouritesPageRow(list[i], i, list.Count));
+        }
+        catch { }
+    }
+
     /// <summary>
-    /// Shows, updates or hides the add-favourite prompt under the Favourites
-    /// header (inserted after it; removed when closed). Never throws.
+    /// One management row: folder, name/path, PANEL and SEARCH switches,
+    /// then ▲/▼/×. The row itself does not open the folder — the page is for
+    /// management. Never throws.
+    /// </summary>
+    private Border BuildFavouritesPageRow(FavouriteEntry entry, int index, int count)
+    {
+        var icon = new System.Windows.Shapes.Path
+        {
+            Data = FolderGlyphGeometry,
+            Fill = AppTheme.Brush("FolderFavouriteForeground"),
+            Width = 20,
+            Height = 20,
+            Stretch = System.Windows.Media.Stretch.Uniform,
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var iconHost = new Border { Width = 32, Child = icon };
+        var name = new TextBlock
+        {
+            Text = FolderPanelFilter.NameOfPath(entry.Path),
+            FontSize = AppTheme.FontSize("ResultNameFontSize", 14),
+            Foreground = AppTheme.Brush("PrimaryText"),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        var path = new TextBlock
+        {
+            Text = FolderPathText.ForDisplay(entry.Path),
+            FontSize = AppTheme.FontSize("SubPathFontSize", 12),
+            FontStyle = AppTheme.EmphasisFontStyle(),
+            Foreground = AppTheme.Brush("SubPathForeground"),
+            TextWrapping = TextWrapping.Wrap,
+        };
+        System.Windows.Automation.AutomationProperties.SetName(path, entry.Path);
+        var text = new StackPanel();
+        text.Children.Add(name);
+        text.Children.Add(path);
+
+        string actionPath = entry.Path;
+        var actions = new StackPanel
+        {
+            Orientation = System.Windows.Controls.Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(6, 0, 0, 0),
+        };
+        actions.Children.Add(BuildToggleChip(
+            "PANEL",
+            entry.ShowInPanel,
+            entry.ShowInPanel
+                ? "Shown in the Open/Save folder panel — click to hide"
+                : "Hidden in the Open/Save folder panel — click to show",
+            () => FavouritePanelVisibilityRequested?.Invoke(actionPath)));
+        actions.Children.Add(BuildToggleChip(
+            "SEARCH",
+            entry.ShowInGlobalSearch,
+            entry.ShowInGlobalSearch
+                ? "Shown in Global Search — click to hide"
+                : "Hidden in Global Search — click to show",
+            () => FavouriteGlobalVisibilityRequested?.Invoke(actionPath)));
+        actions.Children.Add(BuildRowButton(
+            MoveUpGlyphGeometry, "Move up", index > 0,
+            () => FavouriteMoveUpRequested?.Invoke(actionPath)));
+        actions.Children.Add(BuildRowButton(
+            MoveDownGlyphGeometry, "Move down", index < count - 1,
+            () => FavouriteMoveDownRequested?.Invoke(actionPath)));
+        actions.Children.Add(BuildRowButton(
+            RemoveGlyphGeometry, "Remove from favourites", true,
+            () => FavouriteRemoveRequested?.Invoke(actionPath), danger: true));
+
+        var content = new Grid();
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(iconHost, 0);
+        Grid.SetColumn(text, 1);
+        Grid.SetColumn(actions, 2);
+        content.Children.Add(iconHost);
+        content.Children.Add(text);
+        content.Children.Add(actions);
+
+        var row = new Border
+        {
+            MinHeight = 42,
+            Padding = AppTheme.Thickness("RowContentMargin", new Thickness(10, 4, 10, 4)),
+            CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", new CornerRadius(9)),
+            Background = System.Windows.Media.Brushes.Transparent,
+            Child = content,
+            ToolTip = entry.Path,
+            SnapsToDevicePixels = true,
+        };
+        System.Windows.Media.RenderOptions.SetClearTypeHint(
+            row, System.Windows.Media.ClearTypeHint.Enabled);
+        return row;
+    }
+
+    /// <summary>
+    /// Compact ON/OFF chip for one entry's surface flag. The chip stays
+    /// hit-testable and never falls through to a row action. Never throws.
+    /// </summary>
+    private Border BuildToggleChip(string label, bool on, string tooltip, Action onClick)
+    {
+        var text = new TextBlock
+        {
+            Text = label + (on ? " ON" : " OFF"),
+            FontSize = 8.5,
+            FontWeight = AppTheme.PillFontWeight(),
+            Foreground = on ? AppTheme.Brush("MatchHighlight") : AppTheme.Brush("SecondaryText"),
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var chip = new Border
+        {
+            Height = 20,
+            Padding = new Thickness(6, 0, 6, 0),
+            CornerRadius = new CornerRadius(6),
+            BorderThickness = new Thickness(1),
+            Background = on ? AppTheme.Brush("BrandPillBackground") : AppTheme.Brush("QueryBarBackground"),
+            BorderBrush = on ? AppTheme.Brush("MatchHighlight") : AppTheme.Brush("PillBorder"),
+            Child = text,
+            Cursor = System.Windows.Input.Cursors.Hand,
+            ToolTip = tooltip,
+            Margin = new Thickness(2, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        chip.MouseLeftButtonDown += (_, e) =>
+        {
+            try
+            {
+                e.Handled = true;
+                onClick();
+            }
+            catch { }
+        };
+        chip.MouseEnter += (_, _) =>
+        {
+            try { chip.Background = AppTheme.Brush("HoverBackground"); } catch { }
+        };
+        chip.MouseLeave += (_, _) =>
+        {
+            try
+            {
+                chip.Background = on
+                    ? AppTheme.Brush("BrandPillBackground")
+                    : AppTheme.Brush("QueryBarBackground");
+            }
+            catch { }
+        };
+        return chip;
+    }
+
+    /// <summary>
+    /// Renders the page's add line. The page itself is built by
+    /// <see cref="IFolderPanelView.SetFavouritesPage"/>. Never throws.
     /// </summary>
     void IFolderPanelView.SetFavouriteEditor(
         bool open, string text, string? error, int caretIndex, int selectionStart, int selectionLength)
     {
         try
         {
-            for (int i = SectionsHost.Children.Count - 1; i >= 0; i--)
-            {
-                if (SectionsHost.Children[i] is Border child && child.Tag as string == "FavEditor")
-                    SectionsHost.Children.RemoveAt(i);
-            }
-            // Typing goes to one box. The filter caret paints only while the
-            // filter owns the keyboard and the prompt is closed; the prompt's
-            // own caret paints only while it owns the keyboard and is open.
             _editorOpenView = open;
-            _editorCaretView = null;
-            UpdateCaretVisibility();
-            if (!open)
-                return;
-            var editor = new Border
-            {
-                Tag = "FavEditor",
-                Margin = new Thickness(10, 2, 10, 4),
-                // Horizontal 8 matches the query-bar rhythm (QueryBarPadding);
-                // vertical 6/6 keeps the single-line text + hint from hugging
-                // the top edge (was 2, which clipped the line against the
-                // border and left the end caret with no breathing room).
-                Padding = new Thickness(8, 6, 8, 6),
-                Background = AppTheme.Brush("QueryBarBackground"),
-                BorderBrush = AppTheme.Brush("QueryBarBorder"),
-                BorderThickness = new Thickness(1),
-                CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", new CornerRadius(9)),
-            };
-            editor.SetValue(
-                System.Windows.Automation.AutomationProperties.AutomationIdProperty,
-                "ExplorerTypeSearch.FolderPanelFavouriteEditor");
-            double font = AppTheme.FontSize("QueryFontSize", 16);
-            // Standard read-only box like the filter line above (same chrome,
-            // same HugText sizing): the drawn caret below is then positioned
-            // from real layout, exactly like a normal field.
-            var typed = new System.Windows.Controls.TextBox
-            {
-                Text = text ?? string.Empty,
-                Background = System.Windows.Media.Brushes.Transparent,
-                BorderThickness = new Thickness(0),
-                Foreground = AppTheme.Brush("QueryTextForeground"),
-                FontSize = font,
-                VerticalAlignment = VerticalAlignment.Center,
-                VerticalContentAlignment = VerticalAlignment.Center,
-                HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
-                MinWidth = 0,
-                Width = 0,
-                Padding = new Thickness(0),
-                Focusable = false,
-                IsReadOnly = true,
-                IsReadOnlyCaretVisible = false,
-                IsTabStop = false,
-            };
-            typed.SetValue(
-                System.Windows.Automation.AutomationProperties.AutomationIdProperty,
-                "ExplorerTypeSearch.FolderPanelFavouriteEditorText");
-            var mark = new Border
-            {
-                Height = font,
-                HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
-                VerticalAlignment = VerticalAlignment.Center,
-                Background = AppTheme.Brush("MatchHighlight"),
-                Opacity = 0.35,
-                Visibility = Visibility.Collapsed,
-                IsHitTestVisible = false,
-            };
-            var caret = new InsertionCaret
-            {
-                Fill = AppTheme.Brush("MatchHighlight"),
-                Height = font,
-                VerticalAlignment = VerticalAlignment.Center,
-                HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
-                IsActive = _filterActive,
-                Visibility = _filterActive ? Visibility.Visible : Visibility.Collapsed,
-            };
-            caret.SetValue(
-                System.Windows.Automation.AutomationProperties.AutomationIdProperty,
-                "ExplorerTypeSearch.FolderPanelFavouriteCaret");
-            var hint = new TextBlock
-            {
-                Text = string.IsNullOrEmpty(error) ? "Enter to add · Esc to cancel" : error,
-                FontSize = AppTheme.FontSize("StatusFontSize", 11),
-                Foreground = string.IsNullOrEmpty(error)
-                    ? AppTheme.Brush("HintText")
-                    : AppTheme.Brush("EngineStatusStopped"),
-            };
-            hint.SetValue(
-                System.Windows.Automation.AutomationProperties.AutomationIdProperty,
-                "ExplorerTypeSearch.FolderPanelFavouriteEditorHint");
-            var stack = new StackPanel();
-            var line = CaretLine(typed, mark, caret);
+            _editorCaretView = FavouriteAddCaret;
+            string value = text ?? string.Empty;
+            FavouriteAddText.Text = value;
+            TextBoxFit.HugText(FavouriteAddText);
             if (caretIndex < 0)
-                caretIndex = (text ?? string.Empty).Length;
-            stack.Children.Add(line);
-            stack.Children.Add(hint);
-            editor.Child = stack;
-            editor.Cursor = System.Windows.Input.Cursors.IBeam;
-            int at = SectionsHost.Children.Count;
-            for (int i = 0; i < SectionsHost.Children.Count; i++)
-            {
-                if (SectionsHost.Children[i] is Border child
-                    && child.Tag as string == "Header:Favourites")
-                {
-                    at = i + 1;
-                    break;
-                }
-            }
-            SectionsHost.Children.Insert(Math.Min(at, SectionsHost.Children.Count), editor);
-            // In-tree before measuring: the caret X below is read from real
-            // layout (GetRectFromCharacterIndex), which needs a laid-out box.
-            TextBoxFit.HugText(typed);
-            CaretPlacement.Place(caret, mark, typed, caretIndex, selectionStart, selectionLength);
-            _editorCaretView = caret;
-            UpdateEditorCaretVisibility();
+                caretIndex = value.Length;
+            CaretPlacement.Place(
+                FavouriteAddCaret, FavouriteAddSelection, FavouriteAddText,
+                caretIndex, selectionStart, selectionLength);
+            FavouriteAddPlaceholder.Visibility =
+                value.Length == 0 && string.IsNullOrEmpty(error)
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+            FavouriteAddHint.Text = string.IsNullOrEmpty(error)
+                ? "Enter to add · Esc goes back"
+                : error;
+            FavouriteAddHint.Foreground = string.IsNullOrEmpty(error)
+                ? AppTheme.Brush("HintText")
+                : AppTheme.Brush("EngineStatusStopped");
+            UpdateCaretVisibility();
         }
         catch { }
     }
 
-    /// <summary>
-    /// Horizontal line that keeps <paramref name="caret"/> immediately
-    /// after <paramref name="text"/> and scrolls so the caret stays visible.
-    /// </summary>
-    private static ScrollViewer CaretLine(FrameworkElement text, FrameworkElement mark, InsertionCaret caret)
+    private void FavouritesBack_Click(
+        object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
-        var row = new Grid { VerticalAlignment = VerticalAlignment.Center };
-        row.Children.Add(mark);
-        row.Children.Add(text);
-        row.Children.Add(caret);
-        return new ScrollViewer
+        try
         {
-            Content = row,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            Focusable = false,
-            IsTabStop = false,
-            MinHeight = 32,
-            VerticalAlignment = VerticalAlignment.Center,
-            // Right inset so a long line scrolled to the end never parks the
-            // drawn caret flush against the viewport edge (it stayed 1px wide
-            // at the very edge, easy to miss). Left stays 0: the outer editor
-            // Border already gives the 8px left gap.
-            Padding = new Thickness(0, 0, 8, 0),
-        };
+            e.Handled = true;
+            FavouritesPageClosed?.Invoke(this, EventArgs.Empty);
+        }
+        catch { }
+    }
+
+    private void FavouriteAdd_Click(
+        object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        try
+        {
+            e.Handled = true;
+            FavouriteSubmitRequested?.Invoke(this, EventArgs.Empty);
+        }
+        catch { }
+    }
+
+    private void FavouriteAddArea_Click(
+        object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        try { SearchBoxClicked?.Invoke(this, EventArgs.Empty); } catch { }
     }
 
     private System.Windows.Media.Brush SectionBrush(FolderPanelSectionKind kind)

@@ -156,19 +156,28 @@ public sealed class FolderPanelControllerTests : IDisposable
         // The park is followed by a short schedule of guarded re-asserts
         // (apps that undo the move after showing); each tick is one Place
         // through the same seam, so an inline scheduler sees exactly
-        // 1 + DialogSettleHops calls and then stops.
+        // 1 + DialogSettleHops calls and then stops. Only those ticks ask
+        // to reclaim an off-target layout; the first park does not.
         var scope = new Scope();
-        int places = 0;
+        var flags = new List<bool>();
+        var placement = new RecordingDialogPlacement(
+            request => flags.Add(request.ReclaimOffTarget),
+            () => { });
         var controller = scope.Build(
             scheduleRecheck: action => action(),
-            dialogPlacement: new RecordingDialogPlacement(
-                _ => places++,
-                () => { }));
+            dialogPlacement: placement);
         controller.SetEnabled(true);
 
         controller.Observe(Foreground);
 
-        Assert.Equal(1 + FolderPanelController.DialogSettleHops, places);
+        Assert.Equal(1 + FolderPanelController.DialogSettleHops, flags.Count);
+        Assert.False(flags[0]);
+        Assert.All(flags.Skip(1), Assert.True);
+        // Show, then each settle tick, puts the file window above the panel.
+        Assert.Equal(1 + FolderPanelController.DialogSettleHops, placement.Raised);
+
+        controller.SetEnabled(false);
+        Assert.Equal(1, placement.Released);
     }
 
     [Fact]
@@ -194,6 +203,76 @@ public sealed class FolderPanelControllerTests : IDisposable
         Assert.Equal(1, places);
     }
 
+    [Fact]
+    public void Enabled_UnmovableDialog_StaysHidden_SoElevatedPickersStayUsable()
+    {
+        // Live 2026-11-04: an elevated mmc picker denies SetWindowPos
+        // (UIPI, 11x moved=False). The topmost panel must stay hidden
+        // instead of covering that dialog's file list.
+        var scope = new Scope();
+        var pending = new Queue<Action>();
+        var controller = scope.Build(
+            scheduleRecheck: pending.Enqueue,
+            dialogPlacement: new ScriptedDialogPlacement(new[] { false }));
+        controller.SetEnabled(true);
+
+        controller.Observe(Foreground);
+        while (pending.Count > 0)
+            pending.Dequeue().Invoke();
+
+        Assert.Empty(scope.View.Shown);
+        Assert.False(((IFolderPanelView)scope.View).IsVisible);
+    }
+
+    [Fact]
+    public void Enabled_PendingPark_ShowsOnSettleSuccess()
+    {
+        // Transient first-park failure (dialog still opening) hides, then
+        // the settle retry parks and shows — no foreground event needed.
+        var scope = new Scope();
+        var pending = new Queue<Action>();
+        var controller = scope.Build(
+            scheduleRecheck: pending.Enqueue,
+            dialogPlacement: new ScriptedDialogPlacement(new[] { false, true }));
+        controller.SetEnabled(true);
+
+        controller.Observe(Foreground);
+        Assert.Empty(scope.View.Shown);
+
+        pending.Dequeue().Invoke();
+
+        Assert.Single(scope.View.Shown);
+        Assert.True(((IFolderPanelView)scope.View).IsVisible);
+    }
+
+    private sealed class ScriptedDialogPlacement : IDialogBesidePanel
+    {
+        private readonly Queue<bool> _results;
+        private bool _last = true;
+
+        public ScriptedDialogPlacement(IEnumerable<bool> results) =>
+            _results = new Queue<bool>(results);
+
+        public bool Place(
+            IntPtr dialog, double panelRightPx,
+            double workLeftPx, double workTopPx, double workRightPx, double workBottomPx,
+            double monitorScale, bool reclaimOffTarget = false)
+        {
+            if (_results.Count > 0)
+                _last = _results.Dequeue();
+            return _last;
+        }
+
+        public int Raised { get; private set; }
+        public int Released { get; private set; }
+
+        public void KeepInFront(IntPtr dialog) => Raised++;
+
+        public void ReleaseFront() => Released++;
+
+        public void Restore() { }
+    }
+
     private sealed class RecordingDialogPlacement : IDialogBesidePanel
     {
         private readonly Action<DialogBesideRequest> _place;
@@ -205,12 +284,23 @@ public sealed class FolderPanelControllerTests : IDisposable
             _restore = restore;
         }
 
-        public void Place(
+        public bool Place(
             IntPtr dialog, double panelRightPx,
             double workLeftPx, double workTopPx, double workRightPx, double workBottomPx,
-            double monitorScale) =>
+            double monitorScale, bool reclaimOffTarget = false)
+        {
             _place(new DialogBesideRequest(
-                dialog, panelRightPx, workLeftPx, workTopPx, workRightPx, workBottomPx, monitorScale));
+                dialog, panelRightPx, workLeftPx, workTopPx, workRightPx, workBottomPx, monitorScale,
+                reclaimOffTarget));
+            return true;
+        }
+
+        public int Raised { get; private set; }
+        public int Released { get; private set; }
+
+        public void KeepInFront(IntPtr dialog) => Raised++;
+
+        public void ReleaseFront() => Released++;
 
         public void Restore() => _restore();
     }
@@ -222,7 +312,8 @@ public sealed class FolderPanelControllerTests : IDisposable
         double WorkTopPx,
         double WorkRightPx,
         double WorkBottomPx,
-        double MonitorScale);
+        double MonitorScale,
+        bool ReclaimOffTarget);
 
     [Fact]
     public void Enabled_Picker_PassesTheMonitorsDpiScaleToTheView()

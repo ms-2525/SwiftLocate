@@ -1,0 +1,6 @@
+- Prefers the settings icon to read as a proper toothed gear, not a sun-like circle-and-rays glyph. Confidence: 0.6
+- Prefers secondary/reset actions in settings rows as compact inline icon buttons on the same row as the setting, rather than standalone text buttons. Confidence: 0.6
+- Prefers new settings/management pages to mirror an existing app pattern (e.g., an Exclusions manager built to look and behave like the Favourites manager page) rather than inventing a novel UI. Confidence: 0.6
+- Avoids repeating information that is already visible elsewhere on the screen (e.g. a shortcut already listed above should not be duplicated in a settings reference). Confidence: 0.7
+- Prefers add/create forms to be hidden behind an "+ Add" button that reveals the form on click (progressive disclosure), rather than showing the form by default. Confidence: 0.7
+- Prefers the app's feel/behavior to match native Windows conventions (e.g., scroll speed should feel like normal Windows scrolling) rather than custom-tuned behavior. Confidence: 0.6

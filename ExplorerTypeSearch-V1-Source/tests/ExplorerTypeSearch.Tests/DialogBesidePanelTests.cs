@@ -9,9 +9,11 @@ namespace ExplorerTypeSearch.Tests;
 /// An Open or Save window is parked 5 DIP past the folder panel the first
 /// time that window is shown. A later park of the same open window leaves it
 /// alone — except a window found back at exactly its pre-park rect (an app
-/// undoing the move), which is parked again however late; a drag anywhere
-/// else always wins. A second window is parked on its own first show.
-/// Turning the panel off puts each moved window back.
+/// undoing the move), which is parked again however late, and except an
+/// opening settle tick, which also puts back a layout to any other spot
+/// unless the user was dragging. A drag anywhere else always wins after
+/// that. A second window is parked on its own first show. Turning the panel
+/// off puts each moved window back.
 /// </summary>
 public sealed class DialogBesidePanelTests
 {
@@ -159,12 +161,28 @@ public sealed class DialogBesidePanelTests
         windows.FailNextMove = true;
         var park = new DialogBesidePanel(windows);
 
-        park.Place(dialog, PanelRight, 0, 0, 1920, 1080, 1);
+        Assert.False(park.Place(dialog, PanelRight, 0, 0, 1920, 1080, 1));
         Assert.Equal(100, windows.Window(dialog).Left);
 
-        park.Place(dialog, PanelRight, 0, 0, 1920, 1080, 1);
+        Assert.True(park.Place(dialog, PanelRight, 0, 0, 1920, 1080, 1));
 
         Assert.Equal(PanelRight + Gap, windows.Window(dialog).Left);
+    }
+
+    [Fact]
+    public void UnmovableDialog_ReportsFalse_SoTheCallerCanKeepItsPanelHidden()
+    {
+        // Live 2026-11-04: an elevated mmc picker denies SetWindowPos
+        // (UIPI) — 11x moved=False — while a same-box copilotapp picker
+        // parks first try. A failed first park must read False so the
+        // topmost panel stays hidden instead of covering the dialog.
+        var windows = new FakeWindows();
+        IntPtr dialog = windows.Open(0, 35, 960, 720, inset: 0);
+        windows.FailAllMoves = true;
+        var park = new DialogBesidePanel(windows);
+
+        Assert.False(park.Place(dialog, PanelRight, 0, 0, 1920, 1080, 1));
+        Assert.Equal(0, windows.Window(dialog).Left);
     }
 
     [Fact]
@@ -285,6 +303,90 @@ public sealed class DialogBesidePanelTests
     }
 
     [Fact]
+    public void OpeningTick_AppLaidTheDialogOverThePanel_PutsItBackBeside()
+    {
+        // Live ZCode Select Folder 2026-11-10: the first park reported
+        // moved=True (window was at 0,0), then the app laid the dialog out
+        // at a third spot that covered the panel. That is not a drag and
+        // not a jump home, so only an opening tick puts it back. A later
+        // look still leaves a real drag where the user put it.
+        var windows = new FakeWindows();
+        IntPtr dialog = windows.Open(0, 0, 947, 840, inset: 0);
+        var park = new DialogBesidePanel(windows);
+        park.Place(dialog, PanelRight, 0, 0, 1920, 1080, 1);
+        Assert.Equal(PanelRight + Gap, windows.Window(dialog).Left);
+
+        windows.Drag(dialog, 486, 120);
+
+        Assert.True(park.Place(dialog, PanelRight, 0, 0, 1920, 1080, 1, reclaimOffTarget: true));
+
+        Assert.Equal(PanelRight + Gap, windows.Window(dialog).Left);
+        Assert.Equal(2, windows.MoveCount(dialog));
+
+        windows.Drag(dialog, 800, 200);
+        park.Place(dialog, PanelRight, 0, 0, 1920, 1080, 1);
+
+        Assert.Equal(800, windows.Window(dialog).Left);
+        Assert.Equal(2, windows.MoveCount(dialog));
+    }
+
+    [Fact]
+    public void OpeningTick_WhileTheUserDrags_LeavesThatSpotAfterRelease()
+    {
+        var windows = new FakeWindows();
+        IntPtr dialog = windows.Open(100, 80, 480, 320, inset: 0);
+        var park = new DialogBesidePanel(windows);
+        park.Place(dialog, PanelRight, 0, 0, 1920, 1080, 1);
+        windows.Drag(dialog, 700, 200);
+        windows.UserDragging = true;
+
+        park.Place(dialog, PanelRight, 0, 0, 1920, 1080, 1, reclaimOffTarget: true);
+
+        Assert.Equal(700, windows.Window(dialog).Left);
+        Assert.Equal(1, windows.MoveCount(dialog));
+
+        windows.UserDragging = false;
+        park.Place(dialog, PanelRight, 0, 0, 1920, 1080, 1, reclaimOffTarget: true);
+
+        Assert.Equal(700, windows.Window(dialog).Left);
+        Assert.Equal(1, windows.MoveCount(dialog));
+    }
+
+    [Fact]
+    public void KeepInFront_RaisesTheDialog_AndReleaseDropsIt()
+    {
+        var windows = new FakeWindows();
+        IntPtr dialog = windows.Open(0, 0, 400, 300, inset: 0);
+        var park = new DialogBesidePanel(windows);
+
+        park.KeepInFront(dialog);
+        park.KeepInFront(dialog);
+        Assert.Equal(2, windows.Raised);
+
+        park.ReleaseFront();
+        Assert.Equal(1, windows.Released);
+
+        park.ReleaseFront();
+        Assert.Equal(1, windows.Released);
+    }
+
+    [Fact]
+    public void MoveThatDoesNotLand_ReturnsFalse_AndLeavesTheWindow()
+    {
+        // SetWindowPos can return true while the dialog stays put. The
+        // read-back is the result, so the panel stays hidden instead of
+        // covering the file window.
+        var windows = new FakeWindows { IgnoreMoves = true };
+        IntPtr dialog = windows.Open(0, 0, 947, 840, inset: 0);
+        var park = new DialogBesidePanel(windows);
+
+        Assert.False(park.Place(dialog, PanelRight, 0, 0, 1920, 1080, 1));
+
+        Assert.Equal(0, windows.Window(dialog).Left);
+        Assert.Equal(0, windows.Window(dialog).Top);
+    }
+
+    [Fact]
     public void SettleTick_AlreadyAtGap_IsSilentNoOp()
     {
         var windows = new FakeWindows();
@@ -305,9 +407,23 @@ public sealed class DialogBesidePanelTests
 
         public bool FailNextMove { get; set; }
 
+        public bool FailAllMoves { get; set; }
+
+        /// <summary>
+        /// SetWindowPos reports success and the rect does not change.
+        /// </summary>
+        public bool IgnoreMoves { get; set; }
+
         public bool UserDragging { get; set; }
 
         public bool IsUserDragging() => UserDragging;
+
+        public int Raised { get; private set; }
+        public int Released { get; private set; }
+
+        public void KeepInFront(IntPtr dialog) => Raised++;
+
+        public void ReleaseFront(IntPtr dialog) => Released++;
 
         public IntPtr Open(int left, int top, int width, int height, int inset)
         {
@@ -372,6 +488,10 @@ public sealed class DialogBesidePanelTests
 
         public bool TryMove(IntPtr dialog, int x, int y, int width, int height)
         {
+            if (FailAllMoves)
+                return false;
+            if (IgnoreMoves)
+                return true;
             if (FailNextMove)
             {
                 FailNextMove = false;

@@ -53,6 +53,7 @@ public sealed class AppLoggerTests : IDisposable
             // Leave no trace: drop leftovers to the null sink, wait for the
             // shared worker to quiesce, restore defaults. The wedge test
             // already released + drained inside its own finally.
+            AppLogger.DiagnosticsLocked = false;
             AppLogger.Configure(null, AppLogLevel.Information);
             var deadline = DateTime.UtcNow.AddSeconds(10);
             while (AppLogger.PendingCount > 0 && DateTime.UtcNow < deadline)
@@ -288,23 +289,37 @@ public sealed class AppLoggerTests : IDisposable
     }
 
     /// <summary>
-    /// Owner split 2026-10-11: the shipped Release exe is Information-only —
-    /// even ETS_DIAG_LEVEL=debug cannot raise it. The dev (Debug) build logs
-    /// Debug by default and <c>ETS_DIAG_LEVEL=information</c> quiets it.
+    /// Owner split 2026-10-11, locked 2026-11-12: the shipped Release exe is
+    /// Information-only. The dev (Debug) build always logs Debug — its level
+    /// is locked, so no toggle can quiet it.
     /// </summary>
     [Theory]
-    [InlineData(true, null, AppLogLevel.Debug)]
-    [InlineData(true, "", AppLogLevel.Debug)]
-    [InlineData(false, null, AppLogLevel.Information)]
-    [InlineData(false, "debug", AppLogLevel.Information)]
-    [InlineData(false, "DEBUG", AppLogLevel.Information)]
-    [InlineData(true, "information", AppLogLevel.Information)]
-    [InlineData(false, "INFORMATION", AppLogLevel.Information)]
-    [InlineData(true, "DEBUG", AppLogLevel.Debug)]
-    public void ResolveStartupLevel_ShippedBuildStaysInformation_DevBuildLogsUnlessQuieted(
-        bool debugBuild, string? env, AppLogLevel expected)
+    [InlineData(true, AppLogLevel.Debug)]
+    [InlineData(false, AppLogLevel.Information)]
+    public void ResolveStartupLevel_ShippedIsInformation_DevIsAlwaysDebug(
+        bool debugBuild, AppLogLevel expected)
     {
-        Assert.Equal(expected, AppLogger.ResolveStartupLevel(debugBuild, env));
+        Assert.Equal(expected, AppLogger.ResolveStartupLevel(debugBuild));
+    }
+
+    [Fact]
+    public void DiagnosticsLocked_RefusesLevelChanges_UntilUnlocked()
+    {
+        AppLogLevel previous = AppLogger.MinimumLevel;
+        try
+        {
+            AppLogger.MinimumLevel = AppLogLevel.Debug;
+            AppLogger.DiagnosticsLocked = true;
+
+            AppLogger.MinimumLevel = AppLogLevel.Information;
+
+            Assert.Equal(AppLogLevel.Debug, AppLogger.MinimumLevel);
+        }
+        finally
+        {
+            AppLogger.DiagnosticsLocked = false;
+            AppLogger.MinimumLevel = previous;
+        }
     }
 
     [Fact]
@@ -399,6 +414,22 @@ public sealed class AppLoggerTests : IDisposable
         Assert.Contains("7", ex.Message);
         Assert.IsAssignableFrom<InvalidOperationException>(ex);
         Assert.Equal("invalid-op", AppLogger.ErrorCategory(ex));
+    }
+
+    [Fact]
+    public void KeyIgnored_IsDebugHookEventWithReasonOnly()
+    {
+        var sink = new MemorySink();
+        AppLogger.Configure(sink, AppLogLevel.Debug);
+
+        AppLogger.KeyIgnored(KeyIgnoreReasons.Nav, "idle");
+
+        Assert.True(WaitForCount(sink, 1), "key-ignored event must arrive");
+        var e = sink.Snapshot()[0];
+        Assert.Equal(AppLogLevel.Debug, e.Level);
+        Assert.Equal(AppLogCategories.Hook, e.Category);
+        Assert.Equal(AppLogEvents.KeyIgnored, e.Event);
+        Assert.Equal("reason=nav;session=idle", e.Detail);
     }
 
     [Fact]

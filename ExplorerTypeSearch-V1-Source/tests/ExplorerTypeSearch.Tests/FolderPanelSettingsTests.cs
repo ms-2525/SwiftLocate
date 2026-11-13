@@ -368,4 +368,60 @@ public sealed class FolderPanelSettingsTests : IDisposable
         });
         Assert.Null(exception);
     }
+
+    [Fact]
+    public void RoundTrip_PreservesPerFavouriteDisplayFlags()
+    {
+        string file = FilePath("fav-display.json");
+
+        var saved = new SearchSettings();
+        saved.FolderPanel.Enabled = true;
+        saved.FolderPanel.Favourites.Add(@"C:\Fav\One");
+        saved.FolderPanel.Favourites.Add(@"D:\Fav\Two");
+        saved.FolderPanel.FavouriteDisplay[@"D:\Fav\Two"] = new FavouriteDisplay
+        {
+            Panel = false,
+            GlobalSearch = true,
+        };
+        saved.Save(file);
+
+        var reloaded = SearchSettings.Load(file);
+        Assert.False(reloaded.FolderPanel.FavouriteDisplay[@"D:\Fav\Two"].Panel);
+        Assert.True(reloaded.FolderPanel.FavouriteDisplay[@"D:\Fav\Two"].GlobalSearch);
+        Assert.DoesNotContain(@"C:\Fav\One", reloaded.FolderPanel.FavouriteDisplay.Keys);
+    }
+
+    [Fact]
+    public void LegacyShowFavourites_IsReadForMigration_AndNotWrittenAgain()
+    {
+        string file = FilePath("legacy-show-fav.json");
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(file,
+            "{\"folderPanel\":{\"enabled\":true,\"showFavourites\":false,\"favourites\":[\"C:\\\\A\"]}}");
+
+        var settings = SearchSettings.Load(file);
+        Assert.False(settings.FolderPanel.LegacyShowFavourites);
+
+        settings.Save(file);
+        Assert.DoesNotContain("showFavourites", File.ReadAllText(file));
+        Assert.Equal(new[] { @"C:\A" }, SearchSettings.Load(file).FolderPanel.Favourites);
+    }
+
+    [Fact]
+    public void CorruptFavouriteDisplay_IsIgnored_NeverThrows()
+    {
+        string file = FilePath("bad-fav-display.json");
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(file,
+            "{\"folderPanel\":{\"enabled\":true,\"favouriteDisplay\":{\"C:\\\\A\":{\"panel\":\"no\",\"globalSearch\":false},\"C:\\\\B\":42}}}");
+
+        var exception = Record.Exception(() =>
+        {
+            var panel = SearchSettings.Load(file).FolderPanel;
+            Assert.False(panel.FavouriteDisplay[@"C:\A"].GlobalSearch);
+            Assert.True(panel.FavouriteDisplay[@"C:\A"].Panel);
+            Assert.DoesNotContain(@"C:\B", panel.FavouriteDisplay.Keys);
+        });
+        Assert.Null(exception);
+    }
 }

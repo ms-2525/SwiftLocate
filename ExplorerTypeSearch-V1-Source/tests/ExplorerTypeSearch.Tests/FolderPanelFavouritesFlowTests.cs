@@ -4,11 +4,11 @@ using Xunit;
 namespace ExplorerTypeSearch.Tests;
 
 /// <summary>
-/// Favourites flow through the controller seam: ★ opens the prompt (and
-/// takes the keyboard); Enter adds existing folders, keeps the prompt open
-/// with a plain message on bad paths, ignores duplicates with a message;
-/// Esc cancels; ▲/▼ reorder; × removes; everything persists immediately
-/// fail-soft. Fakes only (existence + clipboard injected).
+/// Favourites page through the controller seam: the manage button opens the
+/// page and takes the keyboard; Enter/Add appends existing folders and keeps
+/// the page open with a plain message on bad paths or duplicates; Esc clears
+/// the add line then closes; ▲/▼ reorder; × removes; PANEL/SEARCH flags are
+/// per entry and persist immediately. Fakes only.
 /// </summary>
 public sealed class FolderPanelFavouritesFlowTests
 {
@@ -23,6 +23,7 @@ public sealed class FolderPanelFavouritesFlowTests
         public FolderPanelHistory History { get; } = new();
         public FolderPanelFavourites Favourites { get; } = new();
         public int Persists { get; private set; }
+        public int FavouritesChanged { get; private set; }
         public string? ClipboardText { get; set; }
 
         public Scope()
@@ -30,8 +31,10 @@ public sealed class FolderPanelFavouritesFlowTests
             Probe.OnProbe = _ => new FolderPanelPlacement(Dialog, 0, 0, 1920, 1080, 1.0);
         }
 
-        public FolderPanelController Build() =>
-            new(() => View, Probe, () => 1.0,
+        public FolderPanelController Build()
+        {
+            var controller = new FolderPanelController(
+                () => View, Probe, () => 1.0,
                 readExplorerFolders: () => Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>()),
                 navigator: Navigator,
                 history: History,
@@ -40,6 +43,9 @@ public sealed class FolderPanelFavouritesFlowTests
                 folderExists: path => path.Equals(@"C:\Fav\One", StringComparison.OrdinalIgnoreCase)
                     || path.Equals(@"C:\Fav\Two", StringComparison.OrdinalIgnoreCase),
                 persist: () => Persists++);
+            controller.FavouritesChanged += (_, _) => FavouritesChanged++;
+            return controller;
+        }
 
         public void Show(FolderPanelController controller)
         {
@@ -49,44 +55,45 @@ public sealed class FolderPanelFavouritesFlowTests
     }
 
     [Fact]
-    public void Star_OpensEditor_AndTakesKeyboard()
+    public void ManageButton_OpensPage_AndTakesKeyboard()
     {
         var scope = new Scope();
         var controller = scope.Build();
         scope.Show(controller);
 
-        scope.View.RaiseFavouriteAddRequested();
+        scope.View.RaiseFavouritesManageRequested();
 
         Assert.True(controller.EditorOpen);
         Assert.True(controller.OwnsKeyboard);
+        var page = scope.View.FavouritesPages[^1];
+        Assert.True(page.Open);
+        Assert.Empty(page.Entries);
         var editor = Assert.Single(scope.View.Editors, e => e.Open);
         Assert.Equal(string.Empty, editor.Text);
         Assert.Null(editor.Error);
     }
 
     [Fact]
-    public void Star_Disabled_DoesNothing()
+    public void ManageButton_Disabled_DoesNothing()
     {
-        // Shown (event wired), then switched off: a stale star click must
-        // not open the prompt.
         var scope = new Scope();
         var controller = scope.Build();
         scope.Show(controller);
         controller.SetEnabled(false);
 
-        scope.View.RaiseFavouriteAddRequested();
+        scope.View.RaiseFavouritesManageRequested();
 
         Assert.False(controller.EditorOpen);
-        Assert.DoesNotContain(scope.View.Editors, e => e.Open);
+        Assert.DoesNotContain(scope.View.FavouritesPages, p => p.Open);
     }
 
     [Fact]
-    public void Submit_GoodPath_Adds_Persists_Closes_WithMessage()
+    public void Submit_GoodPath_Adds_Persists_AndStaysOnPage()
     {
         var scope = new Scope();
         var controller = scope.Build();
         scope.Show(controller);
-        scope.View.RaiseFavouriteAddRequested();
+        scope.View.RaiseFavouritesManageRequested();
         foreach (char c in @"C:\Fav\One")
             controller.AppendChar(c);
 
@@ -94,8 +101,11 @@ public sealed class FolderPanelFavouritesFlowTests
 
         Assert.Equal(new[] { @"C:\Fav\One" }, scope.Favourites.Entries);
         Assert.True(scope.Persists >= 1);
-        Assert.False(controller.EditorOpen);
-        Assert.Equal("Added to favourites", scope.View.Renders[^1].FooterMessage);
+        Assert.True(controller.EditorOpen);
+        Assert.Equal(string.Empty, scope.View.Editors[^1].Text);
+        var entry = Assert.Single(scope.View.FavouritesPages[^1].Entries);
+        Assert.True(entry.ShowInPanel);
+        Assert.True(entry.ShowInGlobalSearch);
     }
 
     [Fact]
@@ -104,7 +114,7 @@ public sealed class FolderPanelFavouritesFlowTests
         var scope = new Scope();
         var controller = scope.Build();
         scope.Show(controller);
-        scope.View.RaiseFavouriteAddRequested();
+        scope.View.RaiseFavouritesManageRequested();
         foreach (char c in @"C:\Nope\Missing")
             controller.AppendChar(c);
 
@@ -115,18 +125,16 @@ public sealed class FolderPanelFavouritesFlowTests
         Assert.True(controller.EditorOpen);
         var editor = scope.View.Editors[^1];
         Assert.True(editor.Open);
-        Assert.False(string.IsNullOrEmpty(editor.Error));
-        // The footer keeps the count line (the prompt carries the error).
-        Assert.Null(scope.View.Renders[^1].FooterMessage);
+        Assert.Equal("That folder was not found.", editor.Error);
     }
 
     [Fact]
-    public void Submit_EmptyPath_ShowsMessage_AndStaysOpen()
+    public void Submit_EmptyPath_ShowsPathHint_AndStaysOpen()
     {
         var scope = new Scope();
         var controller = scope.Build();
         scope.Show(controller);
-        scope.View.RaiseFavouriteAddRequested();
+        scope.View.RaiseFavouritesManageRequested();
 
         controller.ConfirmSelection();
 
@@ -135,35 +143,38 @@ public sealed class FolderPanelFavouritesFlowTests
     }
 
     [Fact]
-    public void Submit_Duplicate_Ignored_WithMessage_Closes()
+    public void Submit_Duplicate_ShowsMessage_AndStaysOpen()
     {
         var scope = new Scope();
         var controller = scope.Build();
         scope.Show(controller);
-        scope.View.RaiseFavouriteAddRequested();
+        scope.View.RaiseFavouritesManageRequested();
         foreach (char c in @"C:\Fav\One")
             controller.AppendChar(c);
         controller.ConfirmSelection();
-        Assert.Equal("Added to favourites", scope.View.Renders[^1].FooterMessage);
 
-        scope.View.RaiseFavouriteAddRequested();
         foreach (char c in @"c:\fav\one")
             controller.AppendChar(c);
         controller.ConfirmSelection();
 
         Assert.Equal(new[] { @"C:\Fav\One" }, scope.Favourites.Entries);
-        Assert.False(controller.EditorOpen);
-        Assert.Equal("Already in favourites", scope.View.Renders[^1].FooterMessage);
+        Assert.True(controller.EditorOpen);
+        Assert.Equal("That folder is already in favourites.", scope.View.Editors[^1].Error);
     }
 
     [Fact]
-    public void Esc_CancelsEditor_WithoutAdding()
+    public void Esc_ClearsTextFirst_ThenClosesPage()
     {
         var scope = new Scope();
         var controller = scope.Build();
         scope.Show(controller);
-        scope.View.RaiseFavouriteAddRequested();
+        scope.View.RaiseFavouritesManageRequested();
         controller.AppendChar('C');
+
+        controller.CancelFavouriteEditor();
+
+        Assert.True(controller.EditorOpen);
+        Assert.Equal(string.Empty, scope.View.Editors[^1].Text);
 
         controller.CancelFavouriteEditor();
 
@@ -173,15 +184,12 @@ public sealed class FolderPanelFavouritesFlowTests
     }
 
     [Fact]
-    public void EditorTyping_RepaintsPromptOnly_WithoutRebuildingSections()
+    public void Typing_RepaintsPromptOnly_WithoutRebuildingSections()
     {
-        // Regression: every letter in the ★ prompt rebuilt the whole
-        // sections list (rows + Geometry.Parse per icon + layout), which
-        // made typing feel slow with results lagging behind.
         var scope = new Scope();
         var controller = scope.Build();
         scope.Show(controller);
-        scope.View.RaiseFavouriteAddRequested();
+        scope.View.RaiseFavouritesManageRequested();
         int rendersAfterOpen = scope.View.Renders.Count;
         int editorsAfterOpen = scope.View.Editors.Count;
 
@@ -198,12 +206,12 @@ public sealed class FolderPanelFavouritesFlowTests
     }
 
     [Fact]
-    public void Backspace_DeletesLastChar_Delete_Clears_ClosedPromptInert()
+    public void Backspace_DeletesLastChar_Delete_Clears_ClosedPageInert()
     {
         var scope = new Scope();
         var controller = scope.Build();
         scope.Show(controller);
-        scope.View.RaiseFavouriteAddRequested();
+        scope.View.RaiseFavouritesManageRequested();
         foreach (char c in @"C:\Fa")
             controller.AppendChar(c);
 
@@ -213,13 +221,11 @@ public sealed class FolderPanelFavouritesFlowTests
         controller.ClearFavouriteEditor();
         Assert.Equal(string.Empty, scope.View.Editors[^1].Text);
 
-        // Empty prompt + no error: neither key repaints.
         int renders = scope.View.Renders.Count;
         controller.BackspaceFavouriteEditor();
         controller.ClearFavouriteEditor();
         Assert.Equal(renders, scope.View.Renders.Count);
 
-        // Closed prompt: both are inert and add nothing.
         controller.CancelFavouriteEditor();
         controller.BackspaceFavouriteEditor();
         controller.ClearFavouriteEditor();
@@ -233,7 +239,7 @@ public sealed class FolderPanelFavouritesFlowTests
         var scope = new Scope();
         var controller = scope.Build();
         scope.Show(controller);
-        scope.View.RaiseFavouriteAddRequested();
+        scope.View.RaiseFavouritesManageRequested();
         scope.ClipboardText = @"C:\Fav\Two";
 
         controller.PasteClipboardIntoEditor();
@@ -249,17 +255,15 @@ public sealed class FolderPanelFavouritesFlowTests
         var scope = new Scope();
         var controller = scope.Build();
         scope.Show(controller);
-        scope.View.RaiseFavouriteAddRequested();
+        scope.View.RaiseFavouritesManageRequested();
         scope.ClipboardText = "\"C:\\Fav\\One\"";
 
         controller.PasteClipboardIntoEditor();
 
-        // The box shows what was pasted. Enter accepts the quotes.
         Assert.Equal("\"C:\\Fav\\One\"", scope.View.Editors[^1].Text);
         controller.ConfirmSelection();
         Assert.Equal(new[] { @"C:\Fav\One" }, scope.Favourites.Entries);
-        Assert.False(controller.EditorOpen);
-        Assert.Equal("Added to favourites", scope.View.Renders[^1].FooterMessage);
+        Assert.True(controller.EditorOpen);
     }
 
     [Fact]
@@ -268,7 +272,7 @@ public sealed class FolderPanelFavouritesFlowTests
         var scope = new Scope();
         var controller = scope.Build();
         scope.Show(controller);
-        scope.View.RaiseFavouriteAddRequested();
+        scope.View.RaiseFavouritesManageRequested();
 
         scope.ClipboardText = null;
         controller.PasteClipboardIntoEditor();
@@ -279,24 +283,25 @@ public sealed class FolderPanelFavouritesFlowTests
     }
 
     [Fact]
-    public void MoveUpDown_Reorder_Persists_WithMessage()
+    public void MoveUpDown_Reorder_AndPersist()
     {
         var scope = new Scope();
         scope.Favourites.TryAdd(@"C:\Fav\One", _ => true);
         scope.Favourites.TryAdd(@"C:\Fav\Two", _ => true);
         var controller = scope.Build();
         scope.Show(controller);
+        scope.View.RaiseFavouritesManageRequested();
         int persists = scope.Persists;
 
         scope.View.RaiseFavouriteMoveDownRequested(@"C:\Fav\One");
 
         Assert.Equal(new[] { @"C:\Fav\Two", @"C:\Fav\One" }, scope.Favourites.Entries);
         Assert.True(scope.Persists > persists);
-        Assert.Equal("Moved down", scope.View.Renders[^1].FooterMessage);
+        Assert.Equal(new[] { @"C:\Fav\Two", @"C:\Fav\One" },
+            scope.View.FavouritesPages[^1].Entries.Select(e => e.Path));
 
         scope.View.RaiseFavouriteMoveUpRequested(@"C:\Fav\One");
         Assert.Equal(new[] { @"C:\Fav\One", @"C:\Fav\Two" }, scope.Favourites.Entries);
-        Assert.Equal("Moved up", scope.View.Renders[^1].FooterMessage);
     }
 
     [Fact]
@@ -306,36 +311,78 @@ public sealed class FolderPanelFavouritesFlowTests
         scope.Favourites.TryAdd(@"C:\Fav\One", _ => true);
         var controller = scope.Build();
         scope.Show(controller);
-        WaitForRenders(scope, 2);
-        int renders = scope.View.Renders.Count;
+        scope.View.RaiseFavouritesManageRequested();
+        int pages = scope.View.FavouritesPages.Count;
 
         scope.View.RaiseFavouriteMoveUpRequested(@"C:\Fav\One");
         scope.View.RaiseFavouriteMoveDownRequested(@"C:\Fav\One");
         scope.View.RaiseFavouriteMoveUpRequested(@"C:\Missing");
 
-        Assert.Equal(renders, scope.View.Renders.Count);
-    }
-
-    private static void WaitForRenders(Scope scope, int count)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(5);
-        while (scope.View.Renders.Count < count && DateTime.UtcNow < deadline)
-            Thread.Sleep(10);
+        Assert.Equal(pages, scope.View.FavouritesPages.Count);
     }
 
     [Fact]
-    public void Remove_Deletes_Persists_WithMessage()
+    public void Remove_Deletes_AndPersists()
     {
         var scope = new Scope();
         scope.Favourites.TryAdd(@"C:\Fav\One", _ => true);
         var controller = scope.Build();
         scope.Show(controller);
+        scope.View.RaiseFavouritesManageRequested();
 
         scope.View.RaiseFavouriteRemoveRequested(@"C:\Fav\One");
 
         Assert.Empty(scope.Favourites.Entries);
         Assert.True(scope.Persists >= 1);
-        Assert.Equal(@"Removed from favourites: C:\Fav\One", scope.View.Renders[^1].FooterMessage);
+        Assert.Empty(scope.View.FavouritesPages[^1].Entries);
+    }
+
+    [Fact]
+    public void TogglePanel_HidesOnlyFromThePanel_AndPersists()
+    {
+        var scope = new Scope();
+        scope.Favourites.TryAdd(@"C:\Fav\One", _ => true);
+        scope.Favourites.TryAdd(@"C:\Fav\Two", _ => true);
+        var controller = scope.Build();
+        scope.Show(controller);
+        scope.View.RaiseFavouritesManageRequested();
+
+        scope.View.RaiseFavouritePanelVisibilityRequested(@"C:\Fav\One");
+
+        Assert.Equal(new[] { @"C:\Fav\Two" }, scope.Favourites.PanelEntries);
+        Assert.Equal(new[] { @"C:\Fav\One", @"C:\Fav\Two" }, scope.Favourites.GlobalSearchEntries);
+        Assert.True(scope.Persists >= 1);
+        Assert.Equal(1, scope.FavouritesChanged);
+        var entry = Assert.Single(
+            scope.View.FavouritesPages[^1].Entries, e => e.Path == @"C:\Fav\One");
+        Assert.False(entry.ShowInPanel);
+        Assert.True(entry.ShowInGlobalSearch);
+
+        controller.CloseFavouritesPage();
+        Assert.DoesNotContain(
+            scope.View.Renders[^1].Sections
+                .Where(s => s.Kind == FolderPanelSectionKind.Favourites)
+                .SelectMany(s => s.Rows),
+            r => r.Path == @"C:\Fav\One");
+    }
+
+    [Fact]
+    public void ToggleGlobalSearch_HidesOnlyFromGlobalSearch_AndPersists()
+    {
+        var scope = new Scope();
+        scope.Favourites.TryAdd(@"C:\Fav\One", _ => true);
+        var controller = scope.Build();
+        scope.Show(controller);
+        scope.View.RaiseFavouritesManageRequested();
+
+        scope.View.RaiseFavouriteGlobalVisibilityRequested(@"C:\Fav\One");
+
+        Assert.Equal(new[] { @"C:\Fav\One" }, scope.Favourites.PanelEntries);
+        Assert.Empty(scope.Favourites.GlobalSearchEntries);
+        Assert.Equal(1, scope.FavouritesChanged);
+        var entry = Assert.Single(scope.View.FavouritesPages[^1].Entries);
+        Assert.True(entry.ShowInPanel);
+        Assert.False(entry.ShowInGlobalSearch);
     }
 
     [Fact]
@@ -345,31 +392,32 @@ public sealed class FolderPanelFavouritesFlowTests
         var controller = scope.Build();
         scope.Show(controller);
 
-        // Empty and unfiltered: header-only section keeps ★ reachable.
         var empty = scope.View.Renders[^1];
         var fav = Assert.Single(empty.Sections, s => s.Kind == FolderPanelSectionKind.Favourites);
         Assert.Equal("Favourites · 0", fav.HeaderText);
         Assert.Empty(fav.Rows);
         Assert.True(fav.ShowWhenEmpty);
 
-        // Added: searchable with the other sections.
-        scope.View.RaiseFavouriteAddRequested();
+        scope.View.RaiseFavouritesManageRequested();
         foreach (char c in @"C:\Fav\One")
             controller.AppendChar(c);
         controller.ConfirmSelection();
+        controller.CloseFavouritesPage();
         controller.AppendChar('f');
+
         var filtered = scope.View.Renders[^1];
-        var favFiltered = Assert.Single(filtered.Sections, s => s.Kind == FolderPanelSectionKind.Favourites);
+        var favFiltered = Assert.Single(
+            filtered.Sections, s => s.Kind == FolderPanelSectionKind.Favourites);
         Assert.Equal("Favourites · 1 of 1", favFiltered.HeaderText);
     }
 
     [Fact]
-    public void RowClick_Jump_ClosesEditor()
+    public void RowClick_Jump_ClosesPage()
     {
         var scope = new Scope();
         var controller = scope.Build();
         scope.Show(controller);
-        scope.View.RaiseFavouriteAddRequested();
+        scope.View.RaiseFavouritesManageRequested();
         Assert.True(controller.EditorOpen);
 
         scope.View.RaiseFolderRowActivated(@"C:\Fav\One");
@@ -386,9 +434,9 @@ public sealed class FolderPanelFavouritesFlowTests
         var scope = new Scope();
         var controller = scope.Build();
 
-        scope.View.RaiseFavouriteAddRequested();
+        scope.View.RaiseFavouritesManageRequested();
         scope.View.RaiseFavouriteRemoveRequested(@"C:\Fav\One");
-        controller.OpenFavouriteEditor();
+        controller.OpenFavouritesPage();
         controller.SubmitFavouriteEditor();
 
         Assert.False(controller.EditorOpen);

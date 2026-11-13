@@ -82,7 +82,7 @@ try {
             $size = $entry[0]; $bytes = $entry[1]
             $w.Write([Byte]($size -band 0xFF))  # width (0 = 256)
             $w.Write([Byte]($size -band 0xFF))  # height
-            $w.Write([Byte]0)                   # palette
+            $w.Write([Byte]0)                   # colour table entry
             $w.Write([Byte]0)                   # reserved
             $w.Write([UInt16]1)                 # planes
             $w.Write([UInt16]32)                # bit depth

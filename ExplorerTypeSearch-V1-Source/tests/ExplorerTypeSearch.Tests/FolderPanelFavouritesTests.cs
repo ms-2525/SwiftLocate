@@ -210,4 +210,120 @@ public sealed class FolderPanelFavouritesTests
 
         Assert.Equal(new[] { @"C:\Real\One" }, favourites.Entries);
     }
+
+    [Fact]
+    public void NewEntry_StartsInBothSurfaces()
+    {
+        var favourites = new FolderPanelFavourites();
+        favourites.TryAdd(@"C:\Real\One", Exists);
+
+        var entry = Assert.Single(favourites.DisplayEntries);
+        Assert.Equal(@"C:\Real\One", entry.Path);
+        Assert.True(entry.ShowInPanel);
+        Assert.True(entry.ShowInGlobalSearch);
+        Assert.Equal(new[] { @"C:\Real\One" }, favourites.PanelEntries);
+        Assert.Equal(new[] { @"C:\Real\One" }, favourites.GlobalSearchEntries);
+    }
+
+    [Fact]
+    public void TogglePanel_ChangesOnlyThePanelSide()
+    {
+        var favourites = new FolderPanelFavourites();
+        favourites.TryAdd(@"C:\Real\One", Exists);
+
+        Assert.True(favourites.TogglePanel(@"C:\Real\One"));
+        Assert.False(favourites.DisplayEntries[0].ShowInPanel);
+        Assert.True(favourites.DisplayEntries[0].ShowInGlobalSearch);
+        Assert.Empty(favourites.PanelEntries);
+        Assert.Equal(new[] { @"C:\Real\One" }, favourites.GlobalSearchEntries);
+
+        Assert.True(favourites.TogglePanel(@"C:\Real\One"));
+        Assert.True(favourites.DisplayEntries[0].ShowInPanel);
+    }
+
+    [Fact]
+    public void ToggleGlobalSearch_ChangesOnlyTheSearchSide()
+    {
+        var favourites = new FolderPanelFavourites();
+        favourites.TryAdd(@"C:\Real\One", Exists);
+
+        Assert.True(favourites.ToggleGlobalSearch(@"C:\Real\One"));
+        Assert.True(favourites.DisplayEntries[0].ShowInPanel);
+        Assert.False(favourites.DisplayEntries[0].ShowInGlobalSearch);
+        Assert.Equal(new[] { @"C:\Real\One" }, favourites.PanelEntries);
+        Assert.Empty(favourites.GlobalSearchEntries);
+    }
+
+    [Fact]
+    public void Toggle_MissingPath_IsNoOp()
+    {
+        var favourites = new FolderPanelFavourites();
+        Assert.False(favourites.TogglePanel(@"C:\Missing"));
+        Assert.False(favourites.ToggleGlobalSearch(@"C:\Missing"));
+    }
+
+    [Fact]
+    public void ToSavedDisplay_KeepsOnlyNonDefaults()
+    {
+        var favourites = new FolderPanelFavourites();
+        favourites.TryAdd(@"C:\Real\One", Exists);
+        favourites.TryAdd(@"C:\Real\Two", Exists);
+        favourites.ToggleGlobalSearch(@"C:\Real\Two");
+
+        var saved = favourites.ToSavedDisplay();
+        Assert.Single(saved);
+        Assert.True(saved[@"C:\Real\Two"].Panel);
+        Assert.False(saved[@"C:\Real\Two"].GlobalSearch);
+        Assert.DoesNotContain(@"C:\Real\One", saved.Keys);
+    }
+
+    [Fact]
+    public void Remove_DropsTheSavedFlags()
+    {
+        var favourites = new FolderPanelFavourites();
+        favourites.TryAdd(@"C:\Real\One", Exists);
+        favourites.TogglePanel(@"C:\Real\One");
+        Assert.Single(favourites.ToSavedDisplay());
+
+        favourites.Remove(@"C:\Real\One");
+
+        Assert.Empty(favourites.ToSavedDisplay());
+    }
+
+    [Fact]
+    public void Load_SavedDisplay_AppliesFlagsPerPath_CaseInsensitive()
+    {
+        var display = new Dictionary<string, FavouriteDisplay>(StringComparer.OrdinalIgnoreCase)
+        {
+            [@"C:\Real\One"] = new FavouriteDisplay { Panel = false, GlobalSearch = true },
+        };
+        var favourites = new FolderPanelFavourites(
+            new[] { @"C:\Real\One", @"C:\Real\Two" }, display);
+
+        Assert.Equal(new[] { @"C:\Real\Two" }, favourites.PanelEntries);
+        Assert.Equal(new[] { @"C:\Real\One", @"C:\Real\Two" }, favourites.GlobalSearchEntries);
+    }
+
+    [Fact]
+    public void Load_LegacySwitch_AppliesOnlyWhenNoSavedFlags()
+    {
+        var favourites = new FolderPanelFavourites(
+            new[] { @"C:\Real\One" },
+            savedDisplay: null,
+            legacyShowInPanel: false,
+            legacyShowInGlobalSearch: true);
+
+        Assert.Empty(favourites.PanelEntries);
+        Assert.Equal(new[] { @"C:\Real\One" }, favourites.GlobalSearchEntries);
+    }
+
+    [Fact]
+    public void DisplayEntries_AreASnapshot()
+    {
+        var favourites = new FolderPanelFavourites();
+        favourites.TryAdd(@"C:\Real\One", Exists);
+        favourites.DisplayEntries.ToList().Clear();
+
+        Assert.Single(favourites.DisplayEntries);
+    }
 }

@@ -136,7 +136,7 @@ it off, the app is today's app.
 - Keyboard: only a mouse click into the panel's search bar gives the panel the keyboard; Esc clears text first, then releases; any click outside or foreground change releases; everything else routes exactly as today.
 - Search: case-insensitive contains over the full path; empty sections hide; header counts "N" / "N of M".
 - History: Explorer visits recorded only while the feature is on (single existing visit rule; OFF records nothing) + panel jumps; cap 20; newest first; revisit moves to top; no clear button in this scope.
-- Favourites: ★ in the header opens an inline path prompt; Enter adds (existing folder only, trim, "/"→"\", duplicates ignored with a message), Esc cancels; ▲/▼ reorder; × removes; immediate fail-soft persistence.
+- Favourites: the sliders **Manage favourites** button in the header opens the Favourites page (owner change 2026-11-12; replaces the old ★/inline prompt and per-row ▲▼/×). The page adds a path (Enter/Add; existing folder only, trim, "/"→"\", duplicates ignored with a message), Esc clears then goes back, ▲/▼ reorder, × removes, and every entry carries its own **PANEL** and **SEARCH** ON/OFF switches. Immediate fail-soft persistence; normal rows only open the folder. The old section-level `folderPanel.showFavourites` is read once to seed those entry switches, then never written; `showHistory` stays a section switch.
 - Feedback: a transient sentence in the panel's own footer (precedent: the existing engine status sentences); no new toast/dialog chrome.
 - Privacy/logs: the closed-vocabulary logger gets counts only — never folder paths.
 - Prototype: the owner-approved HTML prototype (see Further Notes) defines the look; the real view uses App.xaml tokens, not the prototype's CSS.

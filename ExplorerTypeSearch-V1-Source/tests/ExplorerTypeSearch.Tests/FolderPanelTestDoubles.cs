@@ -21,12 +21,17 @@ internal sealed class FakeFolderPanelView : IFolderPanelView
     public Func<int, int, bool> HitTest { get; set; } = (_, _) => false;
     public List<FolderPanelRender> Renders { get; } = new();
     public List<FolderPanelEditorState> Editors { get; } = new();
+    public List<FolderPanelFavouritesPageState> FavouritesPages { get; } = new();
 
     public event EventHandler? SearchBoxClicked;
     public event EventHandler? OptionsClicked;
     public List<EverythingHostStatus> OptionsStatuses { get; } = new();
     public event Action<string>? FolderRowActivated;
-    public event EventHandler? FavouriteAddRequested;
+    public event EventHandler? FavouritesManageRequested;
+    public event EventHandler? FavouritesPageClosed;
+    public event EventHandler? FavouriteSubmitRequested;
+    public event Action<string>? FavouritePanelVisibilityRequested;
+    public event Action<string>? FavouriteGlobalVisibilityRequested;
     public event Action<string>? FavouriteMoveUpRequested;
     public event Action<string>? FavouriteMoveDownRequested;
     public event Action<string>? FavouriteRemoveRequested;
@@ -81,6 +86,9 @@ internal sealed class FakeFolderPanelView : IFolderPanelView
         bool open, string text, string? error, int caret, int selectionStart, int selectionLength) =>
         Editors.Add(new FolderPanelEditorState(open, text, error, caret));
 
+    void IFolderPanelView.SetFavouritesPage(bool open, IReadOnlyList<FavouriteEntry> entries) =>
+        FavouritesPages.Add(new FolderPanelFavouritesPageState(open, entries));
+
     void IFolderPanelView.SetOptionsStatus(EverythingHostStatus status) =>
         OptionsStatuses.Add(status);
 
@@ -90,7 +98,15 @@ internal sealed class FakeFolderPanelView : IFolderPanelView
 
     public void RaiseFolderRowActivated(string path) => FolderRowActivated?.Invoke(path);
 
-    public void RaiseFavouriteAddRequested() => FavouriteAddRequested?.Invoke(this, EventArgs.Empty);
+    public void RaiseFavouritesManageRequested() => FavouritesManageRequested?.Invoke(this, EventArgs.Empty);
+
+    public void RaiseFavouritesPageClosed() => FavouritesPageClosed?.Invoke(this, EventArgs.Empty);
+
+    public void RaiseFavouriteSubmitRequested() => FavouriteSubmitRequested?.Invoke(this, EventArgs.Empty);
+
+    public void RaiseFavouritePanelVisibilityRequested(string path) => FavouritePanelVisibilityRequested?.Invoke(path);
+
+    public void RaiseFavouriteGlobalVisibilityRequested(string path) => FavouriteGlobalVisibilityRequested?.Invoke(path);
 
     public void RaiseFavouriteMoveUpRequested(string path) => FavouriteMoveUpRequested?.Invoke(path);
 
@@ -109,6 +125,10 @@ internal sealed record FolderPanelRender(
 
 /// <summary>One recorded favourite-editor paint.</summary>
 internal sealed record FolderPanelEditorState(bool Open, string Text, string? Error, int Caret = 0);
+
+/// <summary>One recorded Favourites page paint.</summary>
+internal sealed record FolderPanelFavouritesPageState(
+    bool Open, IReadOnlyList<FavouriteEntry> Entries);
 
 /// <summary>Scripted dialog navigator (jump target proof).</summary>
 internal sealed class FakeFileDialogNavigator : IFileDialogNavigator

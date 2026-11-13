@@ -159,6 +159,13 @@ public interface ISearchPopupChrome
     event EventHandler? FolderPanelToggled;
 
     /// <summary>
+    /// Global Search row. The popup only paints and raises the click; the
+    /// controller opens Global Search's own settings page (where the master
+    /// switch lives). Never toggles anything from the lens menu.
+    /// </summary>
+    event EventHandler? GlobalSearchClicked;
+
+    /// <summary>
     /// Diagnostics row. The popup only paints and raises the click.
     /// The controller flips the live log level (session-only: a restart
     /// always resets to Information) and repaints the pill.
@@ -191,6 +198,12 @@ public interface ISearchPopupChrome
     void SetIncludeSubfolders(bool enabled, double share);
     // SUBFOLDER-EXT: end — delete with the Subfolder feature
     void SetFolderPanelEnabled(bool enabled);
+    /// <summary>
+    /// Paints the Global Search row (master switch state + gesture label).
+    /// The row itself never flips the switch — it opens Global Search's settings
+    /// page, where the switch lives. Never throws.
+    /// </summary>
+    void SetGlobalSearch(bool enabled, string shortcutLabel);
     /// <summary>
     /// Paints the Diagnostics row from the live log level (Debug = ON).
     /// Session-only: never persisted, so a restart always repaints OFF.

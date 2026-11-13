@@ -200,6 +200,48 @@ public static class PopupPlacement
     }
 
     /// <summary>
+    /// Centres a box in the monitor work area, shrinking it to fit. Used by
+    /// the global search (no parent window: the mouse monitor's work
+    /// area is the whole input). <paramref name="topBias"/> moves the box
+    /// down from dead centre as a fraction of the leftover height (1/3 gives
+    /// the Raycast-style high placement). A non-positive or non-finite size
+    /// is one pixel; a non-finite work area returns a 1×1 box at the origin.
+    /// </summary>
+    public static (double Left, double Top, double Width, double Height) ComputeCentred(
+        double widthPx,
+        double heightPx,
+        double workLeftPx,
+        double workTopPx,
+        double workRightPx,
+        double workBottomPx,
+        double topBias = 0.0)
+    {
+        if (!AllFinite(workLeftPx, workTopPx, workRightPx, workBottomPx))
+            return (0, 0, 1, 1);
+
+        Order(workLeftPx, workTopPx, workRightPx, workBottomPx,
+            out double left, out double top, out double right, out double bottom);
+        if (right <= left)
+            right = left + 1;
+        if (bottom <= top)
+            bottom = top + 1;
+
+        double width = double.IsFinite(widthPx) && widthPx > 0 ? widthPx : 1;
+        double height = double.IsFinite(heightPx) && heightPx > 0 ? heightPx : 1;
+        double roomW = right - left;
+        double roomH = bottom - top;
+        if (width > roomW)
+            width = roomW;
+        if (height > roomH)
+            height = roomH;
+
+        double bias = double.IsFinite(topBias) ? Math.Clamp(topBias, 0.0, 1.0) : 0.0;
+        double x = left + Math.Max(0, (roomW - width) / 2.0);
+        double y = top + Math.Max(0, (roomH - height) * bias);
+        return (x, y, width, height);
+    }
+
+    /// <summary>
     /// Where an Open or Save window should sit while the folder panel is
     /// showing. The window's visible left edge is
     /// <paramref name="panelRightPx"/> plus <paramref name="gapDip"/>

@@ -139,28 +139,33 @@ public sealed class InsertionCaretRenderTests
                 Array.Empty<string>(),
                 "");
             view.RenderSections(result.Sections, 0, null, "", 2);
+            view.SetFavouritesPage(true, new[]
+            {
+                new FavouriteEntry(@"C:\F\One", ShowInPanel: true, ShowInGlobalSearch: true),
+            });
             view.SetFavouriteEditor(true, @"C:\part", null);
             panel.UpdateLayout();
 
             if (queryCaret.Visibility != Visibility.Collapsed)
-                throw new InvalidOperationException("filter caret stayed up while the favourite box was open");
+                throw new InvalidOperationException("filter caret stayed up while the favourites page was open");
 
-            var editorCaret = FindById(panel, "ExplorerTypeSearch.FolderPanelFavouriteCaret");
-            var editorText = FindById(panel, "ExplorerTypeSearch.FolderPanelFavouriteEditorText");
-            var editor = FindById(panel, "ExplorerTypeSearch.FolderPanelFavouriteEditor");
+            var editorCaret = FindById(panel, "ExplorerTypeSearch.FolderPanelFavouriteAddCaret");
+            var editorText = FindById(panel, "ExplorerTypeSearch.FolderPanelFavouriteAddText");
+            var editor = FindById(panel, "ExplorerTypeSearch.FolderPanelFavouriteAddArea");
             AssertCaretAtEnd(editorText, editorCaret, editor, "favourite");
             AssertCaretHugsRenderedEnd((TextBox)editorText, editorCaret, editor, "favourite");
 
             view.SetFavouriteEditor(true, new string('p', 80), null);
             panel.UpdateLayout();
-            editorCaret = FindById(panel, "ExplorerTypeSearch.FolderPanelFavouriteCaret");
-            editor = FindById(panel, "ExplorerTypeSearch.FolderPanelFavouriteEditor");
+            editorCaret = FindById(panel, "ExplorerTypeSearch.FolderPanelFavouriteAddCaret");
+            editor = FindById(panel, "ExplorerTypeSearch.FolderPanelFavouriteAddArea");
             AssertCaretInside(editorCaret, editor, "long favourite");
             AssertCaretHugsRenderedEnd(
-                (TextBox)FindById(panel, "ExplorerTypeSearch.FolderPanelFavouriteEditorText"),
+                (TextBox)FindById(panel, "ExplorerTypeSearch.FolderPanelFavouriteAddText"),
                 editorCaret, editor, "long favourite");
 
             view.SetFavouriteEditor(false, string.Empty, null);
+            view.SetFavouritesPage(false, Array.Empty<FavouriteEntry>());
             panel.UpdateLayout();
             if (queryCaret.Visibility != Visibility.Visible)
                 throw new InvalidOperationException("filter caret did not return");
@@ -172,16 +177,20 @@ public sealed class InsertionCaretRenderTests
             if (queryCaret.Visibility != Visibility.Collapsed)
                 throw new InvalidOperationException("filter caret stayed up after release");
 
+            view.SetFavouritesPage(true, new[]
+            {
+                new FavouriteEntry(@"C:\F\One", ShowInPanel: true, ShowInGlobalSearch: true),
+            });
             view.SetFavouriteEditor(true, @"C:\part", null);
             panel.UpdateLayout();
-            editorCaret = FindById(panel, "ExplorerTypeSearch.FolderPanelFavouriteCaret");
+            editorCaret = FindById(panel, "ExplorerTypeSearch.FolderPanelFavouriteAddCaret");
             if (editorCaret.Visibility != Visibility.Collapsed)
                 throw new InvalidOperationException("favourite caret blinked while inactive");
 
             view.SetFilterActive(true);
             view.SetFavouriteEditor(true, @"C:\part", null);
             panel.UpdateLayout();
-            editorCaret = FindById(panel, "ExplorerTypeSearch.FolderPanelFavouriteCaret");
+            editorCaret = FindById(panel, "ExplorerTypeSearch.FolderPanelFavouriteAddCaret");
             if (editorCaret.Visibility != Visibility.Visible)
                 throw new InvalidOperationException("favourite caret did not activate");
             if (queryCaret.Visibility != Visibility.Collapsed)

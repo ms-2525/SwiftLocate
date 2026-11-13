@@ -463,4 +463,55 @@ public sealed class KeyDispatchPolicyTests
 
         Assert.Equal(KeyIntent.Ignore, d.Intent);
     }
+
+    [Theory]
+    [InlineData(0x43, true, false, false)]   // Ctrl+C released early still reads modified
+    [InlineData(0x26, false, true, false)]   // Alt+Up: modifier wins over nav family
+    [InlineData(0x1B, true, false, false)]   // Ctrl+Esc: modified cancel keeps native behavior
+    public void IgnoreReason_ModifiedKeys_ReportModified(int vk, bool ctrl, bool alt, bool win)
+    {
+        var e = KeyboardEvent.FromVirtualKey(vk, ctrl: ctrl, alt: alt, win: win);
+
+        Assert.Equal(KeyIgnoreReasons.Modified, KeyDispatchPolicy.IgnoreReason(e, NonPrint()));
+    }
+
+    [Theory]
+    [InlineData(0x25)] // Left
+    [InlineData(0x26)] // Up
+    [InlineData(0x27)] // Right
+    [InlineData(0x28)] // Down
+    [InlineData(0x24)] // Home
+    [InlineData(0x23)] // End
+    public void IgnoreReason_NavigationKeys_ReportNav(int vk)
+    {
+        Assert.Equal(KeyIgnoreReasons.Nav, KeyDispatchPolicy.IgnoreReason(Key(vk), NonPrint()));
+    }
+
+    [Theory]
+    [InlineData(0x0D)] // idle Enter: nothing to open
+    [InlineData(0x08)] // idle Backspace: nothing to shorten
+    [InlineData(0x2E)] // idle Delete: nothing to delete
+    public void IgnoreReason_IdleCommitOrEditKeys_ReportEdit(int vk)
+    {
+        Assert.Equal(KeyIgnoreReasons.Edit, KeyDispatchPolicy.IgnoreReason(Key(vk), NonPrint()));
+    }
+
+    [Theory]
+    [InlineData(0x09)] // Tab
+    [InlineData(0x70)] // F1
+    [InlineData(0x21)] // PgUp
+    public void IgnoreReason_OtherNonPrintables_ReportOther(int vk)
+    {
+        Assert.Equal(KeyIgnoreReasons.Other, KeyDispatchPolicy.IgnoreReason(Key(vk), NonPrint()));
+    }
+
+    [Fact]
+    public void IgnoreReason_PrintableUnmodified_ReportsTripwire()
+    {
+        // Unreachable through Decide (printable + unmodified starts/appends);
+        // if it ever logs, routing has a hole — Fail Fast, not silence.
+        Assert.Equal(
+            KeyIgnoreReasons.PrintableIgnored,
+            KeyDispatchPolicy.IgnoreReason(PlainPrintable(), Print('h')));
+    }
 }

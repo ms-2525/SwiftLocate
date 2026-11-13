@@ -1,19 +1,34 @@
+using System.Text.Json;
+
 namespace ExplorerTypeSearch.Services;
 
 /// <summary>
-/// The words a person types to limit a search to folders or to files.
-/// To rename them, change <see cref="Folder"/> and <see cref="File"/> and
-/// the one test that pins those two spellings. Nothing else hard-codes them.
+/// The words a person types to limit a search to folders or to files, plus
+/// the saved pair that both surfaces read. The pair is editable from Global
+/// Search settings (owner requirement 2026-11-12) and applied process-wide by
+/// <see cref="Apply(SearchKeywords)"/>, so the Explorer search popup and
+/// Global Search can never disagree on what a keyword is.
+/// A keyword is one word of 1–12 letters or numbers ending with <c>:</c>;
+/// the colon is added automatically and the two words must differ.
 /// <see cref="EngineFolder"/> and <see cref="EngineFile"/> are Everything's
-/// own syntax and must stay <c>folder:</c> and <c>file:</c>.
+/// own syntax and must stay <c>folder:</c> and <c>file:</c> forever.
 /// </summary>
 public static class SearchKindWords
 {
-    /// <summary>Typed word that lists only folders. The colon is part of the word.</summary>
-    public const string Folder = "folder:";
+    /// <summary>Factory word that lists only folders. The colon is part of the word.</summary>
+    public const string DefaultFolder = "folder:";
 
-    /// <summary>Typed word that lists only files. The colon is part of the word.</summary>
-    public const string File = "file:";
+    /// <summary>Factory word that lists only files. The colon is part of the word.</summary>
+    public const string DefaultFile = "file:";
+
+    /// <summary>Longest allowed letters/numbers before the colon.</summary>
+    public const int MaxWordLetters = 12;
+
+    /// <summary>Plain message for a word that does not fit the keyword shape.</summary>
+    public const string ShapeError = "A keyword is one word, letters or numbers, ending with :.";
+
+    /// <summary>Plain message when both boxes end up with the same word.</summary>
+    public const string DifferentError = "Those two keywords must be different.";
 
     /// <summary>Everything macro for folders. Not a typed word. Do not rename.</summary>
     public const string EngineFolder = "folder:";
@@ -21,14 +36,157 @@ public static class SearchKindWords
     /// <summary>Everything macro for files. Not a typed word. Do not rename.</summary>
     public const string EngineFile = "file:";
 
+    private static string _folder = DefaultFolder;
+    private static string _file = DefaultFile;
+
+    /// <summary>Typed word that lists only folders (current choice).</summary>
+    public static string Folder => _folder;
+
+    /// <summary>Typed word that lists only files (current choice).</summary>
+    public static string File => _file;
+
+    /// <summary>The pair in force right now.</summary>
+    public static SearchKeywords Current => new(_folder, _file);
+
     static SearchKindWords()
     {
-        RequireTypedWord(Folder, nameof(Folder));
-        RequireTypedWord(File, nameof(File));
-        if (string.Equals(Folder, File, StringComparison.OrdinalIgnoreCase))
+        RequireTypedWord(DefaultFolder, nameof(DefaultFolder));
+        RequireTypedWord(DefaultFile, nameof(DefaultFile));
+        if (string.Equals(DefaultFolder, DefaultFile, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("The folder word and the file word must differ.");
         if (EngineFolder != "folder:" || EngineFile != "file:")
             throw new InvalidOperationException("Everything kind words must stay folder: and file:.");
+    }
+
+    /// <summary>
+    /// Switches both surfaces to <paramref name="pair"/>. Invalid pairs fall
+    /// back to the factory words (fail-soft, never throws). The caller that
+    /// saves settings must persist the same pair.
+    /// </summary>
+    public static void Apply(SearchKeywords pair)
+    {
+        if (TryNormalize(pair.Folder, pair.File, out SearchKeywords normalized, out _))
+        {
+            _folder = normalized.Folder;
+            _file = normalized.File;
+            return;
+        }
+        _folder = DefaultFolder;
+        _file = DefaultFile;
+    }
+
+    /// <summary>
+    /// Trims, lower-cases, adds the trailing colon when missing, and validates
+    /// the pair. A blank box means that slot's factory word. Returns false with
+    /// <see cref="ShapeError"/> or <see cref="DifferentError"/>; never throws.
+    /// </summary>
+    public static bool TryNormalize(
+        string? folderRaw, string? fileRaw, out SearchKeywords pair, out string? error)
+    {
+        pair = SearchKeywords.Default;
+        error = null;
+        if (!TryNormalizeWord(folderRaw, DefaultFolder, out string folder)
+            || !TryNormalizeWord(fileRaw, DefaultFile, out string file))
+        {
+            error = ShapeError;
+            return false;
+        }
+        if (string.Equals(folder, file, StringComparison.Ordinal))
+        {
+            error = DifferentError;
+            return false;
+        }
+        pair = new SearchKeywords(folder, file);
+        return true;
+    }
+
+    private static bool TryNormalizeWord(string? raw, string fallback, out string word)
+    {
+        word = fallback;
+        string text = (raw ?? string.Empty).Trim();
+        if (text.Length == 0)
+            return true;
+        text = text.ToLowerInvariant();
+        if (!text.EndsWith(':'))
+            text += ":";
+        int colon = text.IndexOf(':');
+        if (colon != text.Length - 1 || colon < 1 || colon > MaxWordLetters)
+            return false;
+        for (int i = 0; i < colon; i++)
+        {
+            char c = text[i];
+            if (c is not ((>= 'a' and <= 'z') or (>= '0' and <= '9')))
+                return false;
+        }
+        word = text;
+        return true;
+    }
+
+    /// <summary>
+    /// Reads <c>"searchKeywords":{"folder":"…","file":"…"}</c> from the settings
+    /// root. Missing or invalid values fall back on their own; an invalid pair
+    /// falls back to both factory words. Never throws.
+    /// </summary>
+    public static SearchKeywords Read(JsonElement root)
+    {
+        try
+        {
+            if (root.ValueKind != JsonValueKind.Object)
+                return SearchKeywords.Default;
+            if (!root.TryGetProperty("searchKeywords", out JsonElement node) ||
+                node.ValueKind != JsonValueKind.Object)
+                return SearchKeywords.Default;
+            string? folder = node.TryGetProperty("folder", out JsonElement f) &&
+                f.ValueKind == JsonValueKind.String ? f.GetString() : null;
+            string? file = node.TryGetProperty("file", out JsonElement g) &&
+                g.ValueKind == JsonValueKind.String ? g.GetString() : null;
+            // Each bad field falls back on its own; only the pair itself
+            // (equal words) collapses to both factory words.
+            if (!TryNormalizeWord(folder, DefaultFolder, out string folderWord))
+                folderWord = DefaultFolder;
+            if (!TryNormalizeWord(file, DefaultFile, out string fileWord))
+                fileWord = DefaultFile;
+            return string.Equals(folderWord, fileWord, StringComparison.Ordinal)
+                ? SearchKeywords.Default
+                : new SearchKeywords(folderWord, fileWord);
+        }
+        catch
+        {
+            return SearchKeywords.Default;
+        }
+    }
+
+    /// <summary>
+    /// Appends the nested object to serializer-built settings JSON. The
+    /// factory pair returns <paramref name="settingsJson"/> unchanged so an
+    /// untouched file stays byte-identical. Never throws.
+    /// </summary>
+    public static string MergeSavedJson(string settingsJson, SearchKeywords pair)
+    {
+        try
+        {
+            SearchKeywords normalized = TryNormalize(pair.Folder, pair.File, out SearchKeywords checkedPair, out _)
+                ? checkedPair
+                : SearchKeywords.Default;
+            if (normalized == SearchKeywords.Default)
+                return settingsJson;
+            if (string.IsNullOrEmpty(settingsJson) || settingsJson[^1] != '}')
+                return settingsJson;
+            string nested = JsonSerializer.Serialize(new
+            {
+                folder = normalized.Folder,
+                file = normalized.File,
+            });
+            return string.Concat(
+                settingsJson.AsSpan(0, settingsJson.Length - 1),
+                ",\"searchKeywords\":",
+                nested,
+                "}");
+        }
+        catch
+        {
+            return settingsJson;
+        }
     }
 
     /// <summary>
@@ -43,12 +201,18 @@ public static class SearchKindWords
     };
 
     /// <summary>
-    /// Reads kind words out of already-normalized text. A kind word matches
-    /// as its own word, or as the start of a word (<c>folder:code</c>).
-    /// Capital letters do not matter. Longer word wins when one could be
-    /// the start of the other. The rest of the word is the name to find.
+    /// Reads kind words out of already-normalized text using the current pair.
     /// </summary>
-    public static ParsedSearch Parse(string? text)
+    public static ParsedSearch Parse(string? text) => Parse(text, Current);
+
+    /// <summary>
+    /// Reads kind words out of already-normalized text using an explicit pair.
+    /// A kind word matches as its own word, or as the start of a word
+    /// (<c>folder:code</c>). Capital letters do not matter. Longer word wins
+    /// when one could be the start of the other. The rest of the word is the
+    /// name to find.
+    /// </summary>
+    public static ParsedSearch Parse(string? text, SearchKeywords words)
     {
         if (string.IsNullOrWhiteSpace(text))
             return ParsedSearch.None;
@@ -63,14 +227,14 @@ public static class SearchKindWords
         }
 
         string[] parts = normalized.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        var words = new List<string>(Math.Min(parts.Length, EverythingQueryBuilder.MaxWords));
+        var kept = new List<string>(Math.Min(parts.Length, EverythingQueryBuilder.MaxWords));
         bool sawFolder = false;
         bool sawFile = false;
         foreach (string part in parts)
         {
-            string rest = TakeKind(part, ref sawFolder, ref sawFile);
-            if (rest.Length > 0 && words.Count < EverythingQueryBuilder.MaxWords)
-                words.Add(rest);
+            string rest = TakeKind(part, words, ref sawFolder, ref sawFile);
+            if (rest.Length > 0 && kept.Count < EverythingQueryBuilder.MaxWords)
+                kept.Add(rest);
         }
 
         SearchKind kind = sawFolder && sawFile
@@ -80,26 +244,27 @@ public static class SearchKindWords
                 : sawFile
                     ? SearchKind.Files
                     : SearchKind.Any;
-        IReadOnlyList<string> kept = words.Count == 0 ? Array.Empty<string>() : words;
-        return new ParsedSearch(kind, kept);
+        IReadOnlyList<string> result = kept.Count == 0 ? Array.Empty<string>() : kept;
+        return new ParsedSearch(kind, result);
     }
 
-    private static string TakeKind(string token, ref bool sawFolder, ref bool sawFile)
+    private static string TakeKind(
+        string token, SearchKeywords words, ref bool sawFolder, ref bool sawFile)
     {
         string rest = token;
         while (rest.Length > 0)
         {
-            if (Folder.Length >= File.Length && TryTake(ref rest, Folder))
+            if (words.Folder.Length >= words.File.Length && TryTake(ref rest, words.Folder))
             {
                 sawFolder = true;
                 continue;
             }
-            if (TryTake(ref rest, File))
+            if (TryTake(ref rest, words.File))
             {
                 sawFile = true;
                 continue;
             }
-            if (Folder.Length < File.Length && TryTake(ref rest, Folder))
+            if (words.Folder.Length < words.File.Length && TryTake(ref rest, words.Folder))
             {
                 sawFolder = true;
                 continue;
@@ -111,7 +276,7 @@ public static class SearchKindWords
 
     private static bool TryTake(ref string rest, string keyword)
     {
-        if (rest.Length < keyword.Length)
+        if (keyword.Length == 0 || rest.Length < keyword.Length)
             return false;
         if (!rest.StartsWith(keyword, StringComparison.OrdinalIgnoreCase))
             return false;
@@ -131,6 +296,13 @@ public static class SearchKindWords
                 throw new InvalidOperationException(name + " must be a single word.");
         }
     }
+}
+
+/// <summary>The saved search-keyword pair. <see cref="Default"/> is folder: / file:.</summary>
+public readonly record struct SearchKeywords(string Folder, string File)
+{
+    /// <summary>Factory pair, also the fallback for every bad saved value.</summary>
+    public static SearchKeywords Default => new(SearchKindWords.DefaultFolder, SearchKindWords.DefaultFile);
 }
 
 /// <summary>Whether a search lists files, folders, both (which lists nothing), or either.</summary>

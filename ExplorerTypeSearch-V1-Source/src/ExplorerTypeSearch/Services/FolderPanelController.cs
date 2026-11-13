@@ -90,18 +90,38 @@ public interface IFolderPanelView
     /// </summary>
     event Action<string>? FolderRowActivated;
     /// <summary>
-    /// Renders the add-favourite prompt (open with current text and an
-    /// optional plain error, or closed). Must run on the UI thread.
-    /// Never throws.
+    /// Renders the Favourites page: every favourite with its two display
+    /// switches. Closed restores the normal sections. Must run on the UI
+    /// thread. Never throws.
+    /// </summary>
+    void SetFavouritesPage(bool open, IReadOnlyList<FavouriteEntry> entries);
+
+    /// <summary>
+    /// Renders the page's add line (open with current text and an optional
+    /// plain error, or closed). Must run on the UI thread. Never throws.
     /// </summary>
     void SetFavouriteEditor(bool open, string text, string? error, int caret = -1, int selectionStart = 0, int selectionLength = 0);
-    /// <summary>Raised when the ★ in the Favourites header is clicked.</summary>
-    event EventHandler? FavouriteAddRequested;
-    /// <summary>Raised by a favourite row's ▲ button. Carries the row path.</summary>
+
+    /// <summary>Raised when the Favourites header's manage button is clicked.</summary>
+    event EventHandler? FavouritesManageRequested;
+
+    /// <summary>Raised by the page's Back button or Esc on an empty add line.</summary>
+    event EventHandler? FavouritesPageClosed;
+
+    /// <summary>Raised by the page's Add button (Enter is the keyboard path).</summary>
+    event EventHandler? FavouriteSubmitRequested;
+
+    /// <summary>Raised by a page row's PANEL switch. Carries the row path.</summary>
+    event Action<string>? FavouritePanelVisibilityRequested;
+
+    /// <summary>Raised by a page row's SEARCH switch. Carries the row path.</summary>
+    event Action<string>? FavouriteGlobalVisibilityRequested;
+
+    /// <summary>Raised by a page row's ▲ button. Carries the row path.</summary>
     event Action<string>? FavouriteMoveUpRequested;
-    /// <summary>Raised by a favourite row's ▼ button. Carries the row path.</summary>
+    /// <summary>Raised by a page row's ▼ button. Carries the row path.</summary>
     event Action<string>? FavouriteMoveDownRequested;
-    /// <summary>Raised by a favourite row's × button. Carries the row path.</summary>
+    /// <summary>Raised by a page row's × button. Carries the row path.</summary>
     event Action<string>? FavouriteRemoveRequested;
 }
 
@@ -333,12 +353,12 @@ public sealed class FolderPanelController
     /// <summary>
     /// How many settle looks follow a dialog park (same 100ms cadence as
     /// <see cref="PickerSettleDelayMs"/> — about a second). Each look is one
-    /// guarded <see cref="IDialogBesidePanel.Place"/>: a no-op unless the app
-    /// jumped the window back to its pre-park rect. A later look (a foreground
-    /// return, a re-show) corrects an app-undo too — re-parks are never
-    /// bounded by time (owner decision 2026-10-11). Stops early when the panel
-    /// hides, switches dialog, or is turned off, so a panel-off restore is
-    /// never re-parked.
+    /// guarded <see cref="IDialogBesidePanel.Place"/> with reclaim on: the
+    /// app's opening layout (back to the pre-park rect, or any other spot
+    /// that is not a drag) is put beside the panel again. A later look still
+    /// re-parks only a jump back to the pre-park rect, however late (owner
+    /// decision 2026-10-11). Stops early when the panel hides, switches
+    /// dialog, or is turned off, so a panel-off restore is never re-parked.
     /// </summary>
     internal const int DialogSettleHops = 10;
 
@@ -355,6 +375,7 @@ public sealed class FolderPanelController
     private readonly IFileDialogNavigator? _navigator;
     private readonly FolderPanelHistory? _history;
     private readonly FolderPanelFavourites? _favourites;
+    private readonly Func<bool> _showHistory;
     private readonly Func<string?>? _readClipboardText;
     private readonly Func<string, bool>? _folderExists;
     private readonly Action? _persist;
@@ -375,11 +396,12 @@ public sealed class FolderPanelController
     private string? _pendingMessage;
     private int _refreshGen;
     private bool _wasVisible;
+    private bool _parkPending;
     private double _shownLeft;
     private double _shownTop;
     private double _shownWidth;
     private double _shownHeight;
-    private volatile bool _editorOpen;
+    private volatile bool _favouritesPageOpen;
     private TextLineEditor _editor = TextLineEditor.Empty;
     private string? _editorError;
     // Keyboard ownership + query text. Volatile: the hook thread reads both
@@ -403,7 +425,8 @@ public sealed class FolderPanelController
         double? panelHeightDip = null,
         Action<Action>? scheduleRecheck = null,
         Func<IntPtr>? liveForeground = null,
-        IDialogBesidePanel? dialogPlacement = null)
+        IDialogBesidePanel? dialogPlacement = null,
+        Func<bool>? showHistory = null)
     {
         _viewFactory = viewFactory ?? throw new ArgumentNullException(nameof(viewFactory));
         _probe = probe ?? throw new ArgumentNullException(nameof(probe));
@@ -412,6 +435,7 @@ public sealed class FolderPanelController
         _navigator = navigator;
         _history = history;
         _favourites = favourites;
+        _showHistory = showHistory ?? (() => true);
         _readClipboardText = readClipboardText;
         _folderExists = folderExists;
         _persist = persist;
@@ -443,7 +467,11 @@ public sealed class FolderPanelController
                 {
                     try { _ = JumpAsync(path); } catch { }
                 };
-                _view.FavouriteAddRequested += (_, _) => OpenFavouriteEditor();
+                _view.FavouritesManageRequested += (_, _) => OpenFavouritesPage();
+                _view.FavouritesPageClosed += (_, _) => CloseFavouritesPage();
+                _view.FavouriteSubmitRequested += (_, _) => SubmitFavouriteEditor();
+                _view.FavouritePanelVisibilityRequested += ToggleFavouritePanel;
+                _view.FavouriteGlobalVisibilityRequested += ToggleFavouriteGlobalSearch;
                 _view.FavouriteMoveUpRequested += path => MoveFavourite(path, up: true);
                 _view.FavouriteMoveDownRequested += path => MoveFavourite(path, up: false);
                 _view.FavouriteRemoveRequested += RemoveFavourite;
@@ -497,8 +525,8 @@ public sealed class FolderPanelController
     /// <summary>True while the panel owns the keyboard (only after a search-bar click). Volatile-read by the hook thread.</summary>
     public bool OwnsKeyboard => _ownsKeyboard;
 
-    /// <summary>True while the add-favourite prompt is open (hook-thread read).</summary>
-    public bool EditorOpen => _editorOpen;
+    /// <summary>True while the Favourites page is open (hook-thread read).</summary>
+    public bool EditorOpen => _favouritesPageOpen;
 
     /// <summary>True while the panel query text is non-empty (hook-thread read).</summary>
     public bool HasQueryText => _hasQueryText;
@@ -515,6 +543,13 @@ public sealed class FolderPanelController
     /// past the subscriber.
     /// </summary>
     public event EventHandler? OptionsClicked;
+
+    /// <summary>
+    /// Raised after a favourites-page action changed the shared list or a
+    /// flag, so the composition root can repaint Global Search. Never throws
+    /// past the subscriber.
+    /// </summary>
+    public event EventHandler? FavouritesChanged;
 
     private EverythingHostStatus _optionsStatus = EverythingHostStatus.NotInstalled;
 
@@ -603,7 +638,7 @@ public sealed class FolderPanelController
         {
             if (!Enabled || !_ownsKeyboard)
                 return;
-            if (_editorOpen)
+            if (_favouritesPageOpen)
             {
                 _editor = _editor.Insert(character);
                 _editorError = null;
@@ -628,7 +663,7 @@ public sealed class FolderPanelController
     {
         try
         {
-            if (!Enabled || !_ownsKeyboard || _editorOpen)
+            if (!Enabled || !_ownsKeyboard || _favouritesPageOpen)
                 return;
             var next = _filter.Backspace();
             if (next.Text == _filter.Text && next.Caret == _filter.Caret)
@@ -667,7 +702,7 @@ public sealed class FolderPanelController
     {
         try
         {
-            if (!Enabled || !_ownsKeyboard)
+            if (!Enabled || !_ownsKeyboard || _favouritesPageOpen)
                 return;
             var result = CurrentFilter();
             if (result.FlatRows.Count == 0)
@@ -694,7 +729,7 @@ public sealed class FolderPanelController
         {
             if (!Enabled || !_ownsKeyboard)
                 return;
-            if (_editorOpen)
+            if (_favouritesPageOpen)
             {
                 SubmitFavouriteEditor();
                 return;
@@ -709,17 +744,17 @@ public sealed class FolderPanelController
     }
 
     /// <summary>
-    /// Opens the add-favourite prompt (★): empty text, no error, and the
-    /// keyboard (typing follows without a second click). No-op while
-    /// disabled. Never throws.
+    /// Opens the Favourites page: empty add line, no error, and the keyboard
+    /// (typing follows without a second click). No-op while disabled.
+    /// Never throws.
     /// </summary>
-    public void OpenFavouriteEditor()
+    public void OpenFavouritesPage()
     {
         try
         {
             if (!Enabled)
                 return;
-            _editorOpen = true;
+            _favouritesPageOpen = true;
             _editor = TextLineEditor.Empty;
             _editorError = null;
             _ownsKeyboard = true;
@@ -729,19 +764,41 @@ public sealed class FolderPanelController
     }
 
     /// <summary>
-    /// Cancels the add-favourite prompt (Esc): closes without adding. Keeps
-    /// the keyboard and the query text. Never throws.
+    /// Closes the Favourites page and returns to the filtered list. Keeps the
+    /// keyboard and the query text. Never throws.
+    /// </summary>
+    public void CloseFavouritesPage()
+    {
+        try
+        {
+            if (!_favouritesPageOpen)
+                return;
+            _favouritesPageOpen = false;
+            _editor = TextLineEditor.Empty;
+            _editorError = null;
+            Render();
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Esc while the Favourites page is open: clears the add line when it has
+    /// text, else closes the page. Never throws.
     /// </summary>
     public void CancelFavouriteEditor()
     {
         try
         {
-            if (!_editorOpen)
+            if (!_favouritesPageOpen)
                 return;
-            _editorOpen = false;
-            _editor = TextLineEditor.Empty;
-            _editorError = null;
-            Render();
+            if (_editor.Text.Length != 0 || !string.IsNullOrEmpty(_editorError))
+            {
+                _editor = TextLineEditor.Empty;
+                _editorError = null;
+                RenderEditorOnly();
+                return;
+            }
+            CloseFavouritesPage();
         }
         catch { }
     }
@@ -754,7 +811,7 @@ public sealed class FolderPanelController
     {
         try
         {
-            if (!Enabled || !_ownsKeyboard || !_editorOpen)
+            if (!Enabled || !_ownsKeyboard || !_favouritesPageOpen)
                 return;
             var next = _editor.Backspace();
             if (next.Text == _editor.Text && next.Caret == _editor.Caret)
@@ -782,7 +839,7 @@ public sealed class FolderPanelController
         {
             if (!Enabled || !_ownsKeyboard)
                 return;
-            if (_editorOpen)
+            if (_favouritesPageOpen)
             {
                 var next = edit(_editor);
                 if (next.Text == _editor.Text && next.Caret == _editor.Caret && next.Anchor == _editor.Anchor)
@@ -830,7 +887,7 @@ public sealed class FolderPanelController
     {
         try
         {
-            if (!Enabled || !_ownsKeyboard || !_editorOpen)
+            if (!Enabled || !_ownsKeyboard || !_favouritesPageOpen)
                 return;
             if (_editor.Text.Length == 0 && string.IsNullOrEmpty(_editorError))
                 return;
@@ -850,7 +907,7 @@ public sealed class FolderPanelController
     {
         try
         {
-            if (!Enabled || !_editorOpen)
+            if (!Enabled || !_favouritesPageOpen)
                 return;
             var store = _favourites;
             if (store is null)
@@ -872,25 +929,25 @@ public sealed class FolderPanelController
                     return false;
                 }
             };
-            switch (store.TryAdd(_editor.Text, exists))
+            string typed = _editor.Text;
+            switch (store.TryAdd(typed, exists))
             {
                 case FolderPanelFavourites.AddResult.Added:
-                    _editorOpen = false;
                     _editor = TextLineEditor.Empty;
                     _editorError = null;
-                    try { _persist?.Invoke(); } catch { }
                     _pendingMessage = "Added to favourites";
+                    try { _persist?.Invoke(); } catch { }
                     Render();
+                    RaiseFavouritesChanged();
                     break;
                 case FolderPanelFavourites.AddResult.Duplicate:
-                    _editorOpen = false;
-                    _editor = TextLineEditor.Empty;
-                    _editorError = null;
-                    _pendingMessage = "Already in favourites";
+                    _editorError = "That folder is already in favourites.";
                     Render();
                     break;
                 default:
-                    _editorError = $"Enter a full folder path, e.g. C:{System.IO.Path.DirectorySeparatorChar}Users{System.IO.Path.DirectorySeparatorChar}You{System.IO.Path.DirectorySeparatorChar}Documents";
+                    _editorError = typed.Trim().Length == 0
+                        ? $"Enter a full folder path, e.g. C:{System.IO.Path.DirectorySeparatorChar}Users{System.IO.Path.DirectorySeparatorChar}You{System.IO.Path.DirectorySeparatorChar}Documents"
+                        : "That folder was not found.";
                     Render();
                     break;
             }
@@ -907,7 +964,7 @@ public sealed class FolderPanelController
     {
         try
         {
-            if (!Enabled || !_ownsKeyboard || !_editorOpen)
+            if (!Enabled || !_ownsKeyboard || !_favouritesPageOpen)
                 return;
             string? text = null;
             try { text = _readClipboardText?.Invoke(); }
@@ -938,6 +995,7 @@ public sealed class FolderPanelController
             try { _persist?.Invoke(); } catch { }
             _pendingMessage = up ? "Moved up" : "Moved down";
             Render();
+            RaiseFavouritesChanged();
         }
         catch { }
     }
@@ -958,6 +1016,63 @@ public sealed class FolderPanelController
             try { _persist?.Invoke(); } catch { }
             _pendingMessage = $"Removed from favourites: {(path ?? string.Empty).Trim()}";
             Render();
+            RaiseFavouritesChanged();
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Flips a favourite's folder-panel switch from the page, persists, and
+    /// tells the other surface to repaint. No-op when missing. Never throws.
+    /// </summary>
+    public void ToggleFavouritePanel(string? path)
+    {
+        try
+        {
+            var store = _favourites;
+            if (!Enabled || store is null || !store.TogglePanel(path))
+                return;
+            try { _persist?.Invoke(); } catch { }
+            Render();
+            RaiseFavouritesChanged();
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Flips a favourite's Global Search switch from the page, persists, and
+    /// tells the other surface to repaint. No-op when missing. Never throws.
+    /// </summary>
+    public void ToggleFavouriteGlobalSearch(string? path)
+    {
+        try
+        {
+            var store = _favourites;
+            if (!Enabled || store is null || !store.ToggleGlobalSearch(path))
+                return;
+            try { _persist?.Invoke(); } catch { }
+            Render();
+            RaiseFavouritesChanged();
+        }
+        catch { }
+    }
+
+    private void RaiseFavouritesChanged()
+    {
+        try { FavouritesChanged?.Invoke(this, EventArgs.Empty); } catch { }
+    }
+
+    /// <summary>
+    /// Repaints the visible panel after the shared display settings changed
+    /// elsewhere (for example the Global Search history switch). Never
+    /// creates the view and never throws.
+    /// </summary>
+    public void RefreshDisplayOptions()
+    {
+        try
+        {
+            if (Enabled && _view is not null)
+                Render();
         }
         catch { }
     }
@@ -1101,16 +1216,21 @@ public sealed class FolderPanelController
                 && _shownLeft == left && _shownTop == top
                 && _shownWidth == width && _shownHeight == height)
             {
+                bool parked = true;
                 try
                 {
-                    _dialogs.Place(
+                    parked = _dialogs.Place(
                         dialog,
                         left + width,
                         placement.Value.WorkLeftPx, placement.Value.WorkTopPx,
                         placement.Value.WorkRightPx, placement.Value.WorkBottomPx,
                         monitorScale);
                 }
-                catch { }
+                catch { parked = true; }
+                if (!parked)
+                    HidePanel();
+                else
+                    RaiseFileWindow(dialog);
                 return;
             }
 
@@ -1119,28 +1239,52 @@ public sealed class FolderPanelController
             _shownTop = top;
             _shownWidth = width;
             _shownHeight = height;
+            bool firstParked = true;
+            try
+            {
+                firstParked = _dialogs.Place(
+                    dialog,
+                    left + width,
+                    placement.Value.WorkLeftPx, placement.Value.WorkTopPx,
+                    placement.Value.WorkRightPx, placement.Value.WorkBottomPx,
+                    monitorScale);
+            }
+            catch { firstParked = true; }
+            if (!firstParked)
+            {
+                _wasVisible = false;
+                _parkPending = true;
+                try { if (_view is not null && _view.IsVisible) _view.Hide(); } catch { }
+                SettleDialog(
+                    dialog,
+                    left + width,
+                    placement.Value.WorkLeftPx, placement.Value.WorkTopPx,
+                    placement.Value.WorkRightPx, placement.Value.WorkBottomPx,
+                    monitorScale,
+                    DialogSettleHops);
+                return;
+            }
             View.ShowAt(left, top, width, height, monitorScale);
+            // The panel is topmost. Show() lands it above the file window,
+            // so the raise has to happen after the show or the dialog opens
+            // behind the panel (ZCode Select Folder 2026-11-10).
+            RaiseFileWindow(dialog);
             // Visible from here on (Render re-confirms from the view): the
             // settle ticks below — synchronous under test schedulers — must
             // see the shown state, not the pre-show one. Appearance is
             // decided from the pre-show state above.
             bool appeared = !_wasVisible;
             _wasVisible = true;
+            _parkPending = false;
             try
             {
-                _dialogs.Place(
-                    dialog,
-                    left + width,
-                    placement.Value.WorkLeftPx, placement.Value.WorkTopPx,
-                    placement.Value.WorkRightPx, placement.Value.WorkBottomPx,
-                    monitorScale);
                 // Some apps reposition their own dialog just after it shows
                 // — or much later (centering/restore racing the foreground
                 // notice — the move above reports success yet the window
-                // sits at its old spot). The settle schedule and every later
-                // look re-assert; Place itself only re-parks a jump back to
-                // the pre-park rect and no-ops silently otherwise, so drags
-                // always win.
+                // sits at its old spot). The settle schedule puts an opening
+                // layout back beside the panel (any spot, unless the user is
+                // dragging). A later look re-parks only a jump back to the
+                // pre-park rect, so a drag always wins after the opening.
                 SettleDialog(
                     dialog,
                     left + width,
@@ -1201,10 +1345,49 @@ public sealed class FolderPanelController
     {
         try
         {
-            if (Enabled && _wasVisible && dialog == _lastDialog)
-                _dialogs.Place(
-                    dialog, panelRightPx,
-                    workLeftPx, workTopPx, workRightPx, workBottomPx, monitorScale);
+            if (Enabled && dialog == _lastDialog)
+            {
+                if (_wasVisible)
+                {
+                    bool parked = true;
+                    try
+                    {
+                        parked = _dialogs.Place(
+                            dialog, panelRightPx,
+                            workLeftPx, workTopPx, workRightPx, workBottomPx, monitorScale,
+                            reclaimOffTarget: true);
+                    }
+                    catch { parked = true; }
+                    if (!parked)
+                    {
+                        HidePanel();
+                        return;
+                    }
+                    RaiseFileWindow(dialog);
+                }
+                else if (_parkPending)
+                {
+                    bool parked = false;
+                    try
+                    {
+                        parked = _dialogs.Place(
+                            dialog, panelRightPx,
+                            workLeftPx, workTopPx, workRightPx, workBottomPx, monitorScale,
+                            reclaimOffTarget: true);
+                    }
+                    catch { parked = false; }
+                    if (parked)
+                    {
+                        try { View.ShowAt(_shownLeft, _shownTop, _shownWidth, _shownHeight, monitorScale); }
+                        catch { return; }
+                        RaiseFileWindow(dialog);
+                        _wasVisible = true;
+                        _parkPending = false;
+                        try { Render(); } catch { }
+                        _ = RefreshExplorerAsync(appeared: true);
+                    }
+                }
+            }
         }
         catch { }
         finally
@@ -1249,19 +1432,31 @@ public sealed class FolderPanelController
     }
 
     /// <summary>
+    /// Puts the file window above the topmost panel. One call site for every
+    /// show and settle path. Never throws.
+    /// </summary>
+    private void RaiseFileWindow(IntPtr dialog)
+    {
+        try { _dialogs.KeepInFront(dialog); } catch { }
+    }
+
+    /// <summary>
     /// Hides the panel (if ever shown), releases the keyboard, drops the
-    /// transient footer sentence. Never throws.
+    /// transient footer sentence, and drops the file window back out of the
+    /// topmost band. Never throws.
     /// </summary>
     private void HidePanel()
     {
         try
         {
+            try { _dialogs.ReleaseFront(); } catch { }
             _ownsKeyboard = false;
-            _editorOpen = false;
+            _favouritesPageOpen = false;
             _editor = TextLineEditor.Empty;
             _editorError = null;
             _pendingMessage = null;
             _wasVisible = false;
+            _parkPending = false;
             SyncCaretActive();
             if (_view is not null && _view.IsVisible)
                 _view.Hide();
@@ -1301,12 +1496,18 @@ public sealed class FolderPanelController
         try
         {
             IReadOnlyList<string> favourites = Array.Empty<string>();
-            try { favourites = _favourites?.Entries ?? Array.Empty<string>(); }
+            try { favourites = _favourites?.PanelEntries ?? Array.Empty<string>(); }
             catch { favourites = Array.Empty<string>(); }
             IReadOnlyList<string> history = Array.Empty<string>();
-            try { history = _history?.Entries ?? Array.Empty<string>(); }
+            try
+            {
+                bool showHistory = true;
+                try { showHistory = _showHistory(); } catch { showHistory = true; }
+                if (showHistory)
+                    history = _history?.Entries ?? Array.Empty<string>();
+            }
             catch { history = Array.Empty<string>(); }
-            return FolderPanelFilter.Apply(_openFolders, favourites, history, _filter.Text);
+            return FolderPanelFilter.Apply(_openFolders, favourites, history, _filter.Text, _folderExists);
         }
         catch
         {
@@ -1377,7 +1578,7 @@ public sealed class FolderPanelController
             try
             {
                 view.SetFavouriteEditor(
-                    _editorOpen, _editor.Text, _editorError, _editor.Caret, _editor.SelectionStart, _editor.SelectionLength);
+                    _favouritesPageOpen, _editor.Text, _editorError, _editor.Caret, _editor.SelectionStart, _editor.SelectionLength);
             }
             catch { }
             try { view.SetFilterActive(_ownsKeyboard); } catch { }
@@ -1418,16 +1619,23 @@ public sealed class FolderPanelController
                 _selectedPath = null;
                 _selectedKind = null;
             }
-            try
+            IReadOnlyList<FavouriteEntry> pageEntries = Array.Empty<FavouriteEntry>();
+            try { pageEntries = _favourites?.DisplayEntries ?? Array.Empty<FavouriteEntry>(); }
+            catch { pageEntries = Array.Empty<FavouriteEntry>(); }
+            try { view.SetFavouritesPage(_favouritesPageOpen, pageEntries); } catch { }
+            if (!_favouritesPageOpen)
             {
-                view.RenderSections(
-                    result.Sections, index, _pendingMessage, _filter.Text, result.VisibleCount);
+                try
+                {
+                    view.RenderSections(
+                        result.Sections, index, _pendingMessage, _filter.Text, result.VisibleCount);
+                }
+                catch { }
             }
-            catch { }
             try
             {
                 view.SetFavouriteEditor(
-                    _editorOpen, _editor.Text, _editorError, _editor.Caret, _editor.SelectionStart, _editor.SelectionLength);
+                    _favouritesPageOpen, _editor.Text, _editorError, _editor.Caret, _editor.SelectionStart, _editor.SelectionLength);
             }
             catch { }
             try { view.SetFilterActive(_ownsKeyboard); } catch { }
@@ -1496,6 +1704,17 @@ public sealed class FolderPanelController
             var navigator = _navigator;
             if (dialog == IntPtr.Zero || navigator is null)
                 return;
+            // A favourite whose folder vanished is flagged "Folder not found"
+            // and must never be opened (docs/Favourites-Logic.md §2). The
+            // exists check is injected, so it stays testable without disk.
+            var exists = _folderExists;
+            if (exists is not null)
+            {
+                bool present = false;
+                try { present = exists(target); } catch { present = false; }
+                if (!present)
+                    return;
+            }
             bool ok = false;
             try { ok = await Task.Run(() => navigator.TryNavigate(dialog, target)); }
             catch { ok = false; }
@@ -1506,7 +1725,7 @@ public sealed class FolderPanelController
                 return;
             try { _history?.RecordVisit(target); } catch { }
             try { _persist?.Invoke(); } catch { }
-            _editorOpen = false;
+            _favouritesPageOpen = false;
             _editor = TextLineEditor.Empty;
             _editorError = null;
             ClearQuery();

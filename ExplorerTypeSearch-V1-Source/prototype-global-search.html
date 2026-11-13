@@ -1,0 +1,1139 @@
+<!DOCTYPE html>
+<!--
+  PROTOTYPE — throwaway. Not the real app.
+  Global Search for SwiftLocate (owner request 2026-11-11).
+  Visual tokens copied from src/ExplorerTypeSearch/App.xaml.
+  Question this answers: does a centred Raycast-style Global Search with
+  Favourites / Recent / whole-disk results feel right before WPF build?
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<title>PROTOTYPE — Global Search</title>
+<style>
+  :root{
+    /* SwiftLocate tokens (App.xaml) */
+    --popup-bg-1:#282828; --popup-bg-2:#1B1B1B;
+    --popup-border:rgba(255,255,255,0.141);
+    --primary:#F5F5F5; --query:#FFFFFF; --secondary:#B9B9B9; --muted:#858585; --hint:#777777;
+    --selected:#333333; --hover:#2B2B2B;
+    --querybar-bg:#292929; --querybar-border:rgba(255,255,255,0.141);
+    --subpath:#8DA2B8; --match:#72B4FF;
+    --brand-bg:rgba(114,180,255,0.16);
+    --pill-border:rgba(255,255,255,0.078);
+    --keycap-bg:#292929; --keycap-border:#454545; --keycap-text:#999999;
+    --thumb:#454545; --thumb-hover:#555555;
+    --danger:#FF7777;
+    /* feature colours (same as the folder panel) */
+    --folder-favourite:#F579B4;
+    --folder-history:#9AA0A6;
+    --folder-open:#F6D35A;
+    --folder-search:#72B4FF;
+    --radius:10px; --bar-radius:11px; --small-radius:9px; --keycap-radius:4px;
+    --font:"JetBrains Mono","Cascadia Mono",Consolas,"Segoe UI",system-ui,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{min-height:100%}
+  body{background:#0b0c0e;color:var(--secondary);font-family:var(--font);padding:18px 18px 46px}
+
+  .page-note{max-width:1240px;margin:0 auto 12px;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+  .page-note .badge{background:#3b2f10;color:#F6D35A;border:1px solid #6b571d;border-radius:5px;
+    font-size:10px;font-weight:700;letter-spacing:.5px;padding:3px 8px;text-transform:uppercase}
+  .page-note .title{color:var(--primary);font-size:15px;font-weight:700}
+  .page-note .sub{font-size:11.5px;color:var(--hint)}
+  .page-note .spacer{flex:1}
+  .chip{background:transparent;border:1px solid #34373c;color:var(--secondary);font:inherit;font-size:11px;
+    border-radius:7px;padding:5px 10px;cursor:pointer;user-select:none}
+  .chip:hover{border-color:#5a5e66;color:var(--primary)}
+  .chip.on{background:rgba(114,180,255,.12);border-color:#3b6f9e;color:#A9D3FF}
+
+  /* ================= mock desktop ================= */
+  .screen{position:relative;width:1240px;height:780px;margin:0 auto;border-radius:12px;overflow:hidden;
+    background:radial-gradient(1100px 600px at 68% 12%,#1a2740 0%,#111722 46%,#090c11 100%);
+    box-shadow:0 26px 80px rgba(0,0,0,.65);border:1px solid #1d222c}
+
+  .mock-app{position:absolute;top:44px;left:80px;width:800px;height:520px;background:#F7F7F7;color:#1b1b1b;
+    border:1px solid #D5D5D5;border-radius:8px;box-shadow:0 24px 60px rgba(0,0,0,.5);overflow:hidden;user-select:none}
+  .mock-title{height:34px;background:#F1F1F1;border-bottom:1px solid #E3E3E3;display:flex;align-items:center;
+    gap:10px;padding:0 12px;font-size:12px;color:#444}
+  .mock-title .tag{font-size:9px;color:#9a9a9a;border:1px solid #ddd;border-radius:4px;padding:1px 6px}
+  .mock-title .wc{margin-left:auto;display:flex;gap:14px;color:#666;font-size:12px}
+  .mock-tabs{height:32px;background:#F7F7F7;border-bottom:1px solid #E9E9E9;display:flex;align-items:flex-end;
+    gap:2px;padding:0 12px}
+  .mock-tab{font-size:11px;color:#555;background:#EDEDED;border:1px solid #dedede;border-bottom:none;
+    border-radius:5px 5px 0 0;padding:5px 14px}
+  .mock-tab.active{background:#fff;color:#1b1b1b}
+  .mock-sheet{display:grid;grid-template-columns:44px 1fr 1.4fr 1fr 1.1fr;height:calc(100% - 66px);font-size:10px;color:#555}
+  .mock-sheet div{border-right:1px solid #ECECEC;border-bottom:1px solid #F0F0F0;padding:6px 8px;overflow:hidden;
+    white-space:nowrap;text-overflow:ellipsis}
+  .mock-sheet .head{background:#F5F5F5;color:#777;font-weight:600}
+  .mock-sheet .n{color:#999;text-align:right}
+  .taskbar{position:absolute;left:0;right:0;bottom:0;height:42px;background:#16181c;border-top:1px solid #24272d;
+    display:flex;align-items:center;justify-content:center;gap:9px}
+  .taskbar .dot{width:24px;height:24px;border-radius:6px;background:#2a2e35}
+  .taskbar .clock{position:absolute;right:14px;font-size:10px;color:#aab;text-align:right;line-height:1.4}
+  .dim{position:absolute;inset:0;background:rgba(4,6,10,.62);backdrop-filter:blur(2px);transition:opacity .2s}
+  .dim.gone{opacity:0;pointer-events:none}
+
+  /* ================= Global Search ================= */
+  .search{position:absolute;left:50%;top:86px;transform:translateX(-50%);width:640px;height:520px;
+    background:linear-gradient(135deg,var(--popup-bg-1),var(--popup-bg-2));
+    border:1px solid var(--popup-border);border-radius:var(--radius);
+    box-shadow:0 34px 90px rgba(0,0,0,.72),0 2px 0 rgba(255,255,255,.04) inset;
+    display:flex;flex-direction:column;color:var(--primary);user-select:none;overflow:hidden;
+    transition:opacity .16s,transform .16s}
+  .search.closed{opacity:0;transform:translateX(-50%) translateY(-8px) scale(.985);pointer-events:none}
+  .search::before{content:"";position:absolute;left:0;right:0;top:0;height:1px;
+    background:linear-gradient(90deg,transparent,rgba(255,255,255,.16),transparent)}
+
+  /* search bar */
+  .search{flex:none;height:56px;display:flex;align-items:center;gap:10px;padding:0 16px;
+    border-bottom:1px solid var(--querybar-border);background:rgba(255,255,255,.012)}
+  .search .lens{flex:none;color:var(--muted)}
+  .search input{flex:1;height:100%;background:transparent;border:none;outline:none;color:var(--query);
+    font-family:var(--font);font-size:15px;caret-color:var(--match)}
+  .search input::placeholder{color:var(--hint)}
+  .search .hotkey{flex:none;display:flex;align-items:center;gap:3px}
+  .search .hotkey .kc{min-width:24px;height:19px;padding:0 6px;background:var(--keycap-bg);
+    border:1px solid var(--keycap-border);border-radius:var(--keycap-radius);color:var(--keycap-text);
+    display:inline-flex;align-items:center;justify-content:center;font-size:9px}
+  .search .hotkey .plus{color:#5f636a;font-size:9px;margin:0 1px}
+
+  /* body */
+  .body{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:4px 8px 2px 8px;
+    scrollbar-width:thin;scrollbar-color:var(--thumb) transparent}
+  .body::-webkit-scrollbar{width:9px}
+  .body::-webkit-scrollbar-track{background:transparent}
+  .body::-webkit-scrollbar-thumb{background:var(--thumb);border-radius:9px;border:2px solid transparent;
+    background-clip:content-box}
+  .body::-webkit-scrollbar-thumb:hover{background:var(--thumb-hover);background-clip:content-box}
+
+  .sec-head{display:flex;align-items:center;gap:10px;margin:10px 8px 3px 8px;height:20px}
+  .sec-head .rule{flex:1;height:1px;background:var(--querybar-border)}
+  .sec-head .label{font-size:10px;color:var(--hint);letter-spacing:.35px;text-transform:uppercase;white-space:nowrap}
+  .sec-head .label b{color:#9a9a9a;font-weight:700}
+  .sec-head .star{flex:none;width:24px;height:20px;display:inline-flex;align-items:center;justify-content:center;
+    background:transparent;border:1px solid var(--pill-border);border-radius:var(--small-radius);
+    color:var(--muted);cursor:pointer}
+  .sec-head .star:hover{color:var(--folder-favourite);background:var(--hover);border-color:var(--querybar-border)}
+  .sec-head .star:active{background:var(--selected)}
+
+  .row{display:flex;align-items:center;gap:0;min-height:44px;padding:5px 10px;border-radius:var(--small-radius);
+    cursor:pointer;position:relative}
+  .row:hover{background:var(--hover)}
+  .row.selected{background:var(--selected)}
+  .row.selected::before{content:"";position:absolute;left:3px;top:9px;bottom:9px;width:2px;border-radius:2px;
+    background:var(--match)}
+  .row-icon{flex:none;width:32px;display:flex;align-items:center;justify-content:flex-start}
+  .sec-fav .row-icon{color:var(--folder-favourite)}
+  .sec-recent .row-icon{color:var(--folder-history)}
+  .sec-search .row-icon{color:var(--folder-search)}
+  .row-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+  .row-name{font-size:13.5px;color:var(--primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    line-height:1.35}
+  .row-name mark{background:rgba(114,180,255,.22);color:#CFE6FF;border-radius:2px;padding:0 1px}
+  .row-path{font-size:11.5px;font-style:italic;color:var(--subpath);line-height:1.45;word-break:break-word}
+  .row-path.missing{color:var(--danger);font-style:normal}
+  .row-actions{flex:none;display:flex;align-items:center;gap:2px;margin-left:8px}
+  .icon-btn{width:22px;height:20px;display:inline-flex;align-items:center;justify-content:center;
+    background:transparent;border:1px solid transparent;border-radius:6px;cursor:pointer;color:var(--muted)}
+  .icon-btn:hover:not(:disabled){color:var(--primary);background:#3a3a3a;border-color:var(--pill-border)}
+  .icon-btn:active:not(:disabled){background:#414141}
+  .icon-btn:disabled{opacity:.22;cursor:default}
+  .icon-btn.remove:hover:not(:disabled){color:var(--danger)}
+
+  .empty-wrap{display:flex;align-items:center;justify-content:center;height:100%;padding:24px}
+  .empty-card{max-width:420px;padding:14px 22px;background:var(--querybar-bg);border:1px solid var(--querybar-border);
+    border-radius:var(--bar-radius);color:var(--hint);font-size:12.5px;text-align:center;line-height:1.6}
+  .empty-card b{color:var(--secondary);font-weight:600}
+  .empty-card .big{font-size:13px;color:var(--secondary);display:block;margin-bottom:4px}
+
+  /* favourite editor */
+  .fav-editor{margin:3px 10px 5px 10px;border:1px solid var(--querybar-border);background:var(--querybar-bg);
+    border-radius:var(--small-radius);padding:7px 10px 6px 10px}
+  .fav-editor input{width:100%;height:24px;background:transparent;border:none;outline:none;color:var(--query);
+    font-family:var(--font);font-size:12.5px;caret-color:var(--match)}
+  .fav-editor input::placeholder{color:var(--hint)}
+  .fav-editor .hint{font-size:10.5px;color:var(--hint);margin-top:2px}
+  .fav-editor .hint.error{color:var(--danger)}
+
+  /* footer */
+  .footer{flex:none;height:38px;display:flex;align-items:center;gap:12px;padding:0 16px;
+    border-top:1px solid rgba(255,255,255,.05);margin-top:2px}
+  .footer .count{font-size:10.5px;color:var(--hint);white-space:nowrap}
+  .footer .count b{font-size:11px;color:#9a9a9a;font-weight:700}
+  .footer .toast{font-size:10.5px;color:var(--secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .footer .hints{margin-left:auto;display:flex;align-items:center;gap:12px}
+  .hint-group{display:flex;align-items:center;gap:5px}
+  .hint-label{font-size:10px;color:var(--hint)}
+  .kc{min-width:20px;height:16px;padding:0 5px;background:var(--keycap-bg);border:1px solid var(--keycap-border);
+    border-radius:var(--keycap-radius);color:var(--keycap-text);display:inline-flex;align-items:center;
+    justify-content:center;font-size:9px}
+  .brand{height:20px;padding:0 9px;background:var(--brand-bg);border:1px solid var(--pill-border);
+    border-radius:var(--small-radius);color:var(--match);font-size:9.5px;font-weight:700;
+    display:inline-flex;align-items:center;letter-spacing:.3px}
+  .gear{flex:none;width:26px;height:22px;display:inline-flex;align-items:center;justify-content:center;
+    background:transparent;border:1px solid transparent;border-radius:6px;color:var(--muted);cursor:pointer}
+  .gear:hover{color:var(--primary);background:var(--hover);border-color:var(--pill-border)}
+
+  /* ================= settings view ================= */
+  .settings{position:absolute;inset:0;background:linear-gradient(135deg,var(--popup-bg-1),var(--popup-bg-2));
+    display:flex;flex-direction:column}
+  .settings[hidden]{display:none}
+  .set-head{flex:none;height:56px;display:flex;align-items:center;gap:12px;padding:0 16px;
+    border-bottom:1px solid var(--querybar-border)}
+  .back{width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;background:transparent;
+    border:1px solid var(--pill-border);border-radius:7px;color:var(--secondary);cursor:pointer}
+  .back:hover{background:var(--hover);color:var(--primary)}
+  .set-head h2{font-size:13px;font-weight:700;color:var(--primary);letter-spacing:.2px}
+  .set-head .sub{margin-left:auto;font-size:10px;color:var(--hint)}
+  .set-body{flex:1;overflow-y:auto;padding:10px 18px 14px 18px;scrollbar-width:thin;
+    scrollbar-color:var(--thumb) transparent}
+  .set-group{font-size:9.5px;letter-spacing:.6px;color:var(--hint);text-transform:uppercase;margin:16px 2px 6px 2px}
+  .set-row{display:flex;align-items:center;gap:14px;padding:11px 12px;border-radius:var(--small-radius);
+    background:rgba(255,255,255,.018);border:1px solid rgba(255,255,255,.045);margin-bottom:6px}
+  .set-row .txt{flex:1;min-width:0}
+  .set-row .name{font-size:12px;color:var(--primary)}
+  .set-row .desc{font-size:10.5px;color:var(--hint);margin-top:2px;line-height:1.45}
+  .set-row .desc b{color:var(--secondary);font-weight:600}
+  .pillbtn{flex:none;min-width:52px;height:24px;padding:0 10px;border-radius:7px;border:1px solid var(--pill-border);
+    background:#303030;color:var(--secondary);font-family:var(--font);font-size:9.5px;font-weight:700;
+    letter-spacing:.5px;cursor:pointer}
+  .pillbtn.on{background:rgba(114,180,255,.16);border-color:#3b6f9e;color:#A9D3FF}
+  .pillbtn:hover{filter:brightness(1.15)}
+  .set-action{height:30px;padding:0 12px;border-radius:7px;border:1px solid var(--pill-border);background:#2e2e2e;
+    color:var(--secondary);font-family:var(--font);font-size:10.5px;cursor:pointer}
+  .set-action:hover{background:#383838;color:var(--primary)}
+  .set-note{font-size:10px;color:var(--hint);line-height:1.6;margin:12px 2px 0 2px}
+  .set-note b{color:var(--secondary);font-weight:600}
+
+  /* ================= shortcut recorder ================= */
+  .recorder{position:absolute;inset:0;background:rgba(10,11,14,.82);display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:12px;z-index:5;padding:30px}
+  .recorder[hidden]{display:none}
+  .recorder h3{font-size:13px;color:var(--primary);font-weight:700}
+  .rec-keys{display:flex;align-items:center;gap:8px;min-height:52px}
+  .rec-keys .bigkc{min-width:52px;height:46px;padding:0 14px;background:#2c2c2c;border:1px solid #4a4a4a;
+    border-bottom-width:3px;border-radius:9px;color:var(--primary);font-size:15px;font-weight:700;
+    display:inline-flex;align-items:center;justify-content:center}
+  .rec-keys .plus{color:#5f636a;font-size:14px}
+  .rec-hint{font-size:10.5px;color:var(--hint);text-align:center;max-width:420px;line-height:1.6}
+  .rec-error{font-size:10.5px;color:var(--danger);min-height:15px;text-align:center}
+  .rec-cancel{height:28px;padding:0 14px;border-radius:7px;border:1px solid var(--pill-border);
+    background:transparent;color:var(--secondary);font-family:var(--font);font-size:10.5px;cursor:pointer}
+  .rec-cancel:hover{background:var(--hover);color:var(--primary)}
+
+  /* ================= closed hint + toast ================= */
+  .reopen{position:absolute;left:50%;top:120px;transform:translateX(-50%);display:none;align-items:center;gap:10px;
+    padding:12px 18px;border-radius:11px;background:#1c1e22;border:1px solid #33363c;color:var(--secondary);
+    font-size:11.5px;cursor:pointer;box-shadow:0 18px 50px rgba(0,0,0,.5)}
+  .reopen.show{display:flex}
+  .reopen:hover{border-color:#4a4e56;color:var(--primary)}
+  .reopen .kc{height:18px}
+  .desk-toast{position:absolute;left:50%;bottom:64px;transform:translateX(-50%);max-width:720px;
+    background:#202226;border:1px solid #3a3d44;border-radius:10px;padding:10px 16px;font-size:11px;
+    color:var(--primary);box-shadow:0 16px 44px rgba(0,0,0,.55);white-space:nowrap;overflow:hidden;
+    text-overflow:ellipsis;opacity:0;transition:opacity .2s}
+  .desk-toast.show{opacity:1}
+
+  /* page help */
+  .try{max-width:1240px;margin:16px auto 0;display:grid;grid-template-columns:1.15fr 1fr;gap:18px}
+  .try h3{color:var(--primary);font-size:11.5px;letter-spacing:.5px;text-transform:uppercase;margin-bottom:8px}
+  .try ol{margin-left:17px;font-size:11.5px;line-height:1.9;color:var(--secondary)}
+  .try .legend{font-size:11.5px;line-height:2;color:var(--secondary)}
+  .try .legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:7px;vertical-align:-1px}
+  .try code{background:#181a1e;border:1px solid #2c2f35;border-radius:4px;padding:1px 5px;font-size:10.5px;color:#cfd6df}
+  .try .note{font-size:10.5px;color:var(--hint);line-height:1.7;margin-top:10px}
+</style>
+</head>
+<body>
+
+<div class="page-note">
+  <span class="badge">Prototype</span>
+  <span class="title">Global Search</span>
+  <span class="sub">throwaway · tokens from App.xaml · click through it</span>
+  <span class="spacer"></span>
+  <button class="chip" id="chipEverything">Everything offline</button>
+  <button class="chip" id="chipEmpty">Empty lists</button>
+  <button class="chip" id="chipExplorer">No Explorer window</button>
+  <button class="chip" onclick="location.reload()">Reset</button>
+</div>
+
+<div class="screen" id="screen">
+
+  <!-- mock app behind (dimmed): proves it opens over any program -->
+  <div class="mock-app">
+    <div class="mock-title"><span>Excel — GST Working 2026-27.xlsx</span><span class="tag">mock backdrop</span>
+      <span class="wc">&#8212;&nbsp;&#9723;&nbsp;&#10005;</span></div>
+    <div class="mock-tabs"><div class="mock-tab active">GSTR-3B</div><div class="mock-tab">Ledger</div>
+      <div class="mock-tab">Recon</div></div>
+    <div class="mock-sheet">
+      <div class="head"></div><div class="head">A</div><div class="head">B</div><div class="head">C</div><div class="head">D</div>
+      <div class="n">1</div><div>Particulars</div><div>Taxable value</div><div>IGST</div><div>Total</div>
+      <div class="n">2</div><div>Outward supplies</div><div>12,45,000.00</div><div>2,24,100.00</div><div>14,69,100.00</div>
+      <div class="n">3</div><div>ITC available</div><div>8,10,000.00</div><div>1,45,800.00</div><div>9,55,800.00</div>
+      <div class="n">4</div><div>Net payable</div><div>—</div><div>78,300.00</div><div>78,300.00</div>
+      <div class="n">5</div><div></div><div></div><div></div><div></div>
+      <div class="n">6</div><div></div><div></div><div></div><div></div>
+      <div class="n">7</div><div></div><div></div><div></div><div></div>
+      <div class="n">8</div><div></div><div></div><div></div><div></div>
+      <div class="n">9</div><div></div><div></div><div></div><div></div>
+      <div class="n">10</div><div></div><div></div><div></div><div></div>
+    </div>
+  </div>
+
+  <div class="taskbar">
+    <div class="dot"></div><div class="dot"></div><div class="dot"></div><div class="dot"></div><div class="dot"></div>
+    <div class="clock">10:42 PM<br>11-11-2026</div>
+  </div>
+
+  <div class="dim" id="dim"></div>
+
+  <!-- reopen hint -->
+  <div class="reopen" id="reopen">
+    <span>Press</span><span class="kc">Ctrl</span><span class="kc">Ctrl</span><span>or click here to open Global Search</span>
+  </div>
+
+  <!-- desktop toast (after opening a folder) -->
+  <div class="desk-toast" id="deskToast"></div>
+
+  <!-- ================= GLOBAL SEARCH ================= -->
+  <div class="search" id="search">
+
+    <div class="search">
+      <svg class="lens" width="17" height="17" viewBox="0 0 17 17" fill="none" aria-hidden="true">
+        <circle cx="7.3" cy="7.3" r="4.4" stroke="currentColor" stroke-width="1.7"/>
+        <path d="M10.6 10.6 L14.6 14.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+      </svg>
+      <input id="q" type="text" placeholder="Search folders…" autocomplete="off" spellcheck="false" aria-label="Search folders">
+      <div class="hotkey" id="hotkeyPill"></div>
+    </div>
+
+    <div class="body" id="body"></div>
+
+    <div class="footer">
+      <span class="count" id="count"></span>
+      <span class="toast" id="footerToast" hidden></span>
+      <span class="hints">
+        <span class="hint-group"><span class="kc">↑</span><span class="kc">↓</span><span class="hint-label">move</span></span>
+        <span class="hint-group"><span class="kc">⏎</span><span class="hint-label">open</span></span>
+        <span class="hint-group"><span class="kc">Esc</span><span class="hint-label">close</span></span>
+        <span class="brand">SwiftLocate</span>
+        <button class="gear" id="gear" title="Global Search settings" aria-label="Global Search settings">
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+            <circle cx="7" cy="7" r="2.1" stroke="currentColor" stroke-width="1.4"/>
+            <path d="M7 1.2v1.5M7 11.3v1.5M1.2 7h1.5M11.3 7h1.5M2.9 2.9l1.1 1.1M10 10l1.1 1.1M11.1 2.9L10 4M4 10l-1.1 1.1"
+                  stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </span>
+    </div>
+
+    <!-- settings -->
+    <div class="settings" id="settings" hidden>
+      <div class="set-head">
+        <button class="back" id="back" aria-label="Back">
+          <svg width="13" height="13" viewBox="0 0 13 13" fill="none"><path d="M8.5 2.5 L4 6.5 L8.5 10.5"
+            stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <h2>Global Search settings</h2>
+        <span class="sub">separate component · one switch</span>
+      </div>
+      <div class="set-body">
+        <div class="set-group">Component</div>
+        <div class="set-row">
+          <div class="txt"><div class="name">Global Search</div>
+            <div class="desc" id="masterDesc">On · opens anywhere with <b>Ctrl Ctrl</b></div></div>
+          <button class="pillbtn on" id="masterToggle">ON</button>
+        </div>
+        <div class="set-row">
+          <div class="txt"><div class="name">Shortcut</div>
+            <div class="desc" id="shortcutDesc">Ctrl Ctrl — tap Ctrl twice</div></div>
+          <button class="set-action" id="changeShortcut">Change…</button>
+        </div>
+
+        <div class="set-group">Show in the Open/Save folder panel</div>
+        <div class="set-row">
+          <div class="txt"><div class="name">Pinned folders</div>
+            <div class="desc">The same pinned list, shown inside Open and Save windows.</div></div>
+          <button class="pillbtn on" id="panelFav">ON</button>
+        </div>
+        <div class="set-row">
+          <div class="txt"><div class="name">Recent folders</div>
+            <div class="desc">The same history list, shown inside Open and Save windows.</div></div>
+          <button class="pillbtn on" id="panelHist">ON</button>
+        </div>
+
+        <div class="set-group">Show in Global Search</div>
+        <div class="set-row">
+          <div class="txt"><div class="name">Pinned folders</div>
+            <div class="desc">Pink folder rows, always first.</div></div>
+          <button class="pillbtn on" id="searchFav">ON</button>
+        </div>
+        <div class="set-row">
+          <div class="txt"><div class="name">Recent folders</div>
+            <div class="desc">Grey folder rows, newest first, capped at 20.</div></div>
+          <button class="pillbtn on" id="searchHist">ON</button>
+        </div>
+
+        <div class="set-note">
+          The pinned and recent lists are <b>shared</b> by both surfaces. Turning Global Search off removes
+          its shortcut and window; the lists stay saved. <b>Reset shortcut</b> returns to Ctrl Ctrl.
+        </div>
+        <div style="margin-top:10px"><button class="set-action" id="resetShortcut">Reset shortcut to Ctrl Ctrl</button></div>
+      </div>
+    </div>
+
+    <!-- shortcut recorder -->
+    <div class="recorder" id="recorder" hidden>
+      <h3>Press your new shortcut</h3>
+      <div class="rec-keys" id="recKeys"></div>
+      <div class="rec-hint">
+        Tap <b>Ctrl</b>, <b>Shift</b> or <b>Alt</b> twice — or press a chord with
+        Ctrl / Alt / Shift / Win plus one key.
+      </div>
+      <div class="rec-error" id="recError"></div>
+      <button class="rec-cancel" id="recCancel">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div class="try">
+  <div>
+    <h3>Try it</h3>
+    <ol>
+      <li>Click Global Search box and type <code>gst</code> — pins and recents filter, then whole-disk results appear below.</li>
+      <li>Press <code>↑</code>/<code>↓</code> and <code>Enter</code> — the folder opens, jumps to the top of Recent, and Global Search closes.</li>
+      <li>Close Global Search, then tap <code>Ctrl</code> twice to reopen it. Try <code>Ctrl+C</code> twice — it must not trigger.</li>
+      <li>Click <code>★</code> to pin a folder, then use <code>▲</code>/<code>▼</code>/<code>×</code> on the pink rows.</li>
+      <li>Open the gear, change the shortcut, and flip the four “show here” switches.</li>
+    </ol>
+    <div class="note">
+      Folder names come from a fixed demo index. Pinning accepts existing demo paths only, so
+      <code>D:\Nope</code> shows the “not found” message. Nothing is saved; reload resets.
+    </div>
+  </div>
+  <div class="legend">
+    <div><i style="background:#F579B4"></i><b>Favourites</b> — your pinned folders, in your order</div>
+    <div><i style="background:#9AA0A6"></i><b>Recent</b> — Explorer visits and Global Search opens, newest first, cap 20</div>
+    <div><i style="background:#72B4FF"></i><b>Search results</b> — every folder on the PC through Everything</div>
+    <div style="margin-top:10px;color:#777">Full path under every name · one shared list for Global Search and the Open/Save panel</div>
+  </div>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  // ---------- demo data ----------
+  const DEMO_PATHS = [
+    "D:\\Work\\Clients",
+    "D:\\Work\\GST Returns",
+    "D:\\Work\\Invoices 2026-27",
+    "D:\\Work\\New Folder",
+    "D:\\Work\\Audit FY25-26",
+    "D:\\Work\\GST Audit 2025-26",
+    "E:\\Compliance\\GST Notices",
+    "F:\\Archive\\GST Returns 2025",
+    "E:\\Compliance\\GST Reconciliation",
+    "E:\\Compliance\\GST Refunds 2025-26",
+    "D:\\Work\\GST Notices 2026-27",
+    "D:\\Clients\\ABC Pvt Ltd\\GST",
+    "D:\\Clients\\Zed Traders\\GST",
+    "E:\\Compliance\\Income Tax\\AIS 2025-26",
+    "F:\\Archive\\Audit Reports",
+  ];
+  const EXISTS = new Set(DEMO_PATHS.map(p => p.toLowerCase()));
+
+  const state = {
+    enabled: true,
+    searchOpen: true,
+    settings: false,
+    recording: false,
+    everythingOff: false,
+    emptyLists: false,
+    noExplorer: false,
+    pins: ["D:\\Work\\Clients", "D:\\Work\\GST Returns", "D:\\Work\\Invoices 2026-27"],
+    recents: ["D:\\Work\\Audit FY25-26", "D:\\Work\\GST Audit 2025-26", "E:\\Compliance\\GST Notices",
+              "D:\\Work\\Clients", "F:\\Archive\\GST Returns 2025"],
+    query: "",
+    selected: 0,
+    disk: [],
+    diskLoading: false,
+    show: { panelFav: true, panelHist: true, searchFav: true, searchHist: true },
+    shortcut: { kind: "double", mod: "ctrl" },
+    editor: null,          // {value,error} while adding a favourite
+    footer: null,          // transient sentence
+    toastTimer: null,
+    diskTimer: null,
+    diskSeq: 0,
+  };
+
+  // ---------- helpers ----------
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+  const lower = s => s.toLowerCase();
+  const nameOf = p => {
+    const t = p.replace(/[\\/]+$/, "");
+    if (!t) return p;
+    const i = Math.max(t.lastIndexOf("\\"), t.lastIndexOf("/"));
+    return i <= 0 ? p : t.slice(i + 1);
+  };
+  const words = q => q.trim().split(/\s+/).filter(Boolean);
+  const matches = (path, q) => {
+    const ws = words(q);
+    if (!ws.length) return true;
+    const hay = lower(path);
+    return ws.every(w => hay.includes(lower(w)));
+  };
+  const highlight = (name, q) => {
+    const ws = words(q);
+    if (!ws.length) return esc(name);
+    let out = esc(name);
+    for (const w of ws) {
+      if (!w) continue;
+      const rx = new RegExp("(" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "ig");
+      out = out.replace(rx, "<mark>$1</mark>");
+    }
+    return out;
+  };
+  const pathHtml = p => esc(p).replace(/\\/g, "\\<wbr>");
+
+  function shortcutParts() {
+    if (state.shortcut.kind === "double") {
+      const n = state.shortcut.mod.charAt(0).toUpperCase() + state.shortcut.mod.slice(1);
+      return [n, n];
+    }
+    return state.shortcut.keys.map(k => k.charAt(0).toUpperCase() + k.slice(1));
+  }
+  function shortcutText() {
+    if (state.shortcut.kind === "double") {
+      const n = state.shortcut.mod.charAt(0).toUpperCase() + state.shortcut.mod.slice(1);
+      return n + " " + n;
+    }
+    return state.shortcut.keys
+      .map(k => k.charAt(0).toUpperCase() + k.slice(1))
+      .join(" + ");
+  }
+  function shortcutSubtitle() {
+    return state.shortcut.kind === "double"
+      ? shortcutText() + " — tap " + shortcutText().split(" ")[0] + " twice"
+      : shortcutText() + " — a global chord";
+  }
+
+  // ---------- rendering ----------
+  const body = $("body");
+
+  function icon(colorClass) {
+    return '<svg width="20" height="20" viewBox="0 0 22 20" fill="none" aria-hidden="true">' +
+      '<path d="M2 5.2c0-1 .8-1.8 1.8-1.8h4.4l1.9 2h7.9c1 0 1.8.8 1.8 1.8v7.6c0 1-.8 1.8-1.8 1.8H3.8c-1 0-1.8-.8-1.8-1.8V5.2Z" fill="currentColor"/>' +
+      '</svg>';
+  }
+
+  function rowHtml(row, index) {
+    const isPin = row.kind === "fav";
+    const missing = isPin && !EXISTS.has(lower(row.path));
+    const actions = isPin ? (
+      '<span class="row-actions">' +
+        '<button class="icon-btn up" data-act="up" data-path="' + esc(row.path) + '" title="Move up" ' +
+          (row.pinIndex === 0 ? "disabled" : "") + '>' + svgArrow("up") + '</button>' +
+        '<button class="icon-btn down" data-act="down" data-path="' + esc(row.path) + '" title="Move down" ' +
+          (row.pinIndex === state.pins.length - 1 ? "disabled" : "") + '>' + svgArrow("down") + '</button>' +
+        '<button class="icon-btn remove" data-act="remove" data-path="' + esc(row.path) + '" title="Remove from favourites">' +
+          svgX() + '</button>' +
+      '</span>') : "";
+    const cls = ["row"];
+    if (index === state.selected) cls.push("selected");
+    const pathCls = missing ? "row-path missing" : "row-path";
+    const shownPath = missing ? "Folder not found" : pathHtml(row.path);
+    return '<div class="' + cls.join(" ") + '" data-i="' + index + '" data-path="' + esc(row.path) + '">' +
+      '<span class="row-icon">' + icon(row.kind) + '</span>' +
+      '<span class="row-text">' +
+        '<span class="row-name">' + highlight(nameOf(row.path), state.query) + '</span>' +
+        '<span class="' + pathCls + '">' + shownPath + '</span>' +
+      '</span>' + actions + '</div>';
+  }
+
+  function svgArrow(dir) {
+    const d = dir === "up" ? "M1,6.5 L5,2.5 L9,6.5" : "M1,1.5 L5,5.5 L9,1.5";
+    return '<svg width="9" height="9" viewBox="0 0 10 9" fill="none"><path d="' + d +
+      '" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  }
+  function svgX() {
+    return '<svg width="9" height="9" viewBox="0 0 10 10" fill="none"><path d="M1.5,1.5 L8.5,8.5 M8.5,1.5 L1.5,8.5" ' +
+      'stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
+  }
+
+  function sectionHead(kind, title, count, total, withStar) {
+    const label = state.query && total !== undefined && total !== count
+      ? title + " · " + count + " of " + total
+      : title + " · " + count;
+    return '<div class="sec-head"><span class="rule"></span>' +
+      '<span class="label">' + label + '</span><span class="rule"></span>' +
+      (withStar ? '<button class="star" id="addPin" title="Add a favourite folder">' +
+        '<svg width="12" height="12" viewBox="0 0 24 22" fill="currentColor"><path d="M12,1.6 L15,8.2 L22.2,9 L16.8,13.9 L18.3,21 L12,17.4 L5.7,21 L7.2,13.9 L1.8,9 L9,8.2 Z"/></svg>' +
+        '</button>' : "") +
+      '</div>';
+  }
+
+  function buildRows() {
+    const q = state.query;
+    const pinsAll = state.emptyLists ? [] : state.pins;
+    const recAll = state.emptyLists ? [] : state.recents;
+    const pins = state.show.searchFav ? pinsAll.filter(p => matches(p, q)) : [];
+    const recs = state.show.searchHist ? recAll.filter(p => matches(p, q)) : [];
+
+    const visiblePaths = new Set([...pins, ...recs].map(lower));
+    const disk = state.disk.filter(p => !visiblePaths.has(lower(p)));
+
+    const flat = [];
+    pins.forEach(p => flat.push({ kind: "fav", path: p, pinIndex: state.pins.indexOf(p) }));
+    recs.forEach(p => flat.push({ kind: "recent", path: p }));
+    disk.forEach(p => flat.push({ kind: "search", path: p }));
+
+    let html = "";
+    if (state.show.searchFav && (pins.length || !q)) {
+      html += sectionHead("fav", "Favourites", pins.length, state.pins.length, true);
+      if (state.editor) html += editorHtml();
+      pins.forEach((p, i) => { html += rowHtml({ kind: "fav", path: p, pinIndex: state.pins.indexOf(p) }, i); });
+    }
+    if (recs.length) {
+      html += sectionHead("recent", "Recent", recs.length, state.recents.length, false);
+      recs.forEach((p, i) => { html += rowHtml({ kind: "recent", path: p }, pins.length + i); });
+    }
+    if (q) {
+      const searchIndex = pins.length + recs.length;
+      if (state.everythingOff) {
+        html += sectionHead("search", "Search results", 0, 0, false);
+        html += '<div class="empty-wrap" style="height:auto;padding:8px"><div class="empty-card">' +
+          'Whole-disk search needs <b>Everything x64</b> running.</div></div>';
+      } else {
+        html += sectionHead("search", "Search results", disk.length, disk.length, false);
+        if (disk.length) {
+          disk.forEach((p, i) => { html += rowHtml({ kind: "search", path: p }, searchIndex + i); });
+        } else if (!state.diskLoading) {
+          html += '<div class="empty-wrap" style="height:auto;padding:8px"><div class="empty-card">' +
+            'Everything has no more folder matches.</div></div>';
+        } else {
+          html += '<div class="empty-wrap" style="height:auto;padding:8px"><div class="empty-card">' +
+            'Searching every folder…</div></div>';
+        }
+      }
+    }
+
+    if (!html) {
+      html = '<div class="empty-wrap"><div class="empty-card">' +
+        (q ? '<span class="big">No folders match “' + esc(q) + '”</span>Try fewer words, or check Everything is running.'
+           : '<span class="big">No folders yet</span>Click <b>★</b> to pin a folder. Recent folders appear as you browse.') +
+        '</div></div>';
+    }
+
+    body.innerHTML = html;
+    state.selected = Math.max(0, Math.min(state.selected, flat.length - 1));
+    const sel = body.querySelector('.row[data-i="' + state.selected + '"]');
+    if (sel) sel.classList.add("selected");
+
+    // footer
+    const total = pins.length + recs.length + disk.length;
+    const toast = $("footerToast");
+    if (state.footer) {
+      toast.hidden = false; toast.textContent = state.footer; $("count").hidden = true;
+    } else {
+      toast.hidden = true; $("count").hidden = false;
+      $("count").innerHTML = "<b>" + total + "</b>" + (q ? (total === 1 ? " match" : " matches") : (total === 1 ? " folder" : " folders"));
+    }
+
+    // editor caret
+    if (state.editor) {
+      const inp = $("pinPath");
+      if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+    }
+  }
+
+  function editorHtml() {
+    const e = state.editor;
+    return '<div class="fav-editor"><input id="pinPath" type="text" spellcheck="false" ' +
+      'placeholder="Type or paste a folder path" value="' + esc(e.value) + '">' +
+      '<div class="hint' + (e.error ? " error" : "") + '">' +
+      (e.error || "Enter to add · Esc to cancel") + '</div></div>';
+  }
+
+  function renderHotkey() {
+    const parts = shortcutParts();
+    let html = "";
+    parts.forEach((p, i) => {
+      if (i) html += '<span class="plus">+</span>';
+      html += '<span class="kc">' + esc(p) + '</span>';
+    });
+    $("hotkeyPill").innerHTML = html;
+  }
+
+  function renderOpenState() {
+    $("search").classList.toggle("closed", !state.searchOpen);
+    $("dim").classList.toggle("gone", !state.searchOpen);
+    $("reopen").classList.toggle("show", !state.searchOpen);
+    if (!state.searchOpen) {
+      $("reopen").innerHTML = state.enabled
+        ? '<span>Press</span>' + shortcutParts().map(p => '<span class="kc">' + esc(p) + '</span>').join("") +
+          '<span>or click here to open Global Search</span>'
+        : '<span>Global Search is <b style="color:#FF9A9A">OFF</b> — click here to open its settings</span>';
+    }
+    if (state.searchOpen) {
+      setTimeout(() => { try { $("q").focus(); } catch (e) {} }, 30);
+    }
+  }
+
+  function renderSettings() {
+    $("settings").hidden = !state.settings;
+    if (!state.settings) return;
+    $("masterToggle").textContent = state.enabled ? "ON" : "OFF";
+    $("masterToggle").classList.toggle("on", state.enabled);
+    $("masterDesc").innerHTML = state.enabled
+      ? 'On · opens anywhere with <b>' + esc(shortcutText()) + '</b>'
+      : 'Off · no shortcut, no window, no search. The lists stay saved.';
+    $("shortcutDesc").textContent = shortcutSubtitle();
+    for (const key of ["panelFav", "panelHist", "searchFav", "searchHist"]) {
+      const btn = $(key);
+      btn.textContent = state.show[key] ? "ON" : "OFF";
+      btn.classList.toggle("on", state.show[key]);
+    }
+  }
+
+  function renderAll() {
+    renderHotkey();
+    renderOpenState();
+    renderSettings();
+    buildRows();
+  }
+
+  // ---------- search ----------
+  function computeDisk() {
+    const q = state.query.trim();
+    state.disk = [];
+    if (!q || state.everythingOff) return;
+    const ws = words(q);
+    const local = new Set([...state.pins, ...state.recents].map(lower));
+    state.disk = DEMO_PATHS
+      .filter(p => !local.has(lower(p)))
+      .filter(p => ws.every(w => lower(nameOf(p)).includes(lower(w))))
+      .sort((a, b) => {
+        const an = nameOf(a), bn = nameOf(b);
+        const ap = lower(an).startsWith(lower(ws[0])) ? 0 : 1;
+        const bp = lower(bn).startsWith(lower(ws[0])) ? 0 : 1;
+        return ap - bp || an.localeCompare(bn, undefined, { sensitivity: "base" });
+      })
+      .slice(0, 10);
+  }
+
+  function scheduleDiskSearch() {
+    clearTimeout(state.diskTimer);
+    state.disk = [];
+    state.diskLoading = false;
+    const q = state.query.trim();
+    if (!q || state.everythingOff) { buildRows(); return; }
+    state.diskLoading = true;
+    buildRows();
+    const seq = ++state.diskSeq;
+    state.diskTimer = setTimeout(() => {
+      if (seq !== state.diskSeq) return;
+      state.diskLoading = false;
+      computeDisk();
+      state.selected = 0;
+      buildRows();
+    }, 300);
+  }
+
+  // ---------- actions ----------
+  function setQuery(value) {
+    state.query = value;
+    state.selected = 0;
+    buildRows();
+    scheduleDiskSearch();
+  }
+
+  function openRow(index) {
+    const rows = [...body.querySelectorAll(".row")];
+    const el = rows.find(r => Number(r.dataset.i) === index);
+    if (!el) return;
+    const path = el.dataset.path;
+    if (state.pins.includes(path) && !EXISTS.has(lower(path))) {
+      flashFooter("That folder no longer exists — remove it with ×.");
+      buildRows();
+      return;
+    }
+    state.recents = [path, ...state.recents.filter(p => lower(p) !== lower(path))].slice(0, 20);
+    state.searchOpen = false;
+    state.settings = false;
+    renderAll();
+    const verb = state.noExplorer ? "Opened a new Explorer window at " : "Opened in your Explorer window: ";
+    showDeskToast(verb + path);
+  }
+
+  function showDeskToast(text) {
+    const t = $("deskToast");
+    t.textContent = text;
+    t.classList.add("show");
+    clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(() => t.classList.remove("show"), 2400);
+  }
+
+  function flashFooter(text) {
+    state.footer = text;
+    buildRows();
+    clearTimeout(state.footerTimer);
+    state.footerTimer = setTimeout(() => { state.footer = null; buildRows(); }, 2200);
+  }
+
+  function addPin(raw) {
+    const path = (raw || "").trim().replace(/\//g, "\\").replace(/^"+|"+$/g, "").replace(/\\+$/, "");
+    if (!path) { state.editor.error = "Type a folder path."; buildRows(); return; }
+    if (!EXISTS.has(lower(path))) { state.editor.error = "That folder was not found."; buildRows(); return; }
+    if (state.pins.some(p => lower(p) === lower(path))) {
+      state.editor.error = "That folder is already pinned."; buildRows(); return;
+    }
+    state.pins.push(path);
+    state.editor = null;
+    flashFooter("Pinned " + path);
+  }
+
+  function movePin(path, delta) {
+    const i = state.pins.findIndex(p => lower(p) === lower(path));
+    const j = i + delta;
+    if (i < 0 || j < 0 || j >= state.pins.length) return;
+    [state.pins[i], state.pins[j]] = [state.pins[j], state.pins[i]];
+    state.selected = Math.max(0, state.selected);
+    buildRows();
+  }
+
+  function removePin(path) {
+    state.pins = state.pins.filter(p => lower(p) !== lower(path));
+    state.editor = null;
+    flashFooter("Removed from favourites.");
+  }
+
+  // ---------- shortcut detection ----------
+  const MODS = { Control: "ctrl", Shift: "shift", Alt: "alt" };
+  const taps = {};           // mod -> {down, dirty, lastTime}
+  let lastTap = null;        // {mod, time}
+  let recCapture = null;     // live recorder display
+
+  function resetTaps() { for (const k in taps) delete taps[k]; lastTap = null; }
+
+  function onKeyDown(e) {
+    if (state.recording) { recorderKeyDown(e); return; }
+
+    if (e.key in MODS) {
+      const id = MODS[e.key];
+      if (e.repeat) return;
+      const st = taps[id] || (taps[id] = { down: false, dirty: false });
+      if (!st.down) { st.down = true; st.dirty = false; }
+      return;
+    }
+
+    // A saved chord fires on its key-down while Global Search is closed.
+    if (!state.searchOpen && state.enabled && state.shortcut.kind === "chord") {
+      const held = Object.keys(taps).filter(k => taps[k].down).sort();
+      const wanted = state.shortcut.keys.slice(0, -1).map(k => k).sort();
+      const last = state.shortcut.keys[state.shortcut.keys.length - 1];
+      if (held.length && held.join("+") === wanted.join("+") && keyName(e).toLowerCase() === last) {
+        e.preventDefault();
+        e.stopPropagation();
+        openSearchFromShortcut();
+        return;
+      }
+    }
+
+    // A non-modifier key: every held modifier was used as a modifier.
+    for (const k in taps) if (taps[k].down) taps[k].dirty = true;
+    lastTap = null;
+  }
+
+  function onKeyUp(e) {
+    if (state.recording) { recorderKeyUp(e); return; }
+    if (!(e.key in MODS)) return;
+    const id = MODS[e.key];
+    const st = taps[id];
+    if (!st || !st.down) return;
+    st.down = false;
+    if (st.dirty) { lastTap = null; return; }
+    if (lastTap && lastTap.mod === id && Date.now() - lastTap.time <= 400) {
+      lastTap = null;
+      if (state.shortcut.kind === "double" && state.shortcut.mod === id && !state.searchOpen && state.enabled) {
+        openSearchFromShortcut();
+      }
+      return;
+    }
+    lastTap = { mod: id, time: Date.now() };
+  }
+
+  // recorder: capture a double tap or a chord
+  let recDown = {}, recDirty = false, recLastTap = null, recDisplay = [];
+  function recorderReset() {
+    recDown = {}; recDirty = false; recLastTap = null; recDisplay = [];
+    renderRecorder();
+  }
+  function renderRecorder() {
+    const keys = $("recKeys");
+    if (!recDisplay.length) {
+      keys.innerHTML = '<span class="bigkc">?</span>';
+    } else {
+      keys.innerHTML = recDisplay.map(k => '<span class="bigkc">' + esc(k) + '</span>').join('<span class="plus">+</span>');
+    }
+  }
+  function recorderKeyDown(e) {
+    e.preventDefault(); e.stopPropagation();
+    if (e.key === "Escape") { closeRecorder(); return; }
+    if (e.key in MODS) {
+      const id = MODS[e.key];
+      if (e.repeat) return;
+      recDown[id] = true;
+      recDirty = false;
+      $("recError").textContent = "";
+      recDisplay = Object.keys(recDown).map(k => k.charAt(0).toUpperCase() + k.slice(1));
+      renderRecorder();
+      return;
+    }
+    const mods = Object.keys(recDown);
+    if (!mods.length) {
+      $("recError").textContent = "Add Ctrl, Alt, Shift or Win to that key.";
+      recDisplay = [keyName(e)];
+      renderRecorder();
+      return;
+    }
+    const keys = [...mods.map(k => k), keyName(e).toLowerCase()];
+    const text = keys.map(k => k.charAt(0).toUpperCase() + k.slice(1)).join(" + ");
+    if (isRefused(keys)) {
+      $("recError").textContent = "That shortcut is reserved by Windows — try another.";
+      return;
+    }
+    state.shortcut = { kind: "chord", keys };
+    $("recError").textContent = "Saved: " + text;
+    setTimeout(closeRecorder, 420);
+  }
+  function recorderKeyUp(e) {
+    e.preventDefault(); e.stopPropagation();
+    if (!(e.key in MODS)) return;
+    const id = MODS[e.key];
+    recDown[id] = false;
+    if (recDirty) { recLastTap = null; return; }
+    if (recLastTap === id && Date.now() - recLastTapTime <= 400) {
+      state.shortcut = { kind: "double", mod: id };
+      $("recError").textContent = "Saved: " + id.charAt(0).toUpperCase() + id.slice(1) + " " +
+        id.charAt(0).toUpperCase() + id.slice(1);
+      setTimeout(closeRecorder, 420);
+      return;
+    }
+    recLastTap = id; recLastTapTime = Date.now();
+    setTimeout(() => {
+      if (recLastTap === id) { recLastTap = null; recDisplay = []; renderRecorder(); }
+    }, 460);
+  }
+  let recLastTapTime = 0;
+
+  function keyName(e) {
+    if (e.key === " ") return "Space";
+    if (e.key.length === 1) return e.key.toUpperCase();
+    return e.key;
+  }
+  function isRefused(keys) {
+    const s = keys.map(k => k.toLowerCase()).join("+");
+    return ["ctrl+alt+delete", "alt+tab", "alt+f4", "win+l", "ctrl+escape", "win+tab",
+            "ctrl+shift+escape", "alt+space"].includes(s);
+  }
+
+  function openRecorder() {
+    state.recording = true;
+    recLastTap = null; recLastTapTime = 0; recDisplay = [];
+    $("recError").textContent = "";
+    $("recorder").hidden = false;
+    renderRecorder();
+  }
+  function closeRecorder() {
+    state.recording = false;
+    $("recorder").hidden = true;
+    renderAll();
+  }
+
+  // ---------- wiring ----------
+  const q = $("q");
+  q.addEventListener("input", () => setQuery(q.value));
+  q.addEventListener("keydown", e => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (state.query) { q.value = ""; setQuery(""); }
+      else closeSearch();
+    }
+  });
+
+  document.addEventListener("keydown", e => {
+    if (state.recording) { e.preventDefault(); e.stopPropagation(); return; }
+    if (!state.searchOpen) { onKeyDown(e); return; }
+    if (state.settings) {
+      if (e.key === "Escape") { e.preventDefault(); state.settings = false; renderAll(); }
+      return;
+    }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      if (state.editor) { state.editor = null; buildRows(); }
+      else if (state.query) { q.value = ""; setQuery(""); }
+      else closeSearch();
+      return;
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const rows = body.querySelectorAll(".row");
+      if (!rows.length) return;
+      const delta = e.key === "ArrowDown" ? 1 : -1;
+      state.selected = Math.max(0, Math.min(rows.length - 1, state.selected + delta));
+      buildRows();
+      const sel = body.querySelector('.row[data-i="' + state.selected + '"]');
+      if (sel) sel.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    if (e.key === "Enter") {
+      if (state.editor) return; // the editor input handles Enter
+      e.preventDefault();
+      openRow(state.selected);
+    }
+  });
+
+  body.addEventListener("mousemove", e => {
+    const row = e.target.closest(".row");
+    if (!row) return;
+    const i = Number(row.dataset.i);
+    if (i !== state.selected) {
+      state.selected = i;
+      body.querySelectorAll(".row").forEach(r => r.classList.toggle("selected", Number(r.dataset.i) === i));
+    }
+  });
+
+  body.addEventListener("click", e => {
+    const act = e.target.closest("[data-act]");
+    if (act) {
+      e.stopPropagation();
+      const path = act.dataset.path;
+      if (act.dataset.act === "up") movePin(path, -1);
+      if (act.dataset.act === "down") movePin(path, 1);
+      if (act.dataset.act === "remove") removePin(path);
+      return;
+    }
+    const row = e.target.closest(".row");
+    if (row) { openRow(Number(row.dataset.i)); return; }
+    const star = e.target.closest("#addPin");
+    if (star) {
+      state.editor = { value: "", error: "" };
+      state.settings = false;
+      buildRows();
+      setTimeout(() => { try { $("pinPath").focus(); } catch (err) {} }, 20);
+    }
+  });
+
+  body.addEventListener("keydown", e => {
+    if (!e.target || e.target.id !== "pinPath") return;
+    if (e.key === "Enter") { e.preventDefault(); addPin(e.target.value); }
+    if (e.key === "Escape") { e.preventDefault(); state.editor = null; buildRows(); }
+  });
+
+  $("gear").addEventListener("click", () => {
+    state.settings = !state.settings;
+    state.editor = null;
+    renderAll();
+  });
+  $("back").addEventListener("click", () => { state.settings = false; renderAll(); });
+
+  $("masterToggle").addEventListener("click", () => {
+    state.enabled = !state.enabled;
+    if (!state.enabled) {
+      state.settings = false; state.searchOpen = false; state.recording = false;
+      $("recorder").hidden = true;
+    }
+    renderAll();
+  });
+
+  $("changeShortcut").addEventListener("click", openRecorder);
+  $("recCancel").addEventListener("click", closeRecorder);
+  $("resetShortcut").addEventListener("click", () => {
+    state.shortcut = { kind: "double", mod: "ctrl" };
+    renderAll();
+    flashFooter("Shortcut reset to Ctrl Ctrl.");
+  });
+
+  for (const key of ["panelFav", "panelHist", "searchFav", "searchHist"]) {
+    $(key).addEventListener("click", () => {
+      state.show[key] = !state.show[key];
+      renderSettings();
+      buildRows();
+    });
+  }
+
+  $("dim").addEventListener("click", () => {
+    if (!state.settings) closeSearch();
+  });
+
+  $("reopen").addEventListener("click", () => {
+    if (!state.enabled) {
+      state.searchOpen = true;
+      state.settings = true;
+      renderAll();
+      return;
+    }
+    openSearchFromShortcut();
+  });
+
+  // demo scenario chips
+  $("chipEverything").addEventListener("click", () => {
+    state.everythingOff = !state.everythingOff;
+    $("chipEverything").classList.toggle("on", state.everythingOff);
+    scheduleDiskSearch();
+  });
+  $("chipEmpty").addEventListener("click", () => {
+    state.emptyLists = !state.emptyLists;
+    $("chipEmpty").classList.toggle("on", state.emptyLists);
+    buildRows();
+  });
+  $("chipExplorer").addEventListener("click", () => {
+    state.noExplorer = !state.noExplorer;
+    $("chipExplorer").classList.toggle("on", state.noExplorer);
+  });
+
+  function closeSearch() {
+    state.searchOpen = false;
+    state.settings = false;
+    state.editor = null;
+    renderAll();
+  }
+
+  function openSearchFromShortcut() {
+    state.searchOpen = true;
+    state.settings = false;
+    state.query = "";
+    $("q").value = "";
+    state.disk = [];
+    renderAll();
+  }
+
+  document.addEventListener("keydown", onKeyDown, true);
+  document.addEventListener("keyup", onKeyUp, true);
+
+  // Shareable presets: #q=gst · #settings=1 · #off=1 · #everything=off
+  const hash = location.hash.replace(/^#/, "");
+  const params = new URLSearchParams(hash || location.search);
+  if (params.get("q")) {
+    state.query = params.get("q");
+    $("q").value = state.query;
+    computeDisk();
+  }
+  if (params.get("settings") === "1") state.settings = true;
+  if (params.get("off") === "1") { state.enabled = false; state.searchOpen = false; }
+  if (params.get("everything") === "off") {
+    state.everythingOff = true;
+    $("chipEverything").classList.add("on");
+  }
+
+  renderAll();
+})();
+</script>
+</body>
+</html>

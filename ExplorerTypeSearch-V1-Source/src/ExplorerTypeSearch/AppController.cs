@@ -44,6 +44,8 @@ public sealed class AppController : IDisposable
     // flips live here too. Checked state is the paint (same tick shape as
     // Start on login); the controller re-syncs all three on every open.
     private readonly ToolStripMenuItem _folderPanelItem;
+    private readonly ToolStripMenuItem _globalSearchItem;
+    private readonly ToolStripMenuItem _snippetsItem;
     private readonly ToolStripMenuItem _diagnosticsItem;
     private readonly IEverythingHost _host;
     private readonly Func<IntPtr, int, int, bool> _fileTypeClick;
@@ -62,6 +64,21 @@ public sealed class AppController : IDisposable
     // picker's monitor while that dialog is in front. Null in tests that do
     // not wire it — null means the feature is unreachable (off-mode proof).
     private readonly FolderPanelController? _folderPanel;
+    // Global Search (separate component). Null in tests that do not
+    // wire it — null means the feature is unreachable (off-mode proof).
+    private readonly GlobalSearchController? _globalSearch;
+    // Snippets (separate component). Null in tests that do not wire it —
+    // null means the feature is unreachable (off-mode proof).
+    private readonly SnippetsController? _snippets;
+    // Components owned by the composition root (Global Search controller + its
+    // shortcut service): disposed with the controller so no hotkey or window
+    // outlives the app.
+    private readonly IReadOnlyList<IDisposable> _extraDisposables;
+    // Re-arms Global Search's own low-level shortcut hook. Windows removes a
+    // low-level hook silently on sleep/unlock exactly like the typing hook
+    // (see ResyncAfterSystemAttention); without this the hotkey stayed dead
+    // until the app restarted. Null in tests that do not wire it.
+    private readonly Action? _repairGlobalShortcut;
     // Settings-write seam: production saves to the user file; tests inject a
     // counter so no handler can write the real settings.json.
     private readonly Action _persistSettings;
@@ -81,7 +98,11 @@ public sealed class AppController : IDisposable
         Func<IntPtr, int, int, bool>? fileTypeClick = null,
         FolderPanelController? folderPanel = null,
         Action? persistSettings = null,
-        PowerSessionWatcher? power = null)
+        PowerSessionWatcher? power = null,
+        GlobalSearchController? globalSearch = null,
+        SnippetsController? snippets = null,
+        IReadOnlyList<IDisposable>? extraDisposables = null,
+        Action? repairGlobalShortcut = null)
     {
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _keyboard = keyboard ?? throw new ArgumentNullException(nameof(keyboard));
@@ -103,6 +124,10 @@ public sealed class AppController : IDisposable
         _fileTypeClick = fileTypeClick ?? DialogFileType.IsChoiceClick;
         _persistSettings = persistSettings ?? (() => _settings.Save());
         _folderPanel = folderPanel;
+        _globalSearch = globalSearch;
+        _snippets = snippets;
+        _extraDisposables = extraDisposables ?? Array.Empty<IDisposable>();
+        _repairGlobalShortcut = repairGlobalShortcut;
         _folderPanel?.SetEnabled(_settings.FolderPanel.Enabled);
         // One additive visit notification: every Explorer visit the existing
         // rule records also feeds panel history (no second visit rule). The
@@ -111,6 +136,11 @@ public sealed class AppController : IDisposable
         // today's app).
         if (_folderPanel is not null)
             _dialogSync.ExplorerVisitRecorded += folder => _folderPanel.OnExplorerVisit(folder);
+        // Same single visit rule feeds the SHARED recent list Global Search
+        // shows. The Global Search gates on either surface being enabled, so with
+        // both off nothing is recorded or written.
+        if (_globalSearch is not null)
+            _dialogSync.ExplorerVisitRecorded += folder => _globalSearch.RecordVisit(folder);
 
         _trayIcon = LoadProductIcon(out _ownsTrayIcon);
         _tray = new NotifyIcon
@@ -132,6 +162,26 @@ public sealed class AppController : IDisposable
         };
         _folderPanelItem.Click += (_, _) => ToggleFolderPanel();
         menu.Items.Add(_folderPanelItem);
+        // Global Search: a master switch, same shape as the Folder panel
+        // row above. The lens row stays the door to the component's own
+        // settings page (shortcut recorder, Recent switch).
+        _globalSearchItem = new ToolStripMenuItem("Global Search")
+        {
+            Name = "GlobalSearch",
+        };
+        _globalSearchItem.Click += (_, _) => ToggleGlobalSearch();
+        menu.Items.Add(_globalSearchItem);
+        // Snippets: a page opener, not a toggle (owner request 2026-11-13).
+        // The master switch lives on the page, so this row carries no tick.
+        _snippetsItem = new ToolStripMenuItem("Snippets…")
+        {
+            Name = "Snippets",
+        };
+        _snippetsItem.Click += (_, _) =>
+        {
+            try { _snippets?.Open(); } catch { }
+        };
+        menu.Items.Add(_snippetsItem);
         _diagnosticsItem = new ToolStripMenuItem("Diagnostics")
         {
             Name = "Diagnostics",
@@ -219,6 +269,14 @@ public sealed class AppController : IDisposable
         // hide the panel. Pure view: no re-search.
         _popup.SetFolderPanelEnabled(_settings.FolderPanel.Enabled);
         _popup.FolderPanelToggled += (_, _) => ToggleFolderPanel();
+        // Global Search row: a door to the component's own settings
+        // page (master switch + shortcut recorder live there). The row never
+        // toggles anything, so a mis-click can never register a hotkey.
+        _popup.SetGlobalSearch(_settings.GlobalSearch.Enabled, _globalSearch?.Gesture.ToDisplay() ?? "Ctrl Ctrl");
+        _popup.GlobalSearchClicked += (_, _) =>
+        {
+            try { _globalSearch?.OpenSettings(); } catch { }
+        };
         // Diagnostics row (session-only log-level switch, default OFF):
         // flip the live level, repaint the pill. Never persisted — a
         // restart always repaints OFF from the startup level above. Pure
@@ -333,6 +391,43 @@ public sealed class AppController : IDisposable
     }
 
     /// <summary>
+    /// Flip the Global Search master switch from the tray, persist it,
+    /// repaint the lens pill, and re-tick the tray row. The controller owns
+    /// shortcut re-application and closes the window when switched off; the
+    /// direct branch keeps the switch usable when no controller is wired
+    /// (tests).
+    /// </summary>
+    private void ToggleGlobalSearch()
+    {
+        bool enabled = !_settings.GlobalSearch.Enabled;
+        if (_globalSearch is not null)
+        {
+            _globalSearch.SetEnabled(enabled);
+        }
+        else
+        {
+            _settings.GlobalSearch.Enabled = enabled;
+            PersistSettings();
+        }
+        SyncGlobalSearchUi();
+    }
+
+    /// <summary>
+    /// Paint the Global Search master switch everywhere it is mirrored: the
+    /// lens ON/OFF pill (with the gesture label) and the tray tick.
+    /// </summary>
+    private void SyncGlobalSearchUi()
+    {
+        try
+        {
+            bool on = _settings.GlobalSearch.Enabled;
+            _globalSearchItem.Checked = on;
+            _popup.SetGlobalSearch(on, _globalSearch?.Gesture.ToDisplay() ?? "Ctrl Ctrl");
+        }
+        catch { }
+    }
+
+    /// <summary>
     /// Re-syncs every tray tick from its source of truth (shortcut file,
     /// live log level, saved panel switch) each time the menu opens, so a
     /// change made anywhere — lens row, another click, a test — cannot show
@@ -342,6 +437,7 @@ public sealed class AppController : IDisposable
     {
         SyncStartOnLoginUi();
         try { _folderPanelItem.Checked = _settings.FolderPanel.Enabled; } catch { }
+        SyncGlobalSearchUi();
         SyncDiagnosticsUi();
     }
 
@@ -487,15 +583,31 @@ public sealed class AppController : IDisposable
     {
         var popup = new SearchPopup();
         var settings = SearchSettings.Load();
+        // One shared keyword pair: apply before anything can parse a query so
+        // the Explorer popup and Global Search start with the owner's words.
+        SearchKindWords.Apply(settings.Keywords);
         var host = new EverythingHostService();
-        ISearchService search = new EverythingSearchService();
+        // One live exclusion list for every search surface. Global Search's
+        // switch does not own it: the Explorer popup reads the same list.
+        var exclusions = new ExcludedPaths(settings.Exclusions);
+        // One live alias store for Global Search: typed `@alias` as the first
+        // word scopes the whole query to that folder (docs/Folder-Aliases-Logic.md).
+        var aliases = new FolderAliases(settings.Aliases);
+        // The snippet list is created here so an alias and a snippet can never
+        // be the same word: each store is told about the other one.
+        var snippetStore = new SnippetStore(settings.Snippets.Items);
+        ISearchService search = new EverythingSearchService(exclusions);
         // SUBFOLDER-EXT: start — delete with the Subfolder feature
         search = new SubfolderSearchDecorator(search, settings.Subfolders);
         // SUBFOLDER-EXT: end — delete with the Subfolder feature
         var dialogs = new FileDialogNavigator();
         var dialogSync = new DialogFolderSyncService();
         var panelHistory = new FolderPanelHistory(settings.FolderPanel.History);
-        var panelFavourites = new FolderPanelFavourites(settings.FolderPanel.Favourites);
+        var panelFavourites = new FolderPanelFavourites(
+            settings.FolderPanel.Favourites,
+            settings.FolderPanel.FavouriteDisplay,
+            settings.FolderPanel.LegacyShowFavourites,
+            settings.GlobalSearch.LegacyShowFavourites);
         FolderPanelController? folderPanel = null;
         void SyncPanelData()
         {
@@ -503,6 +615,7 @@ public sealed class AppController : IDisposable
             {
                 settings.FolderPanel.History = panelHistory.ToSaved().ToList();
                 settings.FolderPanel.Favourites = panelFavourites.ToSaved().ToList();
+                settings.FolderPanel.FavouriteDisplay = panelFavourites.ToSavedDisplay();
                 settings.FolderPanel.PanelHeightDip = folderPanel?.PanelHeightSetting;
                 settings.Save();
             }
@@ -528,29 +641,246 @@ public sealed class AppController : IDisposable
                 try { return System.Windows.Clipboard.GetText(); }
                 catch { return null; }
             },
+            folderExists: path => SafeDirectoryExists(path),
             persist: SyncPanelData,
-            panelHeightDip: settings.FolderPanel.PanelHeightDip);
+            panelHeightDip: settings.FolderPanel.PanelHeightDip,
+            showHistory: () => settings.FolderPanel.ShowHistory);
+        // Global Search: a separate component sharing the one pin and
+        // recent store. The window is created lazily on first open, and the
+        // shortcut is registered below only while the master switch is on.
+        var globalSearch = new GlobalSearchController(
+            () => new UI.GlobalSearchWindow(),
+            () => MouseMonitorPlacement(),
+            new EverythingGlobalSearchSource(search, aliases),
+            panelHistory,
+            panelFavourites,
+            exclusions,
+            settings.GlobalSearch,
+            settings.FolderPanel,
+            settings,
+            persist: () =>
+            {
+                try
+                {
+                    settings.FolderPanel.History = panelHistory.ToSaved().ToList();
+                    settings.FolderPanel.Favourites = panelFavourites.ToSaved().ToList();
+                    settings.FolderPanel.FavouriteDisplay = panelFavourites.ToSavedDisplay();
+                    settings.Exclusions = exclusions.ToSaved().ToList();
+                    settings.Aliases = aliases.ToSaved().ToList();
+                    settings.Save();
+                }
+                catch { }
+            },
+            folderExists: path => SafeDirectoryExists(path),
+            fileExists: path => SafeFileExists(path),
+            openFile: path => SafeOpenFile(path),
+            revealInExplorer: path => SafeRevealInExplorer(path),
+            copyText: text => SafeCopyText(text),
+            showProperties: path => ShellProperties.Show(path),
+            navigateExisting: path => SafeOpenFolder(path),
+            openNewWindow: path => SafeOpenFolder(path),
+            maxResults: () => settings.MaxResults,
+            aliases: aliases,
+            aliasReserved: snippetStore.OwnsAliasWord);
+        // The trigger runs on the shortcut's own listener thread for a
+        // double-tap gesture (a low-level hook callback). A WPF window can
+        // only be built on the dispatcher thread, so marshal first — this is
+        // the same "hook thread enqueues, dispatcher acts" rule the typing
+        // hook follows. Toggle, not Open: a second press closes Global Search
+        // (owner decision 2026-11-12). The trigger itself is handed to the
+        // thread pool inside GlobalShortcutService so the hook callback can
+        // never be late (Windows removes late low-level hooks).
+        var shortcut = new GlobalShortcutService(
+            () => dispatcher.BeginInvoke(DispatcherPriority.Send, () => globalSearch.Toggle()));
+        shortcut.Apply(globalSearch.Gesture, settings.GlobalSearch.Enabled);
+        // Changes made inside Global Search must reach the live hotkey and both
+        // menu rows, otherwise the saved gesture and the working gesture
+        // diverge until a restart.
+        globalSearch.ShortcutNeedsApply += (gesture, enabled) =>
+        {
+            try
+            {
+                shortcut.Apply(gesture, enabled);
+            }
+            catch { }
+        };
+        globalSearch.Changed += () =>
+        {
+            try
+            {
+                popup.SetGlobalSearch(settings.GlobalSearch.Enabled, globalSearch.Gesture.ToDisplay());
+            }
+            catch { }
+            try { folderPanel.RefreshDisplayOptions(); } catch { }
+        };
+        // A change made on the folder panel's Favourites page must repaint an
+        // open Global Search at once (the list and both flags are shared).
+        folderPanel.FavouritesChanged += (_, _) =>
+        {
+            try { globalSearch.RefreshPresentation(); } catch { }
+        };
+        // One orchestrator instance: the Snippets own-surface guard reads its
+        // live session state (a foreground-process check alone cannot see the
+        // NOACTIVATE search list, folder panel, or lens menu).
+        var sessions = new SearchOrchestrator(
+            search,
+            new SearchPopupAdapter(popup),
+            new DispatcherUiInvoker(dispatcher),
+            new SessionSelectionSync(dispatcher, dialogs),
+            settings,
+            host,
+            fileTypeFilter: DialogFileType.ReadFilter,
+            // The popup's first paint reads the open folder directly;
+            // filter here so a pre-paint can never flash an excluded row.
+            openFolder: (folder, parsed, type, mode) => exclusions.Keep(
+                DirectFolderListing.Read(folder, parsed, type, mode)));
+        // Snippets: one observational hook while the switch is on, its own
+        // page, and one settings write funnel. The window is created lazily
+        // on first open; OFF installs no hook and expands nothing.
+        var snippets = new SnippetsController(
+            () => new UI.SnippetWindow(),
+            () => MouseMonitorPlacement(),
+            snippetStore,
+            settings.Snippets,
+            new SnippetExpander(
+                ownSurfaceActive: () =>
+                {
+                    try { if (sessions.IsSessionActive) return true; } catch { }
+                    try { if (popup.IsMenuOpen) return true; } catch { }
+                    try { if (folderPanel is not null && folderPanel.OwnsKeyboard) return true; } catch { }
+                    return false;
+                },
+                onExpanded: SnippetSound.Play),
+            persist: () =>
+            {
+                try
+                {
+                    settings.Snippets.Items = snippetStore.ToSaved();
+                    settings.Save();
+                }
+                catch { }
+            },
+            triggerReserved: aliases.Has);
         return new AppController(
             dispatcher,
             new KeyboardHookService(),
             new MouseHookService(),
             new ForegroundWatcherService(),
             new ExplorerContextService(),
-            new SearchOrchestrator(
-                search,
-                new SearchPopupAdapter(popup),
-                new DispatcherUiInvoker(dispatcher),
-                new SessionSelectionSync(dispatcher, dialogs),
-                settings,
-                host,
-                fileTypeFilter: DialogFileType.ReadFilter,
-                openFolder: ReadOpenFolder),
+            sessions,
             popup,
             settings,
             dialogSync: dialogSync,
             dialogNavigator: dialogs,
             host: host,
-            folderPanel: folderPanel);
+            folderPanel: folderPanel,
+            globalSearch: globalSearch,
+            snippets: snippets,
+            extraDisposables: [globalSearch, shortcut, snippets],
+            repairGlobalShortcut: shortcut.Repair);
+    }
+
+    /// <summary>
+    /// Mouse monitor work area + DPI for Global Search, or null when no screen
+    /// can be read (Global Search then stays closed rather than guessing).
+    /// </summary>
+    private static GlobalSearchPlacement? MouseMonitorPlacement()
+    {
+        try
+        {
+            return UI.ScreenProbe.MonitorUnderMouse();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static bool SafeDirectoryExists(string path)
+    {
+        try { return !string.IsNullOrWhiteSpace(path) && Directory.Exists(path); }
+        catch { return false; }
+    }
+
+    private static bool SafeFileExists(string path)
+    {
+        try { return !string.IsNullOrWhiteSpace(path) && File.Exists(path); }
+        catch { return false; }
+    }
+
+    /// <summary>
+    /// Opens the row's containing folder in Explorer with the row selected —
+    /// a new window via <c>/select</c>, because Global Search owns no Explorer
+    /// session window to navigate in place. Navigation only: never launches
+    /// the row itself.
+    /// </summary>
+    private static bool SafeRevealInExplorer(string path)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(path) || !Path.Exists(path))
+                return false;
+            ExplorerSelectionService.SelectInExplorer(IntPtr.Zero, path);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool SafeCopyText(string text)
+    {
+        try
+        {
+            System.Windows.Clipboard.SetText(text ?? string.Empty);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Opens a file with its registered Windows app — the owner's explicit
+    /// Enter/click on a file row is the only caller. Returns false when the
+    /// Shell refused, so the controller can show the plain sentence.
+    /// </summary>
+    private static bool SafeOpenFile(string file)
+    {
+        try
+        {
+            if (!SafeFileExists(file))
+                return false;
+            ExplorerSelectionService.OpenPath(file);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Opens a folder with the Shell (the same call the app already uses for
+    /// folders): an existing Explorer window is reused when Windows can, and
+    /// a new one opens otherwise. A folder open is navigation only — never a
+    /// selection, never a file launch. Returns false when the Shell refused.
+    /// </summary>
+    private static bool SafeOpenFolder(string folder)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+                return false;
+            ExplorerSelectionService.OpenPath(folder);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public void Start()
@@ -590,6 +920,12 @@ public sealed class AppController : IDisposable
             AppLogger.HookInstallFailed(AppLogger.ErrorCategory(ex));
             throw;
         }
+
+        // Snippets: its own observational hook, installed only while the
+        // master switch is on. Fail-soft — a refused hook must never fail the
+        // whole app (the page still opens and the repair timer retries).
+        try { _snippets?.Start(); }
+        catch (Exception ex) { AppLogger.HookInstallFailed(AppLogger.ErrorCategory(ex)); }
 
         // Session dismissal (owner requirement: a session is keyboard-driven;
         // ANY attention shift ends it) plus dialog folder-follow (which must
@@ -785,6 +1121,12 @@ public sealed class AppController : IDisposable
         // would move the hook onto this screen thread, which is how a stall
         // makes Windows drop it again.
         try { _listener?.Repair(); }
+        catch (Exception ex) { allReinstalled = false; AppLogger.HookInstallFailed(AppLogger.ErrorCategory(ex)); }
+        // Global Search's shortcut hook is the same shape of low-level hook
+        // and Windows takes it away on the same events, but nothing else
+        // re-arms it — a dead hook means the hotkey (and only the hotkey)
+        // silently stops until the next app start. Same best-effort rule.
+        try { _repairGlobalShortcut?.Invoke(); }
         catch (Exception ex) { allReinstalled = false; AppLogger.HookInstallFailed(AppLogger.ErrorCategory(ex)); }
         try { FollowListener(NativeMethods.GetForegroundWindow()); }
         catch (Exception ex) { allReinstalled = false; AppLogger.HookInstallFailed(AppLogger.ErrorCategory(ex)); }
@@ -983,10 +1325,6 @@ public sealed class AppController : IDisposable
             return false;
         }
     }
-
-    private static IReadOnlyList<SearchResult> ReadOpenFolder(
-        string folder, ParsedSearch parsed, DialogFileTypeFilter type, SearchMatchMode mode) =>
-        DirectFolderListing.Read(folder, parsed, type, mode);
 
     /// <summary>
     /// Cheap keep-alive: when an Explorer frame is focused and no session
@@ -1465,9 +1803,18 @@ public sealed class AppController : IDisposable
         // risk double-consuming dead-key state for the same press). The
         // sample stays valid across ContextLost above — it describes the
         // keystroke, not the session.
+        var sample = translated ?? e.Translate();
         var decision = KeyDispatchPolicy.Decide(
-            _sessions.IsSessionActive, e, translated ?? e.Translate(),
+            _sessions.IsSessionActive, e, sample,
             filePicker ? SearchSessionKind.FilePicker : SearchSessionKind.Explorer);
+        // Attribution for "typed but nothing showed" (Debug): every Ignore
+        // that reaches this terminal point logs WHY — reason token plus
+        // session state, never the key. The fast path above only executes
+        // non-Ignore decisions, so this single site sees them all.
+        if (decision.Intent == KeyIntent.Ignore)
+            AppLogger.KeyIgnored(
+                KeyDispatchPolicy.IgnoreReason(e, sample),
+                _sessions.IsSessionActive ? "active" : "idle");
         ExecuteDecision(
             decision, hwnd, folder, hookTimestamp, binding,
             filePicker ? SearchSessionKind.FilePicker : SearchSessionKind.Explorer,
@@ -1845,6 +2192,10 @@ public sealed class AppController : IDisposable
     {
         try { _fileTypeTimer?.Stop(); } catch { }
         try { _folderPanel?.SetEnabled(false); } catch { }
+        foreach (IDisposable owned in _extraDisposables)
+        {
+            try { owned.Dispose(); } catch { }
+        }
         _sessions.Dispose();
         _power.Dispose();
         try { _listener?.Dispose(); } catch { }

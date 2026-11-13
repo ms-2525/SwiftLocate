@@ -200,6 +200,40 @@ public sealed class FolderPanelJumpTests
     }
 
     [Fact]
+    public void Jump_DeadFavourite_NeverNavigates_AndIsFlagged()
+    {
+        // docs/Favourites-Logic.md §2: "A dead pin still shows Folder not
+        // found, Enter does nothing". The row stays so the owner can remove
+        // it from the page, but it must never steer the dialog.
+        const string dead = @"C:\Jumps\Gone";
+        var scope = new Scope();
+        var favourites = new FolderPanelFavourites(new[] { dead });
+        var controller = new FolderPanelController(
+            () => scope.View, scope.Probe, () => 1.0,
+            readExplorerFolders: () => Task.FromResult<IReadOnlyList<string>>(
+                new[] { Target }),
+            navigator: scope.Navigator,
+            history: scope.History,
+            favourites: favourites,
+            folderExists: path => !path.Equals(dead, StringComparison.OrdinalIgnoreCase),
+            persist: () => { });
+        scope.Show(controller);
+        controller.AcquireKeyboard();
+
+        // Highlight the dead favourite row (sections: Open, then Favourites).
+        controller.MoveHighlight(1);
+        controller.ConfirmSelection();
+        scope.View.RaiseFolderRowActivated(dead);
+
+        Assert.Empty(scope.Navigator.Navigations);
+        var row = Assert.Single(
+            scope.View.Renders[^1].Sections.SelectMany(s => s.Rows),
+            r => r.Path.Equals(dead, StringComparison.OrdinalIgnoreCase));
+        Assert.True(row.Missing);
+        Assert.Equal(FolderPanelSectionKind.Favourites, row.Kind);
+    }
+
+    [Fact]
     public void Jump_Disabled_NeverNavigates()
     {
         // Wired and shown first, THEN switched off: the stale row event must

@@ -43,6 +43,7 @@ public static class NativeMethods
     public static extern IntPtr GetForegroundWindow();
 
     private const uint GW_ENABLEDPOPUP = 6;
+    private const uint GW_OWNER = 4;
 
     /// <summary>
     /// The enabled popup owned by <paramref name="hwnd"/>. A modal Open or
@@ -62,6 +63,18 @@ public static class NativeMethods
         {
             return IntPtr.Zero;
         }
+    }
+
+    /// <summary>
+    /// The window that owns <paramref name="hwnd"/>, or zero when it has
+    /// no owner. Never throws.
+    /// </summary>
+    public static IntPtr GetOwner(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero)
+            return IntPtr.Zero;
+        try { return GetWindow(hwnd, GW_OWNER); }
+        catch { return IntPtr.Zero; }
     }
 
     [DllImport("user32.dll")]
@@ -140,6 +153,12 @@ public static class NativeMethods
     public const uint SWP_NOMOVE = 0x0002;
     public const uint SWP_NOZORDER = 0x0004;
     public const uint SWP_NOACTIVATE = 0x0010;
+
+    /// <summary>Places the window above every non-topmost window.</summary>
+    public static readonly IntPtr HWND_TOPMOST = new(-1);
+
+    /// <summary>Drops a topmost window back into the normal band.</summary>
+    public static readonly IntPtr HWND_NOTOPMOST = new(-2);
     public const int WM_WINDOWPOSCHANGING = 0x0046;
 
     /// <summary>
@@ -171,6 +190,7 @@ public static class NativeMethods
     }
 
     public const int GWL_EXSTYLE = -20;
+    public const int WS_EX_TOPMOST = 0x00000008;
     public const int WS_EX_NOACTIVATE = 0x08000000;
     public const int WS_EX_TOOLWINDOW = 0x00000080;
     // Click-through while the popup is GPU-warm but not a session

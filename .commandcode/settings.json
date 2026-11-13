@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "powershell",
+      "Shell(dotnet:*)",
+      "Shell(if:*)",
+      "Shell(Test-Path:*)",
+      "Shell({:*)",
+      "Shell(Get-Item:*)",
+      "Shell(.LastWriteTime:*)",
+      "Shell(git:*)"
+    ],
+    "deny": [],
+    "defaultMode": "default"
+  }
+}

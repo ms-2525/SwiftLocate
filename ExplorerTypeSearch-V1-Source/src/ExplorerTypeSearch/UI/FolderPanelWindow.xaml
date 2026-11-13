@@ -235,6 +235,199 @@
                     </Border>
                 </StackPanel>
             </Grid>
+
+            <!-- ===== Favourites page =====
+                 Covers the whole panel: add a path, sort, remove, and set each
+                 entry's PANEL / SEARCH switches. Back returns to the filtered
+                 list. The keyboard still belongs to the panel only after a
+                 click; typing lands in the add line while this page is open. -->
+            <Grid x:Name="FavouritesPage"
+                  Grid.RowSpan="3"
+                  Background="{StaticResource PopupBackground}"
+                  Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <Border Grid.Row="0"
+                        Height="42"
+                        Background="{StaticResource QueryBarBackground}"
+                        BorderBrush="{StaticResource QueryBarBorder}"
+                        BorderThickness="0,0,0,1"
+                        Padding="10,0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0"
+                                Width="26" Height="26"
+                                CornerRadius="{StaticResource SmallCornerRadius}"
+                                BorderBrush="{StaticResource PillBorder}"
+                                BorderThickness="1"
+                                Background="Transparent"
+                                Cursor="Hand"
+                                ToolTip="Back to folders"
+                                AutomationProperties.AutomationId="ExplorerTypeSearch.FolderPanelFavouritesBack"
+                                AutomationProperties.Name="Back"
+                                MouseLeftButtonDown="FavouritesBack_Click">
+                            <Path Width="10" Height="10"
+                                  Stretch="Uniform"
+                                  Stroke="{StaticResource SecondaryText}"
+                                  StrokeThickness="1.6"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  Data="M 8,1 L 2.5,5.5 L 8,10"/>
+                        </Border>
+                        <TextBlock Grid.Column="1"
+                                   Text="Favourites"
+                                   FontSize="{StaticResource ResultNameFontSize}"
+                                   FontWeight="{StaticResource PillFontWeight}"
+                                   Foreground="{StaticResource PrimaryText}"
+                                   VerticalAlignment="Center"
+                                   Margin="10,0,0,0"/>
+                        <TextBlock x:Name="FavouritesPageCount"
+                                   Grid.Column="3"
+                                   FontSize="{StaticResource StatusFontSize}"
+                                   Foreground="{StaticResource HintText}"
+                                   VerticalAlignment="Center"/>
+                    </Grid>
+                </Border>
+
+                <Grid Grid.Row="1" Margin="10,6,10,4">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0"
+                            Padding="8,5"
+                            Background="{StaticResource QueryBarBackground}"
+                            BorderBrush="{StaticResource QueryBarBorder}"
+                            BorderThickness="1"
+                            CornerRadius="{StaticResource SmallCornerRadius}"
+                            Cursor="IBeam"
+                            AutomationProperties.AutomationId="ExplorerTypeSearch.FolderPanelFavouriteAddArea"
+                            MouseLeftButtonDown="FavouriteAddArea_Click">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid Grid.Column="0" VerticalAlignment="Center">
+                                <ScrollViewer x:Name="FavouriteAddScroller"
+                                              HorizontalScrollBarVisibility="Hidden"
+                                              VerticalScrollBarVisibility="Disabled"
+                                              Focusable="False"
+                                              IsTabStop="False"
+                                              Padding="0,0,8,0">
+                                    <Grid VerticalAlignment="Center">
+                                        <Border x:Name="FavouriteAddSelection"
+                                                Height="{StaticResource QueryFontSize}"
+                                                HorizontalAlignment="Left"
+                                                VerticalAlignment="Center"
+                                                Background="{StaticResource MatchHighlight}"
+                                                Opacity="0.35"
+                                                Visibility="Collapsed"
+                                                IsHitTestVisible="False"/>
+                                        <TextBox x:Name="FavouriteAddText"
+                                                 AutomationProperties.AutomationId="ExplorerTypeSearch.FolderPanelFavouriteAddText"
+                                                 AutomationProperties.Name="New favourite path"
+                                                 Background="Transparent"
+                                                 BorderThickness="0"
+                                                 Foreground="{StaticResource QueryTextForeground}"
+                                                 FontSize="{StaticResource QueryFontSize}"
+                                                 VerticalAlignment="Center"
+                                                 VerticalContentAlignment="Center"
+                                                 HorizontalAlignment="Left"
+                                                 MinWidth="0"
+                                                 Width="0"
+                                                 Padding="0"
+                                                 Focusable="False"
+                                                 IsReadOnly="True"
+                                                 IsReadOnlyCaretVisible="False"
+                                                 IsTabStop="False"/>
+                                        <ui:InsertionCaret x:Name="FavouriteAddCaret"
+                                                           AutomationProperties.AutomationId="ExplorerTypeSearch.FolderPanelFavouriteAddCaret"
+                                                           Fill="{StaticResource MatchHighlight}"
+                                                           Height="{StaticResource QueryFontSize}"
+                                                           VerticalAlignment="Center"
+                                                           HorizontalAlignment="Left"
+                                                           Visibility="Collapsed"
+                                                           IsActive="False"/>
+                                    </Grid>
+                                </ScrollViewer>
+                                <TextBlock x:Name="FavouriteAddPlaceholder"
+                                           Text="Type or paste a folder path"
+                                           FontSize="{StaticResource QueryFontSize}"
+                                           Foreground="{StaticResource HintText}"
+                                           IsHitTestVisible="False"
+                                           VerticalAlignment="Center"/>
+                            </Grid>
+                            <Border Grid.Column="1"
+                                    Height="24"
+                                    Padding="10,0"
+                                    CornerRadius="{StaticResource SmallCornerRadius}"
+                                    BorderBrush="{StaticResource MatchHighlight}"
+                                    BorderThickness="1"
+                                    Background="{StaticResource BrandPillBackground}"
+                                    Cursor="Hand"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.AutomationId="ExplorerTypeSearch.FolderPanelFavouriteAddButton"
+                                    AutomationProperties.Name="Add favourite"
+                                    MouseLeftButtonDown="FavouriteAdd_Click">
+                                <TextBlock Text="Add"
+                                           FontSize="10"
+                                           FontWeight="{StaticResource PillFontWeight}"
+                                           Foreground="{StaticResource MatchHighlight}"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"/>
+                            </Border>
+                        </Grid>
+                    </Border>
+
+                    <TextBlock x:Name="FavouriteAddHint"
+                               Grid.Row="1"
+                               Text="Enter to add · Esc goes back"
+                               FontSize="{StaticResource StatusFontSize}"
+                               Foreground="{StaticResource HintText}"
+                               Margin="2,4,2,4"
+                               TextWrapping="Wrap"/>
+
+                    <Grid Grid.Row="2">
+                        <ScrollViewer x:Name="FavouritesPageScroller"
+                                      VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel x:Name="FavouritesPageList"
+                                        AutomationProperties.AutomationId="ExplorerTypeSearch.FolderPanelFavouritesList"
+                                        AutomationProperties.Name="Favourites"/>
+                        </ScrollViewer>
+                        <TextBlock x:Name="FavouritesPageEmpty"
+                                   Text="No favourites yet — type a folder path above and click Add."
+                                   FontSize="{StaticResource StatusFontSize}"
+                                   Foreground="{StaticResource HintText}"
+                                   TextAlignment="Center"
+                                   TextWrapping="Wrap"
+                                   VerticalAlignment="Center"
+                                   HorizontalAlignment="Center"
+                                   Margin="18,0"
+                                   Visibility="Collapsed"/>
+                    </Grid>
+                </Grid>
+
+                <Grid Grid.Row="2" Height="30" Margin="10,0">
+                    <TextBlock Text="PANEL = Open/Save folder panel · SEARCH = Global Search"
+                               FontSize="{StaticResource StatusFontSize}"
+                               Foreground="{StaticResource HintText}"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"/>
+                </Grid>
+            </Grid>
         </Grid>
     </Border>
         <!-- Top-border height grip (standard window affordance): hovering shows

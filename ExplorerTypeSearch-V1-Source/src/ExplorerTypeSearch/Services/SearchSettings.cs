@@ -215,6 +215,45 @@ public sealed class SearchSettings
     /// </summary>
     public FolderPanelSettings FolderPanel { get; set; } = new();
 
+    /// <summary>
+    /// Global Search — a separate component with one master switch
+    /// (owner requirement 2026-11-11). Default on; off removes its shortcut
+    /// and window while the shared pinned/recent lists stay saved.
+    /// </summary>
+    public GlobalSearchSettings GlobalSearch { get; set; } = new();
+
+    /// <summary>
+    /// The one shared search-keyword pair (owner decision 2026-11-12): both
+    /// Global Search and the Explorer search popup read it.
+    /// Defaults to <c>folder:</c> / <c>file:</c>; an invalid saved pair falls
+    /// back to those factory words.
+    /// </summary>
+    public SearchKeywords Keywords { get; set; } = SearchKeywords.Default;
+
+    /// <summary>
+    /// Snippets (docs/Snippets-Logic.md): one master switch plus the ordered
+    /// trigger/expansion list. Default off, so a fresh install expands
+    /// nothing until the owner turns it on.
+    /// </summary>
+    public SnippetSettings Snippets { get; set; } = new();
+
+    /// <summary>
+    /// App-wide excluded folders (docs/Excluded-Paths-Logic.md), stored at the
+    /// root so the Explorer search reads them while Global Search is off.
+    /// An empty list omits the key, so today's file stays byte-identical.
+    /// The live owner is <see cref="ExcludedPaths"/>.
+    /// </summary>
+    public List<string> Exclusions { get; set; } = new();
+
+    /// <summary>
+    /// Folder aliases (docs/Folder-Aliases-Logic.md), stored at the root as
+    /// <c>folderAliases</c>. An alias typed as the first word of Global Search
+    /// limits the search to its folder. An empty list omits the key, so
+    /// today's file stays byte-identical. The live owner is
+    /// <see cref="FolderAliases"/>.
+    /// </summary>
+    public List<FolderAliasEntry> Aliases { get; set; } = new();
+
     /// <summary>Production settings path. Never throws (falls back to temp).</summary>
     public static string DefaultPath()
     {
@@ -282,6 +321,40 @@ public sealed class SearchSettings
             settings.Subfolders = SubfolderSearchOptions.Read(doc.RootElement);
             // SUBFOLDER-EXT: end — delete with the Subfolder feature
             settings.FolderPanel = FolderPanelSettings.Read(doc.RootElement);
+            settings.GlobalSearch = GlobalSearchSettings.Read(doc.RootElement);
+            settings.Keywords = SearchKindWords.Read(doc.RootElement);
+            settings.Snippets = SnippetSettings.Read(doc.RootElement);
+            if (doc.RootElement.TryGetProperty("excludedPaths", out var excluded) &&
+                (excluded.ValueKind == JsonValueKind.Array))
+            {
+                foreach (JsonElement entry in excluded.EnumerateArray())
+                {
+                    if (entry.ValueKind == JsonValueKind.String)
+                    {
+                        string entryPath = (entry.GetString() ?? string.Empty).Trim();
+                        if (entryPath.Length != 0)
+                            settings.Exclusions.Add(entryPath);
+                    }
+                }
+            }
+            if (doc.RootElement.TryGetProperty("folderAliases", out var aliases) &&
+                (aliases.ValueKind == JsonValueKind.Array))
+            {
+                foreach (JsonElement entry in aliases.EnumerateArray())
+                {
+                    if (entry.ValueKind != JsonValueKind.Object)
+                        continue;
+                    string alias = entry.TryGetProperty("alias", out JsonElement name) &&
+                        name.ValueKind == JsonValueKind.String
+                            ? name.GetString() ?? string.Empty
+                            : string.Empty;
+                    string aliasPath = entry.TryGetProperty("path", out JsonElement target) &&
+                        target.ValueKind == JsonValueKind.String
+                            ? target.GetString() ?? string.Empty
+                            : string.Empty;
+                    settings.Aliases.Add(new FolderAliasEntry(alias, aliasPath));
+                }
+            }
             return settings;
         }
         catch
@@ -320,6 +393,11 @@ public sealed class SearchSettings
             json = SubfolderSearchOptions.MergeSavedJson(json, Subfolders);
             // SUBFOLDER-EXT: end — delete with the Subfolder feature
             json = FolderPanelSettings.MergeSavedJson(json, FolderPanel);
+            json = GlobalSearchSettings.MergeSavedJson(json, GlobalSearch);
+            json = SearchKindWords.MergeSavedJson(json, Keywords);
+            json = SnippetSettings.MergeSavedJson(json, Snippets);
+            json = ExcludedPaths.MergeSavedJson(json, Exclusions);
+            json = FolderAliases.MergeSavedJson(json, Aliases);
             File.WriteAllText(file, json);
         }
         catch { }

@@ -31,7 +31,7 @@
         <!-- Folder panel (Open/Save folder switcher): 448x473 at 100% with a
              34px search bar, bottom-left of the picker's monitor work area.
              Yellow/pink reuse the existing Folder/Text pill foregrounds so
-             the palette stays one family; grey is new for History. -->
+             Global Search stays one family; grey is new for History. -->
         <sys:Double x:Key="FolderPanelWidth">448</sys:Double>
         <sys:Double x:Key="FolderPanelHeight">473</sys:Double>
         <sys:Double x:Key="FolderPanelSearchHeight">34</sys:Double>
@@ -126,10 +126,49 @@
         <Thickness x:Key="KeyCapMargin">0,0,5,0</Thickness>
         <Thickness x:Key="HintGroupMargin">0,0,13,0</Thickness>
         <Thickness x:Key="NoMargin">0</Thickness>
+        <!-- Keyboard-hint key caps: SHARED by every window (search popup,
+             folder Global Search). These styles used to live in SearchPopup.xaml's
+             window resources, so GlobalSearchWindow could not resolve them
+             and threw a XamlParseException the first time it was opened
+             (Global Search silently never appeared). Application scope is the
+             single owner; the geometry tokens above are all app-level. -->
+        <Style x:Key="KeyCapBorderStyle" TargetType="{x:Type Border}">
+            <Setter Property="MinWidth" Value="{StaticResource KeyCapMinWidth}"/>
+            <Setter Property="Height" Value="{StaticResource KeyCapHeight}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Padding" Value="{StaticResource KeyCapPadding}"/>
+            <Setter Property="Margin" Value="{StaticResource KeyCapMargin}"/>
+            <Setter Property="Background" Value="{StaticResource KeyCapBackground}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource KeyCapBorder}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="{StaticResource KeyCapCornerRadius}"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="UseLayoutRounding" Value="True"/>
+            <Setter Property="ClipToBounds" Value="True"/>
+        </Style>
+        <Style x:Key="KeyCapIconBorderStyle" TargetType="{x:Type Border}"
+               BasedOn="{StaticResource KeyCapBorderStyle}">
+            <Setter Property="Width" Value="{StaticResource KeyCapHeight}"/>
+            <Setter Property="MinWidth" Value="{StaticResource KeyCapHeight}"/>
+            <Setter Property="Padding" Value="{StaticResource NoMargin}"/>
+        </Style>
+        <Style x:Key="KeyCapIconStyle" TargetType="{x:Type Path}">
+            <Setter Property="Stroke" Value="{StaticResource KeyCapText}"/>
+            <Setter Property="StrokeThickness" Value="{StaticResource KeyCapIconStroke}"/>
+            <Setter Property="StrokeStartLineCap" Value="Round"/>
+            <Setter Property="StrokeEndLineCap" Value="Round"/>
+            <Setter Property="StrokeLineJoin" Value="Round"/>
+            <Setter Property="Fill" Value="Transparent"/>
+            <Setter Property="Stretch" Value="Uniform"/>
+            <Setter Property="Width" Value="{StaticResource KeyCapIconSize}"/>
+            <Setter Property="Height" Value="{StaticResource KeyCapIconSize}"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
         <sys:String x:Key="ProductDisplayName">SwiftLocate</sys:String>
         <SolidColorBrush x:Key="BrandPillBackground" Color="#2972B4FF"/>
         <!-- Everything host status (lens stroke + menu dot). Same greens/reds
-             as the file-type pills so the palette stays one family; named
+             as the file-type pills so Global Search stays one family; named
              tokens so the popup never uses local hex. -->
         <SolidColorBrush x:Key="EngineStatusRunning" Color="#5EE58B"/>
         <SolidColorBrush x:Key="EngineStatusStopped" Color="#FF7777"/>
@@ -138,11 +177,15 @@
              out is solid danger red with a white label, docked right at its
              natural width — an intentional exception to the shared dark
              button chrome, not a fork. Hover/pressed stay in the existing
-             red family (#EF4444/#DC2626 already used by the pill palette). -->
+             red family (#EF4444/#DC2626 already used by the pill Global Search). -->
         <SolidColorBrush x:Key="DangerButtonBackground" Color="#DC2626"/>
         <SolidColorBrush x:Key="DangerButtonHover" Color="#EF4444"/>
         <SolidColorBrush x:Key="DangerButtonPressed" Color="#B91C1C"/>
         <SolidColorBrush x:Key="DangerButtonForeground" Color="#FFFFFF"/>
+        <!-- Every × in the app (window close, row delete/remove) uses this red
+             so the dismiss/destructive glyph reads the same everywhere. -->
+        <SolidColorBrush x:Key="CloseGlyph" Color="#F87171"/>
+        <SolidColorBrush x:Key="CloseGlyphHover" Color="#FCA5A5"/>
         <!-- GridLength, NOT Double: ColumnDefinition.Width only accepts
              GridLength (a Double token crashes row-template instantiation
              with "'34' is not a valid value for property 'Width'"). -->
@@ -308,6 +351,15 @@
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+        </Style>
+        <!-- Wheel scrolling app-wide: moves in proportion to the wheel delta
+             instead of once per wheel MESSAGE. Stock WPF over-scrolls
+             precision trackpads (a burst of small deltas) because it ignores
+             the magnitude; see Services/WheelScroll. Implicit so the results
+             list (inside the ListBox template) and plain text panels behave
+             the same. -->
+        <Style TargetType="{x:Type ScrollViewer}">
+            <EventSetter Event="PreviewMouseWheel" Handler="OnScrollViewerPreviewMouseWheel"/>
         </Style>
         <!-- Central theme font link: every window inherits the bundled mono
              via these implicit styles (no per-TextBlock FontFamily needed).

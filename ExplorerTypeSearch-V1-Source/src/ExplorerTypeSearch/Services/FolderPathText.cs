@@ -15,9 +15,19 @@ public static class FolderPathText
     {
         if (string.IsNullOrWhiteSpace(folder))
             return string.Empty;
-        string path = folder.Trim();
-        var sb = new StringBuilder(path.Length + 8);
-        foreach (char c in path)
+        return WithBreaks(folder.Trim());
+    }
+
+    /// <summary>
+    /// Inserts the same break points without trimming or otherwise changing
+    /// the characters, so highlighted parts rejoin into the display text.
+    /// </summary>
+    public static string WithBreaks(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+            return string.Empty;
+        var sb = new StringBuilder(text.Length + 8);
+        foreach (char c in text)
         {
             sb.Append(c);
             if (c is '\\' or '/')

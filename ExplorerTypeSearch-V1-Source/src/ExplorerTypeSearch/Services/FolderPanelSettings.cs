@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace ExplorerTypeSearch.Services;
 
@@ -22,6 +23,26 @@ public sealed class FolderPanelSettings
 
     /// <summary>Saved favourites, in user order (cleaned by the favourites owner on load).</summary>
     public List<string> Favourites { get; set; } = new();
+
+    /// <summary>
+    /// Per-favourite display flags, keyed by folder path. A path missing here
+    /// is shown in both surfaces. Only non-default entries are written.
+    /// </summary>
+    public Dictionary<string, FavouriteDisplay> FavouriteDisplay { get; set; } =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The old section-level favourites switch read from an upgraded file.
+    /// Applied once to entries that have no per-entry flags, then ignored and
+    /// never written again. True when missing.
+    /// </summary>
+    public bool LegacyShowFavourites { get; set; } = true;
+
+    /// <summary>
+    /// Show the shared recent list in the Open/Save panel. True when missing
+    /// so an upgraded file shows exactly today's panel.
+    /// </summary>
+    public bool ShowHistory { get; set; } = true;
 
     /// <summary>
     /// User-dragged panel height in DIPs at 100% (top-border resize). Null
@@ -54,7 +75,9 @@ public sealed class FolderPanelSettings
 
     /// <summary>True when a save must not add the nested key.</summary>
     public static bool IsFactoryDefault(FolderPanelSettings? options) =>
-        options is null || (!options.Enabled && options.History.Count == 0 && options.Favourites.Count == 0 && NormalizePanelHeight(options.PanelHeightDip) is null);
+        options is null || (!options.Enabled && options.History.Count == 0 && options.Favourites.Count == 0
+            && options.FavouriteDisplay.Count == 0 && options.ShowHistory
+            && NormalizePanelHeight(options.PanelHeightDip) is null);
 
     /// <summary>
     /// Reads <c>folderPanel</c> from a settings object. Missing, null, or
@@ -106,6 +129,41 @@ public sealed class FolderPanelSettings
                 }
             }
 
+            if (node.TryGetProperty("favouriteDisplay", out JsonElement display) &&
+                display.ValueKind == JsonValueKind.Object)
+            {
+                foreach (JsonProperty entry in display.EnumerateObject())
+                {
+                    if (entry.Value.ValueKind != JsonValueKind.Object)
+                        continue;
+                    var value = new FavouriteDisplay();
+                    if (entry.Value.TryGetProperty("panel", out JsonElement panel) &&
+                        (panel.ValueKind == JsonValueKind.True || panel.ValueKind == JsonValueKind.False))
+                    {
+                        value.Panel = panel.GetBoolean();
+                    }
+                    if (entry.Value.TryGetProperty("globalSearch", out JsonElement global) &&
+                        (global.ValueKind == JsonValueKind.True || global.ValueKind == JsonValueKind.False))
+                    {
+                        value.GlobalSearch = global.GetBoolean();
+                    }
+                    options.FavouriteDisplay[entry.Name] = value;
+                }
+            }
+
+            if (node.TryGetProperty("showFavourites", out JsonElement legacyShowFavourites) &&
+                (legacyShowFavourites.ValueKind == JsonValueKind.True ||
+                 legacyShowFavourites.ValueKind == JsonValueKind.False))
+            {
+                options.LegacyShowFavourites = legacyShowFavourites.GetBoolean();
+            }
+
+            if (node.TryGetProperty("showHistory", out JsonElement showHistory) &&
+                (showHistory.ValueKind == JsonValueKind.True || showHistory.ValueKind == JsonValueKind.False))
+            {
+                options.ShowHistory = showHistory.GetBoolean();
+            }
+
             if (node.TryGetProperty("panelHeight", out JsonElement height) &&
                 height.ValueKind == JsonValueKind.Number &&
                 height.TryGetDouble(out double panelHeight))
@@ -131,13 +189,17 @@ public sealed class FolderPanelSettings
             if (IsFactoryDefault(options) || string.IsNullOrEmpty(settingsJson) || settingsJson[^1] != '}')
                 return settingsJson;
 
-            string nested = JsonSerializer.Serialize(new
+            var payload = new Dictionary<string, object?>
             {
-                enabled = options!.Enabled,
-                history = options.History,
-                favourites = options.Favourites,
-                panelHeight = NormalizePanelHeight(options.PanelHeightDip),
-            });
+                ["enabled"] = options!.Enabled,
+                ["history"] = options.History,
+                ["favourites"] = options.Favourites,
+                ["showHistory"] = options.ShowHistory,
+                ["panelHeight"] = NormalizePanelHeight(options.PanelHeightDip),
+            };
+            if (options.FavouriteDisplay.Count != 0)
+                payload["favouriteDisplay"] = options.FavouriteDisplay;
+            string nested = JsonSerializer.Serialize(payload);
             return string.Concat(
                 settingsJson.AsSpan(0, settingsJson.Length - 1),
                 ",\"folderPanel\":",
@@ -149,4 +211,18 @@ public sealed class FolderPanelSettings
             return settingsJson;
         }
     }
+}
+
+/// <summary>
+/// One favourite's two display switches. Both default true so a path missing
+/// from the saved map is shown everywhere. Serialized as
+/// <c>{"panel":true,"globalSearch":false}</c>.
+/// </summary>
+public sealed class FavouriteDisplay
+{
+    [JsonPropertyName("panel")]
+    public bool Panel { get; set; } = true;
+
+    [JsonPropertyName("globalSearch")]
+    public bool GlobalSearch { get; set; } = true;
 }

@@ -31,6 +31,8 @@ public static class AppLogCategories
     public const string Activation = "activation";
     public const string Dialog = "dialog";
     public const string Panel = "panel";
+    public const string GlobalSearch = "globalsearch";
+    public const string Snippet = "snippet";
 }
 
 /// <summary>
@@ -50,6 +52,7 @@ public static class AppLogEvents
     public const string HookInstallFailed = "hook.install.failed";
     public const string KeyOwned = "hook.key.owned";
     public const string KeyDispatchWait = "key.dispatch";
+    public const string KeyIgnored = "key.ignored";
     public const string SessionStart = "session.start";
     public const string SessionEnd = "session.end";
     public const string ContextClassified = "context.classified";
@@ -88,6 +91,17 @@ public static class AppLogEvents
     public const string DialogVerify = "dialog.verify";
     public const string PanelShow = "panel.show";
     public const string PanelJump = "panel.jump";
+    public const string GlobalSearchChanged = "globalsearch.changed";
+    public const string GlobalSearchSearchFailed = "globalsearch.search.failed";
+    public const string GlobalSearchPinned = "globalsearch.pinned";
+    public const string GlobalSearchShortcutSet = "globalsearch.shortcut";
+    public const string GlobalSearchShortcutFailed = "globalsearch.shortcut.failed";
+    public const string GlobalSearchShortcutObserved = "globalsearch.shortcut.observed";
+    public const string GlobalSearchShortcutArmed = "globalsearch.shortcut.armed";
+    public const string GlobalSearchShortcutFired = "globalsearch.shortcut.fired";
+    public const string SnippetExpanded = "snippet.expanded";
+    public const string SnippetInjectFailed = "snippet.inject.failed";
+    public const string SnippetChanged = "snippet.changed";
     public const string DialogPlaced = "dialog.placed";
     public const string ForegroundMoved = "foreground.moved";
     public const string Unexpected = "unexpected";
@@ -262,8 +276,29 @@ public static class AppLogger
     private static volatile bool _shutdown;
     private static readonly ManualResetEventSlim _signal = new(false);
 
-    /// <summary>Events below this level are discarded before enqueue (no allocation of consequence).</summary>
-    public static AppLogLevel MinimumLevel { get; set; } = AppLogLevel.Information;
+    private static AppLogLevel _minimumLevel = AppLogLevel.Information;
+
+    /// <summary>
+    /// Events below this level are discarded before enqueue (no allocation
+    /// of consequence). A locked level (<see cref="DiagnosticsLocked"/>)
+    /// ignores writes.
+    /// </summary>
+    public static AppLogLevel MinimumLevel
+    {
+        get => _minimumLevel;
+        set
+        {
+            if (!DiagnosticsLocked)
+                _minimumLevel = value;
+        }
+    }
+
+    /// <summary>
+    /// True for the dev exe: its startup level is fixed, so the Diagnostics
+    /// toggle can never quiet it (owner request 2026-11-12). Set once at
+    /// startup; tests reset it after use.
+    /// </summary>
+    public static bool DiagnosticsLocked { get; set; }
 
     /// <summary>Events dropped because the queue was full (slow/wedged sink). Never blocks.</summary>
     public static long DroppedCount => Volatile.Read(ref _dropped);
@@ -283,22 +318,15 @@ public static class AppLogger
     /// <summary>
     /// Startup log level for the two shipped builds (owner split 2026-10-11):
     /// the Release exe the owner runs is Information-only — it can never be
-    /// raised to Debug. The dev exe (Debug build) captures Debug lines (dialog
-    /// skips, foreground moves) by default so the owner can hand <c>log.md</c>
-    /// to an agent; <c>ETS_DIAG_LEVEL=information</c> quiets it and
-    /// <c>=debug</c> forces it. Never throws.
+    /// raised to Debug. The dev exe (Debug build) always logs Debug so an
+    /// agent can read <c>log.md</c>; its level is locked, so the Diagnostics
+    /// toggle cannot quiet it (owner request 2026-11-12). Never throws.
     /// </summary>
-    public static AppLogLevel ResolveStartupLevel(bool debugBuild, string? envValue)
+    public static AppLogLevel ResolveStartupLevel(bool debugBuild)
     {
         try
         {
-            if (!debugBuild)
-                return AppLogLevel.Information;
-            if (string.Equals(envValue, "debug", StringComparison.OrdinalIgnoreCase))
-                return AppLogLevel.Debug;
-            if (string.Equals(envValue, "information", StringComparison.OrdinalIgnoreCase))
-                return AppLogLevel.Information;
-            return AppLogLevel.Debug;
+            return debugBuild ? AppLogLevel.Debug : AppLogLevel.Information;
         }
         catch
         {
@@ -417,6 +445,17 @@ public static class AppLogger
     public static void KeyDispatchWait(long queueMs) =>
         Enqueue(AppLogLevel.Debug, AppLogCategories.Hook, AppLogEvents.KeyDispatchWait,
             null, null, $"queueMs={queueMs}");
+
+    /// <summary>
+    /// A keystroke the router deliberately ignored (Debug): WHY no session
+    /// started or extended — the attribution line for "typed but nothing
+    /// showed". <paramref name="reason"/> is a <see cref="KeyIgnoreReasons"/>
+    /// token, <paramref name="session"/> is "active" or "idle". Closed
+    /// vocabulary only: never the character, key code, path, or title.
+    /// </summary>
+    public static void KeyIgnored(string reason, string session) =>
+        Enqueue(AppLogLevel.Debug, AppLogCategories.Hook, AppLogEvents.KeyIgnored,
+            null, null, $"reason={reason};session={session}");
 
     public static void SessionStart(long sessionId, string contextKind, IntPtr hwnd, long keyToStartMs = -1) =>
         Enqueue(AppLogLevel.Information, AppLogCategories.Context, AppLogEvents.SessionStart,
@@ -768,6 +807,94 @@ public static class AppLogger
     public static void PanelJumped(bool ok) =>
         Enqueue(AppLogLevel.Information, AppLogCategories.Panel, AppLogEvents.PanelJump,
             null, null, $"ok={ok}");
+
+    /// <summary>
+    /// The global search component was switched on or off. Carries
+    /// the outcome word only — never a shortcut, folder, or count.
+    /// Information: the owner flips this rarely.
+    /// </summary>
+    public static void GlobalSearchChanged(string state) =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.GlobalSearch, AppLogEvents.GlobalSearchChanged,
+            null, null, $"state={state}");
+
+    /// <summary>
+    /// The Global Search's whole-disk query failed. Category/type/HResult only
+    /// (never the typed text): the local lists keep working, but this is a
+    /// real functional failure and must be visible in the Release log too.
+    /// </summary>
+    public static void GlobalSearchSearchFailed(
+        string errorCategory, string exceptionType, string hresult) =>
+        Enqueue(AppLogLevel.Warning, AppLogCategories.GlobalSearch, AppLogEvents.GlobalSearchSearchFailed,
+            null, null, $"cat={errorCategory};type={exceptionType};hr={hresult}");
+
+    /// <summary>A folder was pinned from Global Search. Marker only, no path.</summary>
+    public static void GlobalSearchPinned() =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.GlobalSearch, AppLogEvents.GlobalSearchPinned,
+            null, null, "ok=true");
+
+    /// <summary>
+    /// A new Global Search shortcut was accepted. The gesture itself is NOT logged
+    /// (it is user configuration); only that one was set.
+    /// </summary>
+    public static void GlobalSearchShortcutSet() =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.GlobalSearch, AppLogEvents.GlobalSearchShortcutSet,
+            null, null, "ok=true");
+
+    /// <summary>
+    /// A Global Search shortcut could not be registered (another app owns it, or
+    /// the listener failed). Stage + Win32 code only — never the gesture.
+    /// Information: the owner must know the hotkey did not take effect.
+    /// </summary>
+    public static void GlobalSearchShortcutSetFailed(string stage, int errorCode) =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.GlobalSearch, AppLogEvents.GlobalSearchShortcutFailed,
+            null, null, $"stage={stage};code={errorCode}");
+
+    /// <summary>
+    /// One modifier event seen by Global Search's double-tap listener. Debug
+    /// only (per-keystroke volume): lets a "the hotkey does nothing" report
+    /// be attributed to "not observed" vs "observed but not armed".
+    /// </summary>
+    public static void GlobalSearchShortcutObserved(bool isDown, bool armed, bool fired) =>
+        Enqueue(AppLogLevel.Debug, AppLogCategories.GlobalSearch, AppLogEvents.GlobalSearchShortcutObserved,
+            null, null, $"down={isDown};armed={armed};fired={fired}");
+
+    /// <summary>
+    /// The Global Search shortcut is armed and listening. Shape only —
+    /// <c>hook</c> for the double-tap listener, <c>chord</c> for
+    /// RegisterHotKey — never the gesture's keys. Information: one line per
+    /// Apply/Repair, so the Release log answers "was the hotkey armed at all"
+    /// after a "the hotkey does nothing" report.
+    /// </summary>
+    public static void GlobalSearchShortcutArmed(string shape) =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.GlobalSearch, AppLogEvents.GlobalSearchShortcutArmed,
+            null, null, $"shape={shape}");
+
+    /// <summary>
+    /// The Global Search shortcut fired. One line per press (low volume) so a
+    /// "the hotkey did nothing" report can be split into "the hook never saw
+    /// it" (no fired line) versus "it fired but the window did not open".
+    /// </summary>
+    public static void GlobalSearchShortcutFired() =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.GlobalSearch, AppLogEvents.GlobalSearchShortcutFired,
+            null, null, "ok=true");
+
+    /// <summary>
+    /// One snippet replaced its trigger. Lengths only — never the trigger or
+    /// the expansion text (the log stream carries no user content).
+    /// </summary>
+    public static void SnippetExpanded(int triggerLength, int textLength) =>
+        Enqueue(AppLogLevel.Debug, AppLogCategories.Snippet, AppLogEvents.SnippetExpanded,
+            null, null, $"triggerLen={triggerLength};textLen={textLength}");
+
+    /// <summary>Windows refused the injected keys, or the injection threw.</summary>
+    public static void SnippetInjectFailed(string errorCategory) =>
+        Enqueue(AppLogLevel.Warning, AppLogCategories.Snippet, AppLogEvents.SnippetInjectFailed,
+            null, null, $"cat={errorCategory}");
+
+    /// <summary>The Snippets master switch changed (owner-visible, rare).</summary>
+    public static void SnippetChanged(string state) =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.Snippet, AppLogEvents.SnippetChanged,
+            null, null, $"state={state}");
 
     /// <summary>
     /// An Open/Save window was parked beside the folder panel (or the move

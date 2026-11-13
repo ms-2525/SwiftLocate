@@ -23,42 +23,12 @@
         <!-- Keyboard-hint key caps (preview.html status bar): shared shape so
              every hint key renders identically. Arrow caps are square and
              hold a vector chevron (Unicode ↑↓ sit off-center and blur at
-             this size — same reason the lens is a Path, not a glyph). -->
+             this size — same reason the lens is a Path, not a glyph).
+             KeyCapBorderStyle / KeyCapIconBorderStyle / KeyCapIconStyle are
+             APP-level resources (App.xaml) because the folder Global Search uses
+             them too; only the arrow geometries are window-specific. -->
         <StreamGeometry x:Key="ChevronUpGeometry">M1,7 L5,2.5 L9,7</StreamGeometry>
         <StreamGeometry x:Key="ChevronDownGeometry">M1,3 L5,7.5 L9,3</StreamGeometry>
-        <Style x:Key="KeyCapBorderStyle" TargetType="{x:Type Border}">
-            <Setter Property="MinWidth" Value="{StaticResource KeyCapMinWidth}"/>
-            <Setter Property="Height" Value="{StaticResource KeyCapHeight}"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="Padding" Value="{StaticResource KeyCapPadding}"/>
-            <Setter Property="Margin" Value="{StaticResource KeyCapMargin}"/>
-            <Setter Property="Background" Value="{StaticResource KeyCapBackground}"/>
-            <Setter Property="BorderBrush" Value="{StaticResource KeyCapBorder}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="{StaticResource KeyCapCornerRadius}"/>
-            <Setter Property="SnapsToDevicePixels" Value="True"/>
-            <Setter Property="UseLayoutRounding" Value="True"/>
-            <Setter Property="ClipToBounds" Value="True"/>
-        </Style>
-        <Style x:Key="KeyCapIconBorderStyle" TargetType="{x:Type Border}"
-               BasedOn="{StaticResource KeyCapBorderStyle}">
-            <Setter Property="Width" Value="{StaticResource KeyCapHeight}"/>
-            <Setter Property="MinWidth" Value="{StaticResource KeyCapHeight}"/>
-            <Setter Property="Padding" Value="{StaticResource NoMargin}"/>
-        </Style>
-        <Style x:Key="KeyCapIconStyle" TargetType="{x:Type Path}">
-            <Setter Property="Stroke" Value="{StaticResource KeyCapText}"/>
-            <Setter Property="StrokeThickness" Value="{StaticResource KeyCapIconStroke}"/>
-            <Setter Property="StrokeStartLineCap" Value="Round"/>
-            <Setter Property="StrokeEndLineCap" Value="Round"/>
-            <Setter Property="StrokeLineJoin" Value="Round"/>
-            <Setter Property="Fill" Value="Transparent"/>
-            <Setter Property="Stretch" Value="Uniform"/>
-            <Setter Property="Width" Value="{StaticResource KeyCapIconSize}"/>
-            <Setter Property="Height" Value="{StaticResource KeyCapIconSize}"/>
-            <Setter Property="HorizontalAlignment" Value="Center"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-        </Style>
         <!-- Filled letter outlines for Enter/Esc (same reason as the
              chevrons: a 10px TextBlock glyph blurs; a Path does not). -->
         <Style x:Key="KeyCapLabelStyle" TargetType="{x:Type Path}">
@@ -108,8 +78,9 @@
                      BorderThickness="0"
                      Background="Transparent"
                       ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                      MouseDoubleClick="ResultsList_MouseDoubleClick"
-                     SelectionChanged="ResultsList_SelectionChanged">
+                       MouseDoubleClick="ResultsList_MouseDoubleClick"
+                     SelectionChanged="ResultsList_SelectionChanged"
+                     VirtualizingPanel.ScrollUnit="Pixel">
                 <!-- Row states on the dark theme (preview.html): the SELECTED
                      row is #333333, a merely HOVERED row is #2B2B2B. Pinned
                      explicitly because this window never takes focus
@@ -1047,7 +1018,60 @@
                                                            Foreground="{StaticResource PrimaryText}"
                                                            HorizontalAlignment="Center"
                                                            VerticalAlignment="Center"
-                                                           AutomationProperties.AutomationId="ExplorerTypeSearch.DiagnosticsToggle"/>
+                                                            AutomationProperties.AutomationId="ExplorerTypeSearch.DiagnosticsToggle"/>
+                                            </Border>
+                                        </Grid>
+                                    </MenuItem.Header>
+                                </MenuItem>
+                                <!-- Global Search (separate component):
+                                      one master ON/OFF. OFF removes its shortcut
+                                      and window; the shared pinned/recent lists
+                                      stay saved. Opens its settings page.
+                                      AFTER Diagnostics on purpose: the documented
+                                      Folder-panel → Diagnostics adjacency stays
+                                      untouched. -->
+                                <MenuItem x:Name="GlobalSearchItem"
+                                          AutomationProperties.AutomationId="ExplorerTypeSearch.GlobalSearchMenu"
+                                          AutomationProperties.Name="Global Search"
+                                          Click="GlobalSearchItem_Click">
+                                    <MenuItem.Header>
+                                        <Grid MinWidth="{StaticResource MenuRowMinWidth}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <TextBlock x:Name="GlobalSearchTitle"
+                                                           Text="Global Search"
+                                                           FontSize="{StaticResource ResultNameFontSize}"
+                                                           FontWeight="{StaticResource TitleFontWeight}"
+                                                           Foreground="{StaticResource PrimaryText}"/>
+                                                <TextBlock x:Name="GlobalSearchSubtitle"
+                                                           Text="OFF · Click to open its settings"
+                                                           FontSize="{StaticResource StatusFontSize}"
+                                                           Foreground="{StaticResource HintText}"
+                                                           Margin="{StaticResource MenuRowSubtitleMargin}"/>
+                                            </StackPanel>
+                                            <Border Grid.Column="1"
+                                                    MinWidth="{StaticResource PillMinWidth}"
+                                                    Height="{StaticResource PillHeight}"
+                                                    Padding="{StaticResource PillPadding}"
+                                                    Margin="{StaticResource MenuRowPillMargin}"
+                                                    Background="{StaticResource SelectedBackground}"
+                                                    BorderBrush="{StaticResource QueryBarBorder}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="{StaticResource SmallCornerRadius}"
+                                                    VerticalAlignment="Center"
+                                                    AutomationProperties.AutomationId="ExplorerTypeSearch.GlobalSearchToggle">
+                                                <Path Width="11" Height="11"
+                                                      Stretch="Uniform"
+                                                      Stroke="{StaticResource PrimaryText}"
+                                                      StrokeThickness="1.4"
+                                                      StrokeStartLineCap="Round"
+                                                      StrokeEndLineCap="Round"
+                                                      HorizontalAlignment="Center"
+                                                      VerticalAlignment="Center"
+                                                      Data="M 6.4,3.8 A 2.6,2.6 0 1,0 6.4,9 A 2.6,2.6 0 1,0 6.4,3.8 Z M 6.4,0.6 L 6.4,2 M 6.4,10.8 L 6.4,12.2 M 0.6,6.4 L 2,6.4 M 10.8,6.4 L 12.2,6.4 M 2.3,2.3 L 3.3,3.3 M 9.5,9.5 L 10.5,10.5 M 10.5,2.3 L 9.5,3.3 M 3.3,9.5 L 2.3,10.5"/>
                                             </Border>
                                         </Grid>
                                     </MenuItem.Header>

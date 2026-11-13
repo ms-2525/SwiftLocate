@@ -1,22 +1,39 @@
 namespace ExplorerTypeSearch.Services;
 
 /// <summary>
+/// One favourite folder plus where it is allowed to appear. A new favourite
+/// starts shown in both surfaces; the owner changes the flags from the
+/// Favourites page. Immutable so a snapshot can never be edited in place.
+/// </summary>
+public sealed record FavouriteEntry(string Path, bool ShowInPanel, bool ShowInGlobalSearch);
+
+/// <summary>
 /// Ordered favourite folders (the panel's Favourites section, pink). Add /
 /// remove / reorder with validation (existing folders only; pasted slashes
-/// normalised; duplicates ignored). Persistence lives in
-/// <see cref="FolderPanelSettings"/> (load via the constructor, save via
-/// <see cref="ToSaved"/>). Existence is an injected predicate so the rules
-/// stay testable without disk. Never throws.
+/// normalised; duplicates ignored) and the two per-entry display switches.
+/// Persistence lives in <see cref="FolderPanelSettings"/> (load via the
+/// constructor, save via <see cref="ToSaved"/> and
+/// <see cref="ToSavedDisplay"/>). Existence is an injected predicate so the
+/// rules stay testable without disk. Never throws.
 /// </summary>
 public sealed class FolderPanelFavourites
 {
-    private readonly List<string> _entries = new();
+    private readonly List<FavouriteEntry> _entries = new();
 
     /// <summary>
     /// Loads saved entries (trims, drops empty, dedupes case-insensitive,
-    /// preserves order). Never throws.
+    /// preserves order). <paramref name="savedDisplay"/> carries the saved
+    /// per-entry flags; an entry missing there starts shown in both surfaces.
+    /// <paramref name="legacyShowInPanel"/> / <paramref name="legacyShowInGlobalSearch"/>
+    /// are the old section-level switches, applied once on upgrade to entries
+    /// with no saved flags so an owner's previous hide choice is preserved.
+    /// Never throws.
     /// </summary>
-    public FolderPanelFavourites(IEnumerable<string?>? saved = null)
+    public FolderPanelFavourites(
+        IEnumerable<string?>? saved = null,
+        IReadOnlyDictionary<string, FavouriteDisplay>? savedDisplay = null,
+        bool legacyShowInPanel = true,
+        bool legacyShowInGlobalSearch = true)
     {
         try
         {
@@ -25,19 +42,75 @@ public sealed class FolderPanelFavourites
             foreach (string? raw in saved)
             {
                 string path = Normalize(raw);
-                if (path.Length != 0 && !Contains(path))
-                    _entries.Add(path);
+                if (path.Length == 0 || Contains(path))
+                    continue;
+                bool panel = legacyShowInPanel;
+                bool global = legacyShowInGlobalSearch;
+                FavouriteDisplay? display = FindDisplay(savedDisplay, path);
+                if (display is not null)
+                {
+                    panel = display.Panel;
+                    global = display.GlobalSearch;
+                }
+                _entries.Add(new FavouriteEntry(path, panel, global));
             }
         }
         catch { }
     }
 
-    /// <summary>Snapshot (mutating it changes nothing).</summary>
+    /// <summary>Snapshot of the paths in user order (mutating it changes nothing).</summary>
     public IReadOnlyList<string> Entries
     {
         get
         {
+            lock (_entries)
+            {
+                var paths = new List<string>(_entries.Count);
+                foreach (FavouriteEntry entry in _entries)
+                    paths.Add(entry.Path);
+                return paths;
+            }
+        }
+    }
+
+    /// <summary>Snapshot of every entry with its two display flags.</summary>
+    public IReadOnlyList<FavouriteEntry> DisplayEntries
+    {
+        get
+        {
             lock (_entries) { return _entries.ToList(); }
+        }
+    }
+
+    /// <summary>Paths shown in the Open/Save folder panel, in saved order.</summary>
+    public IReadOnlyList<string> PanelEntries
+    {
+        get
+        {
+            lock (_entries)
+            {
+                var paths = new List<string>();
+                foreach (FavouriteEntry entry in _entries)
+                    if (entry.ShowInPanel)
+                        paths.Add(entry.Path);
+                return paths;
+            }
+        }
+    }
+
+    /// <summary>Paths shown in Global Search, in saved order.</summary>
+    public IReadOnlyList<string> GlobalSearchEntries
+    {
+        get
+        {
+            lock (_entries)
+            {
+                var paths = new List<string>();
+                foreach (FavouriteEntry entry in _entries)
+                    if (entry.ShowInGlobalSearch)
+                        paths.Add(entry.Path);
+                return paths;
+            }
         }
     }
 
@@ -56,7 +129,8 @@ public sealed class FolderPanelFavourites
     /// separators except roots). Only existing folders are accepted
     /// (<paramref name="exists"/>); wrong or empty paths are
     /// <see cref="AddResult.Invalid"/>; duplicates (case-insensitive) are
-    /// <see cref="AddResult.Duplicate"/>. Never throws.
+    /// <see cref="AddResult.Duplicate"/>. A new entry starts shown in both
+    /// surfaces. Never throws.
     /// </summary>
     public AddResult TryAdd(string? raw, Func<string, bool> exists)
     {
@@ -74,7 +148,7 @@ public sealed class FolderPanelFavourites
             {
                 if (Contains(path))
                     return AddResult.Duplicate;
-                _entries.Add(path);
+                _entries.Add(new FavouriteEntry(path, true, true));
                 return AddResult.Added;
             }
         }
@@ -144,17 +218,96 @@ public sealed class FolderPanelFavourites
         }
     }
 
+    /// <summary>
+    /// Flips the entry's folder-panel switch. False when missing. Never throws.
+    /// </summary>
+    public bool TogglePanel(string? path) => Toggle(path, panel: true);
+
+    /// <summary>
+    /// Flips the entry's Global Search switch. False when missing. Never throws.
+    /// </summary>
+    public bool ToggleGlobalSearch(string? path) => Toggle(path, panel: false);
+
+    private bool Toggle(string? path, bool panel)
+    {
+        try
+        {
+            lock (_entries)
+            {
+                int at = IndexOf(path);
+                if (at < 0)
+                    return false;
+                FavouriteEntry entry = _entries[at];
+                _entries[at] = panel
+                    ? entry with { ShowInPanel = !entry.ShowInPanel }
+                    : entry with { ShowInGlobalSearch = !entry.ShowInGlobalSearch };
+                return true;
+            }
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     /// <summary>Snapshot for <see cref="FolderPanelSettings"/>. Never throws.</summary>
     public string[] ToSaved()
     {
         try
         {
-            lock (_entries) { return _entries.ToArray(); }
+            lock (_entries) { return _entries.Select(e => e.Path).ToArray(); }
         }
         catch
         {
             return Array.Empty<string>();
         }
+    }
+
+    /// <summary>
+    /// Snapshot of the non-default flags only: an entry shown in both
+    /// surfaces is omitted, so a file with no hidden favourite stays small.
+    /// Never throws.
+    /// </summary>
+    public Dictionary<string, FavouriteDisplay> ToSavedDisplay()
+    {
+        var saved = new Dictionary<string, FavouriteDisplay>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            lock (_entries)
+            {
+                foreach (FavouriteEntry entry in _entries)
+                {
+                    if (entry.ShowInPanel && entry.ShowInGlobalSearch)
+                        continue;
+                    saved[entry.Path] = new FavouriteDisplay
+                    {
+                        Panel = entry.ShowInPanel,
+                        GlobalSearch = entry.ShowInGlobalSearch,
+                    };
+                }
+            }
+        }
+        catch { }
+        return saved;
+    }
+
+    private static FavouriteDisplay? FindDisplay(
+        IReadOnlyDictionary<string, FavouriteDisplay>? savedDisplay, string path)
+    {
+        if (savedDisplay is null || savedDisplay.Count == 0)
+            return null;
+        try
+        {
+            if (savedDisplay.TryGetValue(path, out FavouriteDisplay? exact))
+                return exact;
+            foreach (KeyValuePair<string, FavouriteDisplay> pair in savedDisplay)
+            {
+                if (string.Equals(Normalize(pair.Key), path, StringComparison.OrdinalIgnoreCase))
+                    return pair.Value;
+            }
+        }
+        catch { }
+        return null;
     }
 
     private static string Normalize(string? raw)
@@ -174,7 +327,7 @@ public sealed class FolderPanelFavourites
         string needle = Normalize(path);
         for (int i = 0; i < _entries.Count; i++)
         {
-            if (string.Equals(_entries[i], needle, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(_entries[i].Path, needle, StringComparison.OrdinalIgnoreCase))
                 return i;
         }
         return -1;

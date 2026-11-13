@@ -55,6 +55,17 @@ public sealed class SubfolderSearchDecorator : ISearchService
             parsed);
     }
 
+    /// <summary>
+    /// Prepared queries are outside the subfolder feature: forward them
+    /// verbatim. Without this pass-through, callers that hold the COMPOSED
+    /// service (the whole-disk folder Global Search) hit the interface's default
+    /// implementation, which throws NotSupportedException — Global Search then
+    /// claimed Everything was not running on every query.
+    /// </summary>
+    public Task<IReadOnlyList<SearchResult>> QueryCandidatesAsync(
+        string preparedQuery, int fetchLimit, bool matchPath, CancellationToken cancellationToken) =>
+        _inner.QueryCandidatesAsync(preparedQuery, fetchLimit, matchPath, cancellationToken);
+
     private async Task<IReadOnlyList<SearchResult>> SearchIncludingDeeperAsync(
         string folder, string text, int maxResults, ParsedSearch parsed, CancellationToken cancellationToken)
     {

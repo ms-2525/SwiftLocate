@@ -354,6 +354,9 @@ public sealed partial class SearchPopupRenderTests
                 var body1 = (TextBlock)readme.FindName("FeaturesBody1")!;
                 var body2 = (TextBlock)readme.FindName("FeaturesBody2")!;
                 var body3 = (TextBlock)readme.FindName("FeaturesBody3")!;
+                var body4 = (TextBlock)readme.FindName("FeaturesBody4")!;
+                var body5 = (TextBlock)readme.FindName("FeaturesBody5")!;
+                var body6 = (TextBlock)readme.FindName("FeaturesBody6")!;
                 var note = (TextBlock)readme.FindName("FeaturesNote")!;
                 var scrollerState = (readme.FindName("FeaturesScroller")
                     as ScrollViewer)?.VerticalScrollBarVisibility;
@@ -379,6 +382,35 @@ public sealed partial class SearchPopupRenderTests
                     throw new InvalidOperationException($"body3=[{body3.Text}]");
                 if (!note.Text.Contains("first tab", StringComparison.Ordinal))
                     throw new InvalidOperationException($"note=[{note.Text}]");
+                // Bucket 3 (guide only) for Global Search: the owner's own words
+                // for the shortcut, both row kinds, and every row shortcut.
+                if (!body4.Text.Contains("Ctrl twice", StringComparison.Ordinal)
+                    || !body4.Text.Contains("folder:", StringComparison.Ordinal)
+                    || !body4.Text.Contains("file:", StringComparison.Ordinal)
+                    || !body4.Text.Contains("Ctrl+K", StringComparison.Ordinal)
+                    || !body4.Text.Contains("Ctrl+Enter", StringComparison.Ordinal)
+                    || !body4.Text.Contains("Alt+Enter", StringComparison.Ordinal)
+                    || !body4.Text.Contains("~", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"body4=[{body4.Text}]");
+                // Bucket 3 for the folder panel: the owner's off-by-default
+                // rule, both kinds of folder lists, and the two safety promises
+                // (never presses Open/Save, dead favourite does nothing).
+                if (!body5.Text.Contains("lens menu", StringComparison.Ordinal)
+                    || !body5.Text.Contains("Favourites", StringComparison.Ordinal)
+                    || !body5.Text.Contains("PANEL", StringComparison.Ordinal)
+                    || !body5.Text.Contains("SEARCH", StringComparison.Ordinal)
+                    || !body5.Text.Contains("never presses Open or Save", StringComparison.Ordinal)
+                    || !body5.Text.Contains("Folder not found", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"body5=[{body5.Text}]");
+                // Bucket 3 (guide only) for Snippets: the instant-expansion
+                // consequence, the trigger rules, and the "not for passwords /
+                // not every app accepts injected keys" promises.
+                if (!body6.Text.Contains("tray", StringComparison.Ordinal)
+                    || !body6.Text.Contains("last character", StringComparison.Ordinal)
+                    || !body6.Text.Contains("case-sensitive", StringComparison.Ordinal)
+                    || !body6.Text.Contains("passwords", StringComparison.Ordinal)
+                    || !body6.Text.Contains("elevated", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"body6=[{body6.Text}]");
                 if (scrollerState is null)
                     throw new InvalidOperationException("missing FeaturesScroller");
                 if (scrollerState != ScrollBarVisibility.Auto)

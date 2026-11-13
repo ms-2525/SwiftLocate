@@ -85,6 +85,12 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     public event EventHandler? DiagnosticsToggled;
 
     /// <summary>
+    /// Global Search row. Pure dispatch: the controller opens Global Search's
+    /// own settings page (the master switch lives there, not in this menu).
+    /// </summary>
+    public event EventHandler? GlobalSearchClicked;
+
+    /// <summary>
     /// Raised when the user clicks the Everything row (owner decision
     /// 2026-09-15: the row is the fast repair action; 2026-09-16: a stopped
     /// engine also starts from this click). The popup only dispatches; the
@@ -110,6 +116,8 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     private double _subfolderShare = SubfolderSearchOptions.DefaultShare;
     // SUBFOLDER-EXT: end — delete with the Subfolder feature
     private bool _folderPanelEnabled;
+    // Global Search row: painted from the component's saved switch.
+    private bool _globalSearchEnabled;
     // Diagnostics row (session-only log-level switch): true while the live
     // log level is Debug. Never persisted — a restart resets to OFF.
     private bool _diagnosticsEnabled;
@@ -287,7 +295,24 @@ public partial class SearchPopup : Window, ISearchPopupChrome
             _menuOpen = true;
             StartOnLoginMenuOpening?.Invoke(this, EventArgs.Empty);
         };
-        ModeButton.ContextMenu.Closed += (_, _) => _menuOpen = false;
+        ModeButton.ContextMenu.Closed += (_, _) =>
+        {
+            _menuOpen = false;
+            // WPF restores focus to the menu's owner when it closes. This
+            // window is a NOACTIVATE tool window, so that can leave it as
+            // the foreground: every later keystroke would classify as
+            // NonExplorer and Explorer's keyboard would look dead. Hand the
+            // foreground back to the session window (now, and once more
+            // after the menu teardown finishes).
+            ReturnForegroundTo(_sessionExplorerHwnd);
+            try
+            {
+                Dispatcher.BeginInvoke(
+                    DispatcherPriority.Background,
+                    new Action(() => ReturnForegroundTo(_sessionExplorerHwnd)));
+            }
+            catch { }
+        };
         ApplyKeyCapLabel(HintKeyEnterIcon, "Enter");
         ApplyKeyCapLabel(HintKeyEscIcon, "Esc");
         // Slider range from the single settings-owned range (XAML cannot take
@@ -530,6 +555,25 @@ public partial class SearchPopup : Window, ISearchPopupChrome
             ? "ON · Click to turn off"
             : "OFF · Click to turn on";
         FolderPanelPillText.Text = _folderPanelEnabled ? "ON" : "OFF";
+    }
+
+    /// <summary>
+    /// Paints the Global Search row (separate component). The row is a door
+    /// to Global Search's own settings page, never a toggle: the master switch
+    /// and the shortcut recorder live there, which is why the right-hand
+    /// affordance is a gear rather than an ON/OFF pill. Never throws.
+    /// </summary>
+    public void SetGlobalSearch(bool enabled, string shortcutLabel)
+    {
+        try
+        {
+            _globalSearchEnabled = enabled;
+            string gesture = string.IsNullOrWhiteSpace(shortcutLabel) ? "Ctrl Ctrl" : shortcutLabel;
+            GlobalSearchSubtitle.Text = enabled
+                ? "ON · " + gesture + " · Click for settings"
+                : "OFF · Click to open its settings";
+        }
+        catch { }
     }
 
     /// <summary>
@@ -845,6 +889,22 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     private void DiagnosticsItem_Click(object sender, RoutedEventArgs e)
     {
         DiagnosticsToggled?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Global Search row: closes the menu and opens the component's settings
+    /// page (same pattern as the Features row). Pure dispatch — nothing about
+    /// Global Search is decided here.
+    /// </summary>
+    private void GlobalSearchItem_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            e.Handled = true;
+            CloseMenu();
+            GlobalSearchClicked?.Invoke(this, EventArgs.Empty);
+        }
+        catch { }
     }
 
     /// <summary>
@@ -1246,6 +1306,11 @@ public partial class SearchPopup : Window, ISearchPopupChrome
 
     public new void Hide()
     {
+        // Captured before the session state is cleared: hiding the popup
+        // while it owns the foreground must hand the keyboard back to the
+        // Explorer/dialog window, or every later keystroke lands on this
+        // parked, invisible window (no panel, no arrows, no address bar).
+        IntPtr restoreTo = _sessionExplorerHwnd;
         _sessionVisible = false;
         try { _resizer.Abandon(); } catch { }
         _sessionExplorerHwnd = IntPtr.Zero;
@@ -1274,10 +1339,43 @@ public partial class SearchPopup : Window, ISearchPopupChrome
             Top = SystemParameters.VirtualScreenTop - Math.Max(Height, 64) - 64;
         }
         catch { }
+        // Parking alone does not move the foreground: if this window owned
+        // it (lens-menu teardown), hand it back to the session window now
+        // and once more after the menu teardown has settled.
+        ReturnForegroundTo(restoreTo);
+        try
+        {
+            Dispatcher.BeginInvoke(
+                DispatcherPriority.Background, new Action(() => ReturnForegroundTo(restoreTo)));
+        }
+        catch { }
         try
         {
             Dispatcher.BeginInvoke(
                 DispatcherPriority.ApplicationIdle, new Action(EnsureWarm));
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Hands the foreground back to the session's Explorer/dialog window
+    /// when — and only when — this NOACTIVATE popup actually owns it. The
+    /// popup never takes typed input: leaving it foreground (WPF menus
+    /// restore focus to their owner) makes every keystroke classify as
+    /// <c>NonExplorer</c>, so the search panel stops appearing and Explorer's
+    /// arrows/address bar look dead. No-op when another window is in front,
+    /// so this can never steal focus from the user. Never throws.
+    /// </summary>
+    private void ReturnForegroundTo(IntPtr target)
+    {
+        try
+        {
+            if (target == IntPtr.Zero || !NativeMethods.IsWindow(target))
+                return;
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero || NativeMethods.GetForegroundWindow() != hwnd)
+                return;
+            NativeMethods.SetForegroundWindow(target);
         }
         catch { }
     }

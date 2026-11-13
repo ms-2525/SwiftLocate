@@ -354,6 +354,29 @@ public sealed class SubfolderSearchDecoratorTests
         Assert.Equal(0, inner.Calls);
     }
 
+    [Fact]
+    public async Task PreparedQuery_IsForwardedThroughTheInterface_NotTheDefaultThrow()
+    {
+        // The composed service is what the whole-disk folder Global Search holds.
+        // Without a pass-through the interface default throws
+        // NotSupportedException and Global Search claims Everything is down on
+        // every query (proven live 2026-11-12). Call through ISearchService to
+        // pin the exact dispatch Global Search uses.
+        var hit = new SearchResult("Docs", @"C:\Docs", true);
+        var inner = new RecordingSearch { Prepared = new[] { hit } };
+        ISearchService decorator = new SubfolderSearchDecorator(inner, new SubfolderSearchOptions());
+        using var cts = new CancellationTokenSource();
+
+        IReadOnlyList<SearchResult> rows = await decorator.QueryCandidatesAsync(
+            "\"docs\" folder:", 50, matchPath: false, cts.Token);
+
+        Assert.Equal(1, inner.PreparedCalls);
+        Assert.Equal("\"docs\" folder:", inner.PreparedQuery);
+        Assert.False(inner.PreparedMatchPath);
+        Assert.Equal(cts.Token, inner.Token);
+        Assert.Same(inner.Prepared, rows);
+    }
+
     private static int IndexOf(IReadOnlyList<SearchResult> results, string name)
     {
         for (int i = 0; i < results.Count; i++)

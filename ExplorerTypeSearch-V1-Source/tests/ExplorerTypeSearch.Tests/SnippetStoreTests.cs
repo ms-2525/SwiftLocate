@@ -1,0 +1,199 @@
+using ExplorerTypeSearch.Services;
+using Xunit;
+
+namespace ExplorerTypeSearch.Tests;
+
+/// <summary>
+/// Snippet store contract (docs/Snippets-Logic.md rules 7, 8, 9 and the page
+/// rules): exact refusal sentences, the 200-snippet cap, in-place edit, and
+/// reorder boundaries.
+/// </summary>
+public sealed class SnippetStoreTests
+{
+    [Fact]
+    public void Add_ValidSnippet_StartsUnpaused()
+    {
+        var store = new SnippetStore();
+
+        Assert.Equal(SnippetStore.SaveResult.Added, store.TryAdd("@gm@", "gmail.com"));
+
+        SnippetItem item = Assert.Single(store.Items);
+        Assert.Equal("@gm@", item.Trigger);
+        Assert.Equal("gmail.com", item.Text);
+        Assert.True(item.Enabled);
+    }
+
+    [Fact]
+    public void Add_DuplicateIgnoringCase_IsRefusedWithTheExactSentence()
+    {
+        var store = new SnippetStore();
+        store.TryAdd("@gm@", "gmail.com");
+
+        SnippetStore.SaveResult result = store.TryAdd("@GM@", "other");
+
+        Assert.Equal(SnippetStore.SaveResult.Duplicate, result);
+        Assert.Equal("That trigger is already used.", SnippetStore.Message(result));
+        Assert.Single(store.Items);
+    }
+
+    [Fact]
+    public void Add_BlankTrigger_IsRefused()
+    {
+        var store = new SnippetStore();
+
+        SnippetStore.SaveResult result = store.TryAdd("   ", "x");
+
+        Assert.Equal(SnippetStore.SaveResult.EmptyTrigger, result);
+        Assert.Equal("Type a trigger first.", SnippetStore.Message(result));
+    }
+
+    [Fact]
+    public void Add_TriggerWithSpace_IsRefused()
+    {
+        var store = new SnippetStore();
+
+        SnippetStore.SaveResult result = store.TryAdd("gm ail", "x");
+
+        Assert.Equal(SnippetStore.SaveResult.TriggerHasSpaces, result);
+        Assert.Equal("A trigger cannot contain spaces.", SnippetStore.Message(result));
+    }
+
+    [Fact]
+    public void Add_TooLongTriggerAndText_AreRefused()
+    {
+        var store = new SnippetStore();
+
+        Assert.Equal(
+            SnippetStore.SaveResult.TriggerTooLong,
+            store.TryAdd(new string('a', SnippetStore.MaxTriggerLength + 1), "x"));
+        Assert.Equal(
+            "Keep the trigger to 32 characters or fewer.",
+            SnippetStore.Message(SnippetStore.SaveResult.TriggerTooLong));
+
+        Assert.Equal(
+            SnippetStore.SaveResult.TextTooLong,
+            store.TryAdd("aa", new string('x', SnippetStore.MaxTextLength + 1)));
+        Assert.Equal(
+            "Keep the expansion to 4000 characters or fewer.",
+            SnippetStore.Message(SnippetStore.SaveResult.TextTooLong));
+    }
+
+    [Fact]
+    public void Add_AtTheCap_IsRefused()
+    {
+        var store = new SnippetStore();
+        for (int i = 0; i < SnippetStore.MaxItems; i++)
+            store.TryAdd("t" + i, "x");
+
+        SnippetStore.SaveResult result = store.TryAdd("overflow", "x");
+
+        Assert.Equal(SnippetStore.SaveResult.LimitReached, result);
+        Assert.Equal("200 snippets is the limit.", SnippetStore.Message(result));
+        Assert.Equal(SnippetStore.MaxItems, store.Count);
+    }
+
+    [Fact]
+    public void Update_KeepsOrderAndPauseState_AndAllowsItsOwnTrigger()
+    {
+        var store = new SnippetStore();
+        store.TryAdd("@gm@", "gmail.com");
+        store.TryAdd("sig", "Best regards,");
+        store.Toggle("@gm@");
+
+        SnippetStore.SaveResult result = store.TryUpdate("@gm@", "@gm@", "Gmail");
+
+        Assert.Equal(SnippetStore.SaveResult.Updated, result);
+        Assert.Equal("@gm@", store.Items[0].Trigger);
+        Assert.Equal("Gmail", store.Items[0].Text);
+        Assert.False(store.Items[0].Enabled);
+        Assert.Equal("sig", store.Items[1].Trigger);
+    }
+
+    [Fact]
+    public void Update_ToAnotherSnippetsTrigger_IsADuplicate()
+    {
+        var store = new SnippetStore();
+        store.TryAdd("@gm@", "gmail.com");
+        store.TryAdd("sig", "Best regards,");
+
+        SnippetStore.SaveResult result = store.TryUpdate("sig", "@GM@", "x");
+
+        Assert.Equal(SnippetStore.SaveResult.Duplicate, result);
+        Assert.Equal("sig", store.Items[1].Trigger);
+    }
+
+    [Fact]
+    public void Update_MissingSnippet_IsNotFound()
+    {
+        var store = new SnippetStore();
+
+        Assert.Equal(
+            SnippetStore.SaveResult.NotFound,
+            store.TryUpdate("gone", "new", "x"));
+    }
+
+    [Fact]
+    public void MoveUpAndDown_StopAtTheEnds()
+    {
+        var store = new SnippetStore();
+        store.TryAdd("one", "1");
+        store.TryAdd("two", "2");
+        store.TryAdd("three", "3");
+
+        Assert.True(store.MoveUp("three"));
+        Assert.Equal("three", store.Items[1].Trigger);
+
+        Assert.True(store.MoveUp("three"));
+        Assert.Equal("three", store.Items[0].Trigger);
+        Assert.False(store.MoveUp("three"));
+
+        Assert.True(store.MoveDown("three"));
+        Assert.Equal("three", store.Items[1].Trigger);
+        Assert.True(store.MoveDown("three"));
+        Assert.Equal("three", store.Items[2].Trigger);
+        Assert.False(store.MoveDown("three"));
+    }
+
+    [Fact]
+    public void ToggleAndRemove_WorkByTriggerIgnoringCase()
+    {
+        var store = new SnippetStore();
+        store.TryAdd("@gm@", "gmail.com");
+
+        Assert.True(store.Toggle("@GM@"));
+        Assert.False(store.Items[0].Enabled);
+        Assert.True(store.Remove("@Gm@"));
+
+        Assert.Empty(store.Items);
+        Assert.False(store.Toggle("@gm@"));
+        Assert.False(store.Remove("@gm@"));
+    }
+
+    [Fact]
+    public void Load_SanitizesSavedEntries()
+    {
+        var store = new SnippetStore(
+        [
+            new SnippetItem("  @gm@  ", "gmail.com", true),
+            new SnippetItem("@GM@", "duplicate", true),
+            new SnippetItem("   ", "empty", true),
+            new SnippetItem("gm ail", "space", true),
+            new SnippetItem("sig", null!, true),
+        ]);
+
+        Assert.Equal(2, store.Count);
+        Assert.Equal("@gm@", store.Items[0].Trigger);
+        Assert.Equal("sig", store.Items[1].Trigger);
+        Assert.Equal(string.Empty, store.Items[1].Text);
+    }
+
+    [Fact]
+    public void EndsMidWord_OnlyForLetterOrDigitEndings()
+    {
+        Assert.True(SnippetStore.EndsMidWord("sig"));
+        Assert.True(SnippetStore.EndsMidWord("a1"));
+        Assert.False(SnippetStore.EndsMidWord("@gm@"));
+        Assert.False(SnippetStore.EndsMidWord(";"));
+        Assert.False(SnippetStore.EndsMidWord(""));
+    }
+}

@@ -136,8 +136,41 @@ public sealed class TrayMenuTests : IDisposable
                 throw new InvalidOperationException(diag);
             if (Item(ctx, "FolderPanel").Text != "Folder panel")
                 throw new InvalidOperationException(diag);
+            if (Item(ctx, "GlobalSearch").Text != "Global Search")
+                throw new InvalidOperationException(diag);
             if (Item(ctx, "Diagnostics").Text != "Diagnostics")
                 throw new InvalidOperationException(diag);
+        }, out var error);
+
+        Assert.True(error is null, $"error=[{error}] diag=[{diag}]");
+    }
+
+    [Fact]
+    public void Tray_HasSnippetsPageRow_AfterGlobalSearch()
+    {
+        string diag = string.Empty;
+        RunOnSta(ctx =>
+        {
+            var names = new List<string>();
+            foreach (System.Windows.Forms.ToolStripItem i in ctx.Menu.Items)
+                names.Add(i.Name + "=" + i.Text);
+            diag = string.Join(" | ", names);
+
+            var snippets = Item(ctx, "Snippets");
+            if (snippets.Text != "Snippets…")
+                throw new InvalidOperationException(diag);
+            if (snippets.Checked)
+                throw new InvalidOperationException(diag);
+
+            int search = ctx.Menu.Items.IndexOf(Item(ctx, "GlobalSearch"));
+            int snippetsAt = ctx.Menu.Items.IndexOf(snippets);
+            int diagnostics = ctx.Menu.Items.IndexOf(Item(ctx, "Diagnostics"));
+            diag += $" positions search={search} snippets={snippetsAt} diagnostics={diagnostics}";
+            if (search >= snippetsAt || snippetsAt >= diagnostics)
+                throw new InvalidOperationException(diag);
+
+            // No controller is wired in this test: the click must be a safe no-op.
+            snippets.PerformClick();
         }, out var error);
 
         Assert.True(error is null, $"error=[{error}] diag=[{diag}]");
@@ -202,6 +235,37 @@ public sealed class TrayMenuTests : IDisposable
     }
 
     [Fact]
+    public void Tray_GlobalSearchClick_FlipsSavedSwitchAndTick_ThroughTheWriteFunnel()
+    {
+        string diag = string.Empty;
+        RunOnSta(ctx =>
+        {
+            var item = Item(ctx, "GlobalSearch");
+            var settings = (SearchSettings)typeof(AppController)
+                .GetField("_settings", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .GetValue(ctx.Controller)!;
+            diag = $"start enabled={settings.GlobalSearch.Enabled} checked={item.Checked}";
+            if (!settings.GlobalSearch.Enabled || !item.Checked)
+                throw new InvalidOperationException(diag);
+
+            int before = ctx.Writes[0];
+            item.PerformClick();
+            diag = $"off enabled={settings.GlobalSearch.Enabled} checked={item.Checked}";
+            if (settings.GlobalSearch.Enabled || item.Checked)
+                throw new InvalidOperationException(diag);
+
+            item.PerformClick();
+            diag = $"on enabled={settings.GlobalSearch.Enabled} checked={item.Checked} writes={ctx.Writes[0] - before}";
+            if (!settings.GlobalSearch.Enabled || !item.Checked)
+                throw new InvalidOperationException(diag);
+            if (ctx.Writes[0] - before != 2)
+                throw new InvalidOperationException(diag);
+        }, out var error);
+
+        Assert.True(error is null, $"error=[{error}] diag=[{diag}]");
+    }
+
+    [Fact]
     public void Tray_Opening_ResyncsTicks_FromLiveSources()
     {
         string diag = string.Empty;
@@ -209,23 +273,26 @@ public sealed class TrayMenuTests : IDisposable
         {
             var diagItem = Item(ctx, "Diagnostics");
             var panelItem = Item(ctx, "FolderPanel");
+            var searchItem = Item(ctx, "GlobalSearch");
             var settings = (SearchSettings)typeof(AppController)
                 .GetField("_settings", BindingFlags.NonPublic | BindingFlags.Instance)!
                 .GetValue(ctx.Controller)!;
 
-            // Drift both ticks away from their sources, then open the menu.
+            // Drift every tick away from its sources, then open the menu.
             AppLogger.MinimumLevel = AppLogLevel.Debug;
             settings.FolderPanel.Enabled = true;
+            settings.GlobalSearch.Enabled = false;
             RaiseOpening(ctx);
-            diag = $"diag={diagItem.Checked} panel={panelItem.Checked}";
-            if (!diagItem.Checked || !panelItem.Checked)
+            diag = $"diag={diagItem.Checked} panel={panelItem.Checked} search={searchItem.Checked}";
+            if (!diagItem.Checked || !panelItem.Checked || searchItem.Checked)
                 throw new InvalidOperationException(diag);
 
             AppLogger.MinimumLevel = AppLogLevel.Information;
             settings.FolderPanel.Enabled = false;
+            settings.GlobalSearch.Enabled = true;
             RaiseOpening(ctx);
-            diag = $"diag={diagItem.Checked} panel={panelItem.Checked}";
-            if (diagItem.Checked || panelItem.Checked)
+            diag = $"diag={diagItem.Checked} panel={panelItem.Checked} search={searchItem.Checked}";
+            if (diagItem.Checked || panelItem.Checked || !searchItem.Checked)
                 throw new InvalidOperationException(diag);
         }, out var error);
 

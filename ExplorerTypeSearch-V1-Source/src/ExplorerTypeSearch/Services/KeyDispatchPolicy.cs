@@ -86,6 +86,29 @@ public enum KeyIntent
 public sealed record KeyDecision(KeyIntent Intent, char Character = '\0', int MoveDelta = 0, bool Permanent = false, bool Extend = false);
 
 /// <summary>
+/// Closed reason vocabulary for <see cref="KeyDispatchPolicy.IgnoreReason"/>
+/// (logged by <c>AppLogger.KeyIgnored</c>): WHY an ignored keystroke never
+/// became session work. Key families only — never characters or codes.
+/// </summary>
+public static class KeyIgnoreReasons
+{
+    /// <summary>Any Ctrl/Alt/Win held (press-time or live sample): native passthrough.</summary>
+    public const string Modified = "modified";
+    /// <summary>Unmodified arrows/Home/End: navigation, no text.</summary>
+    public const string Nav = "nav";
+    /// <summary>Unmodified Enter/Backspace/Delete while idle: nothing to commit or edit.</summary>
+    public const string Edit = "edit";
+    /// <summary>Anything else non-printable (Tab, F-keys, PgUp/PgDn, …).</summary>
+    public const string Other = "other";
+    /// <summary>
+    /// Fail-fast tripwire: printable + unmodified must StartSession/AppendQuery
+    /// via <see cref="KeyDispatchPolicy.Decide"/>, never Ignore. If this ever
+    /// logs, routing has a hole.
+    /// </summary>
+    public const string PrintableIgnored = "printable-ignored";
+}
+
+/// <summary>
 /// Pure keyboard-routing table for a search session (BRD FR-011/FR-012/FR-014,
 /// US-03; TDD §6 state machine + §7.3 modified keys). Extracted verbatim from
 /// <c>AppController.HandleKey</c> so the branchy part exists exactly once and
@@ -205,6 +228,29 @@ public static class KeyDispatchPolicy
         // All other function/navigation keys (Tab/PgUp/PgDn/F-keys…):
         // TDD §7.3 "ignored in V1" — fail-safe default.
         return new KeyDecision(KeyIntent.Ignore);
+    }
+
+    /// <summary>
+    /// WHY a keystroke routed to <see cref="KeyIntent.Ignore"/> never became
+    /// session work — the attribution behind <c>AppLogger.KeyIgnored</c>.
+    /// Pure over the same inputs as <see cref="Decide"/>: the modified check
+    /// mirrors Decide's press-time-OR-live rule, the families mirror its
+    /// branch order. Returns a <see cref="KeyIgnoreReasons"/> token only —
+    /// never the character or key code.
+    /// </summary>
+    public static string IgnoreReason(
+        KeyboardEvent key,
+        (char? Character, bool IsPrintable, bool IsModified) translated)
+    {
+        if (translated.IsModified || key.Ctrl || key.Alt || key.Win)
+            return KeyIgnoreReasons.Modified;
+        if (key.IsUp || key.IsDown || key.IsLeft || key.IsRight || key.IsHome || key.IsEnd)
+            return KeyIgnoreReasons.Nav;
+        if (key.IsEnter || key.IsBackspace || key.IsDelete)
+            return KeyIgnoreReasons.Edit;
+        if (translated.IsPrintable && translated.Character.HasValue)
+            return KeyIgnoreReasons.PrintableIgnored;
+        return KeyIgnoreReasons.Other;
     }
 
     private static bool TryCaretMove(KeyboardEvent key, bool modified, out KeyDecision decision)

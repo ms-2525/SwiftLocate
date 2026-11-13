@@ -149,4 +149,66 @@ public sealed class FolderPanelFilterTests
             Assert.False(string.IsNullOrWhiteSpace(r.Path));
         });
     }
+
+    // ---- dead favourites (docs/Favourites-Logic.md §2: "A dead pin still
+    //      shows Folder not found, Enter does nothing") ----
+
+    [Fact]
+    public void MissingFavourite_IsFlagged_ButStaysVisible()
+    {
+        var result = FolderPanelFilter.Apply(
+            Array.Empty<string>(),
+            new[] { @"D:\Gone\Folder", @"D:\Work\Clients" },
+            Array.Empty<string>(),
+            "",
+            exists: path => !path.Contains("Gone", StringComparison.OrdinalIgnoreCase));
+
+        FolderPanelSection favourites = result.Sections.Single(
+            s => s.Kind == FolderPanelSectionKind.Favourites);
+        Assert.Equal(2, favourites.Rows.Count);
+        Assert.True(favourites.Rows[0].Missing);
+        Assert.False(favourites.Rows[1].Missing);
+        // Still listed, so the owner can remove it from the page.
+        Assert.Equal("Favourites · 2", favourites.HeaderText);
+    }
+
+    [Fact]
+    public void MissingFlag_AppliesOnlyToFavourites()
+    {
+        // Open and History are never flagged, even when the predicate says the
+        // path is gone: those lists come from Explorer/history, not saves.
+        var result = FolderPanelFilter.Apply(
+            new[] { @"D:\Open\Folder" },
+            new[] { @"D:\Fav\Folder" },
+            new[] { @"D:\Hist\Folder" },
+            "",
+            exists: _ => false);
+
+        Assert.All(result.Sections[0].Rows, r => Assert.False(r.Missing));
+        Assert.All(result.Sections[1].Rows, r => Assert.True(r.Missing));
+        Assert.All(result.Sections[2].Rows, r => Assert.False(r.Missing));
+    }
+
+    [Fact]
+    public void NoExistsPredicate_FlagsNothing()
+    {
+        var result = FolderPanelFilter.Apply(
+            Array.Empty<string>(), new[] { @"D:\Work\Clients" }, Array.Empty<string>(), "");
+
+        Assert.False(result.Sections[0].Rows[0].Missing);
+    }
+
+    [Fact]
+    public void ThrowingExistsPredicate_FailsSoft_KeepsTheRowVisible()
+    {
+        var result = FolderPanelFilter.Apply(
+            Array.Empty<string>(),
+            new[] { @"D:\Work\Clients" },
+            Array.Empty<string>(),
+            "",
+            exists: _ => throw new InvalidOperationException("disk"));
+
+        Assert.Single(result.Sections[0].Rows);
+        Assert.False(result.Sections[0].Rows[0].Missing);
+    }
 }

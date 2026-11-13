@@ -8,14 +8,21 @@ public enum FolderPanelSectionKind
     History,
 }
 
-/// <summary>One visible folder row (full path; the view splits the name).</summary>
-public sealed record FolderPanelRow(string Path, FolderPanelSectionKind Kind);
+/// <summary>
+/// One visible folder row (full path; the view splits the name).
+/// <see cref="Missing"/> is true for a favourite whose folder no longer
+/// exists: it stays on screen so it can be managed, but it is flagged and
+/// never opened (docs/Favourites-Logic.md §2 rule: "A dead pin still shows
+/// Folder not found, Enter does nothing"). Always false for Open/History.
+/// </summary>
+public sealed record FolderPanelRow(
+    string Path, FolderPanelSectionKind Kind, bool Missing = false);
 
 /// <summary>
 /// One visible section: header text plus its matching rows. Empty sections
 /// are omitted by <see cref="FolderPanelFilter.Apply"/> (never returned),
 /// except the Favourites header when the list is empty and nothing is being
-/// filtered: the ★ add affordance must stay reachable
+/// filtered: the manage-favourites button must stay reachable
 /// (<see cref="FolderPanelFilter.Apply"/>).
 /// </summary>
 public sealed record FolderPanelSection(
@@ -75,13 +82,16 @@ public static class FolderPanelFilter
 
     /// <summary>
     /// Filters the three sections. <paramref name="query"/> is the raw panel
-    /// text (trimmed here; empty shows everything). Never throws.
+    /// text (trimmed here; empty shows everything). <paramref name="exists"/>
+    /// flags a favourite whose folder has vanished (<see cref="FolderPanelRow.Missing"/>);
+    /// null means "assume every saved folder is still there". Never throws.
     /// </summary>
     public static FolderPanelFilterResult Apply(
         IReadOnlyList<string>? open,
         IReadOnlyList<string>? favourites,
         IReadOnlyList<string>? history,
-        string? query)
+        string? query,
+        Func<string, bool>? exists = null)
     {
         try
         {
@@ -90,7 +100,7 @@ public static class FolderPanelFilter
             var flat = new List<FolderPanelRow>();
             AddSection(sections, flat, FolderPanelSectionKind.Open, "Open", open, word);
             AddSection(sections, flat, FolderPanelSectionKind.Favourites, "Favourites", favourites, word,
-                emptyHeader: favourites is not null);
+                emptyHeader: favourites is not null, exists: exists);
             AddSection(sections, flat, FolderPanelSectionKind.History, "History", history, word);
             return new FolderPanelFilterResult(sections, flat, flat.Count);
         }
@@ -109,7 +119,8 @@ public static class FolderPanelFilter
         string title,
         IReadOnlyList<string>? paths,
         string word,
-        bool emptyHeader = false)
+        bool emptyHeader = false,
+        Func<string, bool>? exists = null)
     {
         int total = paths?.Count ?? 0;
         var rows = new List<FolderPanelRow>();
@@ -121,15 +132,22 @@ public static class FolderPanelFilter
                     continue;
                 if (word.Length != 0 && !NameMatcher.Matches(path, word))
                     continue;
-                rows.Add(new FolderPanelRow(path, kind));
+                bool missing = false;
+                if (exists is not null)
+                {
+                    try { missing = !exists(path); }
+                    catch { missing = false; }
+                }
+                rows.Add(new FolderPanelRow(path, kind, missing));
             }
         }
         if (rows.Count == 0)
         {
-            // The Favourites ★ must stay reachable before the first favourite
-            // is added: an empty, unfiltered Favourites shows its header
-            // alone ("Favourites · 0"). While filtering it hides like every
-            // other empty section. A missing list (null) stays hidden.
+            // The manage-favourites button must stay reachable before the
+            // first favourite is added: an empty, unfiltered Favourites shows
+            // its header alone ("Favourites · 0"). While filtering it hides
+            // like every other empty section. A missing list (null) stays
+            // hidden.
             if (kind == FolderPanelSectionKind.Favourites && emptyHeader && total == 0 && word.Length == 0)
                 sections.Add(new FolderPanelSection(kind, title, $"{title} · 0", rows, ShowWhenEmpty: true));
             return;
