@@ -646,7 +646,13 @@ public sealed class AppController : IDisposable
             },
             folderExists: path => SafeDirectoryExists(path),
             persist: SyncPanelData,
-            panelHeightDip: settings.FolderPanel.PanelHeightDip);
+            panelHeightDip: settings.FolderPanel.PanelHeightDip,
+            // The search list sits above the parked file window: while a
+            // picker session is on screen its HWND is what the file window
+            // is kept BELOW (owner report 2026-11-15 — the list was painted
+            // behind the Open/Save window).
+            dialogPlacement: new DialogBesidePanel(
+                () => popup.IsSessionVisible ? popup.WindowHandle : IntPtr.Zero));
         // Global Search: a separate component sharing the one pin and
         // recent store. The window is created lazily on first open, and the
         // shortcut is registered below only while the master switch is on.

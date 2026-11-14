@@ -371,6 +371,56 @@ public sealed class DialogBesidePanelTests
     }
 
     [Fact]
+    public void KeepInFront_KeepsTheDialogBelowTheSearchList()
+    {
+        // Owner report 2026-11-15: the search list was painted behind the
+        // Open/Save window. The file window is raised above the panel, so
+        // it must be told which window it belongs UNDER — the live list.
+        var windows = new FakeWindows();
+        IntPtr dialog = windows.Open(0, 0, 400, 300, inset: 0);
+        IntPtr list = windows.Open(2000, 2000, 640, 450, inset: 0);
+        var park = new DialogBesidePanel(windows, () => list);
+
+        park.KeepInFront(dialog);
+
+        Assert.Single(windows.RaisedWith);
+        Assert.Equal(dialog, windows.RaisedWith[0].Dialog);
+        Assert.Equal(list, windows.RaisedWith[0].Below);
+    }
+
+    [Fact]
+    public void KeepInFront_WithoutAList_RaisesToTheTopBand()
+    {
+        // No picker session on screen: nothing to sit under, so the file
+        // window still clears the panel the way it always did.
+        var windows = new FakeWindows();
+        IntPtr dialog = windows.Open(0, 0, 400, 300, inset: 0);
+        var park = new DialogBesidePanel(windows, () => IntPtr.Zero);
+
+        park.KeepInFront(dialog);
+
+        Assert.Single(windows.RaisedWith);
+        Assert.Equal(IntPtr.Zero, windows.RaisedWith[0].Below);
+    }
+
+    [Fact]
+    public void KeepInFront_ADeadListHandle_IsTreatedAsNoList()
+    {
+        // The list closes between the park and a settle tick: a handle that
+        // is gone must never become a SetWindowPos insert-after target.
+        var windows = new FakeWindows();
+        IntPtr dialog = windows.Open(0, 0, 400, 300, inset: 0);
+        IntPtr list = windows.Open(2000, 2000, 640, 450, inset: 0);
+        var park = new DialogBesidePanel(windows, () => list);
+
+        windows.Close(list);
+        park.KeepInFront(dialog);
+
+        Assert.Single(windows.RaisedWith);
+        Assert.Equal(IntPtr.Zero, windows.RaisedWith[0].Below);
+    }
+
+    [Fact]
     public void MoveThatDoesNotLand_ReturnsFalse_AndLeavesTheWindow()
     {
         // SetWindowPos can return true while the dialog stays put. The
@@ -419,9 +469,17 @@ public sealed class DialogBesidePanelTests
         public bool IsUserDragging() => UserDragging;
 
         public int Raised { get; private set; }
+
         public int Released { get; private set; }
 
-        public void KeepInFront(IntPtr dialog) => Raised++;
+        /// <summary>Every (dialog, below) pair the park handed to the window.</summary>
+        public List<(IntPtr Dialog, IntPtr Below)> RaisedWith { get; } = new();
+
+        public void KeepInFront(IntPtr dialog, IntPtr below)
+        {
+            Raised++;
+            RaisedWith.Add((dialog, below));
+        }
 
         public void ReleaseFront(IntPtr dialog) => Released++;
 

@@ -38,7 +38,8 @@ public interface IDialogBesidePanel
 
     /// <summary>
     /// Puts the file window above the topmost folder panel so the panel
-    /// cannot cover it. Paired with <see cref="ReleaseFront"/> when the
+    /// cannot cover it, and below the search list so the list cannot be
+    /// covered by it. Paired with <see cref="ReleaseFront"/> when the
     /// panel hides. Never throws.
     /// </summary>
     void KeepInFront(IntPtr dialog);
@@ -80,6 +81,7 @@ public sealed class DialogBesidePanel : IDialogBesidePanel
 
     private static readonly IntPtr ParkMarkValue = new(1);
     private readonly IDialogWindow _windows;
+    private readonly Func<IntPtr>? _keepBelow;
     private readonly Dictionary<IntPtr, ParkedDialog> _parked = new();
     private readonly HashSet<IntPtr> _inFront = new();
 
@@ -101,9 +103,20 @@ public sealed class DialogBesidePanel : IDialogBesidePanel
     {
     }
 
-    internal DialogBesidePanel(IDialogWindow windows)
+    /// <summary>
+    /// Production shape: the dialog is kept below whatever
+    /// <paramref name="keepBelow"/> reports (the search list while it is on
+    /// screen; zero when it is not).
+    /// </summary>
+    internal DialogBesidePanel(Func<IntPtr> keepBelow)
+        : this(NativeDialogWindow.Instance, keepBelow)
+    {
+    }
+
+    internal DialogBesidePanel(IDialogWindow windows, Func<IntPtr>? keepBelow = null)
     {
         _windows = windows;
+        _keepBelow = keepBelow;
     }
 
     public bool Place(
@@ -184,10 +197,27 @@ public sealed class DialogBesidePanel : IDialogBesidePanel
         {
             if (dialog == IntPtr.Zero || !_windows.IsAlive(dialog))
                 return;
-            _windows.KeepInFront(dialog);
+            _windows.KeepInFront(dialog, KeepBelow());
             _inFront.Add(dialog);
         }
         catch { }
+    }
+
+    /// <summary>
+    /// The window the file window must stay BEHIND: the search list when it
+    /// is on screen, else zero (nothing to sit under). Read per raise, so a
+    /// list shown after the park still wins. Never throws.
+    /// </summary>
+    private IntPtr KeepBelow()
+    {
+        try
+        {
+            IntPtr below = _keepBelow is null ? IntPtr.Zero : _keepBelow();
+            if (below == IntPtr.Zero || !_windows.IsAlive(below))
+                return IntPtr.Zero;
+            return below;
+        }
+        catch { return IntPtr.Zero; }
     }
 
     public void ReleaseFront()
@@ -391,8 +421,12 @@ public sealed class DialogBesidePanel : IDialogBesidePanel
         /// </summary>
         bool IsUserDragging();
 
-        /// <summary>Raises the file window above the topmost panel. Never throws.</summary>
-        void KeepInFront(IntPtr dialog);
+        /// <summary>
+        /// Raises the file window above the topmost panel and keeps it below
+        /// <paramref name="below"/> (the search list) so the list it belongs
+        /// beside is never covered. Never throws.
+        /// </summary>
+        void KeepInFront(IntPtr dialog, IntPtr below);
 
         /// <summary>
         /// Drops the file window out of the topmost band and places it
@@ -478,7 +512,7 @@ public sealed class DialogBesidePanel : IDialogBesidePanel
             catch { return false; }
         }
 
-        public void KeepInFront(IntPtr dialog)
+        public void KeepInFront(IntPtr dialog, IntPtr below)
         {
             try
             {
@@ -488,9 +522,17 @@ public sealed class DialogBesidePanel : IDialogBesidePanel
                     if (owner != IntPtr.Zero && !IsTopmost(owner))
                         _ownersToDrop[dialog] = owner;
                 }
-                NativeMethods.SetWindowPos(
-                    dialog, NativeMethods.HWND_TOPMOST, 0, 0, 0, 0,
-                    NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
+                // Insert AFTER `below` when the list is on screen: the file
+                // window then sits under the list and over the panel. A
+                // bare HWND_TOPMOST would land it ABOVE the list instead,
+                // which is the owner's 2026-11-15 report. `below` is raised
+                // first so the order is panel < list < file window whatever
+                // depth the panel or the list last had.
+                const uint flags = NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE;
+                if (below != IntPtr.Zero)
+                    NativeMethods.SetWindowPos(below, NativeMethods.HWND_TOPMOST, 0, 0, 0, 0, flags);
+                IntPtr after = below != IntPtr.Zero ? below : NativeMethods.HWND_TOPMOST;
+                NativeMethods.SetWindowPos(dialog, after, 0, 0, 0, 0, flags);
             }
             catch { }
         }

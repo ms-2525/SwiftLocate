@@ -1103,8 +1103,36 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         if (cold && sessionId > 0)
             AppLogger.PopupColdShow(sessionId);
         ApplyClickThrough(false);
+        // A warm HWND is only MOVED into place (SWP_NOZORDER), so it keeps
+        // whatever depth it had — and the folder panel raises the Open/Save
+        // window to the top of the topmost band, above this list (owner
+        // report 2026-11-15: the list sat behind the file window). Assert
+        // the band on every show: the list belongs above the file window,
+        // the file window above the panel.
+        RaiseToTopBand();
         // Do not activate/focus this window. Explorer remains the owner.
         PlayOpenAnimation();
+    }
+
+    /// <summary>
+    /// Puts this window at the top of the topmost band without moving,
+    /// resizing, or activating it. The window is already topmost
+    /// (<c>Topmost="True"</c>); this only re-orders it, so a NOACTIVATE move
+    /// or another topmost window raised later cannot leave the list covered
+    /// by the Open/Save window it belongs beside. Never throws.
+    /// </summary>
+    private void RaiseToTopBand()
+    {
+        try
+        {
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero)
+                return;
+            NativeMethods.SetWindowPos(
+                hwnd, NativeMethods.HWND_TOPMOST, 0, 0, 0, 0,
+                NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
+        }
+        catch { }
     }
 
     /// <summary>
