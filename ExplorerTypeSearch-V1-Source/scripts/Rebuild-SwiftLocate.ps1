@@ -2,10 +2,15 @@
 # runs (self-contained folder — the publish itself is owned by
 # scripts\Build-Release.ps1) and the dev exe for diagnostics (Debug
 # configuration — owned by scripts\Build-Dev.ps1). Retargets the Start-on-login
-# shortcut to the Release exe when the owner has one, deletes every other
-# SwiftLocate exe under the project folder (the old SwiftLocate.exe name
-# included) plus the folder that copy sits in, and starts NOTHING (owner
-# request 2026-10-11 — publish only).
+# shortcut to the Release exe when the owner has one, deletes every other exe
+# under the project folder (the old SwiftLocate.exe name included, plus the
+# build-only apphost/createdump/testhost copies), zips the Release publish
+# folder to the repo-root SwiftLocate-Release-win-x64.zip, and starts NOTHING
+# (owner request 2026-10-11 — publish only).
+#
+# The two publish FOLDERS stay complete: createdump.exe and the rest of the
+# self-contained runtime must sit beside the exe the owner runs, or the zip is
+# not a working program.
 $ErrorActionPreference = 'Stop'
 
 $sourceRoot = Split-Path -Parent $PSScriptRoot
@@ -25,8 +30,8 @@ $keepers = @($releaseExe, $devExe)
 # Both shipped names plus the pre-rename SwiftLocate.exe, so a locked old copy
 # cannot block the publish/delete and the owner never runs a stale build.
 $runningNames = @('SwiftLocate_Release', 'SwiftLocate_Dev', 'SwiftLocate')
-$copyFilter = 'SwiftLocate*.exe'
 $startupShortcut = Join-Path ([Environment]::GetFolderPath('Startup')) 'SwiftLocate.lnk'
+$releaseZip = [System.IO.Path]::GetFullPath((Join-Path $sourceRoot 'SwiftLocate-Release-win-x64.zip'))
 
 function Same-Path([string]$left, [string]$right) {
     return [string]::Equals(
@@ -39,13 +44,6 @@ function Is-Inside([string]$child, [string]$parent) {
     $c = [System.IO.Path]::GetFullPath($child).TrimEnd('\')
     $p = [System.IO.Path]::GetFullPath($parent).TrimEnd('\')
     return (Same-Path $c $p) -or $c.StartsWith($p + '\', [StringComparison]::OrdinalIgnoreCase)
-}
-
-function Is-Keeper([string]$path) {
-    foreach ($keeper in $keepers) {
-        if (Same-Path $path $keeper) { return $true }
-    }
-    return $false
 }
 
 function Can-DeleteFolder([string]$dir) {
@@ -127,13 +125,37 @@ if (Test-Path -LiteralPath $startupShortcut) {
     }
 }
 
-# 4. Delete every other copy (folders that hold nothing else go too).
-$copies = @(Get-ChildItem -LiteralPath $scanRoot -Filter $copyFilter -Recurse -File -ErrorAction SilentlyContinue)
+# 4. Delete every other exe under the project folder. Two kinds:
+#    - a stale SwiftLocate copy (`SwiftLocate*.exe`): the old one-exe rule, so
+#      the folder that copy sits in goes too when it holds nothing else;
+#    - a build-only exe that is never the owner's program: apphost.exe (the
+#      obj\ scratch copy of the apphost), createdump.exe (crash-dump helper) and
+#      testhost.exe (test runner). Only the file is removed — its folder holds
+#      live runtime files that belong to a build.
+#    The two publish folders are exempt as a whole, so their createdump.exe and
+#    the rest of the self-contained runtime stay byte-complete for the zip. A
+#    deleted build-only exe comes back on the next documented build
+#    (`dotnet build -p:Platform=x64`), verified 2026-11-13.
+$publishFolders = @($keepers | ForEach-Object { Split-Path -Parent $_ })
+
+function Is-InPublishFolder([string]$path) {
+    foreach ($folder in $publishFolders) {
+        if (Is-Inside $path $folder) { return $true }
+    }
+    return $false
+}
+
+$exes = @(Get-ChildItem -LiteralPath $scanRoot -Filter *.exe -Recurse -File -ErrorAction SilentlyContinue)
 $removed = New-Object System.Collections.Generic.List[string]
-foreach ($copy in ($copies | Sort-Object { $_.FullName.Length } -Descending)) {
-    if (Is-Keeper $copy.FullName) { continue }
-    if (-not (Test-Path -LiteralPath $copy.FullName)) { continue }
-    $dir = $copy.Directory.FullName
+foreach ($exe in ($exes | Sort-Object { $_.FullName.Length } -Descending)) {
+    if (-not (Test-Path -LiteralPath $exe.FullName)) { continue }
+    if (Is-InPublishFolder $exe.FullName) { continue }
+    if ($exe.Name -notlike 'SwiftLocate*.exe') {
+        Remove-Item -LiteralPath $exe.FullName -Force
+        $removed.Add($exe.FullName)
+        continue
+    }
+    $dir = $exe.Directory.FullName
     if (Can-DeleteFolder $dir) {
         Remove-Item -LiteralPath $dir -Recurse -Force
         $removed.Add($dir)
@@ -145,31 +167,72 @@ foreach ($copy in ($copies | Sort-Object { $_.FullName.Length } -Descending)) {
         }
     }
     else {
-        Remove-Item -LiteralPath $copy.FullName -Force
-        $removed.Add($copy.FullName)
+        Remove-Item -LiteralPath $exe.FullName -Force
+        $removed.Add($exe.FullName)
     }
 }
 
-$left = @(Get-ChildItem -LiteralPath $scanRoot -Filter $copyFilter -Recurse -File -ErrorAction SilentlyContinue)
-if ($left.Count -ne $keepers.Count) {
+$left = @(Get-ChildItem -LiteralPath $scanRoot -Filter *.exe -Recurse -File -ErrorAction SilentlyContinue | Where-Object { -not (Is-InPublishFolder $_.FullName) })
+if ($left.Count -ne 0) {
     $names = ($left | ForEach-Object { $_.FullName }) -join '; '
-    throw "Expected only the two published programs ($($keepers.Count)). Still found $($left.Count): $names"
+    throw "Expected no exe outside the two publish folders. Still found $($left.Count): $names"
 }
 foreach ($keeper in $keepers) {
-    if (-not ($left | Where-Object { Same-Path $_.FullName $keeper })) {
+    if (-not (Test-Path -LiteralPath $keeper)) {
         throw "A published program is missing after cleanup: $keeper"
     }
 }
 
-# 5. Publish only — start NOTHING here (owner request 2026-10-11). The owner
+# 5. Zip the RELEASE publish FOLDER (never a lone exe) to the repo-root
+#    SwiftLocate-Release-win-x64.zip, overwriting it in place. The archive is
+#    git-ignored: 81 MB belongs in a GitHub Release, never in a commit.
+#
+#    Entries are written explicitly so the names use '/' separators. This
+#    Windows PowerShell 5.1 ships Compress-Archive and
+#    ZipFile.CreateFromDirectory, and BOTH write '\' on this machine, which
+#    makes a non-compliant archive that other unzip tools mis-read. Only the
+#    explicit CreateEntry form matches the shipped zip.
+$releasePublish = Split-Path -Parent $releaseExe
+$zipFiles = @(Get-ChildItem -LiteralPath $releasePublish -Recurse -File)
+if ($zipFiles.Count -eq 0) {
+    throw "The Release publish folder is empty, so there is nothing to zip: $releasePublish"
+}
+if (Test-Path -LiteralPath $releaseZip) { Remove-Item -LiteralPath $releaseZip -Force }
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$zipStream = [IO.File]::Open($releaseZip, [IO.FileMode]::CreateNew)
+try {
+    $archive = New-Object IO.Compression.ZipArchive($zipStream, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($file in $zipFiles) {
+            $name = $file.FullName.Substring($releasePublish.Length + 1).Replace('\', '/')
+            $entry = $archive.CreateEntry($name, [IO.Compression.CompressionLevel]::Optimal)
+            $target = $entry.Open()
+            try {
+                $source = [IO.File]::OpenRead($file.FullName)
+                try { $source.CopyTo($target) } finally { $source.Dispose() }
+            }
+            finally { $target.Dispose() }
+        }
+    }
+    finally { $archive.Dispose() }
+}
+finally { $zipStream.Dispose() }
+if (-not (Test-Path -LiteralPath $releaseZip)) {
+    throw "The zip was not created: $releaseZip"
+}
+$zip = Get-Item -LiteralPath $releaseZip
+
+# 6. Publish only — start NOTHING here (owner request 2026-10-11). The owner
 #    or an agent starts the Release exe deliberately when a run is wanted.
 Write-Host "Published (nothing was started):"
 Write-Host ("  Release: " + $releaseExe)
 Write-Host ("           " + (Get-Item -LiteralPath $releaseExe).LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'))
 Write-Host ("  Dev:     " + $devExe)
 Write-Host ("           " + (Get-Item -LiteralPath $devExe).LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'))
+Write-Host ("  Zip:     " + $zip.FullName)
+Write-Host ("           " + $zip.Length + " bytes, " + $zipFiles.Count + " files, " + $zip.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'))
 if ($removed.Count -eq 0) {
-    Write-Host "No other SwiftLocate copies were found."
+    Write-Host "No other exe copies were found."
 }
 else {
     Write-Host "Removed:"

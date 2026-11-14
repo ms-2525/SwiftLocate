@@ -391,7 +391,7 @@ The copy on this PC that matches the finished v11 release is:
 
 `ExplorerTypeSearch-V1-Source\src\ExplorerTypeSearch\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\`
 
-The login shortcut should point at `SwiftLocate_Release.exe` inside that folder. The rebuild script (`scripts\Rebuild-SwiftLocate.ps1`, or the command file beside it) stops the running program, publishes a fresh Release copy through `scripts\Build-Release.ps1` and a Debug dev copy through `scripts\Build-Dev.ps1`, retargets the login shortcut to the Release exe, deletes every other copy, and starts nothing (publish only — owner request 2026-10-11). Rebuilding again makes a new folder that will not match the v11 zip byte-for-byte — compare against the zip only before you rebuild.
+The login shortcut should point at `SwiftLocate_Release.exe` inside that folder. The rebuild script (`scripts\Rebuild-SwiftLocate.ps1`, or the command file beside it) stops the running program, publishes a fresh Release copy through `scripts\Build-Release.ps1` and a Debug dev copy through `scripts\Build-Dev.ps1`, retargets the login shortcut to the Release exe, deletes every other exe copy, writes the repo-root `SwiftLocate-Release-win-x64.zip` from the Release publish folder, and starts nothing (publish only — owner request 2026-10-11). Rebuilding again makes a new folder that will not match the v11 zip byte-for-byte — compare against the zip only before you rebuild, and re-record the fingerprint after you rebuild, because the zip has been rewritten.
 
 ### The number inside the program
 

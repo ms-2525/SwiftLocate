@@ -219,7 +219,7 @@
 - Formatting (4-space, UTF-8 no-BOM) — `.editorconfig` — review only (`dotnet format` is banned as a check — see Traps)
 - One concept = one owner, no `*New`/`*V2` duplicates — review only (no duplicate top-level type names at the time of writing)
 - Never weaken a test; a bug fix gets a regression test — review only
-- ONE EXE / publish rules — `scripts\Build-Release.ps1` (Release) + `scripts\Build-Dev.ps1` (dev) + `scripts\Rebuild-SwiftLocate.ps1` (publishes both, keeps both, starts nothing; exit non-zero before deleting)
+- ONE EXE / publish rules — `scripts\Build-Release.ps1` (Release) + `scripts\Build-Dev.ps1` (dev) + `scripts\Rebuild-SwiftLocate.ps1` (publishes both, keeps both publish folders, deletes every other `.exe` — stale `SwiftLocate*.exe` plus build-only `apphost.exe`/`createdump.exe`/`testhost.exe` — writes the repo-root `SwiftLocate-Release-win-x64.zip` with `/`-separated entries, starts nothing; exit non-zero before deleting)
 - Live engine behaviour — live suite — `dotnet test -p:Platform=x64 --filter "Category=Live"` (needs Everything x64 running)
 - Keyboard listener stays off the screen thread and off outside a file window, and follows an Open/Save window that is only the enabled popup — `FileWindowListenerTests`, `FileWindowTargetTests`, `BackupKeyGateTests`, `EarlyDiskPaintTests`, `OpenFolderPaintTests` — `dotnet test -p:Platform=x64 --filter "FullyQualifiedName~FileWindowListener|FullyQualifiedName~FileWindowTarget|FullyQualifiedName~BackupKeyGate|FullyQualifiedName~EarlyDiskPaint|FullyQualifiedName~OpenFolderPaint"`
 - UI render state — `SearchPopupRenderTests` + `FolderPanelWindowRenderTests` — `dotnet test -p:Platform=x64 --filter "FullyQualifiedName~Render"`
