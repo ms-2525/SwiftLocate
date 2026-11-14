@@ -114,7 +114,6 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
         bool enabled,
         string shortcutLabel,
         bool showHistory,
-        bool globalSearchShowHistory,
         string folderKeyword,
         string fileKeyword,
         string? keywordError,
@@ -122,8 +121,7 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
         bool hasRecentItems)
     {
         SettingsOpen = open;
-        PanelHistory = showHistory;
-        GlobalSearchHistory = globalSearchShowHistory;
+        GlobalSearchHistory = showHistory;
         FolderKeyword = folderKeyword;
         FileKeyword = fileKeyword;
         KeywordError = keywordError;
@@ -186,7 +184,6 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
         Array.Empty<FolderAliasPageEntry>();
     public string? AliasesPageError { get; private set; }
 
-    public bool PanelHistory { get; private set; }
     public bool GlobalSearchHistory { get; private set; }
     public bool FavouritesPageOpen { get; private set; }
     public IReadOnlyList<FavouriteEntry> FavouriteEntries { get; private set; } =
@@ -235,7 +232,7 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
     public event Action<string>? ShortcutRecorded;
     public event EventHandler? ShortcutRecordingCancelled;
     public event EventHandler? ShortcutResetRequested;
-    public event Action<GlobalSearchSwitch, bool>? SectionToggled;
+    public event Action<bool>? HistoryToggled;
     public event Action<int>? MaxResultsChanged;
 
     public bool ContainsPhysicalPoint(int x, int y) => IsVisible;
@@ -288,7 +285,7 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
     public void CancelRecording() => ShortcutRecordingCancelled?.Invoke(this, EventArgs.Empty);
     public void RecordShortcut(string saved) => ShortcutRecorded?.Invoke(saved);
     public void ResetShortcut() => ShortcutResetRequested?.Invoke(this, EventArgs.Empty);
-    public void Toggle(GlobalSearchSwitch which, bool on) => SectionToggled?.Invoke(which, on);
+    public void Toggle(bool on) => HistoryToggled?.Invoke(on);
 
     /// <summary>Moves the settings page's Max results control (owner pick).</summary>
     public void PickMaxResults(int value) => MaxResultsChanged?.Invoke(value);

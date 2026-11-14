@@ -158,7 +158,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
         {
             var view = (IGlobalSearchView)window;
             view.ShowSettings(
-                true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20, true);
+                true, true, "Ctrl Ctrl", true, "folder:", "file:", null, 20, true);
 
             var host = (StackPanel)window.FindName("SettingsHost")!;
             Border clear = Descendants<Border>(host).Single(b =>
@@ -170,7 +170,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
                 t => t.Text == "Forget the files and folders remembered by @recent. History stays.");
 
             view.ShowSettings(
-                true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20, false);
+                true, true, "Ctrl Ctrl", true, "folder:", "file:", null, 20, false);
 
             host = (StackPanel)window.FindName("SettingsHost")!;
             clear = Descendants<Border>(host).Single(b =>
@@ -184,13 +184,38 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
     }
 
     [Fact]
+    public void SettingsPage_HasOneHistorySwitch_OnlyForGlobalSearch()
+    {
+        // Owner decision 2026-11-14: the Open/Save folder panel always shows
+        // History, so its switch is gone and must never come back.
+        RunOnSta(window =>
+        {
+            var view = (IGlobalSearchView)window;
+            view.ShowSettings(true, true, "Ctrl Ctrl", true, "folder:", "file:", null, 20, true);
+
+            var host = (StackPanel)window.FindName("SettingsHost")!;
+            List<string> texts = Descendants<TextBlock>(host)
+                .Select(t => t.Text)
+                .ToList();
+
+            Assert.Contains("SHOW HISTORY IN GLOBAL SEARCH", texts);
+            Assert.Contains(
+                "Grey folder rows, newest first, capped at 20. The Open/Save folder panel always shows History.",
+                texts);
+            Assert.DoesNotContain("SHOW HISTORY IN THE OPEN/SAVE FOLDER PANEL", texts);
+            Assert.DoesNotContain(
+                "The same history list, shown inside Open and Save windows.", texts);
+        });
+    }
+
+    [Fact]
     public void SettingsPage_ShowsBothKeywordBoxesAndTheError()
     {
         RunOnSta(window =>
         {
             var view = (IGlobalSearchView)window;
             view.ShowSettings(
-                true, true, "Ctrl Ctrl", true, true,
+                true, true, "Ctrl Ctrl", true,
                 "dir:", "fi:", SearchKindWords.ShapeError, 20, true);
 
             var host = (StackPanel)window.FindName("SettingsHost")!;
@@ -213,7 +238,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
         RunOnSta(window =>
         {
             var view = (IGlobalSearchView)window;
-            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20, true);
+            view.ShowSettings(true, true, "Ctrl Ctrl", true, "folder:", "file:", null, 20, true);
 
             var host = (StackPanel)window.FindName("SettingsHost")!;
             List<string> texts = Descendants<TextBlock>(host)
@@ -269,7 +294,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
         {
             var view = (IGlobalSearchView)window;
             view.ShowSettings(
-                true, true, "Ctrl Ctrl", true, true, "dir:", "fi:", null, 20, true);
+                true, true, "Ctrl Ctrl", true, "dir:", "fi:", null, 20, true);
 
             var host = (StackPanel)window.FindName("SettingsHost")!;
             List<string> texts = Descendants<TextBlock>(host)
@@ -309,7 +334,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
         RunOnSta(window =>
         {
             var view = (IGlobalSearchView)window;
-            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20, true);
+            view.ShowSettings(true, true, "Ctrl Ctrl", true, "folder:", "file:", null, 20, true);
 
             var host = (StackPanel)window.FindName("SettingsHost")!;
             List<string> texts = Descendants<TextBlock>(host)
@@ -392,7 +417,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
         RunOnSta(window =>
         {
             var view = (IGlobalSearchView)window;
-            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20, true);
+            view.ShowSettings(true, true, "Ctrl Ctrl", true, "folder:", "file:", null, 20, true);
             view.ShowAliasesPage(true, [new FolderAliasPageEntry("od", @"D:\OneDrive", true)], null);
 
             view.ShowAliasesPage(false, [], null);
@@ -515,7 +540,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
         RunOnSta(window =>
         {
             var view = (IGlobalSearchView)window;
-            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20, true);
+            view.ShowSettings(true, true, "Ctrl Ctrl", true, "folder:", "file:", null, 20, true);
 
             var host = (StackPanel)window.FindName("SettingsHost")!;
             Border info = Descendants<Border>(host).Single(b =>
@@ -581,7 +606,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
         RunOnSta(window =>
         {
             var view = (IGlobalSearchView)window;
-            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20, true);
+            view.ShowSettings(true, true, "Ctrl Ctrl", true, "folder:", "file:", null, 20, true);
             var host = (StackPanel)window.FindName("SettingsHost")!;
             Border info = Descendants<Border>(host).Single(b =>
                 AutomationProperties.GetAutomationId(b) ==
@@ -589,7 +614,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
             ClickLeft(info);
 
             // A controller repaint rebuilds the page; the card must survive it.
-            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20, true);
+            view.ShowSettings(true, true, "Ctrl Ctrl", true, "folder:", "file:", null, 20, true);
 
             host = (StackPanel)window.FindName("SettingsHost")!;
             Assert.Contains(
@@ -605,13 +630,13 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
         RunOnSta(window =>
         {
             var view = (IGlobalSearchView)window;
-            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20, true);
+            view.ShowSettings(true, true, "Ctrl Ctrl", true, "folder:", "file:", null, 20, true);
             var host = (StackPanel)window.FindName("SettingsHost")!;
             ClickLeft(Descendants<Border>(host).Single(b =>
                 AutomationProperties.GetAutomationId(b) ==
                     "ExplorerTypeSearch.GlobalSearchAliasesRules"));
 
-            view.ShowSettings(false, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20, true);
+            view.ShowSettings(false, true, "Ctrl Ctrl", true, "folder:", "file:", null, 20, true);
 
             var page = (Grid)window.FindName("SettingsPage")!;
             Assert.Equal(Visibility.Collapsed, page.Visibility);
@@ -632,7 +657,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
         RunOnSta(window =>
         {
             var view = (IGlobalSearchView)window;
-            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20, true);
+            view.ShowSettings(true, true, "Ctrl Ctrl", true, "folder:", "file:", null, 20, true);
 
             var host = (StackPanel)window.FindName("SettingsHost")!;
             Border reset = Descendants<Border>(host).Single(b =>

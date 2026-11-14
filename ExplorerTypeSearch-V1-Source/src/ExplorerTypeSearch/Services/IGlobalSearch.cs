@@ -69,7 +69,6 @@ public interface IGlobalSearchView
         bool enabled,
         string shortcutLabel,
         bool showHistory,
-        bool globalSearchShowHistory,
         string folderKeyword,
         string fileKeyword,
         string? keywordError,
@@ -255,21 +254,18 @@ public interface IGlobalSearchView
     /// <summary>Raised when the owner asks for the factory shortcut again.</summary>
     event EventHandler? ShortcutResetRequested;
 
-    /// <summary>Raised by the four "show here" switches.</summary>
-    event Action<GlobalSearchSwitch, bool>? SectionToggled;
+    /// <summary>
+    /// Raised by the settings page's one whole-section switch: show the shared
+    /// History list in Global Search. The Open/Save folder panel always shows
+    /// History (owner decision 2026-11-14), so there is no panel switch.
+    /// </summary>
+    event Action<bool>? HistoryToggled;
 
     /// <summary>Physical-pixel hit test for the outside-click dismissal rule.</summary>
     bool ContainsPhysicalPoint(int x, int y);
 
     /// <summary>Window handle, or zero before first show.</summary>
     IntPtr Handle { get; }
-}
-
-/// <summary>The two whole-section "show here" switches for History. Favourites are per entry.</summary>
-public enum GlobalSearchSwitch
-{
-    PanelHistory,
-    GlobalSearchHistory,
 }
 
 /// <summary>One row action the Ctrl+K / right-click menu can request.</summary>

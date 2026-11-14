@@ -646,8 +646,7 @@ public sealed class AppController : IDisposable
             },
             folderExists: path => SafeDirectoryExists(path),
             persist: SyncPanelData,
-            panelHeightDip: settings.FolderPanel.PanelHeightDip,
-            showHistory: () => settings.FolderPanel.ShowHistory);
+            panelHeightDip: settings.FolderPanel.PanelHeightDip);
         // Global Search: a separate component sharing the one pin and
         // recent store. The window is created lazily on first open, and the
         // shortcut is registered below only while the master switch is on.

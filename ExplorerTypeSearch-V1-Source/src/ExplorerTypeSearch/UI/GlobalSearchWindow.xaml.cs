@@ -69,7 +69,6 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     // itself without asking the controller (nothing else changed).
     private bool _enabled;
     private string _shortcutLabel = string.Empty;
-    private bool _panelShowHistory;
     private bool _globalShowHistory;
     private string _folderKeyword = string.Empty;
     private string _fileKeyword = string.Empty;
@@ -965,7 +964,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
 
     void IGlobalSearchView.ShowSettings(
         bool open, bool enabled, string shortcutLabel,
-        bool showHistory, bool globalSearchShowHistory,
+        bool showHistory,
         string folderKeyword, string fileKeyword, string? keywordError,
         int maxResults, bool hasRecentItems)
     {
@@ -977,8 +976,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             // on its own (no controller round-trip, no other state touched).
             _enabled = enabled;
             _shortcutLabel = shortcutLabel ?? string.Empty;
-            _panelShowHistory = showHistory;
-            _globalShowHistory = globalSearchShowHistory;
+            _globalShowHistory = showHistory;
             _folderKeyword = folderKeyword ?? string.Empty;
             _fileKeyword = fileKeyword ?? string.Empty;
             _keywordError = keywordError;
@@ -1012,15 +1010,10 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
                 enabled ? _shortcutLabel : "Turn Global Search on to use a shortcut.",
                 shortcutActions));
 
-            SettingsHost.Children.Add(SettingsGroup("Show History in the Open/Save folder panel"));
-            SettingsHost.Children.Add(SettingsRow(
-                "History", "The same history list, shown inside Open and Save windows.",
-                ToggleButton(showHistory, on => SectionToggled?.Invoke(GlobalSearchSwitch.PanelHistory, on))));
-
             SettingsHost.Children.Add(SettingsGroup("Show History in Global Search"));
             SettingsHost.Children.Add(SettingsRow(
-                "History", "Grey folder rows, newest first, capped at 20.",
-                ToggleButton(globalSearchShowHistory, on => SectionToggled?.Invoke(GlobalSearchSwitch.GlobalSearchHistory, on))));
+                "History", "Grey folder rows, newest first, capped at 20. The Open/Save folder panel always shows History.",
+                ToggleButton(showHistory, on => HistoryToggled?.Invoke(on))));
 
             SettingsHost.Children.Add(SettingsGroup("Recent"));
             Border clearRecent = ActionButton(
@@ -1627,7 +1620,6 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             _settingsOpen,
             _enabled,
             _shortcutLabel,
-            _panelShowHistory,
             _globalShowHistory,
             _folderKeyword,
             _fileKeyword,
@@ -2792,7 +2784,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     public event Action<string>? ShortcutRecorded;
     public event EventHandler? ShortcutRecordingCancelled;
     public event EventHandler? ShortcutResetRequested;
-    public event Action<GlobalSearchSwitch, bool>? SectionToggled;
+    public event Action<bool>? HistoryToggled;
     public event Action<int>? MaxResultsChanged;
 
     bool IGlobalSearchView.ContainsPhysicalPoint(int x, int y)

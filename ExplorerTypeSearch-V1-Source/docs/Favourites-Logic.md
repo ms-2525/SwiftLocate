@@ -25,10 +25,10 @@
 - **Optional inputs & defaults:**
   - Each favourite's `panel` switch — default `true`.
   - Each favourite's `globalSearch` switch — default `true`.
-  - `folderPanel.showHistory` — default `true` when the key is missing (stays a
-    section switch; Recent is not per-entry).
   - `globalSearch.showHistory` — default `true` when the key is missing (stays a
-    section switch; Recent is not per-entry).
+    whole-section switch for History; Recent is not per-entry). The Open/Save
+    folder panel always shows History while the panel feature is ON, so it has
+    no section switch (owner decision 2026-11-14).
 - **Replaced controls:**
   - The ★ on the Favourites header is **removed** and replaced by the manage button.
   - The two section-level favourites switches (`folderPanel.showFavourites`,
@@ -63,8 +63,11 @@
 7. **Counts mean "shown here".** `Favourites · N` counts the entries this surface is
    actually showing. An entry hidden here is not counted and not listed here, but is
    still counted by the page (which lists everything).
-8. **Recent stays a section switch.** `showHistory` still turns the whole Recent /
-   History section on or off for that surface. No per-entry controls for Recent.
+8. **History is a Global Search section switch only.** `globalSearch.showHistory`
+   turns the whole History section on or off in Global Search. The Open/Save
+   folder panel always shows History while the panel feature is ON (owner
+   decision 2026-11-14), so it has no switch. Recent is a separate list and this
+   switch never hides it. No per-entry controls for History or Recent.
 9. **Immediate and remembered.** Every page action and switch saves through the one
    settings funnel; a restart keeps the list and both flags per entry.
 10. **OFF stays inert.** Folder panel OFF: no panel window, no reads, no writes.

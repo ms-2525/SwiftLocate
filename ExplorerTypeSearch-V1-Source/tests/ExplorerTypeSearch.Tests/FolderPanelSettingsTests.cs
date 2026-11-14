@@ -408,6 +408,28 @@ public sealed class FolderPanelSettingsTests : IDisposable
     }
 
     [Fact]
+    public void LegacyShowHistoryKey_IsIgnored_AndNeverWrittenAgain()
+    {
+        // Owner decision 2026-11-14: the panel always shows History. A saved
+        // false from an older file must not hide it, and the key is dropped
+        // on the next save.
+        string file = FilePath("legacy-show-history.json");
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(file,
+            "{\"folderPanel\":{\"enabled\":true,\"history\":[\"C:\\\\A\"],\"showHistory\":false}}");
+
+        var settings = SearchSettings.Load(file);
+        Assert.True(settings.FolderPanel.Enabled);
+        Assert.Equal(new[] { @"C:\A" }, settings.FolderPanel.History);
+
+        settings.Save(file);
+        using var doc = JsonDocument.Parse(File.ReadAllText(file));
+        Assert.False(doc.RootElement
+            .GetProperty("folderPanel")
+            .TryGetProperty("showHistory", out _));
+    }
+
+    [Fact]
     public void CorruptFavouriteDisplay_IsIgnored_NeverThrows()
     {
         string file = FilePath("bad-fav-display.json");

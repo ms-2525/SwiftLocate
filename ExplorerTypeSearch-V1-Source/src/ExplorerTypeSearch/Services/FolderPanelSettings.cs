@@ -39,12 +39,6 @@ public sealed class FolderPanelSettings
     public bool LegacyShowFavourites { get; set; } = true;
 
     /// <summary>
-    /// Show the shared History list in the Open/Save panel. True when missing
-    /// so an upgraded file shows exactly today's panel.
-    /// </summary>
-    public bool ShowHistory { get; set; } = true;
-
-    /// <summary>
     /// User-dragged panel height in DIPs at 100% (top-border resize). Null
     /// means the factory default (the <c>FolderPanelHeight</c> theme token):
     /// the key is then omitted so today's file stays byte-identical. Always
@@ -76,7 +70,7 @@ public sealed class FolderPanelSettings
     /// <summary>True when a save must not add the nested key.</summary>
     public static bool IsFactoryDefault(FolderPanelSettings? options) =>
         options is null || (!options.Enabled && options.History.Count == 0 && options.Favourites.Count == 0
-            && options.FavouriteDisplay.Count == 0 && options.ShowHistory
+            && options.FavouriteDisplay.Count == 0
             && NormalizePanelHeight(options.PanelHeightDip) is null);
 
     /// <summary>
@@ -163,11 +157,8 @@ public sealed class FolderPanelSettings
                 options.LegacyShowFavourites = legacyShowFavourites.GetBoolean();
             }
 
-            if (node.TryGetProperty("showHistory", out JsonElement showHistory) &&
-                (showHistory.ValueKind == JsonValueKind.True || showHistory.ValueKind == JsonValueKind.False))
-            {
-                options.ShowHistory = showHistory.GetBoolean();
-            }
+            // An old `showHistory` key is deliberately ignored: the panel now
+            // always shows History (owner decision 2026-11-14).
 
             if (node.TryGetProperty("panelHeight", out JsonElement height) &&
                 height.ValueKind == JsonValueKind.Number &&
@@ -199,7 +190,6 @@ public sealed class FolderPanelSettings
                 ["enabled"] = options!.Enabled,
                 ["history"] = options.History,
                 ["favourites"] = options.Favourites,
-                ["showHistory"] = options.ShowHistory,
                 ["panelHeight"] = NormalizePanelHeight(options.PanelHeightDip),
             };
             if (options.FavouriteDisplay.Count != 0)

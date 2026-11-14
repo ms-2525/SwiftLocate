@@ -4,6 +4,18 @@
 **Status:** Row-icon policy pass audited (2026-11-14) — curated lists keep their defined colours, whole-disk rows use the real Explorer icons; gate green; BOTH publishes rebuilt. The 2026-11-13 module audit stands.
 **Active tasks:** owner live check of the Open/Save popup attribution (below). Owner click-through below.
 
+## 2026-11-14 — Folder panel always shows History
+
+Owner decision: removed the **Show History in the Open/Save folder panel** switch from Global
+Search settings. The panel now always paints its History section while the panel feature is on;
+the old `folderPanel.showHistory` key is ignored and dropped on the next save. Global Search keeps
+its own History switch. History recording still follows "either surface is enabled" (the panel
+counts as enabled when its feature switch is on). The settings page's remaining History row says
+so in plain English. A render test pins that the panel switch is gone. Gate: build 0 warnings,
+2737 non-live tests passed. One pre-existing icon-timing test
+(`Icons_FourRowsLandTogether_FifthRowFollowsBeforeTheOldSchedule`) exceeded its 260 ms budget on
+this machine (~300 ms; all five icons rendered) — unrelated to this change and left untouched.
+
 ## 2026-11-14 — Milestone Audit: whole tree, `@recent`
 
 `@recent` audited against `docs/Recent-Logic.md` (store, reserved word, parser, filter,

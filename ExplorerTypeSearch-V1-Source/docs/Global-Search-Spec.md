@@ -31,7 +31,7 @@ filters them by typing — with the full folder path under each name. Files were
 | D1 | How it opens | A global shortcut, from any app, with no Explorer window required |
 | D2 | Default shortcut | `Ctrl` twice (`double-ctrl`), and **the owner can change it** |
 | D3 | What typing searches | Pinned + History folders first, then files and folders on the PC through Everything; the shared `folder:` / `file:` keyword limits the kind. `@recent` first instead shows only the closed Recent list |
-| D4 | Lists | **One** shared pinned list and **one** shared History list. Each favourite has its own `panel` / `globalSearch` flags (default both ON), changed from the Favourites page. History keeps one whole-section switch per surface. Recent is a third, separate list: files and folders opened from Global Search, count-ranked, cap 50. |
+| D4 | Lists | **One** shared pinned list and **one** shared History list. Each favourite has its own `panel` / `globalSearch` flags (default both ON), changed from the Favourites page. Global Search keeps one whole-section History switch; the Open/Save folder panel always shows History while the panel feature is ON (owner decision 2026-11-14). Recent is a third, separate list: files and folders opened from Global Search, count-ranked, cap 50. |
 | D5 | Packaging | A **separate, removable component** with one master ON/OFF switch, exactly like the Open/Save folder panel: off means no hook, no window, no query, no writes |
 
 ## Separate component (owner requirement 2026-11-11)
@@ -238,7 +238,6 @@ Existing nested object keeps the lists (upgrade-safe):
 ```json
 "folderPanel": {
   "enabled": false,
-  "showHistory": true,
   "favourites": ["D:\\Work\\Clients"],
   "favouriteDisplay": {
     "D:\\Work\\Clients": { "panel": true, "globalSearch": false }
@@ -279,9 +278,11 @@ Shared keyword pair (root level, used by Global Search **and** the Explorer popu
   trailing colon; the colon is added automatically; the two words must differ; an invalid pair
   falls back to the factory words.
 
-- `showHistory` defaults to `true` when missing; an entry missing from `favouriteDisplay` is shown
+- `globalSearch.showHistory` defaults to `true` when missing; an entry missing from `favouriteDisplay` is shown
   in both surfaces, so an existing file looks exactly as it does today. An old section-level
   `showFavourites` is read once and applied to the existing entries, then never written again.
+  An old `folderPanel.showHistory` key is ignored: the Open/Save folder panel always shows History
+  while the panel feature is ON, and the key is dropped on the next save (owner decision 2026-11-14).
 - `globalSearchRecent` is the `@recent` list. Its settings page has a **Recent** group and a
   **Clear recent** row: with items it reads `Forget the files and folders remembered by @recent.
   History stays.`; empty it reads `Nothing is remembered by @recent. History stays.` and the button

@@ -227,10 +227,12 @@ public sealed class GlobalSearchControllerTests
     }
 
     [Fact]
-    public void WhileOff_RecordVisitDoesNothing()
+    public void WhileOffAndThePanelOff_RecordVisitDoesNothing()
     {
+        // History is shown by the panel whenever the panel is on, so both
+        // surfaces must be off before a visit is ignored.
         using var h = new Harness(enabled: false);
-        h.PanelSettings.ShowHistory = false;
+        h.PanelSettings.Enabled = false;
 
         h.Controller.RecordVisit(@"D:\Work\Brand New");
 
@@ -1103,23 +1105,22 @@ public sealed class GlobalSearchControllerTests
     // ---------------- settings ----------------
 
     [Fact]
-    public void HistorySectionSwitches_PersistOnBothSurfaces()
+    public void HistorySectionSwitch_PersistsOnGlobalSearchOnly()
     {
         using var h = new Harness();
         h.Controller.Open();
         h.View.OpenSettings();
 
-        h.View.Toggle(GlobalSearchSwitch.GlobalSearchHistory, false);
+        h.View.Toggle(false);
         Assert.False(h.Settings.ShowHistory);
-
-        h.View.Toggle(GlobalSearchSwitch.PanelHistory, false);
-        Assert.False(h.PanelSettings.ShowHistory);
 
         h.View.CloseSettings();
         h.Controller.Close();
         h.Controller.Open();
 
-        // Both lists still paint; only Recent is hidden in Global Search.
+        // Both lists still paint; only History is hidden in Global Search.
+        // The folder panel always shows History, so its settings carry no
+        // switch at all (owner decision 2026-11-14).
         Assert.Single(h.View.Sections);
         Assert.Equal(GlobalSearchSectionKind.Favourites, h.View.Sections[0].Kind);
     }
@@ -1371,8 +1372,9 @@ public sealed class GlobalSearchControllerTests
     [Fact]
     public void Visit_IsAlsoRecordedWhileOnlyThePanelIsOn()
     {
+        // The panel always shows History while the panel feature is on, so a
+        // visit records even with Global Search off.
         using var h = new Harness(enabled: false);
-        h.PanelSettings.ShowHistory = true;
 
         h.Controller.RecordVisit(@"D:\Work\FromExplorer");
 
@@ -1380,10 +1382,10 @@ public sealed class GlobalSearchControllerTests
     }
 
     [Fact]
-    public void Visit_IsIgnoredWhenBothSurfacesHideHistory()
+    public void Visit_IsIgnoredWhenBothSurfacesAreOff()
     {
         using var h = new Harness(enabled: false);
-        h.PanelSettings.ShowHistory = false;
+        h.PanelSettings.Enabled = false;
 
         h.Controller.RecordVisit(@"D:\Work\Ignored");
 

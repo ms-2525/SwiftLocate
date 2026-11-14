@@ -375,7 +375,6 @@ public sealed class FolderPanelController
     private readonly IFileDialogNavigator? _navigator;
     private readonly FolderPanelHistory? _history;
     private readonly FolderPanelFavourites? _favourites;
-    private readonly Func<bool> _showHistory;
     private readonly Func<string?>? _readClipboardText;
     private readonly Func<string, bool>? _folderExists;
     private readonly Action? _persist;
@@ -425,8 +424,7 @@ public sealed class FolderPanelController
         double? panelHeightDip = null,
         Action<Action>? scheduleRecheck = null,
         Func<IntPtr>? liveForeground = null,
-        IDialogBesidePanel? dialogPlacement = null,
-        Func<bool>? showHistory = null)
+        IDialogBesidePanel? dialogPlacement = null)
     {
         _viewFactory = viewFactory ?? throw new ArgumentNullException(nameof(viewFactory));
         _probe = probe ?? throw new ArgumentNullException(nameof(probe));
@@ -435,7 +433,6 @@ public sealed class FolderPanelController
         _navigator = navigator;
         _history = history;
         _favourites = favourites;
-        _showHistory = showHistory ?? (() => true);
         _readClipboardText = readClipboardText;
         _folderExists = folderExists;
         _persist = persist;
@@ -1503,13 +1500,7 @@ public sealed class FolderPanelController
             try { favourites = _favourites?.PanelEntries ?? Array.Empty<string>(); }
             catch { favourites = Array.Empty<string>(); }
             IReadOnlyList<string> history = Array.Empty<string>();
-            try
-            {
-                bool showHistory = true;
-                try { showHistory = _showHistory(); } catch { showHistory = true; }
-                if (showHistory)
-                    history = _history?.Entries ?? Array.Empty<string>();
-            }
+            try { history = _history?.Entries ?? Array.Empty<string>(); }
             catch { history = Array.Empty<string>(); }
             return FolderPanelFilter.Apply(_openFolders, favourites, history, _filter.Text, _folderExists);
         }

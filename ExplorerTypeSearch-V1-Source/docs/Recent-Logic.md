@@ -27,7 +27,7 @@
   - A `~` anywhere → accepted and ignored; Recent already matches the full path.
 - **Data that feeds the list:** every successful open from Global Search, whether the row came from Favourites, the History section, Search results, or a bare `@alias` jump.
 - **Defaults:** the list starts empty. It is not seeded from the History list, because that list does not record where each visit came from and contains Explorer visits. On upgrade, `@recent` therefore says nothing has been opened yet.
-- **Switches:** the Global Search master switch governs the whole component (OFF = no window and no recording; the saved list stays). The shared History switches (`globalSearch.showHistory`, `folderPanel.showHistory`) do **not** hide the `@recent` list; it is a different list.
+- **Switches:** the Global Search master switch governs the whole component (OFF = no window and no recording; the saved list stays). The shared History switch (`globalSearch.showHistory`) does **not** hide the `@recent` list; it is a different list. The Open/Save folder panel always shows History while the panel feature is ON (owner decision 2026-11-14).
 - **Clear trigger:** the owner opens Global Search settings and clicks **Clear recent** (rule 15).
 
 ## 2. Core business rules & 4-path data flow

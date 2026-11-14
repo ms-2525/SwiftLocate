@@ -6,8 +6,8 @@ namespace ExplorerTypeSearch.Tests;
 
 /// <summary>
 /// Pins Global Search settings contract (owner requirements 2026-11-11/12):
-/// separate component with one master switch, one shared pin/recent list,
-/// recent-only section switches, and per-favourite display flags that migrate
+/// separate component with one master switch, one shared pin/History list,
+/// the Global Search History section switch, and per-favourite display flags that migrate
 /// the old section-level favourites switch once. Expectations are literal JSON
 /// fragments from docs/Favourites-Logic.md.
 /// </summary>
@@ -217,12 +217,11 @@ public sealed class GlobalSearchSettingsTests
     // ---- the shared folders panel object keeps its own settings ----
 
     [Fact]
-    public void FolderPanel_Defaults_ShowHistoryAndBothFlags()
+    public void FolderPanel_Defaults_BothFlags()
     {
         FolderPanelSettings panel = FolderPanelSettings.Read(
             Parse("""{"folderPanel":{"enabled":true}}"""));
         Assert.True(panel.Enabled);
-        Assert.True(panel.ShowHistory);
         Assert.Empty(panel.FavouriteDisplay);
         Assert.True(panel.LegacyShowFavourites);
     }
@@ -233,7 +232,6 @@ public sealed class GlobalSearchSettingsTests
         var saved = new FolderPanelSettings
         {
             Enabled = true,
-            ShowHistory = true,
             Favourites = { @"D:\Work\Clients", @"D:\Work\GST Returns" },
             History = { @"D:\Work\Audit FY25-26" },
             FavouriteDisplay =
@@ -247,7 +245,6 @@ public sealed class GlobalSearchSettingsTests
         };
         string merged = FolderPanelSettings.MergeSavedJson("""{"matchMode":"and"}""", saved);
         FolderPanelSettings loaded = FolderPanelSettings.Read(Parse(merged));
-        Assert.True(loaded.ShowHistory);
         Assert.Equal(@"D:\Work\Clients", loaded.Favourites[0]);
         Assert.Equal(@"D:\Work\Audit FY25-26", loaded.History[0]);
         Assert.True(loaded.FavouriteDisplay[@"D:\Work\GST Returns"].Panel);
@@ -324,7 +321,6 @@ public sealed class GlobalSearchSettingsTests
                 FolderPanel =
                 {
                     Enabled = true,
-                    ShowHistory = false,
                 },
             };
             settings.Save(path);
@@ -332,7 +328,11 @@ public sealed class GlobalSearchSettingsTests
             Assert.False(loaded.GlobalSearch.Enabled);
             Assert.Equal("double-alt", loaded.GlobalSearch.Shortcut);
             Assert.True(loaded.GlobalSearch.ShowHistory);
-            Assert.False(loaded.FolderPanel.ShowHistory);
+            Assert.True(loaded.FolderPanel.Enabled);
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            Assert.False(doc.RootElement
+                .GetProperty("folderPanel")
+                .TryGetProperty("showHistory", out _));
         }
         finally
         {
@@ -347,7 +347,6 @@ public sealed class GlobalSearchSettingsTests
             Path.Combine(Path.GetTempPath(), "does-not-exist-" + Guid.NewGuid().ToString("N") + ".json"));
         Assert.True(loaded.GlobalSearch.Enabled);
         Assert.Equal("double-ctrl", loaded.GlobalSearch.Shortcut);
-        Assert.True(loaded.FolderPanel.ShowHistory);
     }
 
     [Fact]

@@ -224,7 +224,7 @@ public sealed class GlobalSearchController : IDisposable
             CancelDisk();
             view.SetRecorder(false, null, null);
             view.ShowSettings(false, true, Gesture.ToDisplay(),
-                _panelSettings.ShowHistory, _settings.ShowHistory,
+                _settings.ShowHistory,
                 _rootSettings.Keywords.Folder, _rootSettings.Keywords.File, null,
                 _settings.MaxResults, _recent.Count > 0);
             view.ShowFavouritesPage(false, Array.Empty<FavouriteEntry>(), null);
@@ -867,7 +867,6 @@ public sealed class GlobalSearchController : IDisposable
             _settingsOpen,
             _settings.Enabled,
             Gesture.ToDisplay(),
-            _panelSettings.ShowHistory,
             _settings.ShowHistory,
             _rootSettings.Keywords.Folder,
             _rootSettings.Keywords.File,
@@ -1649,19 +1648,11 @@ public sealed class GlobalSearchController : IDisposable
         }
     }
 
-    private void OnSectionToggled(IGlobalSearchView view, GlobalSearchSwitch which, bool on)
+    private void OnHistoryToggled(IGlobalSearchView view, bool on)
     {
         try
         {
-            switch (which)
-            {
-                case GlobalSearchSwitch.PanelHistory:
-                    _panelSettings.ShowHistory = on;
-                    break;
-                default:
-                    _settings.ShowHistory = on;
-                    break;
-            }
+            _settings.ShowHistory = on;
             Persist();
             Paint(view);
             try { Changed?.Invoke(); } catch { }
@@ -1814,7 +1805,7 @@ public sealed class GlobalSearchController : IDisposable
         view.ShortcutRecordingCancelled += (_, _) => view.SetRecorder(false, null, null);
         view.ShortcutRecorded += saved => OnShortcutRecorded(view, saved);
         view.ShortcutResetRequested += (_, _) => OnShortcutReset(view);
-        view.SectionToggled += (which, on) => OnSectionToggled(view, which, on);
+        view.HistoryToggled += on => OnHistoryToggled(view, on);
         view.MaxResultsChanged += SetMaxResults;
         _view = view;
         return view;
@@ -1846,8 +1837,13 @@ public sealed class GlobalSearchController : IDisposable
         view.ShowAt(left, top, width, height, scale);
     }
 
+    /// <summary>
+    /// True while at least one surface can show the shared History list. The
+    /// Open/Save folder panel always shows it while the panel feature is on
+    /// (owner decision 2026-11-14); Global Search follows its own switch.
+    /// </summary>
     private bool HistoryActive() =>
-        (_settings.Enabled && _settings.ShowHistory) || _panelSettings.ShowHistory;
+        (_settings.Enabled && _settings.ShowHistory) || _panelSettings.Enabled;
 
     /// <summary>Plain refusal for both keywords in one box (current words).</summary>
     private static string ConflictFooter() =>
