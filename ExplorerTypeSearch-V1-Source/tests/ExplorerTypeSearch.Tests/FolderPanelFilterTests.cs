@@ -173,20 +173,41 @@ public sealed class FolderPanelFilterTests
     }
 
     [Fact]
-    public void MissingFlag_AppliesOnlyToFavourites()
+    public void MissingHistoryFolder_IsHidden_NotFlagged()
     {
-        // Open and History are never flagged, even when the predicate says the
-        // path is gone: those lists come from Explorer/history, not saves.
+        // Owner decision 2026-11-14: a recent/History folder that no longer
+        // exists is not shown. Open is live by definition, and a dead
+        // Favourite still stays flagged so it can be managed.
         var result = FolderPanelFilter.Apply(
             new[] { @"D:\Open\Folder" },
-            new[] { @"D:\Fav\Folder" },
-            new[] { @"D:\Hist\Folder" },
+            new[] { @"D:\Gone\Fav" },
+            new[] { @"D:\Gone\Hist" },
             "",
             exists: _ => false);
 
+        Assert.Single(result.Sections[0].Rows);
         Assert.All(result.Sections[0].Rows, r => Assert.False(r.Missing));
         Assert.All(result.Sections[1].Rows, r => Assert.True(r.Missing));
-        Assert.All(result.Sections[2].Rows, r => Assert.False(r.Missing));
+        Assert.DoesNotContain(
+            result.Sections, s => s.Kind == FolderPanelSectionKind.History);
+    }
+
+    [Fact]
+    public void History_KeepsTheLiveRows_AndCountsOnlyThem()
+    {
+        var result = FolderPanelFilter.Apply(
+            Array.Empty<string>(),
+            Array.Empty<string>(),
+            new[] { @"D:\Gone\Hist", @"E:\Work\Hist" },
+            "",
+            exists: path => !path.Contains("Gone", StringComparison.OrdinalIgnoreCase));
+
+        FolderPanelSection history = result.Sections.Single(
+            s => s.Kind == FolderPanelSectionKind.History);
+        FolderPanelRow row = Assert.Single(history.Rows);
+        Assert.Equal(@"E:\Work\Hist", row.Path);
+        Assert.False(row.Missing);
+        Assert.Equal("History · 1", history.HeaderText);
     }
 
     [Fact]
@@ -204,11 +225,15 @@ public sealed class FolderPanelFilterTests
         var result = FolderPanelFilter.Apply(
             Array.Empty<string>(),
             new[] { @"D:\Work\Clients" },
-            Array.Empty<string>(),
+            new[] { @"D:\Work\Recent" },
             "",
             exists: _ => throw new InvalidOperationException("disk"));
 
         Assert.Single(result.Sections[0].Rows);
         Assert.False(result.Sections[0].Rows[0].Missing);
+        // The throw is not proof of absence: the History row stays too.
+        FolderPanelSection history = result.Sections.Single(
+            s => s.Kind == FolderPanelSectionKind.History);
+        Assert.Single(history.Rows);
     }
 }

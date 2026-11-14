@@ -36,8 +36,11 @@ public sealed class GlobalSearchController : IDisposable
     public const string AliasReservedSentence =
         "That word is a snippet trigger — pick a different alias.";
 
-    /// <summary>Row cap for the whole-disk section (matches the ranker ceiling).</summary>
-    public const int DiskResultCap = SearchResultRanker.VisibleCap;
+    /// <summary>
+    /// Row cap for the whole-disk section. Aliases the Global Search limit
+    /// ceiling so one constant owns it — never re-declare 100 here.
+    /// </summary>
+    public const int DiskResultCap = GlobalSearchSettings.MaxMaxResults;
 
     private readonly Func<IGlobalSearchView> _viewFactory;
     private readonly Func<GlobalSearchPlacement?> _placement;
@@ -58,7 +61,6 @@ public sealed class GlobalSearchController : IDisposable
     private readonly Func<string, bool> _showProperties;
     private readonly Func<string, bool> _navigateExisting;
     private readonly Func<string, bool> _openNewWindow;
-    private readonly Func<int> _maxResults;
     private readonly Func<string, bool>? _aliasReserved;
 
     private IGlobalSearchView? _view;
@@ -67,6 +69,17 @@ public sealed class GlobalSearchController : IDisposable
     private IReadOnlyList<SearchResult>? _disk;
     private string _query = string.Empty;
     private int _selected;
+    // The owner's highlighted row, remembered by PATH as well as index: a
+    // repaint that inserts or removes a row above (pinning from the menu, a
+    // disk answer landing) shifts every index, so an index alone drifts off
+    // the row the owner is on. Same rule, and same resolve order, as the
+    // folder panel's IndexOfSelected: exact stored index, else path+section,
+    // else path, else the first row.
+    private string? _selectedPath;
+    private GlobalSearchSectionKind? _selectedKind;
+    // The flat rows behind the last paint, so a view-reported move resolves
+    // to the row the owner actually sees.
+    private IReadOnlyList<GlobalSearchRow> _paintedRows = Array.Empty<GlobalSearchRow>();
     private bool _settingsOpen;
     private bool _favouritesPageOpen;
     private string? _favouritesPageError;
@@ -110,7 +123,6 @@ public sealed class GlobalSearchController : IDisposable
         Func<string, bool> showProperties,
         Func<string, bool> navigateExisting,
         Func<string, bool> openNewWindow,
-        Func<int> maxResults,
         Func<Action, CancellationToken, Task>? delay = null,
         FolderAliases? aliases = null,
         Func<string, bool>? aliasReserved = null)
@@ -134,7 +146,6 @@ public sealed class GlobalSearchController : IDisposable
         _showProperties = showProperties;
         _navigateExisting = navigateExisting;
         _openNewWindow = openNewWindow;
-        _maxResults = maxResults;
         _aliasReserved = aliasReserved;
         Delay = delay ?? DefaultDelay;
     }
@@ -188,12 +199,15 @@ public sealed class GlobalSearchController : IDisposable
             _keywordError = null;
             _query = string.Empty;
             _selected = 0;
+            _selectedPath = null;
+            _selectedKind = null;
             _disk = null;
             CancelDisk();
             view.SetRecorder(false, null, null);
             view.ShowSettings(false, true, Gesture.ToDisplay(),
                 _panelSettings.ShowHistory, _settings.ShowHistory,
-                _rootSettings.Keywords.Folder, _rootSettings.Keywords.File, null);
+                _rootSettings.Keywords.Folder, _rootSettings.Keywords.File, null,
+                _settings.MaxResults);
             view.ShowFavouritesPage(false, Array.Empty<FavouriteEntry>(), null);
             // Paint BEFORE showing (owner report 2026-11-12: the window
             // "sometimes flashes" when triggered). Rows built while hidden
@@ -227,6 +241,8 @@ public sealed class GlobalSearchController : IDisposable
             view.SetDismissGesture(_settings.Gesture());
             _query = string.Empty;
             _selected = 0;
+            _selectedPath = null;
+            _selectedKind = null;
             _disk = null;
             CancelDisk();
             view.SetRecorder(false, null, null);
@@ -318,6 +334,59 @@ public sealed class GlobalSearchController : IDisposable
     }
 
     /// <summary>
+    /// Applies the whole-disk row limit chosen on the settings page: clamp,
+    /// store, persist, then re-run the live query so the list the owner is
+    /// looking at matches the new number immediately. Independent of the
+    /// Explorer popup's Max results row. Never throws.
+    /// </summary>
+    public void SetMaxResults(int value)
+    {
+        try
+        {
+            int clamped = GlobalSearchSettings.ClampMaxResults(value);
+            if (clamped == _settings.MaxResults)
+                return;
+            _settings.MaxResults = clamped;
+            Persist();
+            // No repaint here on purpose: the settings page owns the control,
+            // and rebuilding it mid-drag would tear the slider out from under
+            // the thumb. The page paints the new number itself; only the list
+            // behind it needs refreshing.
+            if (_view is not null && IsVisible)
+                StartDiskQuery(_view);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("globalsearch", AppLogger.ErrorCategory(ex));
+        }
+    }
+
+    /// <summary>
+    /// Closes after the owner opened a row: the file or folder that was just
+    /// launched is the window that must end up in front, so this close must
+    /// not hand the foreground back to the app the owner came from.
+    /// Never throws.
+    /// </summary>
+    private void CloseAfterOpening()
+    {
+        if (_view is not null)
+        {
+            try { _view.RestoreFocusOnHide = false; } catch { }
+        }
+        try
+        {
+            Close();
+        }
+        finally
+        {
+            if (_view is not null)
+            {
+                try { _view.RestoreFocusOnHide = true; } catch { }
+            }
+        }
+    }
+
+    /// <summary>
     /// Applies the master switch: on registers nothing here (the composition
     /// root owns the shortcut service), off closes the window and cancels any
     /// query. The choice is persisted through the one save funnel.
@@ -377,6 +446,10 @@ public sealed class GlobalSearchController : IDisposable
         {
             _query = text ?? string.Empty;
             _selected = 0;
+            // A new query is a new list: the highlight goes back to the first
+            // row, so the remembered row must not be re-found in it.
+            _selectedPath = null;
+            _selectedKind = null;
             _disk = null;
             _footer = null;
             _scopeEntry = null;
@@ -516,7 +589,7 @@ public sealed class GlobalSearchController : IDisposable
                 _panelSettings.History = _history.ToSaved().ToList();
                 Persist();
             }
-            Close();
+            CloseAfterOpening();
         }
         catch (Exception ex)
         {
@@ -545,7 +618,7 @@ public sealed class GlobalSearchController : IDisposable
         var cts = new CancellationTokenSource();
         _diskCts = cts;
         int request = ++_diskRequest;
-        int limit = Math.Clamp(_maxResults(), 1, DiskResultCap);
+        int limit = Math.Clamp(_settings.MaxResults, 1, DiskResultCap);
         _ = RunDiskQueryAsync(view, text, limit, request, cts.Token);
     }
 
@@ -616,10 +689,19 @@ public sealed class GlobalSearchController : IDisposable
             parsed.Kind,
             _folderExists,
             scoped);
-        int selected = result.FlatRows.Count == 0
-            ? -1
-            : Math.Clamp(_selected, 0, result.FlatRows.Count - 1);
+        int selected = IndexOfSelected(result);
         _selected = selected;
+        _paintedRows = result.FlatRows;
+        if (selected >= 0 && selected < result.FlatRows.Count)
+        {
+            _selectedPath = result.FlatRows[selected].Path;
+            _selectedKind = result.FlatRows[selected].Kind;
+        }
+        else
+        {
+            _selectedPath = null;
+            _selectedKind = null;
+        }
         string? footer = _footer ?? result.Notice;
         view.Render(
             result.Sections,
@@ -639,7 +721,8 @@ public sealed class GlobalSearchController : IDisposable
             _settings.ShowHistory,
             _rootSettings.Keywords.Folder,
             _rootSettings.Keywords.File,
-            _keywordError);
+            _keywordError,
+            _settings.MaxResults);
         IReadOnlyList<FavouriteEntry> entries = Array.Empty<FavouriteEntry>();
         try { entries = _favourites.DisplayEntries; } catch { }
         view.ShowFavouritesPage(_favouritesPageOpen, entries, _favouritesPageError);
@@ -681,6 +764,69 @@ public sealed class GlobalSearchController : IDisposable
         view.ShowAliasesPage(_aliasesPageOpen, aliasRows, _aliasesPageError);
     }
 
+    /// <summary>
+    /// The flat index to paint as highlighted (-1 = no rows). The stored index
+    /// wins only while it still points at the remembered path AND section;
+    /// otherwise the row is found again by path+section, so a repaint that
+    /// inserted or removed a row above (pinning from the menu, the disk answer
+    /// landing) keeps the cursor on the owner's row instead of drifting. The
+    /// section check matters when the same path lives in two lists: pinning
+    /// can put it at the old numeric index in Favourites while the owner was
+    /// on the Recent row. Mirrors the folder panel's
+    /// <c>FolderPanelController.IndexOfSelected</c>. Never throws.
+    /// </summary>
+    private int IndexOfSelected(GlobalSearchResult result)
+    {
+        try
+        {
+            if (result.FlatRows.Count == 0)
+                return -1;
+            if (_selectedPath is not null
+                && _selected >= 0
+                && _selected < result.FlatRows.Count
+                && (!_selectedKind.HasValue
+                    || result.FlatRows[_selected].Kind == _selectedKind.Value)
+                && string.Equals(
+                    result.FlatRows[_selected].Path, _selectedPath,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return _selected;
+            }
+            if (_selectedPath is not null && _selectedKind.HasValue)
+            {
+                for (int i = 0; i < result.FlatRows.Count; i++)
+                {
+                    if (result.FlatRows[i].Kind == _selectedKind.Value
+                        && string.Equals(
+                            result.FlatRows[i].Path, _selectedPath,
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        return i;
+                    }
+                }
+            }
+            if (_selectedPath is not null)
+            {
+                for (int i = 0; i < result.FlatRows.Count; i++)
+                {
+                    if (string.Equals(
+                        result.FlatRows[i].Path, _selectedPath,
+                        StringComparison.OrdinalIgnoreCase))
+                    {
+                        return i;
+                    }
+                }
+            }
+            return Math.Clamp(_selected, 0, result.FlatRows.Count - 1);
+        }
+        catch
+        {
+            return result.FlatRows.Count == 0
+                ? -1
+                : Math.Clamp(_selected, 0, result.FlatRows.Count - 1);
+        }
+    }
+
     private void Refresh(IGlobalSearchView? view) => Paint(view);
 
     // ---------------- activation ----------------
@@ -708,7 +854,7 @@ public sealed class GlobalSearchController : IDisposable
                     Paint(view);
                     return;
                 }
-                Close();
+                CloseAfterOpening();
                 return;
             }
             string folder = fullPath;
@@ -736,7 +882,7 @@ public sealed class GlobalSearchController : IDisposable
                 _panelSettings.History = _history.ToSaved().ToList();
                 Persist();
             }
-            Close();
+            CloseAfterOpening();
         }
         catch (Exception ex)
         {
@@ -848,7 +994,7 @@ public sealed class GlobalSearchController : IDisposable
             _panelSettings.History = _history.ToSaved().ToList();
             Persist();
         }
-        Close();
+        CloseAfterOpening();
     }
 
     /// <summary>The folder that contains <paramref name="path"/>; null for a drive root.</summary>
@@ -1446,6 +1592,21 @@ public sealed class GlobalSearchController : IDisposable
         view.QueryChanged += text => OnQueryChanged(view, text);
         view.RowActivated += (path, isFolder) => OnRowActivated(view, path, isFolder);
         view.RowMenuRequested += (path, isFolder) => OnRowMenuRequested(view, path, isFolder);
+        view.SelectionChanged += index =>
+        {
+            // Keep the controller's highlight in step with a move the owner
+            // made in the window, so the next repaint keeps that row. The
+            // PATH is what actually holds it: an index drifts as soon as a
+            // repaint inserts or removes a row above.
+            if (index < 0)
+                return;
+            _selected = index;
+            if (index < _paintedRows.Count)
+            {
+                _selectedPath = _paintedRows[index].Path;
+                _selectedKind = _paintedRows[index].Kind;
+            }
+        };
         view.RowActionRequested += (action, path, isFolder) =>
             OnRowActionRequested(view, action, path, isFolder);
         view.KeywordsSubmitted += (folder, file) => OnKeywordsSubmitted(view, folder, file);
@@ -1485,6 +1646,7 @@ public sealed class GlobalSearchController : IDisposable
         view.ShortcutRecorded += saved => OnShortcutRecorded(view, saved);
         view.ShortcutResetRequested += (_, _) => OnShortcutReset(view);
         view.SectionToggled += (which, on) => OnSectionToggled(view, which, on);
+        view.MaxResultsChanged += SetMaxResults;
         _view = view;
         return view;
     }

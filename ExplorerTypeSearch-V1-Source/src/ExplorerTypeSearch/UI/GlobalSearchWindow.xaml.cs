@@ -32,6 +32,11 @@ namespace ExplorerTypeSearch.UI;
 /// </summary>
 public partial class GlobalSearchWindow : Window, IGlobalSearchView
 {
+    // Long enough to outlast the open handover's deactivate blip (a live log
+    // showed 0.4 ms), short enough that a real click-away still closes
+    // promptly.
+    private const int DeactivateSettleMs = 200;
+
     // Row/header glyphs parsed once (per-keystroke Geometry.Parse showed up
     // as typing lag in the folder panel — same fix here).
     private static readonly Geometry FolderGeometry =
@@ -41,8 +46,15 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     private static readonly Geometry UpGeometry = Freeze("M1,6.5 L5,2.5 L9,6.5");
     private static readonly Geometry DownGeometry = Freeze("M1,1.5 L5,5.5 L9,1.5");
     private static readonly Geometry RemoveGeometry = Freeze("M1.5,1.5 L8.5,8.5 M8.5,1.5 L1.5,8.5");
+    // Reset = an open circular arrow, swept clockwise with the arrowhead on
+    // the open end at the top right (the usual refresh/reset read). The
+    // previous 9px arc closed almost to a full ring and its arrowhead
+    // collapsed into the stroke at that size, so it read as a plain circle
+    // with a nick (owner 2026-11-14). The ~70-degree gap and a head that
+    // stands clear of the ring are the two features that carry the meaning;
+    // both need the 12px box, so the call site passes glyphSize: 12.
     private static readonly Geometry ResetGeometry = Freeze(
-        "M6.6,1.8 A3.5,3.5 0 1 0 8.5,5 M4.9,3.6 L6.7,1.9 L8.4,3.7");
+        "M10.09,7.33 A4.3,4.3 0 1 1 8.15,2.28 M7.33,0.24 L8.15,2.28 L5.97,2.58");
 
     private bool _visible;
     private bool _settingsOpen;
@@ -62,6 +74,12 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     private string _folderKeyword = string.Empty;
     private string _fileKeyword = string.Empty;
     private string? _keywordError;
+    // Whole-disk row limit as last drawn, so the slider can repaint this page
+    // on its own and the pill can never disagree with the saved value.
+    private int _maxResults = GlobalSearchSettings.DefaultMaxResults;
+    // True while the Max results slider is moved programmatically: its
+    // ValueChanged must not echo back as an owner pick.
+    private bool _suppressMaxResultsEcho;
     private bool _suppressQuery;
     // True while the row action menu is open (Esc closes it first — rule 14).
     private bool _rowMenuOpen;
@@ -73,6 +91,26 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     {
         Interval = TimeSpan.FromMilliseconds(250),
     };
+    // Focus handover is not one step: Show(), the forced activation and
+    // WPF's own activation pass can each produce a deactivate → activate
+    // blip while another app owns the foreground. Closing on that blip is
+    // the owner's "it flashes for a millisecond then disappears" report
+    // (2026-11-14). Deactivated therefore only starts this one-shot settle;
+    // the window closes only if it is STILL not the foreground once the
+    // handover has finished.
+    private readonly System.Windows.Threading.DispatcherTimer _deactivateSettle = new()
+    {
+        Interval = TimeSpan.FromMilliseconds(DeactivateSettleMs),
+    };
+    // Foreground owner at the moment Global Search was shown. Hiding a
+    // foreground window does not hand keyboard focus back — the hidden HWND
+    // can stay "foreground", so keys go nowhere (a console never recovers
+    // until it is clicked). Restoring this handle on hide is what returns
+    // the caret to the app the owner was using.
+    private IntPtr _previousForeground;
+    // Cleared by the controller when the close follows opening a row: the
+    // file/folder is the window that must end up in front.
+    private bool _restoreFocusOnHide = true;
     private bool _everForeground;
     private int _foregroundRetries;
     private long _shownMs;
@@ -96,15 +134,14 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         // anywhere outside it (including while the settings page is open)
         // must close it. Leaving it visible but inactive left the owner
         // with a caret in a dead search box and an Esc that went to the
-        // window behind.
-        Deactivated += (_, _) =>
-        {
-            if (_visible)
-                DismissRequested?.Invoke(this, EventArgs.Empty);
-        };
+        // window behind. The settle timer makes that rule survive the
+        // activation handover's own deactivate blip.
+        Deactivated += (_, _) => BeginDeactivateSettle();
+        _deactivateSettle.Tick += (_, _) => SettleDeactivation();
         _focusWatch.Tick += (_, _) => WatchForeground();
         Activated += (_, _) =>
         {
+            _deactivateSettle.Stop();
             // A real WPF text box shows its caret only while it has
             // keyboard focus: keep the search box focused whenever the
             // Global Search is the active window (but never behind the
@@ -140,20 +177,12 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
 
     bool IGlobalSearchView.IsVisible => _visible;
 
-    bool IGlobalSearchView.IsForeground
+    bool IGlobalSearchView.IsForeground => IsForegroundNow();
+
+    bool IGlobalSearchView.RestoreFocusOnHide
     {
-        get
-        {
-            try
-            {
-                IntPtr hwnd = new WindowInteropHelper(this).Handle;
-                return hwnd != IntPtr.Zero && NativeMethods.GetForegroundWindow() == hwnd;
-            }
-            catch
-            {
-                return false;
-            }
-        }
+        get => _restoreFocusOnHide;
+        set => _restoreFocusOnHide = value;
     }
 
     IntPtr IGlobalSearchView.Handle
@@ -170,6 +199,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     {
         try
         {
+            _deactivateSettle.Stop();
             _monitorScale = double.IsFinite(monitorScale) && monitorScale > 0 ? monitorScale : 1.0;
             double dipW = PopupPlacement.FitDip(1040, _monitorScale, width);
             double dipH = PopupPlacement.FitDip(780, _monitorScale, height);
@@ -190,8 +220,10 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             // position pass back onto the same rect.
             _pin.Pin(leftPx, topPx, widthPx, heightPx);
             WindowPlacementPin.MovePhysical(this, leftPx, topPx, widthPx, heightPx);
+            _shownMs = Environment.TickCount64;
             if (!_visible)
             {
+                CapturePreviousForeground();
                 Show();
                 _visible = true;
             }
@@ -212,7 +244,6 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             catch { }
             _everForeground = false;
             _foregroundRetries = 0;
-            _shownMs = Environment.TickCount64;
             _focusWatch.Start();
         }
         catch (Exception ex)
@@ -239,6 +270,15 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
                 return;
             }
             IntPtr foreground = NativeMethods.GetForegroundWindow();
+            // Already foreground: the follow-up passes (queued re-assert,
+            // FocusSearch) must not run the attach/set-focus dance again.
+            // Every extra pass is another chance for Windows to report the
+            // synthetic deactivate that used to close the window.
+            if (foreground == hwnd)
+            {
+                Activate();
+                return;
+            }
             uint foregroundThread = foreground == IntPtr.Zero
                 ? 0
                 : NativeMethods.GetWindowThreadProcessId(foreground, out _);
@@ -255,6 +295,138 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             {
                 if (attached)
                     NativeMethods.AttachThreadInput(thisThread, foregroundThread, false);
+            }
+            // The lock can still refuse the handover after the attach
+            // (live 2026-11-14: the same shortcut that worked a minute
+            // earlier left the terminal in front). SwitchToThisWindow is
+            // the shell's own activation path, so it works without the
+            // foreground lock and without touching any input queue.
+            if (NativeMethods.GetForegroundWindow() != hwnd)
+            {
+                NativeMethods.SwitchToThisWindow(hwnd, true);
+                Activate();
+            }
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// A Deactivated is not proof that the owner moved on: the foreground
+    /// handover that opens Global Search can report a deactivate and then an
+    /// activate a few milliseconds later (a live log showed the pair 0.4 ms
+    /// apart with a console in front). Close only after the handover has
+    /// settled, and only if this window is still not the foreground.
+    /// Never throws.
+    /// </summary>
+    private void BeginDeactivateSettle()
+    {
+        try
+        {
+            if (!_visible)
+                return;
+            _deactivateSettle.Stop();
+            _deactivateSettle.Start();
+        }
+        catch { }
+    }
+
+    private void SettleDeactivation()
+    {
+        try
+        {
+            _deactivateSettle.Stop();
+            if (!_visible || IsForegroundNow())
+                return;
+            // Never foreground is the handover failing, not the owner
+            // leaving for another app: give the forced activation one more
+            // pass before closing a window they never got to use.
+            if (TryRecoverActivation())
+            {
+                _deactivateSettle.Start();
+                return;
+            }
+            DismissRequested?.Invoke(this, EventArgs.Empty);
+        }
+        catch { }
+    }
+
+    /// <summary>True when this window's HWND is the system foreground window. Never throws.</summary>
+    private bool IsForegroundNow()
+    {
+        try
+        {
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            return hwnd != IntPtr.Zero && NativeMethods.GetForegroundWindow() == hwnd;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// One forced activation is allowed before a window that has NEVER held
+    /// the foreground is treated as unusable. True = the retry ran; the caller
+    /// must look again. The rule lives here so the settle timer and the
+    /// watchdog cannot drift. Never throws.
+    /// </summary>
+    private bool TryRecoverActivation()
+    {
+        try
+        {
+            if (_everForeground || _foregroundRetries > 0)
+                return false;
+            _foregroundRetries++;
+            BringToForeground();
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Remembers which window owned the foreground before Global Search
+    /// appeared, so a hide can hand it back. Never throws.
+    /// </summary>
+    private void CapturePreviousForeground()
+    {
+        try
+        {
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            IntPtr foreground = NativeMethods.GetForegroundWindow();
+            if (foreground != IntPtr.Zero && foreground != hwnd)
+                _previousForeground = foreground;
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Hands the foreground back to the window that had it before Global
+    /// Search appeared, so hiding a topmost window cannot strand keyboard
+    /// focus on a hidden HWND. Never throws.
+    /// </summary>
+    private void RestoreForeground(IntPtr target)
+    {
+        try
+        {
+            if (!NativeMethods.IsWindow(target))
+                return;
+            if (NativeMethods.SetForegroundWindow(target))
+                return;
+            uint targetThread = NativeMethods.GetWindowThreadProcessId(target, out _);
+            uint thisThread = NativeMethods.GetCurrentThreadId();
+            bool attached = targetThread != 0 && targetThread != thisThread
+                && NativeMethods.AttachThreadInput(thisThread, targetThread, true);
+            try
+            {
+                NativeMethods.SetForegroundWindow(target);
+            }
+            finally
+            {
+                if (attached)
+                    NativeMethods.AttachThreadInput(thisThread, targetThread, false);
             }
         }
         catch { }
@@ -293,12 +465,8 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             long elapsed = Environment.TickCount64 - _shownMs;
             if (elapsed < 1200)
                 return;
-            if (_foregroundRetries == 0)
-            {
-                _foregroundRetries++;
-                BringToForeground();
+            if (TryRecoverActivation())
                 return;
-            }
             if (elapsed >= 2500)
             {
                 _focusWatch.Stop();
@@ -313,6 +481,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         try
         {
             _focusWatch.Stop();
+            _deactivateSettle.Stop();
             _everForeground = false;
             _visible = false;
             _settingsOpen = false;
@@ -327,6 +496,24 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             AliasesPage.Visibility = Visibility.Collapsed;
             _pin.Unpin();
             Hide();
+            // Hiding the foreground window does not give the foreground to
+            // the window behind it: the system can keep returning this
+            // now-hidden HWND, so keys are delivered to nothing and the app
+            // the owner was using (a console especially) stays dead until
+            // clicked. Hand it back only when THIS window still owns the
+            // foreground — a hide caused by clicking elsewhere must never
+            // pull focus back.
+            IntPtr target = _restoreFocusOnHide
+                ? FocusRestorePolicy.Target(
+                    new WindowInteropHelper(this).Handle,
+                    NativeMethods.GetForegroundWindow(),
+                    _previousForeground)
+                : IntPtr.Zero;
+            if (target != IntPtr.Zero)
+            {
+                RestoreForeground(target);
+                _previousForeground = IntPtr.Zero;
+            }
         }
         catch { }
     }
@@ -533,17 +720,18 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             _ => AppTheme.Brush("MatchHighlight"),
         };
 
-        var icon = new System.Windows.Shapes.Path
-        {
-            Data = row.IsFolder ? FolderGeometry : FileGeometry,
-            Fill = iconBrush,
-            Width = 20,
-            Height = 20,
-            Stretch = Stretch.Uniform,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        var iconHost = new Border { Width = 32, Child = icon };
+        // Owner policy (2026-11-14): the curated lists keep their defined
+        // folder colours — Favourites pink, Recent grey — while the whole-disk
+        // Search results section shows the REAL Explorer icon (folder icon for
+        // folders, registered type icon for files), same as the popup. The
+        // shared presenter owns size/column either way; a failed lookup
+        // degrades to the flat glyph.
+        bool curatedFolder = row.IsFolder && row.Kind != GlobalSearchSectionKind.Results;
+        Border iconHost = curatedFolder
+            ? FileIconView.CreateGlyphSlot(FolderGeometry, iconBrush)
+            : FileIconView.CreateSlot(
+                GlobalSearchFilter.NameOfPath(row.Path), row.Path, row.IsFolder,
+                row.IsFolder ? FolderGeometry : FileGeometry, iconBrush);
 
         var name = new TextBlock
         {
@@ -631,13 +819,14 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
 
     private Border BuildGlyphButton(
         Geometry geometry, bool filled, string tooltip, string? automationId,
-        Action onClick, bool enabled = true, bool danger = false)
+        Action onClick, bool enabled = true, bool danger = false,
+        double glyphSize = 9)
     {
         var glyph = new System.Windows.Shapes.Path
         {
             Data = geometry,
-            Width = 9,
-            Height = 9,
+            Width = glyphSize,
+            Height = glyphSize,
             Stretch = Stretch.Uniform,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
@@ -773,7 +962,8 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     void IGlobalSearchView.ShowSettings(
         bool open, bool enabled, string shortcutLabel,
         bool showHistory, bool globalSearchShowHistory,
-        string folderKeyword, string fileKeyword, string? keywordError)
+        string folderKeyword, string fileKeyword, string? keywordError,
+        int maxResults)
     {
         try
         {
@@ -788,6 +978,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             _folderKeyword = folderKeyword ?? string.Empty;
             _fileKeyword = fileKeyword ?? string.Empty;
             _keywordError = keywordError;
+            _maxResults = GlobalSearchSettings.ClampMaxResults(maxResults);
             SettingsPage.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
             if (!open)
                 return;
@@ -807,8 +998,10 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             shortcutActions.Children.Add(ActionButton(
                 "Change…", () => ShortcutRecordingRequested?.Invoke(this, EventArgs.Empty)));
             shortcutActions.Children.Add(BuildGlyphButton(
-                ResetGeometry, false, "Reset shortcut to Ctrl Ctrl", null,
-                () => ShortcutResetRequested?.Invoke(this, EventArgs.Empty)));
+                ResetGeometry, false, "Reset shortcut to Ctrl Ctrl",
+                "ExplorerTypeSearch.GlobalSearchShortcutReset",
+                () => ShortcutResetRequested?.Invoke(this, EventArgs.Empty),
+                glyphSize: 12));
             SettingsHost.Children.Add(SettingsRow(
                 "Global shortcut",
                 enabled ? _shortcutLabel : "Turn Global Search on to use a shortcut.",
@@ -826,6 +1019,15 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
 
             SettingsHost.Children.Add(SettingsGroup("Search keywords"));
             SettingsHost.Children.Add(BuildKeywordsEditor(_folderKeyword, _fileKeyword, _keywordError));
+
+            SettingsHost.Children.Add(SettingsGroup("Search results"));
+            SettingsHost.Children.Add(SettingsRow(
+                "Max results",
+                "Rows from the whole disk · "
+                    + GlobalSearchSettings.MinMaxResults + " to "
+                    + GlobalSearchSettings.MaxMaxResults
+                    + ". Separate from the Explorer popup's own limit.",
+                BuildMaxResultsControl()));
 
             SettingsHost.Children.Add(SettingsGroup("Excluded folders"));
             Border manageExclusions = ActionButton(
@@ -1103,6 +1305,105 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         return grid;
     }
 
+    /// <summary>
+    /// The Max results control on the settings page: − pill + slider, the same
+    /// shape the Explorer popup's lens menu uses, so one gesture language
+    /// across both surfaces. Moving it raises <see cref="MaxResultsChanged"/>
+    /// (the controller persists and re-runs the query); this page only paints.
+    /// </summary>
+    private UIElement BuildMaxResultsControl()
+    {
+        var pill = new TextBlock
+        {
+            Text = _maxResults.ToString(),
+            FontSize = 10.5,
+            FontWeight = AppTheme.PillFontWeight(),
+            Foreground = AppTheme.Brush("PrimaryText"),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            MinWidth = 26,
+            TextAlignment = TextAlignment.Center,
+        };
+        var slider = new Slider
+        {
+            Minimum = GlobalSearchSettings.MinMaxResults,
+            Maximum = GlobalSearchSettings.MaxMaxResults,
+            Value = _maxResults,
+            TickFrequency = 5,
+            IsSnapToTickEnabled = true,
+            SmallChange = 5,
+            LargeChange = 10,
+            Width = 150,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(8, 0, 8, 0),
+            Focusable = false,
+        };
+        System.Windows.Automation.AutomationProperties.SetAutomationId(
+            slider, "ExplorerTypeSearch.GlobalSearchMaxResultsSlider");
+        System.Windows.Automation.AutomationProperties.SetName(slider, "Maximum results");
+
+        Border Step(string glyph, int delta, string tip, string automationId)
+        {
+            Border button = BuildGlyphButton(
+                Geometry.Empty, false, tip, automationId,
+                () => Pick(GlobalSearchSettings.ClampMaxResults(_maxResults + delta)));
+            // A glyph-less step button needs its own text: keep the popup's
+            // −/+ affordance readably.
+            button.Child = new TextBlock
+            {
+                Text = glyph,
+                FontSize = 12,
+                Foreground = AppTheme.Brush("SecondaryText"),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            return button;
+        }
+
+        void Pick(int value)
+        {
+            int clamped = GlobalSearchSettings.ClampMaxResults(value);
+            if (clamped == _maxResults)
+                return;
+            _maxResults = clamped;
+            pill.Text = clamped.ToString();
+            _suppressMaxResultsEcho = true;
+            try { slider.Value = clamped; }
+            finally { _suppressMaxResultsEcho = false; }
+            MaxResultsChanged?.Invoke(clamped);
+        }
+
+        slider.ValueChanged += (_, e) =>
+        {
+            if (_suppressMaxResultsEcho)
+                return;
+            Pick((int)Math.Round(e.NewValue));
+        };
+
+        var row = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        row.Children.Add(Step("−", -5, "Show fewer results",
+            "ExplorerTypeSearch.GlobalSearchMaxResultsDecrease"));
+        row.Children.Add(slider);
+        row.Children.Add(Step("+", 5, "Show more results",
+            "ExplorerTypeSearch.GlobalSearchMaxResultsIncrease"));
+        row.Children.Add(new Border
+        {
+            Background = AppTheme.Brush("KeyCapBackground"),
+            BorderBrush = AppTheme.Brush("KeyCapBorder"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = AppTheme.CornerRadius("KeyCapCornerRadius", new CornerRadius(4)),
+            Padding = new Thickness(8, 3, 8, 3),
+            Margin = new Thickness(8, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = pill,
+        });
+        return row;
+    }
+
     private TextBlock SettingsGroup(string title) => new()
     {
         Text = title.ToUpperInvariant(),
@@ -1301,7 +1602,8 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             _globalShowHistory,
             _folderKeyword,
             _fileKeyword,
-            _keywordError);
+            _keywordError,
+            _maxResults);
     }
 
     private Border ToggleButton(bool on, Action<bool> changed)
@@ -1424,28 +1726,19 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
 
     /// <summary>
     /// The one management-row scaffold shared by the Favourites, Excluded
-    /// folders, and Folder aliases pages: folder glyph, a title line, a path
-    /// line that reads <c>Folder not found</c> when the folder is gone, then
-    /// whatever action buttons the page supplies. One owner, so the three
-    /// pages can never drift apart in spacing, colour, or the dead-folder
-    /// sentence (docs/Favourites-Logic.md, Excluded-Paths-Logic.md,
-    /// Folder-Aliases-Logic.md). Never throws.
+    /// folders, and Folder aliases pages: the defined folder colour glyph, a
+    /// title line, a path line that reads <c>Folder not found</c> when the
+    /// folder is gone, then whatever action buttons the page supplies. One
+    /// owner, so the three pages can never drift apart in spacing, colour, or
+    /// the dead-folder sentence (docs/Favourites-Logic.md,
+    /// Excluded-Paths-Logic.md, Folder-Aliases-Logic.md). Never throws.
     /// </summary>
     private Border BuildPageRow(
         string title, string path, bool exists, FrameworkElement actions,
         string iconBrush = "FolderFavouriteForeground")
     {
-        var icon = new Path
-        {
-            Data = FolderGeometry,
-            Fill = AppTheme.Brush(iconBrush),
-            Width = 20,
-            Height = 20,
-            Stretch = Stretch.Uniform,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        var iconHost = new Border { Width = 32, Child = icon };
+        Border iconHost = FileIconView.CreateGlyphSlot(
+            FolderGeometry, AppTheme.Brush(iconBrush));
         var name = new TextBlock
         {
             Text = title,
@@ -2311,6 +2604,11 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
                 ? AppTheme.Brush("SelectedBackground")
                 : Brushes.Transparent;
         }
+        // The controller owns the highlight and passes it into Render, so it
+        // must learn about a move the owner made here. Without this, the next
+        // controller repaint (Ctrl+C's footer sentence included) would pass
+        // the stale index and snap the cursor back to the first row.
+        try { SelectionChanged?.Invoke(_selectedIndex); } catch { }
     }
 
     private void ActivateSelected()
@@ -2435,6 +2733,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     public event Action<string>? QueryChanged;
     public event Action<string, bool>? RowActivated;
     public event Action<string, bool>? RowMenuRequested;
+    public event Action<int>? SelectionChanged;
     public event Action<GlobalSearchAction, string, bool>? RowActionRequested;
     public event Action<string, string>? KeywordsSubmitted;
     public event EventHandler? DismissRequested;
@@ -2463,6 +2762,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     public event EventHandler? ShortcutRecordingCancelled;
     public event EventHandler? ShortcutResetRequested;
     public event Action<GlobalSearchSwitch, bool>? SectionToggled;
+    public event Action<int>? MaxResultsChanged;
 
     bool IGlobalSearchView.ContainsPhysicalPoint(int x, int y)
     {

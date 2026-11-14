@@ -286,6 +286,46 @@ public sealed class GlobalSearchFilterTests
         Assert.Null(result.Notice);
     }
 
+    // ---- missing recent folders (owner decision 2026-11-14) ----
+
+    [Fact]
+    public void MissingRecentFolder_IsHidden_NotFlagged()
+    {
+        // Recent is not a pin: a gone folder is simply absent from the list,
+        // while a dead favourite stays flagged so it can be removed.
+        GlobalSearchResult result = GlobalSearchFilter.Apply(
+            null,
+            [@"D:\Gone\Recent", @"E:\Work\Recent"],
+            null,
+            "",
+            exists: path => !path.Contains("Gone", StringComparison.OrdinalIgnoreCase));
+
+        GlobalSearchSection recent = result.Sections.Single(
+            s => s.Kind == GlobalSearchSectionKind.Recent);
+        GlobalSearchRow row = Assert.Single(recent.Rows);
+        Assert.Equal(@"E:\Work\Recent", row.Path);
+        Assert.Equal("Recent · 1", recent.HeaderText);
+        Assert.Null(result.Notice);
+    }
+
+    [Fact]
+    public void RecentExistenceFailure_KeepsTheRow_NoFalseHide()
+    {
+        // A throwing check (transient I/O, unavailable path) must not erase a
+        // recent folder the owner may still be able to open.
+        GlobalSearchResult result = GlobalSearchFilter.Apply(
+            null,
+            [@"Z:\Maybe\Recent"],
+            null,
+            "",
+            exists: _ => throw new InvalidOperationException("disk"));
+
+        GlobalSearchSection recent = result.Sections.Single(
+            s => s.Kind == GlobalSearchSectionKind.Recent);
+        Assert.Single(recent.Rows);
+        Assert.Equal("Recent · 1", recent.HeaderText);
+    }
+
     // ---- search keywords (docs/Global-Search-Files-Logic.md) ----
 
     [Fact]

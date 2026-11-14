@@ -29,6 +29,14 @@ public sealed class EverythingSearchService : ISearchService
     // SDK list.
     private const int FetchLimit = 100;
 
+    /// <summary>
+    /// Candidate ceiling for a prepared query. Global Search can SHOW up to
+    /// <see cref="GlobalSearchSettings.MaxMaxResults"/> (100) rows, so its
+    /// candidate pool has to be a multiple of that — otherwise ranking would
+    /// cut the list down to its own visible count before the first row ranked.
+    /// </summary>
+    public const int PreparedFetchLimit = 4 * GlobalSearchSettings.MaxMaxResults;
+
     private readonly ExcludedPaths? _exclusions;
 
     /// <summary>
@@ -129,7 +137,7 @@ public sealed class EverythingSearchService : ISearchService
                 cancellationToken.ThrowIfCancellationRequested();
                 if (string.IsNullOrWhiteSpace(preparedQuery))
                     throw new ArgumentException("Prepared query must be non-empty.", nameof(preparedQuery));
-                int budget = Math.Clamp(fetchLimit, 1, FetchLimit);
+                int budget = Math.Clamp(fetchLimit, 1, PreparedFetchLimit);
                 IReadOnlyList<SearchResult> rows = QueryNative(
                     preparedQuery, budget, matchPath, cancellationToken);
                 // Prepared queries feed Global Search's whole-disk list and

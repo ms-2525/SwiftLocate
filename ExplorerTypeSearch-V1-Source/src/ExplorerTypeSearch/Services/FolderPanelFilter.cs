@@ -13,7 +13,8 @@ public enum FolderPanelSectionKind
 /// <see cref="Missing"/> is true for a favourite whose folder no longer
 /// exists: it stays on screen so it can be managed, but it is flagged and
 /// never opened (docs/Favourites-Logic.md §2 rule: "A dead pin still shows
-/// Folder not found, Enter does nothing"). Always false for Open/History.
+/// Folder not found, Enter does nothing"). Always false for Open and History:
+/// a missing History folder is not shown at all (owner decision 2026-11-14).
 /// </summary>
 public sealed record FolderPanelRow(
     string Path, FolderPanelSectionKind Kind, bool Missing = false);
@@ -83,8 +84,9 @@ public static class FolderPanelFilter
     /// <summary>
     /// Filters the three sections. <paramref name="query"/> is the raw panel
     /// text (trimmed here; empty shows everything). <paramref name="exists"/>
-    /// flags a favourite whose folder has vanished (<see cref="FolderPanelRow.Missing"/>);
-    /// null means "assume every saved folder is still there". Never throws.
+    /// flags a favourite whose folder has vanished (<see cref="FolderPanelRow.Missing"/>)
+    /// and HIDES a History folder that no longer exists; null means "assume
+    /// every saved folder is still there". Never throws.
     /// </summary>
     public static FolderPanelFilterResult Apply(
         IReadOnlyList<string>? open,
@@ -101,7 +103,8 @@ public static class FolderPanelFilter
             AddSection(sections, flat, FolderPanelSectionKind.Open, "Open", open, word);
             AddSection(sections, flat, FolderPanelSectionKind.Favourites, "Favourites", favourites, word,
                 emptyHeader: favourites is not null, exists: exists);
-            AddSection(sections, flat, FolderPanelSectionKind.History, "History", history, word);
+            AddSection(sections, flat, FolderPanelSectionKind.History, "History", history, word,
+                exists: exists, hideMissing: true);
             return new FolderPanelFilterResult(sections, flat, flat.Count);
         }
         catch
@@ -120,9 +123,12 @@ public static class FolderPanelFilter
         IReadOnlyList<string>? paths,
         string word,
         bool emptyHeader = false,
-        Func<string, bool>? exists = null)
+        Func<string, bool>? exists = null,
+        bool hideMissing = false)
     {
-        int total = paths?.Count ?? 0;
+        // Total excludes rows the section refuses to show (a missing History
+        // folder), so the header never counts an invisible row.
+        int total = 0;
         var rows = new List<FolderPanelRow>();
         if (paths is not null)
         {
@@ -130,14 +136,18 @@ public static class FolderPanelFilter
             {
                 if (string.IsNullOrWhiteSpace(path))
                     continue;
-                if (word.Length != 0 && !NameMatcher.Matches(path, word))
-                    continue;
-                bool missing = false;
+                bool present = true;
                 if (exists is not null)
                 {
-                    try { missing = !exists(path); }
-                    catch { missing = false; }
+                    try { present = exists(path); }
+                    catch { present = true; }
                 }
+                if (hideMissing && !present)
+                    continue;
+                total++;
+                if (word.Length != 0 && !NameMatcher.Matches(path, word))
+                    continue;
+                bool missing = kind == FolderPanelSectionKind.Favourites && !present;
                 rows.Add(new FolderPanelRow(path, kind, missing));
             }
         }

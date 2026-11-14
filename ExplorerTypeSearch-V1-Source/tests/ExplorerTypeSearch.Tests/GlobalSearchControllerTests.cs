@@ -121,7 +121,6 @@ public sealed class GlobalSearchControllerTests
                     OpenedNew.Add(path);
                     return true;
                 },
-                () => 20,
                 // Deterministic debounce: no wall clock, the test opens the gate.
                 (_, _) => Task.CompletedTask,
                 Aliases,
@@ -129,6 +128,75 @@ public sealed class GlobalSearchControllerTests
         }
 
         public void Dispose() => Controller.Dispose();
+    }
+
+    // ---------------- the separate whole-disk limit ----------------
+
+    [Fact]
+    public void SettingsPage_PaintsTheGlobalSearchLimit_NotThePopupLimit()
+    {
+        using var h = new Harness();
+        h.Root.MaxResults = 40;          // the Explorer popup's own limit
+        h.Settings.MaxResults = 75;      // Global Search's separate limit
+
+        h.Controller.OpenSettings();
+
+        Assert.True(h.View.SettingsOpen);
+        Assert.Equal(75, h.View.MaxResultsPainted);
+    }
+
+    [Fact]
+    public void PickMaxResults_PersistsTheGlobalLimit_AndLeavesThePopupLimitAlone()
+    {
+        using var h = new Harness();
+        h.Root.MaxResults = 40;
+        h.Controller.OpenSettings();
+        int paints = h.View.SettingsPaintCount;
+
+        h.View.PickMaxResults(100);
+
+        Assert.Equal(100, h.Settings.MaxResults);
+        Assert.Equal(40, h.Root.MaxResults);
+        Assert.Contains("save", h.PersistCalls);
+        // The settings page paints its own pill: the controller must NOT
+        // rebuild the page mid-drag, or the slider vanishes under the thumb.
+        Assert.Equal(paints, h.View.SettingsPaintCount);
+    }
+
+    [Fact]
+    public void PickMaxResults_AboveTheCeiling_ClampsTo100()
+    {
+        using var h = new Harness();
+        h.Controller.OpenSettings();
+
+        h.View.PickMaxResults(400);
+
+        Assert.Equal(GlobalSearchSettings.MaxMaxResults, h.Settings.MaxResults);
+        Assert.Equal(100, h.Settings.MaxResults);
+    }
+
+    [Fact]
+    public void PickMaxResults_SameValue_DoesNotPersist()
+    {
+        using var h = new Harness();
+        h.Controller.OpenSettings();
+        int before = h.PersistCalls.Count;
+
+        h.View.PickMaxResults(h.Settings.MaxResults);
+
+        Assert.Equal(before, h.PersistCalls.Count);
+    }
+
+    [Fact]
+    public void GlobalSearchQuery_UsesItsOwnLimit_NotThePopupLimit()
+    {
+        using var h = new Harness();
+        h.Root.MaxResults = 40;
+        h.Settings.MaxResults = 100;
+        h.Controller.Open();
+        h.View.Type("gst");
+
+        Assert.Equal(100, h.Search.LastMaxResults);
     }
 
     // ---------------- off mode ----------------
@@ -446,6 +514,32 @@ public sealed class GlobalSearchControllerTests
     }
 
     [Fact]
+    public void OpeningARow_LeavesFocusToTheOpenedTarget_NotTheAppBehind()
+    {
+        using var h = new Harness();
+        h.Controller.Open();
+
+        h.View.Activate(@"E:\Compliance\GST Notices");
+
+        // The launched Explorer window owns the next focus; handing the
+        // foreground back to the app the owner came from would cover it.
+        Assert.False(h.View.RestoreFocusWhenHidden);
+        // One-shot: the next ordinary dismissal restores focus again.
+        Assert.True(h.View.RestoreFocusOnHide);
+    }
+
+    [Fact]
+    public void Dismissal_HandsTheForegroundBackToThePreviousApp()
+    {
+        using var h = new Harness();
+        h.Controller.Open();
+
+        h.Controller.Close();
+
+        Assert.True(h.View.RestoreFocusWhenHidden);
+    }
+
+    [Fact]
     public void NoExplorerWindow_OpensANewWindow()
     {
         using var h = new Harness();
@@ -468,7 +562,6 @@ public sealed class GlobalSearchControllerTests
             path => { h.PropertiesShown.Add(path); return true; },
             _ => false,               // no existing window could be navigated
             path => { h.OpenedNew.Add(path); return true; },
-            () => 20,
             (_, _) => Task.CompletedTask);
 
         controller.Open();
@@ -507,7 +600,6 @@ public sealed class GlobalSearchControllerTests
             path => { h.PropertiesShown.Add(path); return true; },
             _ => false,
             _ => false,
-            () => 20,
             (_, _) => Task.CompletedTask);
 
         controller.Open();
@@ -741,6 +833,90 @@ public sealed class GlobalSearchControllerTests
         h.View.Choose(GlobalSearchAction.CopyName, file, isFolder: false);
         Assert.Equal([file, "\"" + file + "\"", "gst-notes.txt"], h.Copied);
         Assert.Equal("Name copied.", h.View.Footer);
+    }
+
+    [Fact]
+    public async Task CopyPath_KeepsTheHighlightOnTheRowTheOwnerMovedTo()
+    {
+        // Owner report 2026-11-14: pressing Ctrl+C on a folder copied the path
+        // but the cursor jumped to the first Favourites row. The window's own
+        // Up/Down move only changed the view's index; the controller still held
+        // 0, so the footer repaint that Ctrl+C triggers re-rendered row 0.
+        using var h = new Harness();
+        h.Controller.Open();
+        h.View.Type("gst");
+        h.Search.Complete(0,
+            [FolderRow(@"D:\Work\GST Payments"), FileRow(@"D:\Work\GST\gst-notes.txt")]);
+        await WaitFor(() => h.View.Paths.Contains(@"D:\Work\GST\gst-notes.txt"));
+
+        // Up/Down in the window: the owner lands on a disk row, not row 0.
+        int target = h.View.Paths.ToList().IndexOf(@"D:\Work\GST\gst-notes.txt");
+        Assert.True(target > 0, "The disk row must not be the first row");
+        h.View.MoveSelection(target);
+        string copied = h.View.Paths[target];
+
+        h.View.Choose(GlobalSearchAction.CopyPath, copied, isFolder: false);
+
+        Assert.Equal([copied], h.Copied);
+        Assert.Equal("Path copied.", h.View.Footer);
+        // The repaint must keep the owner's row, never snap back to the top.
+        Assert.Equal(target, h.View.SelectedIndex);
+    }
+
+    [Fact]
+    public void CopyPath_AfterAMoveWithNoDiskRows_StaysOnTheMovedRow()
+    {
+        // Same rule on the two local lists: the bug was reported on a favourite
+        // row reached with Up/Down, and any repaint must hold that row.
+        using var h = new Harness();
+        h.Controller.Open();
+        Assert.Equal(2, h.View.Paths.Count);
+
+        h.View.MoveSelection(1);
+        string copied = h.View.Paths[1];
+
+        h.View.Choose(GlobalSearchAction.CopyPath, copied);
+
+        Assert.Equal([copied], h.Copied);
+        Assert.Equal(1, h.View.SelectedIndex);
+    }
+
+    [Fact]
+    public void PinningFromTheMenu_KeepsTheHighlightOnTheRowThatWasPinned()
+    {
+        // Same family as the Ctrl+C report: a menu action repaints, and the
+        // repaint must not move the cursor. Pinning inserts a row INTO
+        // Favourites (above Recent), so a stored INDEX alone drifts.
+        using var h = new Harness();
+        h.Controller.Open();
+        // The newer visit is deliberately NOT in Existing, so it is hidden
+        // from Recent (a missing recent folder is not shown). Pinning then
+        // puts the SAME path at the stored numeric index in the NEW
+        // Favourites row, while the cursor must stay on the Recent
+        // occurrence — path alone is not row identity, section matters.
+        const string older = @"E:\Compliance\GST Notices 3";
+        h.Existing.Add(older);
+        h.Controller.RecordVisit(older);
+        h.Controller.RecordVisit(@"E:\Zed Far Away");
+
+        int target = h.View.Paths.ToList().IndexOf(older);
+        Assert.True(target > 0, "fixture: the pinned candidate must not be row 0");
+        h.View.MoveSelection(target);
+
+        h.View.Choose(GlobalSearchAction.Pin, older);
+
+        Assert.Equal("Pinned.", h.View.Footer);
+        // The pinned folder now appears TWICE (the new Favourites row above,
+        // plus the Recent row the owner was on). The cursor must stay on the
+        // row it was on — the Recent occurrence — not follow the new pin.
+        IReadOnlyList<string> painted = h.View.Paths;
+        Assert.True(h.View.SelectedIndex >= 0 && h.View.SelectedIndex < painted.Count);
+        Assert.Equal(older, painted[h.View.SelectedIndex]);
+        Assert.True(
+            painted.Count(p => p.Equals(older, StringComparison.OrdinalIgnoreCase)) == 2,
+            "fixture: pinning must leave the path in both lists");
+        Assert.NotEqual(
+            painted.ToList().IndexOf(older), h.View.SelectedIndex);
     }
 
     [Fact]

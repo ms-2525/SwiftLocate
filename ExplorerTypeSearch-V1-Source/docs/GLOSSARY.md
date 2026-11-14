@@ -8,10 +8,11 @@ One-line definitions used in code, tests, and owner-facing text.
 - **Favourites page:** the management page opened from the Favourites header in either surface; add, remove, sort, and set each entry's Panel / Global Search switches.
 - **Manage button:** the sliders button on the Favourites header that opens the Favourites page (replaces the old ★).
 - **Entry display switches:** per-favourite `panel` and `globalSearch` ON/OFF choices; a new favourite starts with both ON.
-- **Recent (history):** folders the owner visited in Explorer or opened from either surface, newest first, capped at 20. Still controlled by a whole-section switch per surface.
+- **Recent (history):** folders the owner visited in Explorer or opened from either surface, newest first, capped at 20. Still controlled by a whole-section switch per surface. A recent folder that no longer exists is hidden from both surfaces; a dead favourite stays flagged.
 - **Path search (`~`):** a `~` anywhere in the Global Search box makes the whole typed query also match anywhere in the folder's full path (folder name included); the `~` itself is only a marker and is never matched.
 - **Search keyword:** a typed word ending with `:` that limits a search to folders or files. Defaults `folder:` and `file:`; the owner changes both in Global Search settings, and the Explorer search popup reads the same pair. It matches at the start of any typed word and is never part of the name.
-- **File result:** a file row in Global Search's Search results (document icon). Enter/click opens it with its default Windows app; files never enter Favourites or Recent.
+- **File result:** a file row in Global Search's Search results (the real Explorer type icon, from `SystemFileIcons`). Enter/click opens it with its default Windows app; files never enter Favourites or Recent.
+- **Row icon:** the icon a row shows at the one shared size/column (`UI/FileIconView`). Curated folder lists keep their defined colour — Favourites pink, Recent grey, folder-panel Open yellow, Favourites pink, History grey — while whole-disk search rows show the real Windows Explorer icon (folder icon on folders, registered type icon on files).
 - **Everything macro:** Everything's own `folder:` / `file:` syntax, always literal; typed keywords are translated to it and can never inject query text.
 - **Pin / favourite:** the same thing — one shared folder list. Pinning adds the highlighted folder, unpinning removes it, and a new pin starts with both Panel and Search switches ON.
 - **Action menu:** the app's Ctrl+K / right-click menu for the highlighted row (Open, Open containing folder, Copy path, Copy name, Properties, Pin to favourites / Remove from favourites on folders only). It is not the Windows shell menu.

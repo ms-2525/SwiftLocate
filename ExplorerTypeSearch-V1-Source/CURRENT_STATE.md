@@ -1,8 +1,32 @@
 # CURRENT_STATE
 
-**Updated:** 2026-11-13
-**Status:** Milestone Audit complete — every module audited, blockers fixed, gate green, BOTH publishes rebuilt and smoke-tested. Nothing outstanding in code.
+**Updated:** 2026-11-14
+**Status:** Row-icon policy pass audited (2026-11-14) — curated lists keep their defined colours, whole-disk rows use the real Explorer icons; gate green; BOTH publishes rebuilt. The 2026-11-13 module audit stands.
 **Active tasks:** none. Owner click-through below.
+
+## 2026-11-14 — Row icon policy (Milestone Audit)
+
+**Axis 1 (spec): PASS** — Favourites stay pink and Recent grey in Global Search; the folder panel
+keeps yellow Open / pink Favourites / grey History; whole-disk rows (Explorer popup and Global
+Search's Search results) show the real Windows folder icon or registered file-type icon.
+**Axis 2 (engineering): PASS** — one presenter (`UI/FileIconView`) owns size, column and fallback;
+no duplicated icon construction; gate green.
+
+- A Recent/History folder that no longer exists is now **hidden** from both Global Search and the
+  folder panel (a dead Favourite still stays, flagged). Existence-check failures keep the row.
+  Pinned by `MissingRecentFolder_IsHidden_NotFlagged` + `MissingHistoryFolder_IsHidden_NotFlagged`.
+- `UI/FileIconView` gained `CreateGlyphSlot` for the curated colours and kept `CreateSlot` for the
+  real shell image; both use the one `ResultIconSize` (24) and 36px column.
+- Routed Global Search rows + its management pages and folder-panel rows + its Favourites page
+  through the presenter. **Search results** folders/files use `SystemFileIcons`; Favourites/Recent
+  use their defined glyph colour.
+- Pinned by
+  `GlobalSearchWindowRenderTests.CuratedRows_KeepTheirDefinedColour_ResultsRowsUseTheRealExplorerIcon`,
+  `FolderPanelWindowRenderTests.RenderSections_Filtering_NOfM_AndSectionColours`, and
+  `Favourites_ManageButton_OpensPage_AndNormalRowsStayFlat`.
+- Gate: `dotnet build -p:Platform=x64 -warnaserror` → 0 warnings / 0 errors. Full suite green.
+  `scripts\Rebuild-SwiftLocate.ps1` republished Release + Dev and rewrote
+  `SwiftLocate-Release-win-x64.zip`. Nothing was started.
 
 ## This pass — Milestone Audit (module by module)
 
@@ -117,6 +141,14 @@ was retargeted to the Release exe.
    Turn the switch ON, then type `@gm@` in Notepad. You hear one chime.
 7. **Dead pin:** remove a favourite's folder in Explorer, reopen Global Search.
    That row reads `Folder not found` and Enter does nothing.
+8. **Icons:** Global Search must show your Favourites rows pink and Recent rows
+   grey; whole-disk Search results show the real Windows folder icon, and a
+   `.pdf`/`.docx` there shows its real type icon. The folder panel keeps yellow
+   Open, pink Favourites, grey History. The Explorer popup always shows the
+   real Explorer icon.
+9. **Missing recents:** delete a folder you recently visited, then reopen Global
+   Search and the folder panel. It is gone from Recent/History. A deleted
+   favourite still shows, flagged “Folder not found”.
 
 If anything in that list does not behave as written, the fix is a code change,
 not a settings change — say which step and what you saw.

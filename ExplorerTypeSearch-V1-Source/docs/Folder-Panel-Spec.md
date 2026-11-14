@@ -54,6 +54,9 @@ list stays at the bottom-right. Three sections:
 2. **Favourites** — user-defined, add / remove / reorder (pink folder icon)
 3. **History** — recently visited folders (grey folder icon)
 
+A History folder that no longer exists is not shown at all (owner decision 2026-11-14). A dead
+Favourite still shows, flagged `Folder not found`, so it can be managed.
+
 One search bar at the top of the panel filters all three sections. Selecting a row (click or Enter)
 makes the Open/Save window jump to that folder using the same steering the app already uses. The
 feature is switched on/off from the lens ("search icon") menu, starts **OFF**, and is modular: with
@@ -69,7 +72,7 @@ it off, the app is today's app.
 6. As a user, I want the app with the panel off to behave exactly like today (Explorer search, subfolders, Quick Switch, picker search), so that nothing I rely on changes.
 7. As a user, I want the panel to show three sections in a fixed order — Open, then Favourites, then History — so that the layout is predictable.
 8. As a user, I want Open to list the folders that are open in Explorer right now, so that I can jump to any of my working folders.
-9. As a user, I want yellow folder icons for Open, pink for Favourites and grey for History, so that I can tell at a glance where a folder comes from.
+9. As a user, I want yellow folder icons for Open, pink for Favourites and grey for History, so that I can tell at a glance where a folder comes from. The curated lists keep their defined colour; only whole-disk search rows show the real Windows folder/file icon (owner decision 2026-11-14).
 10. As a user, I want every row to show the folder's full path, so that two folders with the same name are never confused.
 11. As a user, I want one search bar in the panel that filters all three sections together, so that one query is enough.
 12. As a user, I want the panel's search to match anywhere in the full path (case-insensitive), so that typing part of a path finds it.
@@ -125,7 +128,7 @@ it off, the app is today's app.
 - Settings: new keys for enabled/favourites/history; writing must not disturb existing keys.
 - App controller: composition + toggle handler (same shape as the existing subfolder toggle) + forwards to the panel controller only while the feature is enabled.
 - Placement: the panel uses the pure bottom-left method (same DPI/shrink rules, no inset). The first time an Open or Save window is shown with that panel on, the window is moved 5 DIP past the panel (`AlignDialogBesidePanel`). A later show of the same open window leaves it where it is, including after a drag or after switching away and back — except the app jumping it straight back to where it opened, which is parked again by whichever look finds it, however late (owner decision 2026-10-11: no time limit; the ChatGPT picker came back 12 s after the park and the old 2 s bound let it sit under the panel). A different file window is moved on its own first show. The search list keeps the bottom-right corner. Turning the panel off puts each moved window back where it was before that first move.
-- Theme tokens: additive folder-colour + panel-geometry tokens.
+- Theme tokens: additive folder-colour tokens (kept as the shared warning/highlight accents; the panel's own rows now draw the real Explorer folder icon, owner 2026-11-14) + panel-geometry tokens.
 - The existing visit owner gains one additive visit notification so history reuses the single visit rule instead of duplicating it.
 
 **Key decisions:**
@@ -146,7 +149,7 @@ it off, the app is today's app.
 - A good test proves **external behaviour** through the module's public surface, not internals: e.g. "with the feature off, the controller never shows/hides anything and existing flows are unchanged" and "a jump calls the one existing navigation entry point with the chosen folder".
 - Pure modules get direct unit tests: bottom-left placement (mirror of the existing bottom-right tests), filter/counts, key policy, settings read/merge + backward compatibility, history rules, favourites validation/reorder.
 - The controller gets fake-based tests (prior art: the dialog-follow coordinator tests and the app-controller tests) covering show/hide policy, keyboard ownership, jump flow, and the off-mode contract.
-- The panel window gets render tests (prior art: the search popup render tests) that pin geometry, token types (a mistyped token is a first-render crash — existing precedent) and the three folder colours.
+- The panel window gets render tests (prior art: the search popup render tests) that pin geometry, token types (a mistyped token is a first-render crash — existing precedent) and that every row shows the shared real folder icon (owner 2026-11-14; the three per-section colours were retired).
 - Off-mode inertness is tested at the controller boundary and at the composition root (a disabled visit records nothing and persists nothing); the existing suite passes untouched: no panel call or write is possible while disabled.
 - Saved-settings and visible-control categories follow the project's test-coverage expectations (corrupt file → defaults, old file → loads, round-trip → stable), including "no existing test deleted, weakened, or skipped".
 - End-to-end: a real Open and a real Save window run with a numbered click script for the owner; a live run that could not be performed must be reported as NOT checked.

@@ -8,7 +8,7 @@
 ## 0. Settled domain terms (synced to `docs/GLOSSARY.md`)
 
 - **Search keyword:** a typed word ending with `:` that limits a search to folders or files. Defaults `folder:` and `file:`; the owner can change both in Global Search settings. It matches at the START of any typed word and is never part of the name being matched.
-- **File result:** a file row in Global Search's **Search results** section (document icon). Enter/click opens the file with its default Windows app.
+- **File result:** a file row in Global Search's **Search results** section (the real Explorer type icon, from `SystemFileIcons` — the same owner the search popup uses). Enter/click opens the file with its default Windows app.
 - **Everything macro:** Everything's own syntax, always the literal `folder:` / `file:`. Typed keywords are translated to it; the macro is never renamed.
 - **Search results (section):** the whole-disk rows below Favourites and Recent; now folders **and** files ranked together.
 - **Pin / favourite (the same thing):** a folder the owner keeps on purpose in the one shared Favourites list. Pinning adds the highlighted folder; unpinning removes it, on both surfaces. A new pin starts with both display switches ON.
@@ -43,7 +43,7 @@
 - **Rule 12 — Off is still inert.** With Global Search off there is no window, no query, and no shortcut; the settings page (including the keyword boxes) stays reachable from the lens menu, and a keyword change still applies to the Explorer search popup.
 - **Rule 13 — Ctrl+Enter reveals the row.** A file row opens its folder in Explorer with the file selected; a folder row opens its parent folder with that folder selected. The existing Explorer window is reused when possible; otherwise a new window opens with `/select`. Global Search closes and the opened folder enters Recent. A drive root has no parent: stay open and say `That folder has no parent.`
 - **Rule 14 — Ctrl+K opens the action menu for the highlighted row.** Right-clicking a row selects it and opens the same menu. Menu order: **Open**, **Open containing folder**, **Copy path**, **Copy name**, **Properties**, then **Pin to favourites** / **Remove from favourites** (folder rows only; files never show it). Pin and favourite are the same shared list. Esc closes the menu only; a second Esc closes Global Search. With no highlighted row, Ctrl+K does nothing.
-- **Rule 15 — Ctrl+C copies the path, unless text is selected.** If the search box has a non-empty text selection, Ctrl+C does the normal text copy. Otherwise it copies the highlighted row's full path (`Path copied.`). Ctrl+Shift+C copies the same path in quotes (`Quoted path copied.`). No row and no selection: nothing. A clipboard failure says `Could not copy that path.` and stays open.
+- **Rule 15 — Ctrl+C copies the path, unless text is selected.** If the search box has a non-empty text selection, Ctrl+C does the normal text copy. Otherwise it copies the highlighted row's full path (`Path copied.`). Ctrl+Shift+C copies the same path in quotes (`Quoted path copied.`). No row and no selection: nothing. A clipboard failure says `Could not copy that path.` and stays open. **The highlight never moves on a row shortcut** — Ctrl+C on the third row copies the third row's path and leaves the highlight on the third row (owner report 2026-11-14: the footer repaint used to snap it back to the first Favourites row).
 - **Rule 16 — Alt+Enter shows Properties.** Opens the native Windows Properties dialog for the highlighted row. The existing focus-loss rule closes Global Search behind it.
 - **Rule 17 — Row shortcuts are read-only except pinning.** No shortcut or menu item deletes, moves, renames, or runs anything as administrator. Pin/Unpin only touches the shared Favourites list, and only after an explicit menu click.
 - **Rule 18 — Menu actions apply to the highlighted row only.** Opening the menu never changes the search, the query, or the selection.
@@ -186,7 +186,7 @@ Disk fixture: folders `E:\Compliance\GST Reconciliation`, `D:\Work\GST Returns`
 | 21 | Ctrl+Enter on `GST Return 2026-27.xlsx` | Explorer shows `D:\Work\GST` with `GST Return 2026-27.xlsx` selected; Global Search closes; Recent first = `D:\Work\GST`. |
 | 22 | Ctrl+Enter on `GST Reconciliation` | Explorer shows `E:\Compliance` with `GST Reconciliation` selected; Global Search closes; Recent first = `E:\Compliance`. |
 | 23 | Ctrl+Enter on a drive root row `C:\` | Global Search stays open; footer `That folder has no parent.` |
-| 24 | Ctrl+C on `gst-notes.txt`, no text selected | Clipboard = `D:\Work\GST\gst-notes.txt`; footer `Path copied.` |
+| 24 | Ctrl+C on `gst-notes.txt`, no text selected | Clipboard = `D:\Work\GST\gst-notes.txt`; footer `Path copied.`; the highlight stays on `gst-notes.txt` |
 | 25 | Select `gs` in the search box, press Ctrl+C | Clipboard = `gs`; the row path is not copied; footer unchanged. |
 | 26 | Ctrl+Shift+C on `gst-notes.txt` | Clipboard = `"D:\Work\GST\gst-notes.txt"`; footer `Quoted path copied.` |
 | 27 | Ctrl+K on `gst-notes.txt` | Menu = Open, Open containing folder, Copy path, Copy name, Properties (5 rows, no pin row). Esc closes the menu only; Global Search stays open; Esc again closes it. |
@@ -239,12 +239,30 @@ Disk fixture: folders `E:\Compliance\GST Reconciliation`, `D:\Work\GST Returns`
   Ctrl+C (only when `QueryBox.SelectionLength == 0`), Ctrl+Shift+C and Alt+Enter, and marks them
   handled. Menu-open state swallows the first Esc so only the menu closes. Right-click on a row
   selects it and raises the same menu request.
-- **View:** `UI/GlobalSearchWindow.xaml(.cs)` — file rows get a document glyph in the Results
-  colour family; placeholder becomes `Search files and folders… · ~ also matches the path`;
+- **Highlight ownership:** the controller owns the highlighted index (`Render` takes a flat
+  `selectedIndex`), so every move the window makes on its own — Up/Down and right-click — raises
+  `IGlobalSearchView.SelectionChanged(int)` and the controller stores it. Without that round-trip a
+  controller repaint (a footer sentence, a disk answer, a pin) passed the stale index and snapped the
+  cursor back to the first row (owner report 2026-11-14: Ctrl+C on a folder jumped the cursor to the
+  first Favourites row). The controller remembers the row by **path + section** as well as by index
+  (`IndexOfSelected`, the same resolve order as the folder panel): an index alone drifts whenever a
+  repaint inserts or removes a row above, which pinning does by adding the new Favourites row over
+  the Recent row the owner was on. Pinned by
+  `GlobalSearchControllerTests.CopyPath_KeepsTheHighlightOnTheRowTheOwnerMovedTo`,
+  `CopyPath_AfterAMoveWithNoDiskRows_StaysOnTheMovedRow`,
+  `PinningFromTheMenu_KeepsTheHighlightOnTheRowThatWasPinned` +
+  `GlobalSearchWindowRenderTests.MovingTheHighlight_ReportsTheNewIndexToTheController`.
+- **View:** `UI/GlobalSearchWindow.xaml(.cs)` — the curated lists keep their defined folder colour
+  (Favourites pink, Recent grey); **Search results** rows get the real Explorer icon from the
+  shared `UI/FileIconView` presenter (folder icon for folders, registered type icon for files;
+  the same size and column as the popup and the folder panel; a null lookup degrades to the flat
+  glyph); placeholder becomes `Search files and folders… · ~ also matches the path`;
   action menu built as a themed WPF `ContextMenu` anchored at the row, with one AutomationId per
   item; settings page gains a **Search keywords** group (two text boxes, Save button, Enter saves,
-  hint "The : is added automatically", error line). Render tests assert a file glyph, the menu
-  rows for a file and a folder, and the keyword rows.
+  hint "The : is added automatically", error line). Render tests assert the pink/grey curated
+  glyphs, the real shell icon on both a result folder row and a result file row (one shared
+  SystemFileIcons instance, like the popup), the menu rows for a file and a folder, and the
+  keyword rows.
 - **Test seams (non-tautological literals from Section 6):**
   `SearchKindWordsTests` (normalise/validate/read/merge/apply, serial collection),
   `GlobalSearchQueryTests` (no keyword → no macro; `file:` → `file:`; both → empty),
@@ -253,7 +271,7 @@ Disk fixture: folders `E:\Compliance\GST Reconciliation`, `D:\Work\GST Returns`
   `GlobalSearchControllerTests` (file open vs folder navigate, reveal, clipboard, properties,
   pin/unpin, missing paths, refusal footer),
   `GlobalSearchSettingsTests` (`searchKeywords` read/merge, invalid pair),
-  `GlobalSearchWindowRenderTests` (file glyph, action-menu rows, keyword boxes).
+  `GlobalSearchWindowRenderTests` (curated colours + real result icons, action-menu rows, keyword boxes).
 - **Docs/ledger in the same change:** update `docs/Global-Search-Spec.md` (files now in scope,
   search/settings/shortcut sections), `docs/GLOSSARY.md` (terms above), `AI_LEDGER.md` §4
   (`SearchKindWords` also owns the saved pair; `ShellProperties` owns the Properties dialog) and

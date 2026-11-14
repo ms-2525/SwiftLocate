@@ -679,7 +679,6 @@ public sealed class AppController : IDisposable
             showProperties: path => ShellProperties.Show(path),
             navigateExisting: path => SafeOpenFolder(path),
             openNewWindow: path => SafeOpenFolder(path),
-            maxResults: () => settings.MaxResults,
             aliases: aliases,
             aliasReserved: snippetStore.OwnsAliasWord);
         // The trigger runs on the shortcut's own listener thread for a

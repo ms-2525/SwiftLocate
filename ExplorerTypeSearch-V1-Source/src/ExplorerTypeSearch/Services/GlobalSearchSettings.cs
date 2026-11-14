@@ -34,12 +34,54 @@ public sealed class GlobalSearchSettings
     /// <summary>Show the shared recent list in Global Search.</summary>
     public bool ShowHistory { get; set; } = true;
 
+    /// <summary>
+    /// Minimum whole-disk rows (owner decision: the same 5 the Explorer popup
+    /// offers, so neither surface can be set to an unusable one-row list).
+    /// </summary>
+    public const int MinMaxResults = 5;
+
+    /// <summary>
+    /// Maximum whole-disk rows. Deliberately HIGHER than the Explorer popup's
+    /// ceiling: Global Search is a dedicated surface with a full scroll view,
+    /// while the popup is a floating list over Explorer. This is the whole-disk
+    /// row cap, so <see cref="GlobalSearchController.DiskResultCap"/> aliases
+    /// it — never re-declare 100 elsewhere.
+    /// </summary>
+    public const int MaxMaxResults = 100;
+
+    /// <summary>Factory default whole-disk rows.</summary>
+    public const int DefaultMaxResults = 20;
+
+    private int _maxResults = DefaultMaxResults;
+
+    /// <summary>
+    /// Visible whole-disk rows in Global Search. Independent of
+    /// <see cref="SearchSettings.MaxResults"/>: changing the Explorer popup's
+    /// Max results row no longer moves Global Search. Always kept inside
+    /// [<see cref="MinMaxResults"/>, <see cref="MaxMaxResults"/>]; the setter
+    /// clamps (fail-soft like the rest of this class — never throws).
+    /// </summary>
+    public int MaxResults
+    {
+        get => _maxResults;
+        set => _maxResults = ClampMaxResults(value);
+    }
+
+    /// <summary>
+    /// Clamps a candidate whole-disk limit into
+    /// [<see cref="MinMaxResults"/>, <see cref="MaxMaxResults"/>]. Single range
+    /// owner: the settings page slider, the controller, and load all funnel
+    /// through here so no second clamp rule can diverge.
+    /// </summary>
+    public static int ClampMaxResults(int value) =>
+        Math.Clamp(value, MinMaxResults, MaxMaxResults);
+
     /// <summary>The gesture this object represents (never null).</summary>
     public ShortcutGesture Gesture() => ShortcutGesture.Parse(Shortcut);
 
     /// <summary>True when a save must not add the nested key.</summary>
     public static bool IsFactoryDefault(GlobalSearchSettings? options) =>
-        options is null || options.Enabled;
+        options is null || (options.Enabled && options.MaxResults == DefaultMaxResults);
 
     /// <summary>
     /// Reads <c>globalSearch</c> from a settings object. Missing, null, or
@@ -81,6 +123,14 @@ public sealed class GlobalSearchSettings
             {
                 options.ShowHistory = hist.GetBoolean();
             }
+
+            if (node.TryGetProperty("maxResults", out JsonElement limit) &&
+                limit.ValueKind == JsonValueKind.Number &&
+                limit.TryGetInt32(out int saved))
+            {
+                // Clamp, not default: a hand-edited 500 still means "max".
+                options.MaxResults = saved;
+            }
         }
         catch { }
         return options;
@@ -100,15 +150,22 @@ public sealed class GlobalSearchSettings
                 return settingsJson;
             bool factory = options.Enabled
                 && options.Gesture().ToSaved() == ShortcutGesture.DefaultText
-                && options.ShowHistory;
+                && options.ShowHistory
+                && options.MaxResults == DefaultMaxResults;
             if (factory)
                 return settingsJson;
-            return SettingsJson.Append(settingsJson, "globalSearch", new
+            // Key order is the file's existing order, with maxResults last and
+            // present only when the owner moved it: a default limit writes no
+            // new key, so an upgraded file stays recognisably the same shape.
+            var saved = new Dictionary<string, object>
             {
-                enabled = options.Enabled,
-                shortcut = options.Gesture().ToSaved(),
-                showHistory = options.ShowHistory,
-            });
+                ["enabled"] = options.Enabled,
+                ["shortcut"] = options.Gesture().ToSaved(),
+                ["showHistory"] = options.ShowHistory,
+            };
+            if (options.MaxResults != DefaultMaxResults)
+                saved["maxResults"] = options.MaxResults;
+            return SettingsJson.Append(settingsJson, "globalSearch", saved);
         }
         catch
         {

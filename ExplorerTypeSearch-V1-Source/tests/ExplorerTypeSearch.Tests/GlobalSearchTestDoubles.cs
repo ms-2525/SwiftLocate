@@ -19,6 +19,14 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
     /// </summary>
     public bool IsForeground { get; set; } = true;
 
+    public bool RestoreFocusOnHide { get; set; } = true;
+
+    /// <summary>
+    /// Value of <see cref="RestoreFocusOnHide"/> at the moment Hide ran, so a
+    /// controller test can pin "an opened row keeps the focus".
+    /// </summary>
+    public bool RestoreFocusWhenHidden { get; private set; }
+
     public int ShowCount { get; private set; }
     public int HideCount { get; private set; }
     public int FocusSearchCount { get; private set; }
@@ -72,6 +80,7 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
     public void Hide()
     {
         HideCount++;
+        RestoreFocusWhenHidden = RestoreFocusOnHide;
         IsVisible = false;
     }
 
@@ -108,7 +117,8 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
         bool globalSearchShowHistory,
         string folderKeyword,
         string fileKeyword,
-        string? keywordError)
+        string? keywordError,
+        int maxResults)
     {
         SettingsOpen = open;
         PanelHistory = showHistory;
@@ -116,6 +126,8 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
         FolderKeyword = folderKeyword;
         FileKeyword = fileKeyword;
         KeywordError = keywordError;
+        MaxResultsPainted = maxResults;
+        SettingsPaintCount++;
     }
 
     public void ShowRowMenu(IReadOnlyList<GlobalSearchMenuEntry> items)
@@ -130,6 +142,10 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
     public string FolderKeyword { get; private set; } = string.Empty;
     public string FileKeyword { get; private set; } = string.Empty;
     public string? KeywordError { get; private set; }
+    /// <summary>Whole-disk limit as last painted on the settings page.</summary>
+    public int MaxResultsPainted { get; private set; }
+    /// <summary>How many times the settings page was painted.</summary>
+    public int SettingsPaintCount { get; private set; }
 
     public void ShowFavouritesPage(
         bool open, IReadOnlyList<FavouriteEntry> entries, string? error)
@@ -185,6 +201,7 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
     public event Action<string>? QueryChanged;
     public event Action<string, bool>? RowActivated;
     public event Action<string, bool>? RowMenuRequested;
+    public event Action<int>? SelectionChanged;
     public event Action<GlobalSearchAction, string, bool>? RowActionRequested;
     public event Action<string, string>? KeywordsSubmitted;
     public event EventHandler? DismissRequested;
@@ -213,12 +230,22 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
     public event EventHandler? ShortcutRecordingCancelled;
     public event EventHandler? ShortcutResetRequested;
     public event Action<GlobalSearchSwitch, bool>? SectionToggled;
+    public event Action<int>? MaxResultsChanged;
 
     public bool ContainsPhysicalPoint(int x, int y) => IsVisible;
     public IntPtr Handle => new(0x1234);
 
     // ---- simulated user input ----
     public void Type(string text) => QueryChanged?.Invoke(text);
+    /// <summary>
+    /// Simulates Up/Down in the window: the view moves its own highlight and
+    /// reports it, exactly as the production window does.
+    /// </summary>
+    public void MoveSelection(int index)
+    {
+        SelectedIndex = index;
+        SelectionChanged?.Invoke(index);
+    }
     public void Activate(string path, bool isFolder = true) => RowActivated?.Invoke(path, isFolder);
     public void ActivateFile(string path) => RowActivated?.Invoke(path, false);
     public void RequestMenu(string path, bool isFolder = true) =>
@@ -255,6 +282,9 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
     public void RecordShortcut(string saved) => ShortcutRecorded?.Invoke(saved);
     public void ResetShortcut() => ShortcutResetRequested?.Invoke(this, EventArgs.Empty);
     public void Toggle(GlobalSearchSwitch which, bool on) => SectionToggled?.Invoke(which, on);
+
+    /// <summary>Moves the settings page's Max results control (owner pick).</summary>
+    public void PickMaxResults(int value) => MaxResultsChanged?.Invoke(value);
 }
 
 /// <summary>
@@ -271,12 +301,15 @@ internal sealed class FakeGlobalSearchSource : IGlobalSearchSource
     public Exception? Failure { get; set; }
     public int Calls => _calls.Count;
     public IReadOnlyList<string> Texts => _calls.Select(c => c.Text).ToList();
+    /// <summary>Visible limit the controller last asked for.</summary>
+    public int LastMaxResults { get; private set; }
 
     public Task<IReadOnlyList<SearchResult>> SearchAsync(
         string text, int maxResults, CancellationToken cancellationToken)
     {
         var gate = new TaskCompletionSource<IReadOnlyList<SearchResult>>(
             TaskCreationOptions.RunContinuationsAsynchronously);
+        LastMaxResults = maxResults;
         _calls.Add((text, gate));
         cancellationToken.Register(() => gate.TrySetCanceled(cancellationToken));
         return gate.Task;

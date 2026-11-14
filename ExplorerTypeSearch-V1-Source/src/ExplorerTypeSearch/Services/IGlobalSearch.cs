@@ -26,6 +26,15 @@ public interface IGlobalSearchView
     void Hide();
 
     /// <summary>
+    /// True (default) when <see cref="Hide"/> hands the foreground back to the
+    /// window that owned it before Global Search appeared. The controller
+    /// clears it for a close that follows opening a file or folder: that
+    /// target is the window that must end up in front, never the app the
+    /// owner came from.
+    /// </summary>
+    bool RestoreFocusOnHide { get; set; }
+
+    /// <summary>
     /// Renders the visible state: sections, flat highlight (-1 for none),
     /// the typed query, the footer sentence (null = count line), the current
     /// shortcut label, whether Global Search is the component's master switch
@@ -59,7 +68,8 @@ public interface IGlobalSearchView
         bool globalSearchShowHistory,
         string folderKeyword,
         string fileKeyword,
-        string? keywordError);
+        string? keywordError,
+        int maxResults);
 
     /// <summary>
     /// Opens the row action menu (Ctrl+K / right-click) for the already
@@ -126,6 +136,15 @@ public interface IGlobalSearchView
     /// highlighted row (path + kind).
     /// </summary>
     event Action<string, bool>? RowMenuRequested;
+
+    /// <summary>
+    /// Raised with the new flat index when the highlight moves without the
+    /// controller asking for it (Up/Down, or a right-click on a row). The
+    /// controller stores that index, so a later repaint (a footer sentence, a
+    /// disk answer, a pin) re-renders the row the owner is on instead of
+    /// snapping the cursor back to the first row.
+    /// </summary>
+    event Action<int>? SelectionChanged;
 
     /// <summary>Raised by an action-menu click with the chosen action and row.</summary>
     event Action<GlobalSearchAction, string, bool>? RowActionRequested;
@@ -199,6 +218,9 @@ public interface IGlobalSearchView
     /// through <see cref="RowActivated"/>; this event never fires then.
     /// </summary>
     event EventHandler? EmptyEnterPressed;
+
+    /// <summary>Raised when the settings page's Max results control moves.</summary>
+    event Action<int>? MaxResultsChanged;
 
     /// <summary>Raised by the gear button (opens the settings page).</summary>
     event EventHandler? SettingsRequested;

@@ -1532,12 +1532,16 @@ public sealed class FolderPanelController
             // lookup snaps a move onto a duplicate straight back to its
             // first occurrence — Up/Down look dead. Keep the exact
             // occurrence: the stored index wins when it still points at
-            // the same path (a re-render with an unchanged list), else
-            // the first path+section match, else the first path match,
-            // else the first row.
+            // the same path AND section (a re-render with an unchanged
+            // list), else the first path+section match, else the first
+            // path match, else the first row. The section check also keeps
+            // the cursor on the owner's row when a missing History row
+            // above it disappears and the same path sits in Favourites.
             if (_selectedPath is not null
                 && _selectedIndex >= 0
                 && _selectedIndex < result.FlatRows.Count
+                && (!_selectedKind.HasValue
+                    || result.FlatRows[_selectedIndex].Kind == _selectedKind.Value)
                 && string.Equals(result.FlatRows[_selectedIndex].Path, _selectedPath, StringComparison.OrdinalIgnoreCase))
                 return _selectedIndex;
             if (_selectedPath is not null && _selectedKind.HasValue)

@@ -4,3 +4,4 @@
 - Avoids repeating information that is already visible elsewhere on the screen (e.g. a shortcut already listed above should not be duplicated in a settings reference). Confidence: 0.7
 - Prefers add/create forms to be hidden behind an "+ Add" button that reveals the form on click (progressive disclosure), rather than showing the form by default. Confidence: 0.7
 - Prefers the app's feel/behavior to match native Windows conventions (e.g., scroll speed should feel like normal Windows scrolling) rather than custom-tuned behavior. Confidence: 0.6
+- Prefers UI glyphs/icons to render recognizably as their intended icon at actual (small) size — dislikes icons that collapse into an indistinct blob that "doesn't look like an icon". Confidence: 0.6

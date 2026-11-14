@@ -134,6 +134,86 @@ public sealed class GlobalSearchSettingsTests
         Assert.False(loaded.ShowHistory);
     }
 
+    // ---- the separate whole-disk result limit ----
+
+    [Fact]
+    public void MaxResults_DefaultsTo20_AndIsIndependentOfThePopupLimit()
+    {
+        var settings = new GlobalSearchSettings();
+        Assert.Equal(GlobalSearchSettings.DefaultMaxResults, settings.MaxResults);
+        Assert.Equal(20, settings.MaxResults);
+
+        // The popup's own limit is a different object and a different range.
+        var root = new SearchSettings { MaxResults = 40 };
+        Assert.Equal(40, root.MaxResults);
+        Assert.Equal(20, settings.MaxResults);
+    }
+
+    [Theory]
+    [InlineData(0, 5)]
+    [InlineData(5, 5)]
+    [InlineData(60, 60)]
+    [InlineData(100, 100)]
+    [InlineData(500, 100)]
+    [InlineData(-3, 5)]
+    public void MaxResults_ClampsIntoTheGlobalSearchRange(int stored, int expected)
+    {
+        var settings = new GlobalSearchSettings { MaxResults = stored };
+        Assert.Equal(expected, settings.MaxResults);
+        Assert.Equal(expected, GlobalSearchSettings.ClampMaxResults(stored));
+    }
+
+    [Fact]
+    public void MaxResults_ReadsFromTheNestedKey_AndClampsAHandEdit()
+    {
+        GlobalSearchSettings settings = GlobalSearchSettings.Read(
+            Parse("""{"globalSearch":{"maxResults":500}}"""));
+        Assert.Equal(GlobalSearchSettings.MaxMaxResults, settings.MaxResults);
+    }
+
+    [Fact]
+    public void MaxResults_MissingKey_KeepsTheDefault()
+    {
+        GlobalSearchSettings settings = GlobalSearchSettings.Read(
+            Parse("""{"globalSearch":{"enabled":true}}"""));
+        Assert.Equal(GlobalSearchSettings.DefaultMaxResults, settings.MaxResults);
+    }
+
+    [Fact]
+    public void MaxResults_NonNumeric_FallsBackToTheDefault()
+    {
+        GlobalSearchSettings settings = GlobalSearchSettings.Read(
+            Parse("""{"globalSearch":{"maxResults":"lots"}}"""));
+        Assert.Equal(GlobalSearchSettings.DefaultMaxResults, settings.MaxResults);
+    }
+
+    [Fact]
+    public void MaxResults_RoundTrips_WhenTheOwnerMovesIt()
+    {
+        const string original = """{"matchMode":"and","maxResults":20,"popupScale":1}""";
+        var saved = new GlobalSearchSettings { MaxResults = 100, ShowHistory = true };
+        string merged = GlobalSearchSettings.MergeSavedJson(original, saved);
+
+        Assert.Contains("\"maxResults\":100", merged);
+        // The popup's own top-level maxResults must not be disturbed.
+        Assert.Contains("\"matchMode\":\"and\",\"maxResults\":20,\"popupScale\":1", merged);
+        Assert.Equal(100, GlobalSearchSettings.Read(Parse(merged)).MaxResults);
+    }
+
+    [Fact]
+    public void MaxResults_AtTheDefault_WritesNoKey()
+    {
+        const string original = """{"matchMode":"and","maxResults":20,"popupScale":1}""";
+        var saved = new GlobalSearchSettings { Enabled = false, MaxResults = 20 };
+        string merged = GlobalSearchSettings.MergeSavedJson(original, saved);
+
+        // Only the nested object may gain keys; the popup's flat maxResults
+        // and the fact that the owner never moved this control both hold.
+        string nested = merged[merged.IndexOf("\"globalSearch\":", StringComparison.Ordinal)..];
+        Assert.DoesNotContain("maxResults", nested);
+        Assert.Contains("\"matchMode\":\"and\",\"maxResults\":20,\"popupScale\":1", merged);
+    }
+
     // ---- the shared folders panel object keeps its own settings ----
 
     [Fact]

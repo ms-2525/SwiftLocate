@@ -157,25 +157,34 @@ The Global Search surface is its own module, not a mode bolted onto the Explorer
   centred on the monitor under the mouse; shrinks to fit a small work area.
 - Search bar at the top (real WPF text box, focused on open; the caret shows only while Global Search
   is the active window).
-- Sections below, fixed order: **Favourites** (pink), **Recent** (grey), **Search results**
-  (blue-ish folder). A hidden or empty section is omitted.
-- Each row: folder glyph, folder name, and the full path underneath in italics, wrapped at
-  separators (shared `FolderPathText`).
+- Sections below, fixed order: **Favourites** (pink folder), **Recent** (grey folder),
+  **Search results** (real Explorer icon). A hidden or empty section is omitted.
+- Each row: the curated lists keep their defined folder colour; **Search results** rows show the
+  real Explorer icon from the shared `SystemFileIcons` owner — the folder icon on folders, the
+  registered type icon on files. All three use the one shared size and column
+  (`UI/FileIconView`), so spacing never drifts. Below the name, the full path is shown in italics,
+  wrapped at separators (shared `FolderPathText`).
 - Footer: row count / state, hint keys, and a gear button. The gear opens settings:
   enable/disable, shortcut recorder + reset, and the four show switches.
 - Esc closes Global Search (with or without text, and from its settings page). Clicking outside
   closes. Losing foreground closes — a watchdog enforces this even when Windows skips the
   deactivate event, and a Global Search that never becomes active closes itself. The shortcut is a
-  toggle: pressing it while Global Search is open closes it. Opening Global Search never steals focus
+  toggle: pressing it while Global Search is open closes it. A dismissal hands the foreground back
+  to the window that owned it before Global Search appeared; a close that follows opening a row
+  leaves the foreground to the launched file or folder. Opening Global Search never steals focus
   back after it closes.
 
 ### Search
 
-- Empty text: Favourites then Recent (subject to the switches).
+- Empty text: Favourites then Recent (subject to the switches). A recent folder that no longer
+  exists is left out of the list entirely; a dead favourite still shows, flagged, so it can be
+  managed.
 - Typing: instant local filter (case-insensitive contains over the full path via `NameMatcher`),
   then a **300 ms debounce** asks Everything for files and folders on the whole disk.
 - Disk query: every word must appear in the name, files and folders both, no `parent:` scope,
-  wildcards `*`/`?` passed through, at most 8 words, limit `SearchSettings.MaxResults`. The shared
+  wildcards `*`/`?` passed through, at most 8 words, limit `globalSearch.maxResults`
+  (default 20, range 5–100 — **separate** from the Explorer popup's own `maxResults`,
+  so moving one never moves the other). The shared
   folder keyword appends Everything's `folder:` macro, the shared file keyword appends `file:`; no
   keyword appends neither; both keywords send no query and show
   `Use folder: or file:, not both.` A keyword alone lists that whole kind. File rows hide the two
@@ -290,7 +299,7 @@ first word is ever read as an alias, so `gst @od` stays an ordinary search.
 |------|---------------------|
 | 1. Happy | Shortcut opens Global Search; pins, recents, then disk matches; Enter navigates and closes. |
 | 2. Blank input | Empty box shows Favourites + Recent only; no Everything query is sent. |
-| 3. Zero/boundary | No pins, no recents, nothing on disk → one card: `No folders yet — click the sliders button to manage favourites.` A single character searches. The 50-row cap and 8-word cap hold. |
+| 3. Zero/boundary | No pins, no recents, nothing on disk → one card: `No folders yet — click the sliders button to manage favourites.` A single character searches. The 100-row cap (default 20) and 8-word cap hold. |
 | 4. Upstream error | Everything stopped/failing → local lists remain, footer says whole-disk search needs Everything. Shortcut unavailable → plain settings message, Global Search still opens from tray/lens. Navigation failure → new Explorer window; if that fails, `Could not open that folder.` |
 
 ## Flowchart

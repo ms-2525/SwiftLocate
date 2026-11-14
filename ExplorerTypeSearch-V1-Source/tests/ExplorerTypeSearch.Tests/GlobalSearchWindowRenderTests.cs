@@ -13,9 +13,12 @@ namespace ExplorerTypeSearch.Tests;
 
 /// <summary>
 /// Render contract for the file rows and the keyword settings group
-/// (docs/Global-Search-Files-Logic.md): a file row draws a different glyph
-/// from a folder row, and the two keyword boxes carry the saved words plus
-/// stable AutomationIds. Same STA pattern as the other window render tests.
+/// (docs/Global-Search-Files-Logic.md): the curated lists keep their defined
+/// folder colours (Favourites pink, Recent grey) while whole-disk result rows
+/// draw the real Explorer icon from the shared SystemFileIcons owner (folder
+/// icon or registered type icon), and the two keyword boxes carry the saved
+/// words plus stable AutomationIds. Same STA pattern as the other window
+/// render tests.
 /// </summary>
 [Collection("LoggerSerial")]
 public sealed class GlobalSearchWindowRenderTests : IDisposable
@@ -50,7 +53,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
     }
 
     [Fact]
-    public void FileRow_UsesADifferentGlyphThanAFolderRow()
+    public void CuratedRows_KeepTheirDefinedColour_ResultsRowsUseTheRealExplorerIcon()
     {
         RunOnSta(window =>
         {
@@ -61,9 +64,16 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
                         GlobalSearchSectionKind.Favourites, "Favourites", "Favourites · 1",
                         [new GlobalSearchRow(@"D:\Work\GST Returns", GlobalSearchSectionKind.Favourites)]),
                     new GlobalSearchSection(
-                        GlobalSearchSectionKind.Results, "Search results", "Search results · 1",
-                        [new GlobalSearchRow(
-                            @"D:\Work\GST\gst-notes.txt", GlobalSearchSectionKind.Results, false)]),
+                        GlobalSearchSectionKind.Recent, "Recent", "Recent · 1",
+                        [new GlobalSearchRow(@"D:\Work\GST", GlobalSearchSectionKind.Recent)]),
+                    new GlobalSearchSection(
+                        GlobalSearchSectionKind.Results, "Search results", "Search results · 2",
+                        [
+                            new GlobalSearchRow(
+                                @"D:\Work\GST\Returns", GlobalSearchSectionKind.Results),
+                            new GlobalSearchRow(
+                                @"D:\Work\GST\gst-notes.txt", GlobalSearchSectionKind.Results, false),
+                        ]),
                 ],
                 0,
                 "gst",
@@ -73,12 +83,30 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
                 null);
 
             List<Border> rows = RowBorders(window);
-            Assert.Equal(2, rows.Count);
-            Geometry? folder = IconOf(rows[0]);
-            Geometry? file = IconOf(rows[1]);
-            Assert.NotNull(folder);
-            Assert.NotNull(file);
-            Assert.NotSame(folder, file);
+            Assert.Equal(4, rows.Count);
+
+            // Curated lists: the defined folder colour, no shell image.
+            Assert.Same(
+                AppTheme.Brush("FolderFavouriteForeground"),
+                IconFill(rows[0]));
+            Assert.Empty(Descendants<Image>(rows[0]));
+            Assert.Same(
+                AppTheme.Brush("FolderHistoryForeground"),
+                IconFill(rows[1]));
+            Assert.Empty(Descendants<Image>(rows[1]));
+
+            // Whole-disk results: real shell icons, folder and file types.
+            Image? folderIcon = Descendants<Image>(rows[2]).FirstOrDefault();
+            Image? fileIcon = Descendants<Image>(rows[3]).FirstOrDefault();
+            Assert.NotNull(folderIcon);
+            Assert.NotNull(fileIcon);
+            Assert.Same(
+                SystemFileIcons.Lookup("Returns", null, isFolder: true),
+                folderIcon!.Source);
+            Assert.Same(
+                SystemFileIcons.Lookup("gst-notes.txt", null, isFolder: false),
+                fileIcon!.Source);
+            Assert.NotSame(folderIcon.Source, fileIcon.Source);
         });
     }
 
@@ -90,7 +118,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
             var view = (IGlobalSearchView)window;
             view.ShowSettings(
                 true, true, "Ctrl Ctrl", true, true,
-                "dir:", "fi:", SearchKindWords.ShapeError);
+                "dir:", "fi:", SearchKindWords.ShapeError, 20);
 
             var host = (StackPanel)window.FindName("SettingsHost")!;
             var boxes = Descendants<TextBox>(host)
@@ -112,7 +140,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
         RunOnSta(window =>
         {
             var view = (IGlobalSearchView)window;
-            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null);
+            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20);
 
             var host = (StackPanel)window.FindName("SettingsHost")!;
             List<string> texts = Descendants<TextBlock>(host)
@@ -168,7 +196,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
         {
             var view = (IGlobalSearchView)window;
             view.ShowSettings(
-                true, true, "Ctrl Ctrl", true, true, "dir:", "fi:", null);
+                true, true, "Ctrl Ctrl", true, true, "dir:", "fi:", null, 20);
 
             var host = (StackPanel)window.FindName("SettingsHost")!;
             List<string> texts = Descendants<TextBlock>(host)
@@ -208,7 +236,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
         RunOnSta(window =>
         {
             var view = (IGlobalSearchView)window;
-            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null);
+            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20);
 
             var host = (StackPanel)window.FindName("SettingsHost")!;
             List<string> texts = Descendants<TextBlock>(host)
@@ -291,7 +319,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
         RunOnSta(window =>
         {
             var view = (IGlobalSearchView)window;
-            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null);
+            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20);
             view.ShowAliasesPage(true, [new FolderAliasPageEntry("od", @"D:\OneDrive", true)], null);
 
             view.ShowAliasesPage(false, [], null);
@@ -414,7 +442,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
         RunOnSta(window =>
         {
             var view = (IGlobalSearchView)window;
-            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null);
+            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20);
 
             var host = (StackPanel)window.FindName("SettingsHost")!;
             Border info = Descendants<Border>(host).Single(b =>
@@ -480,7 +508,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
         RunOnSta(window =>
         {
             var view = (IGlobalSearchView)window;
-            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null);
+            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20);
             var host = (StackPanel)window.FindName("SettingsHost")!;
             Border info = Descendants<Border>(host).Single(b =>
                 AutomationProperties.GetAutomationId(b) ==
@@ -488,7 +516,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
             ClickLeft(info);
 
             // A controller repaint rebuilds the page; the card must survive it.
-            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null);
+            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20);
 
             host = (StackPanel)window.FindName("SettingsHost")!;
             Assert.Contains(
@@ -504,18 +532,154 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
         RunOnSta(window =>
         {
             var view = (IGlobalSearchView)window;
-            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null);
+            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20);
             var host = (StackPanel)window.FindName("SettingsHost")!;
             ClickLeft(Descendants<Border>(host).Single(b =>
                 AutomationProperties.GetAutomationId(b) ==
                     "ExplorerTypeSearch.GlobalSearchAliasesRules"));
 
-            view.ShowSettings(false, true, "Ctrl Ctrl", true, true, "folder:", "file:", null);
+            view.ShowSettings(false, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20);
 
             var page = (Grid)window.FindName("SettingsPage")!;
             Assert.Equal(Visibility.Collapsed, page.Visibility);
         });
     }
+
+    /// <summary>
+    /// Regression (owner 2026-11-14): the reset shortcut button's glyph used
+    /// to be a 9px arc whose gap was so small and whose arrowhead was so
+    /// small that both collapsed into the stroke — it read as a plain circle
+    /// with a nick, not as a reset icon. The icon only carries meaning if the
+    /// open gap and the arrowhead both survive; at a 9px box they do not, so
+    /// this pins the larger box as well.
+    /// </summary>
+    [Fact]
+    public void ShortcutResetButton_DrawsAnOpenArcWithAnArrowhead()
+    {
+        RunOnSta(window =>
+        {
+            var view = (IGlobalSearchView)window;
+            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20);
+
+            var host = (StackPanel)window.FindName("SettingsHost")!;
+            Border reset = Descendants<Border>(host).Single(b =>
+                AutomationProperties.GetAutomationId(b) ==
+                    "ExplorerTypeSearch.GlobalSearchShortcutReset");
+
+            Assert.Equal("Reset shortcut to Ctrl Ctrl", reset.ToolTip);
+
+            var glyph = (System.Windows.Shapes.Path)reset.Child;
+            // The glyph must be drawn larger than the sibling row glyphs: a
+            // 9px arc cannot show both the gap and the arrowhead.
+            Assert.True(
+                glyph.Width >= 12,
+                $"Reset glyph is {glyph.Width}px; at that size the gap and " +
+                "arrowhead collapse into the stroke and it stops reading as a reset icon.");
+
+            PathGeometry path = PathGeometry.CreateFromGeometry(glyph.Data);
+            // Two figures: the swept arc, then the arrowhead polyline.
+            Assert.Equal(2, path.Figures.Count);
+
+            PathFigure arc = path.Figures[0];
+            ArcSegment sweep = arc.Segments.OfType<ArcSegment>().Single();
+            PathFigure headFigure = path.Figures[1];
+
+            Assert.True(sweep.IsLargeArc, "The reset arc should sweep most of the circle.");
+
+            // Gap width — a near-closed ring is the bug.
+            double radius = sweep.Size.Width;
+            double chord = Distance(arc.StartPoint, sweep.Point);
+            double gapDegrees = 2 * Math.Asin(Math.Min(1, chord / (2 * radius))) * 180 / Math.PI;
+            Assert.True(
+                gapDegrees >= 40,
+                $"Arc gap is {gapDegrees:F0}° — the ring reads as closed, which is the " +
+                "blob the owner reported. Widen it so the opening is unmistakable.");
+            Assert.True(
+                gapDegrees <= 110,
+                $"Arc gap is {gapDegrees:F0}° — that is too much of an opening to read " +
+                "as a circle.");
+
+            // The arrowhead is a chevron at the open end: two points, running
+            // from one wing through the tip out to the other wing.
+            var head = headFigure.Segments.OfType<PolyLineSegment>().Single();
+            Assert.Equal(2, head.Points.Count);
+            Point tip = head.Points[0];
+            Assert.True(
+                Distance(tip, sweep.Point) < 0.01,
+                "The arrowhead's point must land on the arc's open end, or the " +
+                "two strokes read as a ring with a dent.");
+            Assert.True(
+                Distance(headFigure.StartPoint, arc.StartPoint) > 1.0,
+                "The arrowhead must be a separate stroke from the arc.");
+        });
+    }
+
+    /// <summary>
+    /// Regression (owner 2026-11-14): Ctrl+C copied the path but the cursor
+    /// jumped to the first Favourites row. The window's Up/Down move only
+    /// touched its own index; the controller never heard about it, so the
+    /// footer repaint it triggers re-rendered row 0. The window must report
+    /// every move.
+    /// </summary>
+    [Fact]
+    public void MovingTheHighlight_ReportsTheNewIndexToTheController()
+    {
+        RunOnSta(window =>
+        {
+            var view = (IGlobalSearchView)window;
+            var reported = new List<int>();
+            view.SelectionChanged += reported.Add;
+            view.Render(
+                [
+                    new GlobalSearchSection(
+                        GlobalSearchSectionKind.Favourites, "Favourites", "Favourites · 1",
+                        [new GlobalSearchRow(@"D:\Work\GST Returns", GlobalSearchSectionKind.Favourites)]),
+                    new GlobalSearchSection(
+                        GlobalSearchSectionKind.Recent, "Recent", "Recent · 1",
+                        [new GlobalSearchRow(@"E:\Compliance\GST Notices", GlobalSearchSectionKind.Recent)]),
+                ],
+                0, "gst", null, "Ctrl Ctrl", true, null);
+
+            RaiseKey(window, System.Windows.Input.Key.Down);
+
+            Assert.Equal([1], reported);
+
+            // A right-click selects its row through the same path.
+            ClickRight(RowBorders(window)[0]);
+
+            Assert.Equal([1, 0], reported);
+        });
+    }
+
+    private static void RaiseKey(GlobalSearchWindow window, System.Windows.Input.Key key)
+    {
+        using var host = new HwndSource(new HwndSourceParameters("swiftlocate-test-input")
+        {
+            WindowStyle = 0,
+            Width = 1,
+            Height = 1,
+        });
+        var args = new System.Windows.Input.KeyEventArgs(
+            System.Windows.Input.Keyboard.PrimaryDevice,
+            host,
+            0,
+            key)
+        {
+            RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyDownEvent,
+        };
+        window.RaiseEvent(args);
+    }
+
+    private static void ClickRight(UIElement element) =>
+        element.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(
+            System.Windows.Input.Mouse.PrimaryDevice, 0,
+            System.Windows.Input.MouseButton.Right)
+        {
+            RoutedEvent = UIElement.MouseRightButtonDownEvent,
+        });
+
+    private static double Distance(Point a, Point b) =>
+        Math.Sqrt(((a.X - b.X) * (a.X - b.X)) + ((a.Y - b.Y) * (a.Y - b.Y)));
 
     /// <summary>Raises a real left-button press on the element.</summary>
     private static void ClickLeft(UIElement element) =>
@@ -532,8 +696,9 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
         return host.Children.OfType<Border>().Where(b => b.Tag is bool).ToList();
     }
 
-    private static Geometry? IconOf(DependencyObject row) =>
-        Descendants<System.Windows.Shapes.Path>(row).FirstOrDefault()?.Data;
+    /// <summary>The row icon's fill when it is the flat coloured glyph.</summary>
+    private static Brush? IconFill(Border row) =>
+        Descendants<System.Windows.Shapes.Path>(row).FirstOrDefault()?.Fill;
 
     private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject
     {

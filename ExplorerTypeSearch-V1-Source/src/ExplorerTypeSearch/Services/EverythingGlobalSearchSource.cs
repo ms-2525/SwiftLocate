@@ -60,7 +60,7 @@ public sealed class EverythingGlobalSearchSource : IGlobalSearchSource
 
         IReadOnlyList<SearchResult> rows = await _search
             .QueryCandidatesAsync(
-                query, SearchResultRanker.VisibleCap, parsed.PathSearch, cancellationToken)
+                query, CandidateBudget(maxResults), parsed.PathSearch, cancellationToken)
             .ConfigureAwait(false);
 
         var candidates = new List<SearchResult>(rows?.Count ?? 0);
@@ -83,5 +83,19 @@ public sealed class EverythingGlobalSearchSource : IGlobalSearchSource
             ? SearchResultRanker.ShapeAll(kept, maxResults)
             : SearchResultRanker.Shape(
                 kept, parsed.Words, SearchMatchMode.And, maxResults, matchPath: parsed.PathSearch);
+    }
+
+    /// <summary>
+    /// Candidates to fetch for a visible limit. Everything returns rows in
+    /// name order, and the ranker re-orders them AFTER the fact, so the fetch
+    /// must exceed the visible count or the best prefix matches can be cut
+    /// before they are ranked. Same 4× headroom as the service's own prepared
+    /// ceiling, so a 100-row list is filled by 400 ranked candidates.
+    /// </summary>
+    private static int CandidateBudget(int maxResults)
+    {
+        int wanted = maxResults <= 0 ? GlobalSearchSettings.DefaultMaxResults : maxResults;
+        int headroom = wanted * 4;
+        return Math.Min(headroom, EverythingSearchService.PreparedFetchLimit);
     }
 }

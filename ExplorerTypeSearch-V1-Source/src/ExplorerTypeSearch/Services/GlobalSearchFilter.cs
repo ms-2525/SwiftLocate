@@ -141,10 +141,22 @@ public static class GlobalSearchFilter
 
             if (showHistory && showFolders)
             {
-                List<string> allRecent = Clean(recent);
+                // Recent is not a pin: unlike a favourite (kept and flagged so
+                // it can be removed), a recent folder that is gone is simply
+                // not shown. An existence-check failure keeps the row rather
+                // than hiding a folder that may still be reachable.
+                int liveTotal = 0;
                 var rows = new List<GlobalSearchRow>();
-                foreach (string path in allRecent)
+                foreach (string path in Clean(recent))
                 {
+                    bool live = true;
+                    if (exists is not null)
+                    {
+                        try { live = exists(path); } catch { live = true; }
+                    }
+                    if (!live)
+                        continue;
+                    liveTotal++;
                     if (filtering && !NameMatcher.Matches(path, word))
                         continue;
                     rows.Add(new GlobalSearchRow(path, GlobalSearchSectionKind.Recent));
@@ -155,7 +167,7 @@ public static class GlobalSearchFilter
                     sections.Add(new GlobalSearchSection(
                         GlobalSearchSectionKind.Recent,
                         RecentTitle,
-                        Header(RecentTitle, rows.Count, allRecent.Count, filtering),
+                        Header(RecentTitle, rows.Count, liveTotal, filtering),
                         rows));
                     flat.AddRange(rows);
                 }

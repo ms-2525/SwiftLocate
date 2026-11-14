@@ -345,6 +345,17 @@ public static class NativeMethods
     public static extern bool SetForegroundWindow(IntPtr hWnd);
 
     /// <summary>
+    /// Shell activation primitive: the call the taskbar / Alt+Tab path uses
+    /// to put a window in front, and it succeeds where the foreground lock
+    /// refuses <see cref="SetForegroundWindow"/> (Global Search's global
+    /// shortcut has no foreground rights of its own). No input-queue
+    /// manipulation, so it cannot leave a console's focus state broken.
+    /// <paramref name="altTab"/> true restores a minimized window.
+    /// </summary>
+    [DllImport("user32.dll")]
+    public static extern void SwitchToThisWindow(IntPtr hWnd, [MarshalAs(UnmanagedType.Bool)] bool altTab);
+
+    /// <summary>
     /// Virtual-key code for a character on the current layout, or -1 when
     /// the character has no key. The high byte is the shift state.
     /// </summary>

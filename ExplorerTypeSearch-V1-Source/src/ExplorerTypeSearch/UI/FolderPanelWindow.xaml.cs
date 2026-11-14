@@ -480,23 +480,12 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
 
     private Border BuildRow(FolderPanelRow row, bool selected, int rowIndex, int rowCount)
     {
-        System.Windows.Media.Brush iconBrush = SectionBrush(row.Kind);
-        var icon = new System.Windows.Shapes.Path
-        {
-            // Folder glyph (same silhouette as the prototype's folder icon).
-            Data = FolderGlyphGeometry,
-            Fill = iconBrush,
-            Width = 24,
-            Height = 24,
-            Stretch = System.Windows.Media.Stretch.Uniform,
-            HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
-            VerticalAlignment = System.Windows.VerticalAlignment.Center,
-        };
-        var iconHost = new Border
-        {
-            Width = 36,
-            Child = icon,
-        };
+        // The defined section colour: Open yellow, Favourites pink, History
+        // grey (owner decision 2026-11-14 — curated folder lists keep their
+        // colour; only whole-disk search rows show the real Explorer icon).
+        // The shared presenter owns the size and column.
+        Border iconHost = FileIconView.CreateGlyphSlot(
+            FolderGlyphGeometry, SectionBrush(row.Kind));
         var name = new TextBlock
         {
             Text = FolderPanelFilter.NameOfPath(row.Path),
@@ -712,17 +701,8 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
     /// </summary>
     private Border BuildFavouritesPageRow(FavouriteEntry entry, int index, int count)
     {
-        var icon = new System.Windows.Shapes.Path
-        {
-            Data = FolderGlyphGeometry,
-            Fill = AppTheme.Brush("FolderFavouriteForeground"),
-            Width = 20,
-            Height = 20,
-            Stretch = System.Windows.Media.Stretch.Uniform,
-            HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        var iconHost = new Border { Width = 32, Child = icon };
+        Border iconHost = FileIconView.CreateGlyphSlot(
+            FolderGlyphGeometry, AppTheme.Brush("FolderFavouriteForeground"));
         var name = new TextBlock
         {
             Text = FolderPanelFilter.NameOfPath(entry.Path),
@@ -913,6 +893,11 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
         try { SearchBoxClicked?.Invoke(this, EventArgs.Empty); } catch { }
     }
 
+    /// <summary>
+    /// The defined folder colour per curated list — Open yellow, Favourites
+    /// pink, History grey (owner decision 2026-11-14; whole-disk results use
+    /// the real Explorer icon instead). Never throws.
+    /// </summary>
     private System.Windows.Media.Brush SectionBrush(FolderPanelSectionKind kind)
     {
         return kind switch
