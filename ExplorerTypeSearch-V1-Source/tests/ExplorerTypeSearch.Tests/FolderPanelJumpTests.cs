@@ -156,6 +156,10 @@ public sealed class FolderPanelJumpTests
 
         controller.ConfirmSelection();
         scope.WaitForNavigations(1);
+        // The footer is painted AFTER the navigation attempt returns, so
+        // waiting only for the navigation races the render that carries the
+        // message (same rule as the success test's WaitForFooter).
+        scope.WaitForFooter("Could not switch to that folder.");
 
         // Navigated once (attempted), but: no history, query kept, keyboard
         // kept, panel still visible — and the failure is stated, so a refused

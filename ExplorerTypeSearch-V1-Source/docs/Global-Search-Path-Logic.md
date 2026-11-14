@@ -106,7 +106,7 @@ flowchart TD
 Fixture pins, in this order:
 `D:\Work\Clients`, `D:\Work\GST Returns`, `D:\Work\Invoices 2026-27`
 
-Fixture recents, newest first:
+Fixture History entries, newest first:
 `D:\Work\Audit FY25-26`, `D:\Work\GST Audit 2025-26`, `E:\Compliance\GST Notices`,
 `D:\Work\Clients`, `F:\Archive\GST Returns 2025`
 
@@ -120,7 +120,7 @@ Extra disk fixture folders:
 | 1 | `gst` | Unchanged. Search results are name-only: `E:\Compliance\GST Reconciliation` appears; `D:\Work\GST Returns\Notices 2026` does **not**. |
 | 2 | `~gst` | Search results show name matches first (`E:\Compliance\GST Reconciliation`), then path-only `D:\Work\GST Returns\Notices 2026`. No row appears twice. |
 | 3 | `~clients` | Search results include `D:\Work\Clients\2025 Returns` even though its folder name is `2025 Returns`. The pinned `D:\Work\Clients` row still appears exactly once. |
-| 4 | `~` | Same screen as an empty box: `Favourites · 3`, `Recent · 5`; 0 disk queries sent. |
+| 4 | `~` | Same screen as an empty box: `Favourites · 3`, `History · 5`; 0 disk queries sent. |
 | 5 | `~work 2025` | Only folders whose full path contains both `work` and `2025` (e.g. `D:\Work\Clients\2025 Returns`). A path containing only one of the words does not appear. |
 | 6 | `~GST` | Same rows as `~gst` (case-insensitive). |
 | 7 | `~gst*` | The wildcard word is passed to Everything and is not re-globbed client-side, exactly as today. |

@@ -50,7 +50,17 @@ public sealed record ExplorerFocusSnapshot(
     /// <summary>Focused UIA element; null when unresolvable.</summary>
     FocusNode? Focused,
     /// <summary>Ancestors L1..Ln from the focused element upward.</summary>
-    IReadOnlyList<FocusNode> Ancestors);
+    IReadOnlyList<FocusNode> Ancestors,
+    /// <summary>
+    /// True when the HWND that really owns keyboard focus
+    /// (<c>GetGUIThreadInfo(hwndFocus)</c>) is the shell file list. UIA's
+    /// <c>FocusedElement</c> names WHICH element, but on Win11 it can keep
+    /// reporting a XAML-island text control after real focus left it — this
+    /// is the non-stale cross-check (see <see cref="ExplorerContextClassifier"/>).
+    /// False when unreadable or anything else: the classifier then keeps its
+    /// UIA verdict (fail closed).
+    /// </summary>
+    bool RealFocusIsFileList = false);
 
 /// <summary>
 /// Cheap session-continuity identity: the (window, title, focused-control)
@@ -103,6 +113,16 @@ public static class ExplorerContextClassifier
     private const string SearchBoxAid = "FileExplorerSearchBox";
     private const string HeaderClass = "UIViewHeader";
     private const string ColumnHeaderClass = "UIColumnHeader";
+
+    // --- Stale-UIA rescue (live 2026-11-14) ---
+    // Win11's address bar and search box are XAML islands
+    // (InputSiteWindowClass under Microsoft.UI.Content.DesktopChildSiteBridge).
+    // UIA's FocusedElement can keep naming the island's edit AFTER real
+    // keyboard focus has moved back to the file list, so a keystroke that
+    // Explorer's own type-ahead demonstrably consumed was still classified
+    // AddressBar and every press failed closed (popup never showed until a
+    // restart). The evidence itself lives in ExplorerContextService (it reads
+    // Win32); the classifier only consumes the boolean.
 
     /// <summary>
     /// True for top-level Explorer windows (dialog folder-follow reuses the
@@ -165,11 +185,11 @@ public static class ExplorerContextClassifier
             string parentAid = ancestors.Count > 0 ? ancestors[0].AutomationId ?? string.Empty : string.Empty;
             if (parentAid.Equals(AddressBoxAid, StringComparison.Ordinal)
                 || focused.Name.Equals("Address Bar", StringComparison.Ordinal))
-                return ExplorerContextKind.AddressBar;
+                return RescuedFromStaleTextEntry(snapshot, ExplorerContextKind.AddressBar);
 
             if (parentAid.Equals(SearchBoxAid, StringComparison.Ordinal)
                 || focused.Name.StartsWith("Search ", StringComparison.Ordinal))
-                return ExplorerContextKind.SearchBox;
+                return RescuedFromStaleTextEntry(snapshot, ExplorerContextKind.SearchBox);
 
             // An edit surface inside the items view is the rename field
             // (older builds expose it as Edit rather than UIRenameTextElement).
@@ -205,6 +225,24 @@ public static class ExplorerContextClassifier
 
     private static bool IsEdit(FocusNode node) =>
         node.ControlType.Equals(ControlType.Edit.ProgrammaticName, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Rescues a text-entry verdict when UIA is stale: Win11 keeps reporting
+    /// the address-bar / search-box edit after real keyboard focus has already
+    /// returned to the file list, which made every keystroke fail closed and
+    /// the popup never appear until a restart (live 2026-11-14).
+    /// <para/>
+    /// One-way only, deliberately: the caller has already decided the focus
+    /// IS a text entry, so the sole question is whether real focus contradicts
+    /// it. Returns <paramref name="textEntry"/> unless real focus is provably
+    /// the file list. Unreadable real focus keeps the text-entry verdict (fail
+    /// closed), never a false FileList.
+    /// </summary>
+    private static ExplorerContextKind RescuedFromStaleTextEntry(
+        ExplorerFocusSnapshot snapshot, ExplorerContextKind textEntry) =>
+        snapshot.RealFocusIsFileList
+            ? ExplorerContextKind.FileList
+            : textEntry;
 
     // Focus directly on the list container (no item): still the item area.
     private static bool IsItemsViewContainer(FocusNode node) =>

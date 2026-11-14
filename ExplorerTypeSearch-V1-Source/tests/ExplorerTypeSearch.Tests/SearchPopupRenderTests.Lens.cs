@@ -390,7 +390,12 @@ public sealed partial class SearchPopupRenderTests
                     || !body4.Text.Contains("Ctrl+K", StringComparison.Ordinal)
                     || !body4.Text.Contains("Ctrl+Enter", StringComparison.Ordinal)
                     || !body4.Text.Contains("Alt+Enter", StringComparison.Ordinal)
-                    || !body4.Text.Contains("~", StringComparison.Ordinal))
+                    || !body4.Text.Contains("~", StringComparison.Ordinal)
+                    // Recent Bucket 3: first word, starts empty, Clear has no undo.
+                    || !body4.Text.Contains("@recent", StringComparison.Ordinal)
+                    || !body4.Text.Contains("first word", StringComparison.Ordinal)
+                    || !body4.Text.Contains("starts empty", StringComparison.Ordinal)
+                    || !body4.Text.Contains("no undo", StringComparison.Ordinal))
                     throw new InvalidOperationException($"body4=[{body4.Text}]");
                 // Bucket 3 for the folder panel: the owner's off-by-default
                 // rule, both kinds of folder lists, and the two safety promises

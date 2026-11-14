@@ -218,7 +218,7 @@ public sealed class SearchSettings
     /// <summary>
     /// Global Search — a separate component with one master switch
     /// (owner requirement 2026-11-11). Default on; off removes its shortcut
-    /// and window while the shared pinned/recent lists stay saved.
+    /// and window while the shared Favourites and History lists stay saved.
     /// </summary>
     public GlobalSearchSettings GlobalSearch { get; set; } = new();
 
@@ -253,6 +253,15 @@ public sealed class SearchSettings
     /// <see cref="FolderAliases"/>.
     /// </summary>
     public List<FolderAliasEntry> Aliases { get; set; } = new();
+
+    /// <summary>
+    /// The <c>@recent</c> list (docs/Recent-Logic.md), stored at the root as
+    /// <c>globalSearchRecent</c>. Files and folders opened from Global Search,
+    /// with their open count and last-open time. An empty list omits the key,
+    /// so today's file stays byte-identical. The live owner is
+    /// <see cref="GlobalSearchRecent"/>.
+    /// </summary>
+    public List<RecentItem> RecentItems { get; set; } = new();
 
     /// <summary>Production settings path. Never throws (falls back to temp).</summary>
     public static string DefaultPath()
@@ -355,6 +364,7 @@ public sealed class SearchSettings
                     settings.Aliases.Add(new FolderAliasEntry(alias, aliasPath));
                 }
             }
+            settings.RecentItems = GlobalSearchRecent.Read(doc.RootElement).ToList();
             return settings;
         }
         catch
@@ -398,6 +408,7 @@ public sealed class SearchSettings
             json = SnippetSettings.MergeSavedJson(json, Snippets);
             json = ExcludedPaths.MergeSavedJson(json, Exclusions);
             json = FolderAliases.MergeSavedJson(json, Aliases);
+            json = GlobalSearchRecent.MergeSavedJson(json, RecentItems);
             File.WriteAllText(file, json);
         }
         catch { }

@@ -93,6 +93,18 @@ public sealed class SettingsJsonByteIdentityTests
     }
 
     [Fact]
+    public void Recent_WritesTheExactBytes()
+    {
+        string merged = GlobalSearchRecent.MergeSavedJson(
+            Base,
+            [new RecentItem(@"C:\Work\GST", IsFolder: true, Opens: 3, LastOpenedMs: 1_763_100_000_000)]);
+
+        Assert.Equal(
+            """{"matchMode":"and","maxResults":20,"popupScale":1,"globalSearchRecent":[{"path":"C:\\Work\\GST","isFolder":true,"opens":3,"lastOpenedMs":1763100000000}]}""",
+            merged);
+    }
+
+    [Fact]
     public void FactoryDefaults_LeaveTheFileUntouched()
     {
         // Every section must return the SAME string instance/text, so an
@@ -103,6 +115,7 @@ public sealed class SettingsJsonByteIdentityTests
         Assert.Equal(Base, SearchKindWords.MergeSavedJson(Base, SearchKeywords.Default));
         Assert.Equal(Base, ExcludedPaths.MergeSavedJson(Base, Array.Empty<string>()));
         Assert.Equal(Base, FolderAliases.MergeSavedJson(Base, Array.Empty<FolderAliasEntry>()));
+        Assert.Equal(Base, GlobalSearchRecent.MergeSavedJson(Base, Array.Empty<RecentItem>()));
         Assert.Equal(Base, FolderPanelSettings.MergeSavedJson(Base, new FolderPanelSettings()));
     }
 }

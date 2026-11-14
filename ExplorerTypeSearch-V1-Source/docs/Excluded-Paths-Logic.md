@@ -3,14 +3,14 @@
 **Product mode:** Desktop search (Mode D — office workflow utility)
 **Status:** APPROVED — owner approval 2026-11-13
 **Captured:** 2026-11-13 from the owner request ("option to add exclusions … excluded from all the search … similar to how favourites manager page is").
-**Owner decision (2026-11-13):** an excluded folder hides its **search hits everywhere** — Global Search's Search results, the Explorer type-to-search, and the Open/Save dialog search. Favourites and Recent rows stay visible, because the owner pinned or visited those folders on purpose.
+**Owner decision (2026-11-13):** an excluded folder hides its **search hits everywhere** — Global Search's Search results, the Explorer type-to-search, and the Open/Save dialog search. Favourites, History, and Recent rows stay visible, because the owner pinned, visited, or opened those folders on purpose.
 **Contract for:** `docs/Global-Search-Spec.md`, `docs/Global-Search-Files-Logic.md`, `docs/Global-Search-Path-Logic.md`, `docs/Favourites-Logic.md` (nothing in those changes; this file adds the exclusion rule on top).
 
 ## 0. Settled domain terms (synced to `docs/GLOSSARY.md`)
 
 - **Excluded folder (exclusion):** a folder the owner adds to the one app-wide exclusion list. That folder and everything inside it is never returned as a search hit, in any search surface.
 - **Exclusions page:** the management page opened from Global Search settings → **Excluded folders** → **Manage…**. Add a path, see every excluded path, remove one. Every action saves immediately. It is not the Favourites page.
-- **Search hit:** any row the search engine or the open-folder reader returns for a typed query (Global Search Search results, Explorer popup rows, Open/Save dialog popup rows, file-picker search rows). Favourites, Recent, and the folder panel's own Open/Recent lists are **not** search hits.
+- **Search hit:** any row the search engine or the open-folder reader returns for a typed query (Global Search Search results, Explorer popup rows, Open/Save dialog popup rows, file-picker search rows). Favourites, History, Recent, and the folder panel's own Open/History lists are **not** search hits.
 - **Path boundary:** an exclusion covers the folder itself and paths that continue after a separator. `D:\Work\node_modules` hides `D:\Work\node_modules\pkg\index.js` and the folder row itself, but never `D:\Work\node_modules_backup\app.ts`.
 
 ## 1. Inputs & triggers
@@ -28,7 +28,7 @@
 1. **One list, app-wide.** There is exactly one exclusion list. Global Search, the Explorer type-to-search, the Open/Save dialog search, and the file-picker search all read the same list.
 2. **A path covers its whole subtree.** Excluding `D:\Work\node_modules` hides that folder row and every file and folder underneath it, at any depth.
 3. **Path boundary, not text prefix.** `D:\Work\node_modules` never hides `D:\Work\node_modules_backup`. Matching is case-insensitive and separator-aware.
-4. **Search hits disappear; saved lists do not.** An excluded folder that is a favourite or a recent entry still appears in FAVOURITES and RECENT (and in the folder panel's lists). It never appears in Search results, in the Explorer popup, or in a dialog search.
+4. **Search hits disappear; saved lists do not.** An excluded folder that is a favourite, a History entry, or a Recent item still appears in FAVOURITES, HISTORY, and RECENT (and in the folder panel's lists). It never appears in Search results, in the Explorer popup, or in a dialog search.
 5. **Every search surface is filtered.** Global Search's whole-disk rows, the Explorer popup's typed rows (including its first paint from the open folder), the dialog popup, and the file-picker search all drop excluded paths before anything is shown. A query whose results are all excluded shows zero rows; it is not a failure.
 6. **Only existing folders can be added.** A missing path is refused with a plain message (same rule as favourites). A path that no longer exists later stays listed, greyed `Folder not found`, and can still be removed with ×.
 7. **Duplicates are refused.** Normalisation (trim, `/` → `\`, strip wrapping quotes, drop trailing separators except roots) runs first; the same folder in different case or spelling is `That folder is already excluded.`
@@ -61,7 +61,7 @@
 - **Bucket 2 — Soft warning:** none needed. A drive root is a deliberate choice, not a warning case.
 - **Bucket 3 — Owner responsibility (guide only, no code):**
   - Which folders are worth excluding, and that a drive root hides every result on that drive.
-  - That Favourites, Recent, and the folder panel's own lists are intentionally not filtered.
+  - That Favourites, History, and the folder panel's own lists are intentionally not filtered.
   - That excluding a folder does not hide it inside Explorer itself.
   - That nested/redundant entries are allowed and harmless.
 
@@ -70,7 +70,7 @@
 - Excluding single files (folders only).
 - Name or wildcard exclusions (for example "every `node_modules` anywhere"); the owner asked for exact paths.
 - Per-surface lists or per-surface ON/OFF switches.
-- Filtering Favourites, Recent, or the folder panel's Open/Recent lists.
+- Filtering Favourites, History, or the folder panel's Open/History lists.
 - Everything's own index-level Exclude settings or a rebuilt index.
 - A folder-picker dialog; the add line takes a typed or pasted path like the Favourites page.
 - Sorting, reordering, or grouping the exclusion list.
@@ -106,7 +106,7 @@ flowchart TD
     R --> S{"Is the row equal to an excluded path,<br/>or inside one after a separator?"}
     S -- Yes --> T["Drop the row (never painted)"]
     S -- No --> U["Keep the row for ranking and painting"]
-    T --> V["Favourites / Recent / folder-panel lists are not touched"]
+    T --> V["Favourites / History / folder-panel lists are not touched"]
     U --> V
 ```
 
@@ -120,7 +120,7 @@ Fixture:
 
 | # | Action | Exact expected result |
 |---|--------|-----------------------|
-| 1 | Global Search → gear | Settings page has a group **EXCLUDED FOLDERS**, a row `Excluded folders` with description `Hidden from every search, with everything inside it. Favourites and Recent are not affected.`, and a `Manage…` button. |
+| 1 | Global Search → gear | Settings page has a group **EXCLUDED FOLDERS**, a row `Excluded folders` with description `Hidden from every search, with everything inside it. Favourites and History are not affected.`, and a `Manage…` button. |
 | 2 | Click `Manage…` | Exclusions page: back button, title `Excluded folders`, count `0 excluded folders`, add box (placeholder `Type or paste a folder path`) focused, `Add` button, and `No excluded folders yet — type a folder path above and click Add.` |
 | 3 | Type `D:\Nope` → Add | Inline `That folder was not found.`; count stays `0 excluded folders`; `settings.json` has no `excludedPaths` key. |
 | 4 | Type `D:/Work/node_modules/` → Add | Row `node_modules` with path `D:\Work\node_modules` and ×; count `1 excluded folder`; error line clears; `settings.json` gains `"excludedPaths":["D:\\Work\\node_modules"]`. |
@@ -130,7 +130,7 @@ Fixture:
 | 8 | Explorer popup in `D:\Work`, type `app`, subfolders ON | Rows `app.log`, `delta-app.ts`, `gamma-app.ts`; `app.js` is absent. |
 | 9 | Open/Save dialog popup in `D:\Work`, type `app` | `app.js` is absent; `app.log` shows. |
 | 10 | Back to the Exclusions page, click × on `node_modules` | Count `0 excluded folders`, empty sentence returns, key drops out of `settings.json`; typing `app` again shows `SEARCH RESULTS · 5` with `app.js` first. |
-| 11 | Add `D:\Work`, type `app` | `SEARCH RESULTS · 1` = `beta-app.txt`; Favourites/Recent still show `D:\Work\node_modules`. |
+| 11 | Add `D:\Work`, type `app` | `SEARCH RESULTS · 1` = `beta-app.txt`; Favourites/History still show `D:\Work\node_modules`. |
 | 12 | Also add `D:\Workshop`, type `app` | `SEARCH RESULTS · 0`; nothing crashes and the query stays open. |
 | 13 | Add `D:\Work\node_modules_backup`, type `app` with only `D:\Work` excluded | `D:\Work\node_modules_backup\delta-app.ts` is still listed — boundary proof. |
 | 14 | Add `C:\`, type `app` | Every `C:` hit is hidden; `D:` hits still show. |
@@ -138,8 +138,8 @@ Fixture:
 | 16 | Restart the app | The list is still there; `app` still hides every excluded path. |
 | 17 | Remove `excludedPaths` from `settings.json`, restart | Exclusions page shows `0 excluded folders`; `app` again lists all five rows. |
 | 18 | Turn Global Search OFF in the lens menu, then search in Explorer | Excluded paths are still hidden; the lens menu's Global Search settings still opens the Exclusions page and a saved change applies to the next Explorer query. |
-| 19 | Stop Everything, open Global Search and type `app` | No Search results; Favourites/Recent still paint; the Exclusions page still lists and saves. |
-| 20 | Add an exclusion while it is also a favourite, then type its name | Favourites/Recent keep the row; Search results never show it or anything inside it. |
+| 19 | Stop Everything, open Global Search and type `app` | No Search results; Favourites/History still paint; the Exclusions page still lists and saves. |
+| 20 | Add an exclusion while it is also a favourite, then type its name | Favourites/History keep the row; Search results never show it or anything inside it. |
 
 ## 7. Internal AI handoff contract (owner can ignore)
 

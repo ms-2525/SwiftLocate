@@ -147,6 +147,19 @@ public sealed class SnippetsController : IDisposable
     {
         try
         {
+            // The built-in `@recent` owns its two exact trigger shapes. A
+            // legacy snippet already saved with that trigger may still edit
+            // its TEXT (its unchanged trigger is never re-judged).
+            string typed = (trigger ?? string.Empty).Trim();
+            bool sameAsBefore = _editing is not null &&
+                string.Equals(typed, _editing.Trim(), StringComparison.OrdinalIgnoreCase);
+            if (!sameAsBefore && RecentScope.IsReservedTrigger(typed))
+            {
+                _error = RecentScope.TriggerReservedSentence;
+                _warning = null;
+                Render(null);
+                return;
+            }
             SnippetStore.SaveResult result = _editing is null
                 ? _store.TryAdd(trigger, text, _triggerReserved)
                 : _store.TryUpdate(_editing, trigger, text, _triggerReserved);

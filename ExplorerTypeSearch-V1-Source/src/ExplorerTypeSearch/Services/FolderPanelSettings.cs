@@ -39,7 +39,7 @@ public sealed class FolderPanelSettings
     public bool LegacyShowFavourites { get; set; } = true;
 
     /// <summary>
-    /// Show the shared recent list in the Open/Save panel. True when missing
+    /// Show the shared History list in the Open/Save panel. True when missing
     /// so an upgraded file shows exactly today's panel.
     /// </summary>
     public bool ShowHistory { get; set; } = true;

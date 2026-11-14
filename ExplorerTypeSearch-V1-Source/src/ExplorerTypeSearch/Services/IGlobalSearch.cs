@@ -59,7 +59,11 @@ public interface IGlobalSearchView
     /// <summary>Puts keyboard focus on the search box (window already shown).</summary>
     void FocusSearch();
 
-    /// <summary>Renders the settings page instead of the list.</summary>
+    /// <summary>
+    /// Renders the settings page instead of the list.
+    /// <paramref name="hasRecentItems"/> decides the Clear recent row's
+    /// sentence and whether its button is enabled.
+    /// </summary>
     void ShowSettings(
         bool open,
         bool enabled,
@@ -69,7 +73,8 @@ public interface IGlobalSearchView
         string folderKeyword,
         string fileKeyword,
         string? keywordError,
-        int maxResults);
+        int maxResults,
+        bool hasRecentItems);
 
     /// <summary>
     /// Opens the row action menu (Ctrl+K / right-click) for the already
@@ -228,6 +233,13 @@ public interface IGlobalSearchView
     /// <summary>Raised when the settings page is closed.</summary>
     event EventHandler? SettingsClosed;
 
+    /// <summary>
+    /// Raised by the settings page's Recent → Clear button. The controller
+    /// forgets only the Recent store; History, Favourites, aliases,
+    /// exclusions, and files on disk stay untouched.
+    /// </summary>
+    event EventHandler? ClearRecentRequested;
+
     /// <summary>Raised when the master switch is flipped.</summary>
     event Action<bool>? EnabledChanged;
 
@@ -253,7 +265,7 @@ public interface IGlobalSearchView
     IntPtr Handle { get; }
 }
 
-/// <summary>The two whole-section "show here" switches for Recent. Favourites are per entry.</summary>
+/// <summary>The two whole-section "show here" switches for History. Favourites are per entry.</summary>
 public enum GlobalSearchSwitch
 {
     PanelHistory,

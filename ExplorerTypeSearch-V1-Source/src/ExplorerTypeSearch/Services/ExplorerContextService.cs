@@ -268,7 +268,46 @@ public sealed class ExplorerContextService
             // only downgrade toward Unknown, never upgrade to FileList.
         }
 
-        return (new ExplorerFocusSnapshot(rootClass, fgClass, focused, ancestors), root);
+        return (new ExplorerFocusSnapshot(rootClass, fgClass, focused, ancestors, RealFocusIsFileList(fg)), root);
+    }
+
+    /// <summary>
+    /// True when the HWND that really owns keyboard focus for the foreground
+    /// window's thread is the shell file list. This is the non-stale half of
+    /// the focus picture: UIA names the focused ELEMENT, but on Win11 a
+    /// XAML-island text control can keep that name after real focus left it,
+    /// which classified keystrokes as AddressBar while Explorer's file list was
+    /// consuming them (live 2026-11-14).
+    /// <para/>
+    /// Evidence, live-probed 2026-11-14: the items view, the rename field, and
+    /// group headers all focus a <c>DirectUIHWND</c> whose parent is
+    /// <c>SHELLDLL_DefView</c>; the address bar and search box focus
+    /// <c>InputSiteWindowClass</c> instead. Both halves are required because
+    /// <c>DirectUIHWND</c> alone is also the frame's generic host — the parent
+    /// check is what proves this is the shell VIEW. Two Win32 reads, no COM.
+    /// False on any failure (the classifier then keeps its UIA verdict — fail
+    /// closed). Never throws.
+    /// </summary>
+    private static bool RealFocusIsFileList(IntPtr foreground)
+    {
+        try
+        {
+            if (foreground == IntPtr.Zero)
+                return false;
+            uint thread = NativeMethods.GetWindowThreadProcessId(foreground, out _);
+            if (thread == 0)
+                return false;
+            var info = new NativeMethods.GUITHREADINFO();
+            info.cbSize = System.Runtime.InteropServices.Marshal.SizeOf(typeof(NativeMethods.GUITHREADINFO));
+            if (!NativeMethods.GetGUIThreadInfo(thread, ref info) || info.hwndFocus == IntPtr.Zero)
+                return false;
+            return ClassOf(info.hwndFocus).Equals("DirectUIHWND", StringComparison.OrdinalIgnoreCase)
+                && ClassOf(NativeMethods.GetParent(info.hwndFocus)).Equals("SHELLDLL_DefView", StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static FocusNode ReadNode(AutomationElement element)

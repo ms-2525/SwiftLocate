@@ -118,7 +118,8 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
         string folderKeyword,
         string fileKeyword,
         string? keywordError,
-        int maxResults)
+        int maxResults,
+        bool hasRecentItems)
     {
         SettingsOpen = open;
         PanelHistory = showHistory;
@@ -127,8 +128,12 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
         FileKeyword = fileKeyword;
         KeywordError = keywordError;
         MaxResultsPainted = maxResults;
+        HasRecentItems = hasRecentItems;
         SettingsPaintCount++;
     }
+
+    /// <summary>True when the settings page was told Recent has paths.</summary>
+    public bool HasRecentItems { get; private set; }
 
     public void ShowRowMenu(IReadOnlyList<GlobalSearchMenuEntry> items)
     {
@@ -224,6 +229,7 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
     public event EventHandler? EmptyEnterPressed;
     public event EventHandler? SettingsRequested;
     public event EventHandler? SettingsClosed;
+    public event EventHandler? ClearRecentRequested;
     public event Action<bool>? EnabledChanged;
     public event EventHandler? ShortcutRecordingRequested;
     public event Action<string>? ShortcutRecorded;
@@ -276,6 +282,7 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
     public void PressEnterWithNoRow() => EmptyEnterPressed?.Invoke(this, EventArgs.Empty);
     public void OpenSettings() => SettingsRequested?.Invoke(this, EventArgs.Empty);
     public void CloseSettings() => SettingsClosed?.Invoke(this, EventArgs.Empty);
+    public void RequestClearRecent() => ClearRecentRequested?.Invoke(this, EventArgs.Empty);
     public void SetEnabled(bool on) => EnabledChanged?.Invoke(on);
     public void StartRecording() => ShortcutRecordingRequested?.Invoke(this, EventArgs.Empty);
     public void CancelRecording() => ShortcutRecordingCancelled?.Invoke(this, EventArgs.Empty);

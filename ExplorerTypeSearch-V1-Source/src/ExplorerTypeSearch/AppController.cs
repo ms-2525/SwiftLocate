@@ -136,8 +136,8 @@ public sealed class AppController : IDisposable
         // today's app).
         if (_folderPanel is not null)
             _dialogSync.ExplorerVisitRecorded += folder => _folderPanel.OnExplorerVisit(folder);
-        // Same single visit rule feeds the SHARED recent list Global Search
-        // shows. The Global Search gates on either surface being enabled, so with
+        // Same single visit rule feeds the SHARED History list Global Search
+        // shows. Global Search gates on either surface being enabled, so with
         // both off nothing is recorded or written.
         if (_globalSearch is not null)
             _dialogSync.ExplorerVisitRecorded += folder => _globalSearch.RecordVisit(folder);
@@ -593,6 +593,9 @@ public sealed class AppController : IDisposable
         // One live alias store for Global Search: typed `@alias` as the first
         // word scopes the whole query to that folder (docs/Folder-Aliases-Logic.md).
         var aliases = new FolderAliases(settings.Aliases);
+        // The Recent list is separate from History: files and folders opened
+        // from Global Search, count-ranked and capped at 50.
+        var recent = new GlobalSearchRecent(settings.RecentItems);
         // The snippet list is created here so an alias and a snippet can never
         // be the same word: each store is told about the other one.
         var snippetStore = new SnippetStore(settings.Snippets.Items);
@@ -667,6 +670,7 @@ public sealed class AppController : IDisposable
                     settings.FolderPanel.FavouriteDisplay = panelFavourites.ToSavedDisplay();
                     settings.Exclusions = exclusions.ToSaved().ToList();
                     settings.Aliases = aliases.ToSaved().ToList();
+                    settings.RecentItems = recent.ToSaved().ToList();
                     settings.Save();
                 }
                 catch { }
@@ -680,7 +684,8 @@ public sealed class AppController : IDisposable
             navigateExisting: path => SafeOpenFolder(path),
             openNewWindow: path => SafeOpenFolder(path),
             aliases: aliases,
-            aliasReserved: snippetStore.OwnsAliasWord);
+            aliasReserved: snippetStore.OwnsAliasWord,
+            recent: recent);
         // The trigger runs on the shortcut's own listener thread for a
         // double-tap gesture (a low-level hook callback). A WPF window can
         // only be built on the dispatcher thread, so marshal first — this is
@@ -909,7 +914,7 @@ public sealed class AppController : IDisposable
             // a second until the listener turns on.
             _listener = new FileWindowListener(_keyboard);
             _listener.Start(
-                e => _dispatcher.BeginInvoke(DispatcherPriority.Send, () => HandleKey(e)),
+                e => _dispatcher.BeginInvoke(DispatcherPriority.Send, () => HandleKeyGuarded(e)),
                 ShouldSwallowOnHookThread,
                 ListenNow(),
                 () => _dispatcher.BeginInvoke(ArmForWindowInFront));
@@ -1647,6 +1652,27 @@ public sealed class AppController : IDisposable
         }
     }
 
+    /// <summary>
+    /// Dispatcher entry for one hook key. Runs on a bare <c>BeginInvoke</c>
+    /// callback, so an escaping exception reaches the app-level handler and
+    /// takes the whole process down mid-typing (observed 2026-11-14:
+    /// IndexOutOfRangeException on a plain keypress in a file list, no
+    /// <c>app.shutdown</c> line — the app simply vanished). One bad key must
+    /// never cost the owner the session: log the category and swallow, exactly
+    /// like every other background path. Never throws.
+    /// </summary>
+    private void HandleKeyGuarded(KeyboardEvent e)
+    {
+        try
+        {
+            HandleKey(e);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("key-dispatch", AppLogger.ErrorCategory(ex));
+        }
+    }
+
     private void HandleKey(KeyboardEvent e)
     {
         // Hook-thread press stamp (0 = unknown/synthetic): threaded into
@@ -1883,19 +1909,36 @@ public sealed class AppController : IDisposable
                 return false;
             isDialog = true;
             FilePickerFacts facts = FilePickerProbe.Observe(root);
-            if (!FilePickerEligibility.IsEligible(facts))
+            string? skip = FilePickerEligibility.Explain(facts);
+            if (skip is not null)
+            {
+                // Never silent: the popup failing to appear while the folder
+                // panel is showing was unattributable (owner report
+                // 2026-11-14). The gate word + focused control are OS
+                // metadata only — no title, no path.
+                AppLogger.FilePickerSkipped(skip, facts.FocusClass, facts.FocusControlId);
                 return false;
+            }
             folder = FilePickerFolder.TryRead(root);
             if (folder.Length == 0)
+            {
+                AppLogger.FilePickerSkipped(
+                    FilePickerSkipReasons.Folder, facts.FocusClass, facts.FocusControlId);
                 return false;
+            }
             hwnd = root;
             var title = new StringBuilder(512);
             string titleText = NativeMethods.GetWindowText(root, title, title.Capacity) > 0
                 ? title.ToString()
                 : string.Empty;
             binding = new SessionWindowBinding(root, titleText, facts.FocusClass ?? string.Empty);
-            fingerprint = _dialogNavigator.ReadAddressFingerprint(root);
-            return fingerprint.Length != 0 && fingerprint != "none";
+            // Continuity hint, never a gate: a band shape that cannot be
+            // fingerprinted used to refuse the session outright, so the panel
+            // showed while typing in the list did nothing. Empty makes the
+            // fast path re-resolve the folder every keystroke instead.
+            fingerprint = FilePickerEligibility.ContinuityFingerprint(
+                _dialogNavigator.ReadAddressFingerprint(root));
+            return true;
         }
         catch
         {

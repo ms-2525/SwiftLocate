@@ -589,7 +589,7 @@
                             BorderBrush="{StaticResource QueryBarBorder}"
                             BorderThickness="0,1,0,0"
                             Margin="0,0,0,0">
-                        <TextBlock Text="Excluded folders and everything inside them are hidden from every search. Favourites and Recent are not filtered. Esc goes back"
+                        <TextBlock Text="Excluded folders and everything inside them are hidden from every search. Favourites, History, and Recent are not filtered. Esc goes back"
                                    FontSize="10"
                                    Foreground="{StaticResource HintText}"
                                    VerticalAlignment="Center"

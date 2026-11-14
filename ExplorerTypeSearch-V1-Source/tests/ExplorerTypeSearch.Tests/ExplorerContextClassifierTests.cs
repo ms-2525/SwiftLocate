@@ -95,6 +95,70 @@ public sealed class ExplorerContextClassifierTests
         Assert.Equal(ExplorerContextKind.SearchBox, ExplorerContextClassifier.Classify(s));
     }
 
+    // --- Stale-UIA rescue (live 2026-11-14) ---------------------------------
+    // Win11 keeps reporting the island's edit after real focus returned to the
+    // file list; every keystroke then failed closed and the popup never showed
+    // until a restart. A live Win32 focus read on the file list is the only
+    // evidence allowed to overrule that verdict.
+
+    private static ExplorerFocusSnapshot StaleAddressBar(bool realFocusIsFileList) =>
+        new("CabinetWClass", "CabinetWClass",
+            N(Edit, "TextBox", "TextBox", "Address Bar"),
+            new[]
+            {
+                N(Group, "AutoSuggestBox", "PART_AutoSuggestBox"),
+                N(Pane, "InputSiteWindowClass"),
+                ExplorerWindow(),
+            },
+            realFocusIsFileList);
+
+    [Fact]
+    public void AddressBar_StaleUiaButRealFocusIsFileList_IsFileList()
+    {
+        // The reported bug: typing "publish" in a file list, UIA still naming
+        // the address bar. The popup must open, not fail closed.
+        Assert.Equal(ExplorerContextKind.FileList,
+            ExplorerContextClassifier.Classify(StaleAddressBar(realFocusIsFileList: true)));
+    }
+
+    [Fact]
+    public void AddressBar_RealFocusStillOnTextSurface_StaysAddressBar()
+    {
+        // The rescue must never hijack a genuine address-bar keystroke.
+        Assert.Equal(ExplorerContextKind.AddressBar,
+            ExplorerContextClassifier.Classify(StaleAddressBar(realFocusIsFileList: false)));
+    }
+
+    [Fact]
+    public void SearchBox_StaleUiaButRealFocusIsFileList_IsFileList()
+    {
+        var s = new ExplorerFocusSnapshot("CabinetWClass", "CabinetWClass",
+            N(Edit, "TextBox", "TextBox", " Search ExplorerTypeSearch-Test"),
+            new[]
+            {
+                N(Group, "AutoSuggestBox", "FileExplorerSearchBox"),
+                N(Pane, "InputSiteWindowClass"),
+                ExplorerWindow(),
+            },
+            RealFocusIsFileList: true);
+
+        Assert.Equal(ExplorerContextKind.FileList, ExplorerContextClassifier.Classify(s));
+    }
+
+    [Fact]
+    public void Rename_RealFocusOnFileList_IsNotRescuedIntoFileList()
+    {
+        // Rename is decided by UIA class BEFORE any text-entry branch, so the
+        // rescue must not touch it — a rename field lives in the same
+        // DirectUIHWND the rescue keys on.
+        var s = new ExplorerFocusSnapshot("CabinetWClass", "CabinetWClass",
+            N(Pane, "UIRenameTextElement", "", "Empty Folder"),
+            new[] { ItemsView(), ShellView(), LayoutPane(), ExplorerPane(), ExplorerWindow() },
+            RealFocusIsFileList: true);
+
+        Assert.Equal(ExplorerContextKind.Rename, ExplorerContextClassifier.Classify(s));
+    }
+
     [Fact]
     public void Rename_UIRenameTextElement_PrecedesItemsViewAncestry()
     {

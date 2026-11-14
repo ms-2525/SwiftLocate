@@ -10,7 +10,7 @@
 - **Search keyword:** a typed word ending with `:` that limits a search to folders or files. Defaults `folder:` and `file:`; the owner can change both in Global Search settings. It matches at the START of any typed word and is never part of the name being matched.
 - **File result:** a file row in Global Search's **Search results** section (the real Explorer type icon, from `SystemFileIcons` — the same owner the search popup uses). Enter/click opens the file with its default Windows app.
 - **Everything macro:** Everything's own syntax, always the literal `folder:` / `file:`. Typed keywords are translated to it; the macro is never renamed.
-- **Search results (section):** the whole-disk rows below Favourites and Recent; now folders **and** files ranked together.
+- **Search results (section):** the whole-disk rows below Favourites and History; now folders **and** files ranked together.
 - **Pin / favourite (the same thing):** a folder the owner keeps on purpose in the one shared Favourites list. Pinning adds the highlighted folder; unpinning removes it, on both surfaces. A new pin starts with both display switches ON.
 - **Action menu:** the app's own Ctrl+K / right-click menu for the highlighted row: Open, Open containing folder, Copy path, Copy name, Properties, and Pin to favourites / Remove from favourites (folders only). It is not the Windows shell menu.
 - **Reveal:** open the row's containing folder in Explorer with that row selected.
@@ -29,19 +29,20 @@
 
 ## 2. Core business rules & 4-path data flow
 
-- **Rule 1 — No keyword means everything.** Typing only a name searches folders **and** files on the whole disk. Files and folders are ranked together in one **Search results** list (owner decision). Favourites and Recent (folders) stay above, filtered by the same text.
+- **Rule 1 — No keyword means everything.** Typing only a name searches folders **and** files on the whole disk. Files and folders are ranked together in one **Search results** list (owner decision). Favourites and History (folders) stay above, filtered by the same text.
 - **Rule 2 — A keyword limits, it never widens.** The folder keyword shows only folders; the file keyword shows only files. The keyword is read at the start of a typed word, anywhere in the box, capital letters ignored: `file:gst` and `gst file:` and `report file:gst` all work. The rest of that word is the name to find.
 - **Rule 3 — Keyword alone lists that whole kind.** Typing just `file:` lists files (alphabetical, capped by the visible limit); just `folder:` lists folders the same way.
 - **Rule 4 — Keywords are one shared pair.** Global Search and the Explorer search popup read the same two words from the same settings owner. Changing them in Global Search settings changes both surfaces immediately. Everything's internal macros stay `folder:` / `file:` forever.
 - **Rule 5 — The colon is mandatory and automatic.** A keyword is one word of 1–12 letters or numbers; the app adds the trailing `:` if the owner leaves it out (`f` becomes `f:`). Blank means "factory default". Garbage is refused with a plain message and the previous pair stays.
 - **Rule 6 — The two keywords must differ.** Same word twice (capital letters ignored) is refused.
 - **Rule 7 — Renaming retires the old words.** After changing to `fi:` / `dir:`, typing `file:` is an ordinary name word (quoted for Everything, so it can never act as a macro) and lists nothing. Only the saved words act as keywords.
-- **Rule 8 — `file:` hides the folder lists.** While the file keyword is used, Favourites and Recent are hidden (they are all folders) so "files only" means files only. The folder keyword and no keyword leave those two sections as they are today.
+- **Rule 8 — `file:` hides the folder lists.** While the file keyword is used, Favourites and History are hidden (they are all folders) so "files only" means files only. The folder keyword and no keyword leave those two sections as they are today.
 - **Rule 9 — Both keywords at once is a plain refusal.** No Everything query, no rows, one footer sentence: `Use folder: or file:, not both.` (with the owner's current words).
-- **Rule 10 — Enter on a file opens it (owner decision).** The file opens with its default Windows app, exactly like a double-click in Explorer, and Global Search closes. This replaces the old "never launches a file" rule. A folder row still navigates as today. Opening a file never changes Recent.
-- **Rule 11 — Everything failures stay soft.** If Everything is stopped, files and folders from disk disappear, Favourites/Recent keep working, and the footer says whole-disk search needs Everything.
+- **Rule 10 — Enter on a file opens it (owner decision).** The file opens with its default Windows app, exactly like a double-click in Explorer, and Global Search closes. This replaces the old "never launches a file" rule. A folder row still navigates as today. Opening a file never changes History, but it does add that file to Recent (docs/Recent-Logic.md).
+- **Rule 10b — `@recent` is the separate remembered list.** Typed as the first word, it replaces the ordinary sections with the files and folders successfully opened from Global Search, count-ranked then newest-first; words after it narrow by every-word full-path match and the shared keyword keeps one kind. It never sends a disk query, so files and folders both appear there regardless of `file:`/`folder:` state. Full contract: `docs/Recent-Logic.md`.
+- **Rule 11 — Everything failures stay soft.** If Everything is stopped, files and folders from disk disappear, Favourites/History keep working, and the footer says whole-disk search needs Everything.
 - **Rule 12 — Off is still inert.** With Global Search off there is no window, no query, and no shortcut; the settings page (including the keyword boxes) stays reachable from the lens menu, and a keyword change still applies to the Explorer search popup.
-- **Rule 13 — Ctrl+Enter reveals the row.** A file row opens its folder in Explorer with the file selected; a folder row opens its parent folder with that folder selected. The existing Explorer window is reused when possible; otherwise a new window opens with `/select`. Global Search closes and the opened folder enters Recent. A drive root has no parent: stay open and say `That folder has no parent.`
+- **Rule 13 — Ctrl+Enter reveals the row.** A file row opens its folder in Explorer with the file selected; a folder row opens its parent folder with that folder selected. The existing Explorer window is reused when possible; otherwise a new window opens with `/select`. Global Search closes and the opened folder enters History; Recent is unchanged, because a reveal is not an open. A drive root has no parent: stay open and say `That folder has no parent.`
 - **Rule 14 — Ctrl+K opens the action menu for the highlighted row.** Right-clicking a row selects it and opens the same menu. Menu order: **Open**, **Open containing folder**, **Copy path**, **Copy name**, **Properties**, then **Pin to favourites** / **Remove from favourites** (folder rows only; files never show it). Pin and favourite are the same shared list. Esc closes the menu only; a second Esc closes Global Search. With no highlighted row, Ctrl+K does nothing.
 - **Rule 15 — Ctrl+C copies the path, unless text is selected.** If the search box has a non-empty text selection, Ctrl+C does the normal text copy. Otherwise it copies the highlighted row's full path (`Path copied.`). Ctrl+Shift+C copies the same path in quotes (`Quoted path copied.`). No row and no selection: nothing. A clipboard failure says `Could not copy that path.` and stays open. **The highlight never moves on a row shortcut** — Ctrl+C on the third row copies the third row's path and leaves the highlight on the third row (owner report 2026-11-14: the footer repaint used to snap it back to the first Favourites row).
 - **Rule 16 — Alt+Enter shows Properties.** Opens the native Windows Properties dialog for the highlighted row. The existing focus-loss rule closes Global Search behind it.
@@ -50,8 +51,8 @@
 
 **4-path shadow data check:**
 
-- **Path 1 (normal valid input):** type `gst` → Favourites, Recent, then a mixed Search results list; Enter opens a file or navigates to a folder; Ctrl+Enter reveals; Ctrl+K opens the menu; Ctrl+C copies the path.
-- **Path 2 (blank / missing input):** empty box → Favourites + Recent only, **no** disk query (unchanged). Blank keyword box on save → factory default word. Ctrl+K with no rows → nothing.
+- **Path 1 (normal valid input):** type `gst` → Favourites, History, then a mixed Search results list; Enter opens a file or navigates to a folder; Ctrl+Enter reveals; Ctrl+K opens the menu; Ctrl+C copies the path.
+- **Path 2 (blank / missing input):** empty box → Favourites + History only, **no** disk query (unchanged). Blank keyword box on save → factory default word. Ctrl+K with no rows → nothing.
 - **Path 3 (zero / boundary input):** `file:` alone → files only, alphabetically, capped at the visible limit. Both keywords → refusal sentence, zero rows, zero queries. `~` alone → same as an empty box, zero queries. Ctrl+Enter on a drive root → `That folder has no parent.` A file that vanished after the list painted → `That file was not found.`, no launch.
 - **Path 4 (upstream / file error):** Everything stopped → local folders stay usable, footer explains; file launch fails → `Could not open that file.`, Global Search stays open; clipboard unavailable → `Could not copy that path.`; invalid keyword → plain message, old pair kept; unreadable settings → factory pair.
 
@@ -81,14 +82,14 @@
 - **Bucket 3 — User responsibility (guide only, no code):**
   - Choosing short, easy words; avoiding a word they type inside real file names (a keyword is swallowed at a word start).
   - Accepting that files open with whatever Windows has registered for that type (a `.exe` runs).
-  - Choosing which folders to pin and which recents to keep.
+  - Choosing which folders to pin and which History/Recent items to keep.
   - Using Explorer's own right-click menu when a shell-only action (Send to, Open with, Delete) is needed — Global Search's action menu is intentionally small.
 
 ## 4. Out of scope (not built in this task)
 
 - The real Windows shell context menu (Open with, Send to, Cut, Delete, Rename, shell extensions).
 - Ctrl+Shift+Enter (new Explorer window) and Ctrl+D (direct pin hotkey) — not chosen; pinning lives in the action menu.
-- File rows in Favourites or Recent (those lists stay folders only).
+- File rows in Favourites or History (those lists stay folders only). Recent is the separate `@recent` list and may contain files; it is covered by `docs/Recent-Logic.md`.
 - File content search, previews, thumbnails, or extension filters.
 - Per-surface keyword pairs (owner chose one shared pair).
 - Custom Everything macros or query syntax beyond the two keywords.
@@ -105,20 +106,20 @@ flowchart TD
     A([Owner types in the Global Search box]) --> B{Both keywords present?}
     B -- Yes --> C[No query, no rows<br/>footer: Use folder: or file:, not both.]
     B -- No --> D{Which keyword?}
-    D -- File keyword --> E[Ask Everything for FILES<br/>hide Favourites and Recent]
-    D -- Folder keyword --> F[Ask Everything for FOLDERS<br/>keep Favourites and Recent]
-    D -- None --> G[Ask Everything for FILES AND FOLDERS<br/>keep Favourites and Recent]
+    D -- File keyword --> E[Ask Everything for FILES<br/>hide Favourites and History]
+    D -- Folder keyword --> F[Ask Everything for FOLDERS<br/>keep Favourites and History]
+    D -- None --> G[Ask Everything for FILES AND FOLDERS<br/>keep Favourites and History]
     E --> H[Merge: local folder lists (when shown) then Search results<br/>remove paths already shown, rank by name]
     F --> H
     G --> H
     H --> I{Enter / click on a row}
     I -- Folder row --> J{Navigate existing Explorer window<br/>or open a new one}
-    J -- ok --> K[Record in Recent, close Global Search]
+    J -- ok --> K[Record in History, close Global Search]
     J -- fail --> L[footer: Could not open that folder.]
     I -- File row --> M{File still exists?}
     M -- No --> N[footer: That file was not found.]
     M -- Yes --> O[Open with the default app]
-    O -- ok --> P[Close Global Search<br/>Recent unchanged]
+    O -- ok --> P[Close Global Search<br/>History unchanged]
     O -- fail --> Q[footer: Could not open that file.]
 ```
 
@@ -129,7 +130,7 @@ flowchart TD
     A([A row is highlighted]) --> B{Which shortcut?}
     B -- Enter --> C[Open: file launches, folder navigates]
     B -- Ctrl+Enter --> D{Containing folder exists?}
-    D -- File / normal folder --> E[Navigate the existing Explorer window to the parent<br/>and select the row; else a new window with /select<br/>record the folder in Recent, close]
+    D -- File / normal folder --> E[Navigate the existing Explorer window to the parent<br/>and select the row; else a new window with /select<br/>record the folder in History, close]
     D -- Drive root --> F[footer: That folder has no parent.]
     B -- Ctrl+K / right-click --> G[Action menu: Open, Open containing folder,<br/>Copy path, Copy name, Properties,<br/>Pin to favourites / Remove from favourites - folders only]
     G --> H[Only the highlighted row changes<br/>Esc closes the menu only]
@@ -154,24 +155,24 @@ flowchart TD
 
 Fixture — visible limit 20; keywords `folder:` and `file:`; pins:
 `D:\Work\Clients`, `D:\Work\GST Returns`, `D:\Work\Invoices 2026-27`.
-Recents (newest first): `D:\Work\Audit FY25-26`, `D:\Work\GST Audit 2025-26`,
+History entries (newest first): `D:\Work\Audit FY25-26`, `D:\Work\GST Audit 2025-26`,
 `E:\Compliance\GST Notices`, `D:\Work\Clients`, `F:\Archive\GST Returns 2025`.
 Disk fixture: folders `E:\Compliance\GST Reconciliation`, `D:\Work\GST Returns`
-(pin), `D:\Work\GST Audit 2025-26` (recent), `E:\Compliance\GST Notices` (recent),
-`F:\Archive\GST Returns 2025` (recent); files `D:\Work\GST\GST Return 2026-27.xlsx`,
+(pin), `D:\Work\GST Audit 2025-26` (History), `E:\Compliance\GST Notices` (History),
+`F:\Archive\GST Returns 2025` (History); files `D:\Work\GST\GST Return 2026-27.xlsx`,
 `D:\Work\GST\gst-notes.txt`, `D:\Work\Clients\GST Audit 2025-26.docx`.
 
 | # | Action | Exact expected result |
 |---|--------|-----------------------|
-| 1 | Type `gst` | `Favourites · 1` = `D:\Work\GST Returns`; `Recent · 3` = `D:\Work\GST Audit 2025-26`, `E:\Compliance\GST Notices`, `F:\Archive\GST Returns 2025`; `Search results · 4` in this order: `GST Audit 2025-26.docx`, `GST Reconciliation` (folder), `GST Return 2026-27.xlsx`, `gst-notes.txt`. One mixed Up/Down list; no path twice. |
-| 2 | Type `file:gst` | Favourites and Recent hidden; `Search results · 3` = `GST Audit 2025-26.docx`, `GST Return 2026-27.xlsx`, `gst-notes.txt`. |
-| 3 | Type `folder:gst` | `Favourites · 1` and `Recent · 3` as row 1; `Search results · 1` = `GST Reconciliation`. |
+| 1 | Type `gst` | `Favourites · 1` = `D:\Work\GST Returns`; `History · 3` = `D:\Work\GST Audit 2025-26`, `E:\Compliance\GST Notices`, `F:\Archive\GST Returns 2025`; `Search results · 4` in this order: `GST Audit 2025-26.docx`, `GST Reconciliation` (folder), `GST Return 2026-27.xlsx`, `gst-notes.txt`. One mixed Up/Down list; no path twice. |
+| 2 | Type `file:gst` | Favourites and History hidden; `Search results · 3` = `GST Audit 2025-26.docx`, `GST Return 2026-27.xlsx`, `gst-notes.txt`. |
+| 3 | Type `folder:gst` | `Favourites · 1` and `History · 3` as row 1; `Search results · 1` = `GST Reconciliation`. |
 | 4 | Type `gst file:` | Same screen as row 2 (keyword works at any word start). |
 | 5 | Type `file: folder: gst` | No sections, no rows, footer `Use folder: or file:, not both.`, 0 disk queries. |
-| 6 | Type `file:` alone | Favourites/Recent hidden; `Search results · 3` = the fixture files alphabetically (`GST Audit 2025-26.docx`, `GST Return 2026-27.xlsx`, `gst-notes.txt`); a real disk fills to 20. |
+| 6 | Type `file:` alone | Favourites/History hidden; `Search results · 3` = the fixture files alphabetically (`GST Audit 2025-26.docx`, `GST Return 2026-27.xlsx`, `gst-notes.txt`); a real disk fills to 20. |
 | 7 | Type `~gst` | Same rows as row 1 plus path-only matches (a file inside a `gst` folder whose name does not contain `gst`); name matches still rank above path-only. |
-| 8 | Enter on `GST Return 2026-27.xlsx` | The file opens in its default app; Global Search closes; Recent still starts with `D:\Work\Audit FY25-26` (no file added). |
-| 9 | Enter on `GST Reconciliation` | Existing Explorer window navigates there; Global Search closes; that folder becomes first in Recent. |
+| 8 | Enter on `GST Return 2026-27.xlsx` | The file opens in its default app; Global Search closes; History still starts with `D:\Work\Audit FY25-26` (no file added); Recent now contains that file with count 1. |
+| 9 | Enter on `GST Reconciliation` | Existing Explorer window navigates there; Global Search closes; that folder becomes first in History. |
 | 10 | Delete `gst-notes.txt` while the list is painted, then Enter on it | Footer `That file was not found.`; nothing launches; Global Search stays open. |
 | 11 | Settings → Folder keyword `reports` → Save | Saved as `reports:`; typing `reports:audit` limits to folders containing `audit`; the file keyword still works as `file:`. |
 | 12 | Settings → Folder keyword `file:` while File keyword is `file:` → Save | Refused: `Those two keywords must be different.`; both words unchanged. |
@@ -180,18 +181,18 @@ Disk fixture: folders `E:\Compliance\GST Reconciliation`, `D:\Work\GST Returns`
 | 15 | Settings → Folder `dir`, File `fi` → Save, restart | `settings.json` holds `"searchKeywords":{"folder":"dir:","file":"fi:"}`; `fi:gst` lists files, `dir:gst` lists folders; the Explorer search popup understands `fi:` and `dir:` too. |
 | 16 | After row 15, type `file:gst` | 0 rows: `file:` is now an ordinary word, quoted, and no Windows name can contain `:` — nothing matches, no Everything macro is used. |
 | 17 | Remove `searchKeywords` from `settings.json`, restart | Both words are `folder:` / `file:`; `gst` again searches files and folders. |
-| 18 | Everything stopped, type `gst` | Favourites/Recent still filter; `Search results` section shows `Whole-disk search needs Everything x64 running.` |
+| 18 | Everything stopped, type `gst` | Favourites/History still filter; `Search results` section shows `Whole-disk search needs Everything x64 running.` |
 | 19 | Open settings page while Global Search is OFF, change the folder keyword to `dir:`, Save | Saved; Explorer search popup accepts `dir:` immediately; no Global Search window or query exists. |
 | 20 | Settings file mid-edit: `"folder":"fi:"`, `"file":"fi:"` | Next start: both fall back to `folder:` / `file:` (the pair is invalid together). |
-| 21 | Ctrl+Enter on `GST Return 2026-27.xlsx` | Explorer shows `D:\Work\GST` with `GST Return 2026-27.xlsx` selected; Global Search closes; Recent first = `D:\Work\GST`. |
-| 22 | Ctrl+Enter on `GST Reconciliation` | Explorer shows `E:\Compliance` with `GST Reconciliation` selected; Global Search closes; Recent first = `E:\Compliance`. |
+| 21 | Ctrl+Enter on `GST Return 2026-27.xlsx` | Explorer shows `D:\Work\GST` with `GST Return 2026-27.xlsx` selected; Global Search closes; History first = `D:\Work\GST`; Recent unchanged. |
+| 22 | Ctrl+Enter on `GST Reconciliation` | Explorer shows `E:\Compliance` with `GST Reconciliation` selected; Global Search closes; History first = `E:\Compliance`; Recent unchanged. |
 | 23 | Ctrl+Enter on a drive root row `C:\` | Global Search stays open; footer `That folder has no parent.` |
 | 24 | Ctrl+C on `gst-notes.txt`, no text selected | Clipboard = `D:\Work\GST\gst-notes.txt`; footer `Path copied.`; the highlight stays on `gst-notes.txt` |
 | 25 | Select `gs` in the search box, press Ctrl+C | Clipboard = `gs`; the row path is not copied; footer unchanged. |
 | 26 | Ctrl+Shift+C on `gst-notes.txt` | Clipboard = `"D:\Work\GST\gst-notes.txt"`; footer `Quoted path copied.` |
 | 27 | Ctrl+K on `gst-notes.txt` | Menu = Open, Open containing folder, Copy path, Copy name, Properties (5 rows, no pin row). Esc closes the menu only; Global Search stays open; Esc again closes it. |
 | 28 | Ctrl+K on pinned `D:\Work\GST Returns` → `Remove from favourites` | `Favourites · 2`; the folder panel loses it too. |
-| 29 | Ctrl+K on recent `D:\Work\Audit FY25-26` → `Pin to favourites` | `Favourites · 4`, new pin last, both Panel and Search switches ON. |
+| 29 | Ctrl+K on History row `D:\Work\Audit FY25-26` → `Pin to favourites` | `Favourites · 4`, new pin last, both Panel and Search switches ON. |
 | 30 | Alt+Enter on `D:\Work\GST Returns` | Windows Properties dialog for the folder; Global Search closes by the existing focus-loss rule. |
 | 31 | Ctrl+K with no rows | Nothing happens; no menu, no message. |
 | 32 | Right-click `GST Reconciliation` | That row becomes highlighted and the same 6-row menu opens for it. |
@@ -217,8 +218,8 @@ Disk fixture: folders `E:\Compliance\GST Reconciliation`, `D:\Work\GST Returns`
   `IsFolder`), kind-filtered client-side, ranked through
   `SearchResultRanker.ShapeParsed(..., matchPath)` (new optional `matchPath` parameter; kind-only
   queries stay alphabetical via `ShapeAll`). `IGlobalSearchSource` follows.
-- **Rows/filter:** `GlobalSearchRow` gains `IsFolder` (default `true`; favourites/recent always
-  true). `GlobalSearchFilter.Apply(..., SearchKind kind, ...)` omits Favourites and Recent when the
+- **Rows/filter:** `GlobalSearchRow` gains `IsFolder` (default `true`; favourites/History always
+  true, Recent can be either). `GlobalSearchFilter.Apply(..., SearchKind kind, ...)` omits Favourites and History when the
   kind is Files, omits every section on Conflict, and otherwise behaves exactly as today (dedupe,
   `N of M` headers, dead-pin notice).
 - **Controller:** `Services/GlobalSearchController.cs` — parses the query, sets the conflict footer,
@@ -232,7 +233,7 @@ Disk fixture: folders `E:\Compliance\GST Reconciliation`, `D:\Work\GST Returns`
   (production: `Clipboard.SetText` on the UI thread), `Func<string,bool> showProperties`
   (new `Services/ShellProperties.cs` via `SHObjectProperties`). Pin/Unpin reuses
   `FolderPanelFavourites` + `SyncFavouriteSettings`; footers `Pinned.` /
-  `Removed from favourites.` Recent is written for a revealed folder, never for a file.
+  `Removed from favourites.` History is written for a revealed folder, never for a file; Recent is never written by a reveal.
   Settings paint gains the current pair + keyword error; new view event
   `KeywordsSubmitted(folder, file)`; new `IGlobalSearchView.ShowSettings` parameters.
 - **Keyboard:** `UI/GlobalSearchWindow.xaml.cs` `OnPreviewKeyDown` handles Ctrl+Enter, Ctrl+K,
@@ -247,13 +248,13 @@ Disk fixture: folders `E:\Compliance\GST Reconciliation`, `D:\Work\GST Returns`
   first Favourites row). The controller remembers the row by **path + section** as well as by index
   (`IndexOfSelected`, the same resolve order as the folder panel): an index alone drifts whenever a
   repaint inserts or removes a row above, which pinning does by adding the new Favourites row over
-  the Recent row the owner was on. Pinned by
+  the History row the owner was on. Pinned by
   `GlobalSearchControllerTests.CopyPath_KeepsTheHighlightOnTheRowTheOwnerMovedTo`,
   `CopyPath_AfterAMoveWithNoDiskRows_StaysOnTheMovedRow`,
   `PinningFromTheMenu_KeepsTheHighlightOnTheRowThatWasPinned` +
   `GlobalSearchWindowRenderTests.MovingTheHighlight_ReportsTheNewIndexToTheController`.
 - **View:** `UI/GlobalSearchWindow.xaml(.cs)` — the curated lists keep their defined folder colour
-  (Favourites pink, Recent grey); **Search results** rows get the real Explorer icon from the
+  (Favourites pink, History and Recent folders grey; a Recent file gets the real type icon); **Search results** rows get the real Explorer icon from the
   shared `UI/FileIconView` presenter (folder icon for folders, registered type icon for files;
   the same size and column as the popup and the folder panel; a null lookup degrades to the flat
   glyph); placeholder becomes `Search files and folders… · ~ also matches the path`;

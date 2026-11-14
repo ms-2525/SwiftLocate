@@ -1025,8 +1025,8 @@
                                 </MenuItem>
                                 <!-- Global Search (separate component):
                                       one master ON/OFF. OFF removes its shortcut
-                                      and window; the shared pinned/recent lists
-                                      stay saved. Opens its settings page.
+                                      and window; the shared Favourites and History
+                                      lists stay saved. Opens its settings page.
                                       AFTER Diagnostics on purpose: the documented
                                       Folder-panel → Diagnostics adjacency stays
                                       untouched. -->

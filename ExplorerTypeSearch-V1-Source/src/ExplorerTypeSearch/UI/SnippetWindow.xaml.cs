@@ -36,6 +36,10 @@ public partial class SnippetWindow : Window, ISnippetView
         SnippetStore.Message(SnippetStore.SaveResult.ReservedByAlias)
             ?? "That word is a folder alias — pick a different trigger.";
 
+    /// <summary>The exact refusal for the built-in <c>@recent</c> trigger.</summary>
+    private static readonly string BuiltInReservedMessage =
+        RecentScope.TriggerReservedSentence;
+
     private readonly WindowPlacementPin _pin = new();
     private IReadOnlyList<SnippetItem> _items = Array.Empty<SnippetItem>();
     private Func<string, bool>? _aliasOwner;
@@ -469,16 +473,21 @@ public partial class SnippetWindow : Window, ISnippetView
                 && !string.Equals(typed, _editingTrigger, StringComparison.OrdinalIgnoreCase)
                 && _items.Any(item =>
                     string.Equals(item.Trigger, typed, StringComparison.OrdinalIgnoreCase));
-            bool reserved = !duplicate
-                && !string.Equals(typed, _editingTrigger, StringComparison.OrdinalIgnoreCase)
+            bool sameAsBefore = string.Equals(typed, _editingTrigger, StringComparison.OrdinalIgnoreCase);
+            bool builtIn = !duplicate && !sameAsBefore && RecentScope.IsReservedTrigger(typed);
+            bool reserved = !duplicate && !builtIn && !sameAsBefore
                 && SnippetStore.IsReservedByAlias(typed, _aliasOwner);
-            bool blocked = duplicate || reserved;
+            bool blocked = duplicate || reserved || builtIn;
             SubmitButton.IsHitTestVisible = !blocked;
             SubmitButton.Opacity = blocked ? 0.5 : 1.0;
             if (blocked)
             {
                 _duplicateHint = true;
-                ErrorText.Text = duplicate ? DuplicateMessage : AliasReservedMessage;
+                ErrorText.Text = duplicate
+                    ? DuplicateMessage
+                    : builtIn
+                        ? BuiltInReservedMessage
+                        : AliasReservedMessage;
                 ErrorText.Visibility = Visibility.Visible;
             }
             else if (_duplicateHint)

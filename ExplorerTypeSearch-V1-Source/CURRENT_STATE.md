@@ -2,7 +2,39 @@
 
 **Updated:** 2026-11-14
 **Status:** Row-icon policy pass audited (2026-11-14) — curated lists keep their defined colours, whole-disk rows use the real Explorer icons; gate green; BOTH publishes rebuilt. The 2026-11-13 module audit stands.
-**Active tasks:** none. Owner click-through below.
+**Active tasks:** owner live check of the Open/Save popup attribution (below). Owner click-through below.
+
+## 2026-11-14 — Milestone Audit: whole tree, `@recent`
+
+`@recent` audited against `docs/Recent-Logic.md` (store, reserved word, parser, filter,
+controller, Clear recent, save shape): both axes pass. One false green fixed — the cap's
+third tie-break (path Z→A) and the oldest-last-open eviction had no test; two literal tests
+added and mutation-proven. Rename drift fixed in `Global-Search-Path-Logic.md` and seven
+production comments; the Features card now carries the Recent Bucket-3 notes.
+Gate: build 0 warnings, 2736 non-live tests passed. Live not run.
+
+## 2026-11-14 — Open/Save popup: no silent refusal, no fingerprint gate
+
+Owner report: the folder panel was showing, but typing in the file list did
+not open the search popup. The folder panel and the popup share the kind +
+address-band gate; the popup had two extra silent refusals:
+
+- `FilePickerEligibility.Explain` now names the first failing gate
+  (`kind`/`band`/`focus-unreadable`/`folder`/`focus`) and `IsEligible` is
+  exactly `Explain is null`. `AppController.TryReadFilePicker` logs one Debug
+  `picker.skip` line with the gate word plus the focused control's class/id
+  (no title, no path) — a refused keystroke is never silent again.
+- The address fingerprint is a continuity hint, never an eligibility gate.
+  A readable folder with an unreadable breadcrumb (the expanded address edit
+  has no `1001 ToolbarWindow32`) used to refuse the session outright. It now
+  starts with an empty hint; `PickerFastPathStillValid` refuses the fast path,
+  so the slow path re-resolves the folder on every keystroke (spec §4.3).
+
+Pinned by `FilePickerEligibilityTests.Explain_NamesTheFirstFailingGate`,
+`Explain_IsNullExactlyWhenIsEligible`, and the
+`ContinuityFingerprint_*` cases. Gate: build 0 warnings, 2647 tests passed.
+Both publishes rebuilt; zip rewritten. The **Dev** exe was started (Debug log
+carries `picker.skip`) so the next live attempt names its own cause.
 
 ## 2026-11-14 — Row icon policy (Milestone Audit)
 

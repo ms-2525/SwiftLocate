@@ -51,6 +51,7 @@
 - **Bucket 1: Hard Enforce (app refuses, tests pin it)**
   - One trigger, one snippet (case-insensitive); no whitespace in a trigger; 1–32 characters; expansion ≤ 4000; ≤ 200 snippets.
   - A word is a folder alias or a snippet trigger, never both (Rule 14); each page refuses with its own sentence.
+  - The built-in `@recent` command owns its exact trigger shapes: a new trigger `@recent` or `@recent~` (any case) is refused with **That trigger is the built-in @recent command — pick a different trigger.**; `@recent2` and `@recently` stay ordinary triggers, and a legacy saved `@recent` may still edit its text.
   - Never expand in our own process or while our focus-less surfaces own the keyboard.
   - Never re-expand SwiftLocate's own injected output.
   - Master OFF installs no listener and writes no snippet data.
@@ -135,6 +136,7 @@ Expected outcomes are literals, so the domain test copies these exact rows.
 - **Empty list:** **No snippets yet. Use + Add snippet to create one.**
 - **Duplicate trigger:** typing a saved trigger (ignoring case) shows **That trigger is already used.** and dims the Add/Save button before it can be pressed; the save is still refused by the store.
 - **A folder alias's word:** typing an alias-shaped trigger that a saved alias owns shows **That word is a folder alias — pick a different trigger.** and dims Add the same way. The trigger box still types normally; the hint only refuses the save.
+- **The built-in `@recent` word:** typing exactly `@recent` or `@recent~` (any case) shows **That trigger is the built-in @recent command — pick a different trigger.** and dims Add the same way; editing a legacy saved `@recent` snippet's text is still allowed.
 - **Master OFF:** the list stays editable; a line reads **Snippets are off. Nothing expands.** **ON:** a line reads **Type a trigger anywhere.**
 - **Warnings:** the yellow mid-word note appears only while the trigger being saved ends in a letter or digit.
 - **Error line:** red, under the card, for the exact sentences in Rules 7–8.

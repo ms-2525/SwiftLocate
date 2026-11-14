@@ -5,7 +5,7 @@ namespace ExplorerTypeSearch.Services;
 /// <summary>
 /// Sole owner of the global search's lifecycle (owner requirements
 /// 2026-11-11): a separate component with ONE master switch, opened by a
-/// user-defined global shortcut, showing the SHARED pinned/recent lists above
+/// user-defined global shortcut, showing the SHARED pinned and History lists above
 /// whole-disk folder results. Off is fully inert — no window, no query, no
 /// writes. Nothing here touches the Explorer search popup or the Open/Save
 /// panel. Rules live in <see cref="GlobalSearchFilter"/> /
@@ -36,6 +36,18 @@ public sealed class GlobalSearchController : IDisposable
     public const string AliasReservedSentence =
         "That word is a snippet trigger — pick a different alias.";
 
+    /// <summary>Exact empty sentence when nothing has been opened yet.</summary>
+    public const string RecentNothingOpenedSentence =
+        "Nothing has been opened from Global Search yet.";
+
+    /// <summary>Exact empty sentence when every remembered path is missing.</summary>
+    public const string RecentNoneAvailableSentence =
+        "No recent items are available.";
+
+    /// <summary>Exact empty sentence for a keyword-only filter with no match.</summary>
+    public const string RecentFilterSentence =
+        "No recent items match this filter.";
+
     /// <summary>
     /// Row cap for the whole-disk section. Aliases the Global Search limit
     /// ceiling so one constant owns it — never re-declare 100 here.
@@ -47,6 +59,7 @@ public sealed class GlobalSearchController : IDisposable
     private readonly IGlobalSearchSource _search;
     private readonly FolderPanelHistory _history;
     private readonly FolderPanelFavourites _favourites;
+    private readonly GlobalSearchRecent _recent;
     private readonly ExcludedPaths _exclusions;
     private readonly FolderAliases _aliases;
     private readonly GlobalSearchSettings _settings;
@@ -94,6 +107,9 @@ public sealed class GlobalSearchController : IDisposable
     private string? _emptyText;
     private string? _keywordError;
     private string? _footer;
+    // True while the first word is exactly `@recent`: the closed remembered
+    // list, never a whole-disk query.
+    private bool _recentOnly;
     private bool _disposed;
     // A window-local second-tap close and the global hotkey trigger can run
     // within a few milliseconds of each other; this suppresses the reopen.
@@ -125,13 +141,15 @@ public sealed class GlobalSearchController : IDisposable
         Func<string, bool> openNewWindow,
         Func<Action, CancellationToken, Task>? delay = null,
         FolderAliases? aliases = null,
-        Func<string, bool>? aliasReserved = null)
+        Func<string, bool>? aliasReserved = null,
+        GlobalSearchRecent? recent = null)
     {
         _viewFactory = viewFactory;
         _placement = placement;
         _search = search;
         _history = history;
         _favourites = favourites;
+        _recent = recent ?? new GlobalSearchRecent();
         _exclusions = exclusions;
         _aliases = aliases ?? new FolderAliases();
         _settings = settings;
@@ -197,6 +215,7 @@ public sealed class GlobalSearchController : IDisposable
             _scopeEntry = null;
             _emptyText = null;
             _keywordError = null;
+            _recentOnly = false;
             _query = string.Empty;
             _selected = 0;
             _selectedPath = null;
@@ -207,7 +226,7 @@ public sealed class GlobalSearchController : IDisposable
             view.ShowSettings(false, true, Gesture.ToDisplay(),
                 _panelSettings.ShowHistory, _settings.ShowHistory,
                 _rootSettings.Keywords.Folder, _rootSettings.Keywords.File, null,
-                _settings.MaxResults);
+                _settings.MaxResults, _recent.Count > 0);
             view.ShowFavouritesPage(false, Array.Empty<FavouriteEntry>(), null);
             // Paint BEFORE showing (owner report 2026-11-12: the window
             // "sometimes flashes" when triggered). Rows built while hidden
@@ -256,6 +275,7 @@ public sealed class GlobalSearchController : IDisposable
             _scopeEntry = null;
             _emptyText = null;
             _keywordError = null;
+            _recentOnly = false;
             // Settings content is built before the window appears: same
             // no-first-frame-flash rule as Open above.
             Paint(view);
@@ -322,6 +342,7 @@ public sealed class GlobalSearchController : IDisposable
             _aliasesPageError = null;
             _scopeEntry = null;
             _emptyText = null;
+            _recentOnly = false;
             _query = string.Empty;
             _disk = null;
             _footer = null;
@@ -415,7 +436,7 @@ public sealed class GlobalSearchController : IDisposable
     }
 
     /// <summary>
-    /// Records a visit in the SHARED recent list while either surface is
+    /// Records a visit in the SHARED History list while either surface is
     /// enabled (never while both are off). Called by the composition root for
     /// Explorer visits. Never throws.
     /// </summary>
@@ -455,12 +476,27 @@ public sealed class GlobalSearchController : IDisposable
             _scopeEntry = null;
             _emptyText = null;
             GlobalSearchQuery.ParsedQuery parsed = ParseQuery();
-            if (parsed.Alias is not null)
+            _recentOnly = parsed.RecentOnly;
+            if (parsed.RecentOnly)
+            {
+                // The recent list is local and instant: only the keyword
+                // refusal can produce a footer, and no disk query is sent.
+                // Cancel any answer already in flight from the previous text,
+                // so a Search results section can never appear in the mode.
+                CancelDisk();
+                _footer = parsed.IsConflict ? ConflictFooter() : null;
+            }
+            else if (parsed.Alias is not null)
+            {
                 ResolveAliasState(parsed);
+            }
             else if (parsed.IsConflict)
+            {
                 _footer = ConflictFooter();
+            }
             Paint(view);
-            StartDiskQuery(view);
+            if (!_recentOnly)
+                StartDiskQuery(view);
         }
         catch (Exception ex)
         {
@@ -561,6 +597,10 @@ public sealed class GlobalSearchController : IDisposable
     {
         try
         {
+            // The same one-open rule as a row: a second Enter after the first
+            // successful jump closed the window records nothing.
+            if (!view.IsVisible)
+                return;
             FolderAliasEntry? entry = _scopeEntry;
             if (entry is null)
                 return;
@@ -589,7 +629,100 @@ public sealed class GlobalSearchController : IDisposable
                 _panelSettings.History = _history.ToSaved().ToList();
                 Persist();
             }
+            RecordRecent(folder, isFolder: true);
             CloseAfterOpening();
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("globalsearch", AppLogger.ErrorCategory(ex));
+        }
+    }
+
+    /// <summary>
+    /// The exact empty sentence for the recent mode (docs/Recent-Logic.md
+    /// rule 9), or null while rows are visible. Never throws.
+    /// </summary>
+    private string? RecentEmptyText(
+        GlobalSearchQuery.ParsedQuery parsed, GlobalSearchResult result)
+    {
+        try
+        {
+            if (result.FlatRows.Count != 0)
+                return null;
+            // Both keywords keep the existing refusal footer and the generic
+            // empty card, exactly like an ordinary search.
+            if (parsed.IsConflict)
+                return null;
+            if (_recent.Count == 0)
+                return RecentNothingOpenedSentence;
+            int live = 0;
+            foreach (RecentItem item in _recent.Entries)
+            {
+                bool exists = true;
+                try
+                {
+                    exists = item.IsFolder ? _folderExists(item.Path) : _fileExists(item.Path);
+                }
+                catch { exists = true; }
+                if (exists)
+                    live++;
+            }
+            if (live == 0)
+                return RecentNoneAvailableSentence;
+            if (parsed.Words.Count != 0)
+                return $"No recent items match “{string.Join(" ", parsed.Words)}”.";
+            return RecentFilterSentence;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Records one successful open in the Recent list and saves through the
+    /// one funnel. The count and time are never shown and never logged.
+    /// Never throws.
+    /// </summary>
+    private void RecordRecent(string path, bool isFolder)
+    {
+        try
+        {
+            if (!_recent.Record(path, isFolder, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()))
+                return;
+            SyncRecentSettings();
+            Persist();
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("globalsearch", AppLogger.ErrorCategory(ex));
+        }
+    }
+
+    /// <summary>
+    /// Copies the live Recent list into the root settings object before the
+    /// one save funnel runs. Never throws.
+    /// </summary>
+    private void SyncRecentSettings()
+    {
+        try { _rootSettings.RecentItems = _recent.ToSaved().ToList(); }
+        catch { }
+    }
+
+    /// <summary>
+    /// Settings → Recent → Clear: empties ONLY the Recent store and saves at
+    /// once. History, Favourites, aliases, exclusions, and disk files stay
+    /// untouched. Works while Global Search is off. Never throws.
+    /// </summary>
+    private void OnClearRecentRequested(IGlobalSearchView view)
+    {
+        try
+        {
+            _footer = null;
+            _recent.Clear();
+            SyncRecentSettings();
+            Persist();
+            Paint(view);
         }
         catch (Exception ex)
         {
@@ -604,6 +737,9 @@ public sealed class GlobalSearchController : IDisposable
         if (text.Length == 0)
             return;
         GlobalSearchQuery.ParsedQuery parsed = ParseQuery();
+        // `@recent` is a closed remembered list: it never reaches Everything.
+        if (parsed.RecentOnly)
+            return;
         // A dead alias folder must never reach Everything (rule 7); a bare
         // alias is a jump (rule 8). Both send nothing.
         if (parsed.Alias is not null)
@@ -676,19 +812,33 @@ public sealed class GlobalSearchController : IDisposable
         if (view is null)
             return;
         GlobalSearchQuery.ParsedQuery parsed = ParseQuery();
+        _recentOnly = parsed.RecentOnly;
         // The scope holds whenever the first word names a saved alias, even if
-        // its folder is gone (rule 7): Favourites and Recent stay hidden.
+        // its folder is gone (rule 7): Favourites and History stay hidden.
         bool scoped = parsed.Alias is not null;
         bool live = scoped && IsAliasFolderLive(parsed);
-        GlobalSearchResult result = GlobalSearchFilter.Apply(
-            _favourites.GlobalSearchEntries,
-            _history.Entries,
-            _disk,
-            _query,
-            _settings.ShowHistory,
-            parsed.Kind,
-            _folderExists,
-            scoped);
+        GlobalSearchResult result;
+        if (parsed.RecentOnly)
+        {
+            result = GlobalSearchFilter.ApplyRecent(
+                _recent.Entries,
+                parsed.RecentText,
+                parsed.Kind,
+                (path, isFolder) => isFolder ? _folderExists(path) : _fileExists(path));
+            _emptyText = RecentEmptyText(parsed, result);
+        }
+        else
+        {
+            result = GlobalSearchFilter.Apply(
+                _favourites.GlobalSearchEntries,
+                _history.Entries,
+                _disk,
+                _query,
+                _settings.ShowHistory,
+                parsed.Kind,
+                _folderExists,
+                scoped);
+        }
         int selected = IndexOfSelected(result);
         _selected = selected;
         _paintedRows = result.FlatRows;
@@ -712,7 +862,7 @@ public sealed class GlobalSearchController : IDisposable
             _settings.Enabled,
             null,
             _emptyText,
-            live);
+            live || parsed.RecentOnly);
         view.ShowSettings(
             _settingsOpen,
             _settings.Enabled,
@@ -722,7 +872,8 @@ public sealed class GlobalSearchController : IDisposable
             _rootSettings.Keywords.Folder,
             _rootSettings.Keywords.File,
             _keywordError,
-            _settings.MaxResults);
+            _settings.MaxResults,
+            _recent.Count > 0);
         IReadOnlyList<FavouriteEntry> entries = Array.Empty<FavouriteEntry>();
         try { entries = _favourites.DisplayEntries; } catch { }
         view.ShowFavouritesPage(_favouritesPageOpen, entries, _favouritesPageError);
@@ -835,6 +986,12 @@ public sealed class GlobalSearchController : IDisposable
     {
         try
         {
+            // A double-click and its Enter can both arrive before the first
+            // open hides the window. The window is already gone after the
+            // first successful open, so a late second activation must not
+            // launch it again or add a second Recent count (path 4).
+            if (!view.IsVisible)
+                return;
             string fullPath = (path ?? string.Empty).Trim();
             if (fullPath.Length == 0)
                 return;
@@ -854,6 +1011,7 @@ public sealed class GlobalSearchController : IDisposable
                     Paint(view);
                     return;
                 }
+                RecordRecent(fullPath, isFolder: false);
                 CloseAfterOpening();
                 return;
             }
@@ -882,6 +1040,7 @@ public sealed class GlobalSearchController : IDisposable
                 _panelSettings.History = _history.ToSaved().ToList();
                 Persist();
             }
+            RecordRecent(folder, isFolder: true);
             CloseAfterOpening();
         }
         catch (Exception ex)
@@ -1396,6 +1555,15 @@ public sealed class GlobalSearchController : IDisposable
                 Paint(view);
                 return;
             }
+            // The built-in `@recent` owns its word: no new alias may claim it,
+            // whatever its casing. An alias already saved in an older file is
+            // never deleted — this refuses only a NEW one.
+            if (RecentScope.IsReservedAlias(alias))
+            {
+                _aliasesPageError = RecentScope.AliasReservedSentence;
+                Paint(view);
+                return;
+            }
             switch (_aliases.TryAdd(alias, path, _folderExists, _aliasReserved))
             {
                 case FolderAliases.AddResult.Added:
@@ -1623,6 +1791,7 @@ public sealed class GlobalSearchController : IDisposable
             view.SetRecorder(false, null, null);
             Paint(view);
         };
+        view.ClearRecentRequested += (_, _) => OnClearRecentRequested(view);
         view.EnabledChanged += enabled => SetEnabled(enabled);
         view.FavouritesManageRequested += (_, _) => OpenFavouritesPage(view);
         view.FavouritesPageClosed += (_, _) => CloseFavouritesPage(view);

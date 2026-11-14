@@ -450,6 +450,38 @@ public sealed class AppLoggerTests : IDisposable
     }
 
     [Fact]
+    public void FilePickerSkipped_IsDebugContextEvent_WithGateAndFocusOnly()
+    {
+        // Owner report 2026-11-14: the popup's refusal used to be silent, so
+        // "typed in the file list and nothing opened" had no cause in log.md.
+        var sink = new MemorySink();
+        AppLogger.Configure(sink, AppLogLevel.Debug);
+
+        AppLogger.FilePickerSkipped(
+            FilePickerSkipReasons.Focus, "DirectUIHWND", 0);
+
+        Assert.True(WaitForCount(sink, 1), "picker.skip event must arrive");
+        var e = sink.Snapshot()[0];
+        Assert.Equal(AppLogLevel.Debug, e.Level);
+        Assert.Equal(AppLogCategories.Context, e.Category);
+        Assert.Equal(AppLogEvents.FilePickerSkipped, e.Event);
+        Assert.Equal("reason=focus;fclass=DirectUIHWND;fid=0", e.Detail);
+    }
+
+    [Fact]
+    public void FilePickerSkippedDetail_FoldsAHostileClass_AndNullFocus()
+    {
+        // A class name is OS metadata, but the line shape still wins: path
+        // separators, spaces and quotes never survive into the detail.
+        Assert.Equal("reason=folder;fclass=unknown;fid=0",
+            AppLogger.FilePickerSkippedDetail(FilePickerSkipReasons.Folder, null, 0));
+        Assert.DoesNotContain("\\",
+            AppLogger.FilePickerSkippedDetail(FilePickerSkipReasons.Focus, "C:\\evil class", 1148));
+        Assert.DoesNotContain(" ",
+            AppLogger.FilePickerSkippedDetail(FilePickerSkipReasons.Focus, "C:\\evil class", 1148));
+    }
+
+    [Fact]
     public void LogEvent_ToJsonLine_EscapesControlCharacters()
     {
         var e = new AppLogEvent(

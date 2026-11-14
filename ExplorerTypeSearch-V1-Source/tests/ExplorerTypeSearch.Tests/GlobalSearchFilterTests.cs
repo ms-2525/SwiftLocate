@@ -18,7 +18,7 @@ public sealed class GlobalSearchFilterTests
         @"D:\Work\Invoices 2026-27",
     ];
 
-    private static readonly string[] Recents =
+    private static readonly string[] HistoryEntries =
     [
         @"D:\Work\Audit FY25-26",
         @"D:\Work\GST Audit 2025-26",
@@ -33,7 +33,7 @@ public sealed class GlobalSearchFilterTests
         // The controller passes only entries whose per-entry Global Search
         // switch is ON; showFav here simulates that surface filter.
         GlobalSearchFilter.Apply(
-            showFav ? Pins : Array.Empty<string>(), Recents, disk, query, showHist, kind);
+            showFav ? Pins : Array.Empty<string>(), HistoryEntries, disk, query, showHist, kind);
 
     private static SearchResult Folder(string path) =>
         new(GlobalSearchFilter.NameOfPath(path), path, true);
@@ -44,15 +44,15 @@ public sealed class GlobalSearchFilterTests
     // ---- empty box ----
 
     [Fact]
-    public void EmptyQuery_ShowsFavouritesThenRecent_NoDiskSection()
+    public void EmptyQuery_ShowsFavouritesThenHistory_NoDiskSection()
     {
         GlobalSearchResult result = Apply("");
 
         Assert.Equal(2, result.Sections.Count);
         Assert.Equal(GlobalSearchSectionKind.Favourites, result.Sections[0].Kind);
         Assert.Equal("Favourites · 3", result.Sections[0].HeaderText);
-        Assert.Equal(GlobalSearchSectionKind.Recent, result.Sections[1].Kind);
-        Assert.Equal("Recent · 5", result.Sections[1].HeaderText);
+        Assert.Equal(GlobalSearchSectionKind.History, result.Sections[1].Kind);
+        Assert.Equal("History · 5", result.Sections[1].HeaderText);
         Assert.Equal(8, result.VisibleCount);
         Assert.Null(result.Notice);
     }
@@ -93,7 +93,7 @@ public sealed class GlobalSearchFilterTests
         Assert.Single(result.Sections[0].Rows);
         Assert.Equal(@"D:\Work\GST Returns", result.Sections[0].Rows[0].Path);
 
-        Assert.Equal("Recent · 3 of 5", result.Sections[1].HeaderText);
+        Assert.Equal("History · 3 of 5", result.Sections[1].HeaderText);
         Assert.Equal(
             [@"D:\Work\GST Audit 2025-26", @"E:\Compliance\GST Notices", @"F:\Archive\GST Returns 2025"],
             result.Sections[1].Rows.Select(r => r.Path).ToArray());
@@ -108,24 +108,24 @@ public sealed class GlobalSearchFilterTests
     public void FullPathIsMatched_NotJustTheFolderName()
     {
         // "compliance" appears only in the path, never in a folder name:
-        // one Recent row matches, and no Favourites section survives.
+        // one History row matches, and no Favourites section survives.
         GlobalSearchResult result = Apply("compliance");
         Assert.Single(result.Sections);
-        Assert.Equal("Recent · 1 of 5", result.Sections[0].HeaderText);
+        Assert.Equal("History · 1 of 5", result.Sections[0].HeaderText);
         Assert.Equal(@"E:\Compliance\GST Notices", result.Sections[0].Rows[0].Path);
     }
 
     [Fact]
     public void TildeMarker_IsIgnoredByTheLocalFilter()
     {
-        // Pinned/Recent already match the full path; the marker is stripped
+        // Pinned/History already match the full path; the marker is stripped
         // so it can never become a literal character here.
         GlobalSearchResult result = Apply("~gst");
 
         Assert.Equal(2, result.Sections.Count);
         Assert.Equal("Favourites · 1 of 3", result.Sections[0].HeaderText);
         Assert.Equal(@"D:\Work\GST Returns", result.Sections[0].Rows[0].Path);
-        Assert.Equal("Recent · 3 of 5", result.Sections[1].HeaderText);
+        Assert.Equal("History · 3 of 5", result.Sections[1].HeaderText);
     }
 
     [Fact]
@@ -135,7 +135,7 @@ public sealed class GlobalSearchFilterTests
 
         Assert.Equal(2, result.Sections.Count);
         Assert.Equal("Favourites · 3", result.Sections[0].HeaderText);
-        Assert.Equal("Recent · 5", result.Sections[1].HeaderText);
+        Assert.Equal("History · 5", result.Sections[1].HeaderText);
         Assert.Equal(8, result.VisibleCount);
     }
 
@@ -189,7 +189,7 @@ public sealed class GlobalSearchFilterTests
     // ---- switches ----
 
     [Fact]
-    public void AllFavouritesHidden_ShowsTheHeaderPlusRecent()
+    public void AllFavouritesHidden_ShowsTheHeaderPlusHistory()
     {
         // The header stays (with the manage button) even when every entry is
         // hidden for this surface.
@@ -198,12 +198,12 @@ public sealed class GlobalSearchFilterTests
         Assert.Equal(GlobalSearchSectionKind.Favourites, result.Sections[0].Kind);
         Assert.Equal("Favourites · 0", result.Sections[0].HeaderText);
         Assert.Empty(result.Sections[0].Rows);
-        Assert.Equal(GlobalSearchSectionKind.Recent, result.Sections[1].Kind);
+        Assert.Equal(GlobalSearchSectionKind.History, result.Sections[1].Kind);
         Assert.Equal(5, result.VisibleCount);
     }
 
     [Fact]
-    public void RecentHidden_ShowsOnlyPins()
+    public void HistoryHidden_ShowsOnlyPins()
     {
         GlobalSearchResult result = Apply("", showHist: false);
         Assert.Single(result.Sections);
@@ -286,12 +286,12 @@ public sealed class GlobalSearchFilterTests
         Assert.Null(result.Notice);
     }
 
-    // ---- missing recent folders (owner decision 2026-11-14) ----
+    // ---- missing History folders (owner decision 2026-11-14) ----
 
     [Fact]
-    public void MissingRecentFolder_IsHidden_NotFlagged()
+    public void MissingHistoryFolder_IsHidden_NotFlagged()
     {
-        // Recent is not a pin: a gone folder is simply absent from the list,
+        // History is not a pin: a gone folder is simply absent from the list,
         // while a dead favourite stays flagged so it can be removed.
         GlobalSearchResult result = GlobalSearchFilter.Apply(
             null,
@@ -301,18 +301,18 @@ public sealed class GlobalSearchFilterTests
             exists: path => !path.Contains("Gone", StringComparison.OrdinalIgnoreCase));
 
         GlobalSearchSection recent = result.Sections.Single(
-            s => s.Kind == GlobalSearchSectionKind.Recent);
+            s => s.Kind == GlobalSearchSectionKind.History);
         GlobalSearchRow row = Assert.Single(recent.Rows);
         Assert.Equal(@"E:\Work\Recent", row.Path);
-        Assert.Equal("Recent · 1", recent.HeaderText);
+        Assert.Equal("History · 1", recent.HeaderText);
         Assert.Null(result.Notice);
     }
 
     [Fact]
-    public void RecentExistenceFailure_KeepsTheRow_NoFalseHide()
+    public void HistoryExistenceFailure_KeepsTheRow_NoFalseHide()
     {
         // A throwing check (transient I/O, unavailable path) must not erase a
-        // recent folder the owner may still be able to open.
+        // History folder the owner may still be able to open.
         GlobalSearchResult result = GlobalSearchFilter.Apply(
             null,
             [@"Z:\Maybe\Recent"],
@@ -321,9 +321,9 @@ public sealed class GlobalSearchFilterTests
             exists: _ => throw new InvalidOperationException("disk"));
 
         GlobalSearchSection recent = result.Sections.Single(
-            s => s.Kind == GlobalSearchSectionKind.Recent);
+            s => s.Kind == GlobalSearchSectionKind.History);
         Assert.Single(recent.Rows);
-        Assert.Equal("Recent · 1", recent.HeaderText);
+        Assert.Equal("History · 1", recent.HeaderText);
     }
 
     // ---- search keywords (docs/Global-Search-Files-Logic.md) ----
@@ -353,7 +353,7 @@ public sealed class GlobalSearchFilterTests
 
         Assert.Equal(3, result.Sections.Count);
         Assert.Equal("Favourites · 1 of 3", result.Sections[0].HeaderText);
-        Assert.Equal("Recent · 3 of 5", result.Sections[1].HeaderText);
+        Assert.Equal("History · 3 of 5", result.Sections[1].HeaderText);
         Assert.Equal("Search results · 1", result.Sections[2].HeaderText);
         Assert.Equal(@"E:\Compliance\GST Reconciliation", result.Sections[2].Rows[0].Path);
         Assert.True(result.Sections[2].Rows[0].IsFolder);
@@ -369,7 +369,7 @@ public sealed class GlobalSearchFilterTests
 
         Assert.Equal(3, result.Sections.Count);
         Assert.Equal("Favourites · 3", result.Sections[0].HeaderText);
-        Assert.Equal("Recent · 5", result.Sections[1].HeaderText);
+        Assert.Equal("History · 5", result.Sections[1].HeaderText);
         Assert.Equal("Search results · 2", result.Sections[2].HeaderText);
     }
 
@@ -421,13 +421,13 @@ public sealed class GlobalSearchFilterTests
     // ---- alias scope (docs/Folder-Aliases-Logic.md) ----
 
     [Fact]
-    public void Scoped_HidesFavouritesAndRecent_EvenWhenTheQueryMatchesThem()
+    public void Scoped_HidesFavouritesAndHistory_EvenWhenTheQueryMatchesThem()
     {
         // Row 1: "@od gst" shows four disk rows and nothing from the local lists.
         SearchResult[] disk = [Folder(@"D:\OneDrive\GST Notes.txt")];
 
         GlobalSearchResult result = GlobalSearchFilter.Apply(
-            Pins, Recents, disk, "@od gst", scoped: true);
+            Pins, HistoryEntries, disk, "@od gst", scoped: true);
 
         Assert.Single(result.Sections);
         Assert.Equal(GlobalSearchSectionKind.Results, result.Sections[0].Kind);
@@ -441,19 +441,19 @@ public sealed class GlobalSearchFilterTests
         // The manage header is part of the Favourites section: a live scope
         // skips it too, so no local chrome survives the scope.
         GlobalSearchResult result = GlobalSearchFilter.Apply(
-            Pins, Recents, Array.Empty<SearchResult>(), "@od", scoped: true);
+            Pins, HistoryEntries, Array.Empty<SearchResult>(), "@od", scoped: true);
 
         Assert.DoesNotContain(
             result.Sections, s => s.Kind == GlobalSearchSectionKind.Favourites);
         Assert.DoesNotContain(
-            result.Sections, s => s.Kind == GlobalSearchSectionKind.Recent);
+            result.Sections, s => s.Kind == GlobalSearchSectionKind.History);
     }
 
     [Fact]
     public void Scoped_StillShowsAnEmptyResultsSection_SoZeroIsVisible()
     {
         GlobalSearchResult result = GlobalSearchFilter.Apply(
-            Pins, Recents, Array.Empty<SearchResult>(), "@od gst", scoped: true);
+            Pins, HistoryEntries, Array.Empty<SearchResult>(), "@od gst", scoped: true);
 
         Assert.Single(result.Sections);
         Assert.Equal("Search results · 0", result.Sections[0].HeaderText);
@@ -464,7 +464,7 @@ public sealed class GlobalSearchFilterTests
     public void Scoped_WithNoDiskAnswerYet_ShowsNothing()
     {
         GlobalSearchResult result = GlobalSearchFilter.Apply(
-            Pins, Recents, null, "@od gst", scoped: true);
+            Pins, HistoryEntries, null, "@od gst", scoped: true);
 
         Assert.Empty(result.Sections);
         Assert.Equal(0, result.VisibleCount);
@@ -476,7 +476,7 @@ public sealed class GlobalSearchFilterTests
         SearchResult[] disk = [Folder(@"D:\OneDrive\Reports\GST Return 2026-27.xlsx")];
 
         GlobalSearchResult result = GlobalSearchFilter.Apply(
-            Pins, Recents, disk, "@od ~gst", scoped: true);
+            Pins, HistoryEntries, disk, "@od ~gst", scoped: true);
 
         Assert.Single(result.Sections);
         Assert.Equal(@"D:\OneDrive\Reports\GST Return 2026-27.xlsx", result.FlatRows[0].Path);
@@ -486,7 +486,7 @@ public sealed class GlobalSearchFilterTests
     public void Scoped_WithBothKeywords_ListsNothing()
     {
         GlobalSearchResult result = GlobalSearchFilter.Apply(
-            Pins, Recents, [Folder(@"D:\OneDrive\GST")], "@od file: folder: gst",
+            Pins, HistoryEntries, [Folder(@"D:\OneDrive\GST")], "@od file: folder: gst",
             kind: SearchKind.Conflict, scoped: true);
 
         Assert.Empty(result.Sections);
@@ -497,11 +497,127 @@ public sealed class GlobalSearchFilterTests
     public void Unscoped_KeepsTodaysSections()
     {
         GlobalSearchResult result = GlobalSearchFilter.Apply(
-            Pins, Recents, [Folder(@"E:\Compliance\GST Reconciliation")], "gst");
+            Pins, HistoryEntries, [Folder(@"E:\Compliance\GST Reconciliation")], "gst");
 
         Assert.Equal(3, result.Sections.Count);
         Assert.Equal(GlobalSearchSectionKind.Favourites, result.Sections[0].Kind);
-        Assert.Equal(GlobalSearchSectionKind.Recent, result.Sections[1].Kind);
+        Assert.Equal(GlobalSearchSectionKind.History, result.Sections[1].Kind);
         Assert.Equal(GlobalSearchSectionKind.Results, result.Sections[2].Kind);
+    }
+
+    // ---- @recent mode (docs/Recent-Logic.md) ----
+
+    private static readonly RecentItem[] RecentSetup =
+    [
+        new(@"C:\Work\GST\Notice.pdf", IsFolder: false, Opens: 3, LastOpenedMs: 1_600_003_000),
+        new(@"D:\OneDrive\GST", IsFolder: true, Opens: 3, LastOpenedMs: 1_600_002_000),
+        new(@"C:\Work\GST", IsFolder: true, Opens: 2, LastOpenedMs: 1_600_001_000),
+        new(@"C:\Work\Returns", IsFolder: true, Opens: 1, LastOpenedMs: 1_600_004_000),
+    ];
+
+    [Fact]
+    public void ApplyRecent_NoFilter_KeepsTheRankedOrderAndHeader()
+    {
+        GlobalSearchResult result = GlobalSearchFilter.ApplyRecent(RecentSetup, "");
+
+        GlobalSearchSection section = Assert.Single(result.Sections);
+        Assert.Equal(GlobalSearchSectionKind.Recent, section.Kind);
+        Assert.Equal("Recent", section.Title);
+        Assert.Equal("Recent · 4", section.HeaderText);
+        Assert.Equal(
+            [@"C:\Work\GST\Notice.pdf", @"D:\OneDrive\GST", @"C:\Work\GST", @"C:\Work\Returns"],
+            section.Rows.Select(row => row.Path).ToArray());
+        Assert.Equal(4, result.VisibleCount);
+    }
+
+    [Fact]
+    public void ApplyRecent_WordsMatchEveryWordInTheFullPath()
+    {
+        GlobalSearchResult oneWord = GlobalSearchFilter.ApplyRecent(RecentSetup, "gst");
+        Assert.Equal("Recent · 3 of 4", oneWord.Sections[0].HeaderText);
+        Assert.Equal(3, oneWord.Sections[0].Rows.Count);
+
+        GlobalSearchResult twoWords = GlobalSearchFilter.ApplyRecent(RecentSetup, "work gst");
+        Assert.Equal("Recent · 2 of 4", twoWords.Sections[0].HeaderText);
+        Assert.Equal(
+            [@"C:\Work\GST\Notice.pdf", @"C:\Work\GST"],
+            twoWords.Sections[0].Rows.Select(row => row.Path).ToArray());
+
+        GlobalSearchResult pathOnly = GlobalSearchFilter.ApplyRecent(RecentSetup, "onedrive");
+        Assert.Equal(@"D:\OneDrive\GST", Assert.Single(pathOnly.FlatRows).Path);
+    }
+
+    [Fact]
+    public void ApplyRecent_TypeKeywordsKeepOneKind()
+    {
+        GlobalSearchResult files = GlobalSearchFilter.ApplyRecent(
+            RecentSetup, "file:", SearchKind.Files);
+        Assert.Equal("Recent · 1 of 4", files.Sections[0].HeaderText);
+        GlobalSearchRow file = Assert.Single(files.FlatRows);
+        Assert.Equal(@"C:\Work\GST\Notice.pdf", file.Path);
+        Assert.False(file.IsFolder);
+
+        GlobalSearchResult folders = GlobalSearchFilter.ApplyRecent(
+            RecentSetup, "folder:", SearchKind.Folders);
+        Assert.Equal("Recent · 3 of 4", folders.Sections[0].HeaderText);
+        Assert.Equal(
+            [@"D:\OneDrive\GST", @"C:\Work\GST", @"C:\Work\Returns"],
+            folders.FlatRows.Select(row => row.Path).ToArray());
+    }
+
+    [Fact]
+    public void ApplyRecent_MissingRowsAreHidden_AndMCountsLiveItems()
+    {
+        GlobalSearchResult result = GlobalSearchFilter.ApplyRecent(
+            RecentSetup,
+            "gst",
+            SearchKind.Any,
+            (path, _) => !path.Contains("OneDrive", StringComparison.OrdinalIgnoreCase));
+
+        Assert.Equal("Recent · 2 of 3", result.Sections[0].HeaderText);
+        Assert.Equal(
+            [@"C:\Work\GST\Notice.pdf", @"C:\Work\GST"],
+            result.FlatRows.Select(row => row.Path).ToArray());
+    }
+
+    [Fact]
+    public void ApplyRecent_ExistenceFailureKeepsTheRow()
+    {
+        GlobalSearchResult result = GlobalSearchFilter.ApplyRecent(
+            RecentSetup,
+            "",
+            SearchKind.Any,
+            (_, _) => throw new InvalidOperationException("disk"));
+
+        Assert.Equal(4, result.VisibleCount);
+    }
+
+    [Fact]
+    public void ApplyRecent_ConflictListsNothing()
+    {
+        GlobalSearchResult result = GlobalSearchFilter.ApplyRecent(
+            RecentSetup, "file: folder: gst", SearchKind.Conflict);
+
+        Assert.Empty(result.Sections);
+        Assert.Empty(result.FlatRows);
+        Assert.Equal(0, result.VisibleCount);
+    }
+
+    [Fact]
+    public void ApplyRecent_WithNoRows_OmitsTheSectionSoNoHeaderAppears()
+    {
+        GlobalSearchResult result = GlobalSearchFilter.ApplyRecent(RecentSetup, "xyz");
+
+        Assert.Empty(result.Sections);
+        Assert.Empty(result.FlatRows);
+    }
+
+    [Fact]
+    public void ApplyRecent_EmptyList_ReturnsNothing()
+    {
+        GlobalSearchResult result = GlobalSearchFilter.ApplyRecent(
+            Array.Empty<RecentItem>(), "");
+
+        Assert.Empty(result.Sections);
     }
 }

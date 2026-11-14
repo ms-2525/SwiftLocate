@@ -19,6 +19,25 @@ public readonly record struct FilePickerFacts(
     string? FocusParentClass,
     bool FolderExists);
 
+/// <summary>
+/// Closed rejection tokens for <see cref="FilePickerEligibility.Explain"/>.
+/// One word per gate, so a "typed in the file list but nothing opened"
+/// report is attributable from the Debug log without guessing.
+/// </summary>
+public static class FilePickerSkipReasons
+{
+    /// <summary>Not an Open/Save/folder-pick (properties, question box, custom).</summary>
+    public const string Kind = "kind";
+    /// <summary>The common-item address band is not built (console, foreign box).</summary>
+    public const string Band = "band";
+    /// <summary>Win32 focus could not be read for the dialog thread.</summary>
+    public const string FocusUnreadable = "focus-unreadable";
+    /// <summary>No real folder resolved for the dialog's shown location.</summary>
+    public const string Folder = "folder";
+    /// <summary>Focus is not the shell items view (file-name box, address, buttons).</summary>
+    public const string Focus = "focus";
+}
+
 /// <summary>Sole owner of "may this dialog start a search".</summary>
 public static class FilePickerEligibility
 {
@@ -28,14 +47,41 @@ public static class FilePickerEligibility
     /// The file-name box, address bar, file-type box, buttons, a title
     /// containing '?', Properties, and any unreadable focus are false.
     /// </summary>
-    public static bool IsEligible(in FilePickerFacts facts)
+    public static bool IsEligible(in FilePickerFacts facts) => Explain(facts) is null;
+
+    /// <summary>
+    /// The first gate that refuses <paramref name="facts"/>, or null when
+    /// the dialog may start a search. Same branches as
+    /// <see cref="IsEligible"/> — one owner, so the reason can never
+    /// disagree with the verdict. Never throws.
+    /// </summary>
+    public static string? Explain(in FilePickerFacts facts)
     {
-        if (!KindAllows(facts.Kind, facts.AddressBandPresent))
-            return false;
-        if (!facts.FocusReadable || !facts.FolderExists)
-            return false;
-        return IsFileListFocus(facts.FocusControlId, facts.FocusClass, facts.FocusParentClass);
+        if (facts.Kind == FileDialogKind.NotPicker)
+            return FilePickerSkipReasons.Kind;
+        if (!facts.AddressBandPresent)
+            return FilePickerSkipReasons.Band;
+        if (!facts.FocusReadable)
+            return FilePickerSkipReasons.FocusUnreadable;
+        if (!facts.FolderExists)
+            return FilePickerSkipReasons.Folder;
+        if (!IsFileListFocus(facts.FocusControlId, facts.FocusClass, facts.FocusParentClass))
+            return FilePickerSkipReasons.Focus;
+        return null;
     }
+
+    /// <summary>
+    /// The address fingerprint is a CONTINUITY hint, never an eligibility
+    /// gate. An unreadable band ("none"/blank) becomes empty: the session
+    /// still starts, and the fast path refuses it
+    /// (<c>PickerFastPathStillValid</c>), so the slow path re-resolves the
+    /// folder on every keystroke — the spec's accepted phase-1 alternative
+    /// (File-Dialog-Search-Spec §4.3). Never throws.
+    /// </summary>
+    public static string ContinuityFingerprint(string? raw) =>
+        string.IsNullOrEmpty(raw) || string.Equals(raw, "none", StringComparison.Ordinal)
+            ? string.Empty
+            : raw;
 
     /// <summary>
     /// Open, Save, and folder-pick are pickers. Unknown is a picker only

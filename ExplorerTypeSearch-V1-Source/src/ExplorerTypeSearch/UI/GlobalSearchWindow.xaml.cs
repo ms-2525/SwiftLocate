@@ -74,6 +74,9 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     private string _folderKeyword = string.Empty;
     private string _fileKeyword = string.Empty;
     private string? _keywordError;
+    // True while the Recent store holds at least one path: the settings page's
+    // Clear recent button is enabled only then.
+    private bool _hasRecentItems;
     // Whole-disk row limit as last drawn, so the slider can repaint this page
     // on its own and the pill can never disagree with the saved value.
     private int _maxResults = GlobalSearchSettings.DefaultMaxResults;
@@ -716,15 +719,16 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         Brush iconBrush = row.Kind switch
         {
             GlobalSearchSectionKind.Favourites => AppTheme.Brush("FolderFavouriteForeground"),
+            GlobalSearchSectionKind.History => AppTheme.Brush("FolderHistoryForeground"),
             GlobalSearchSectionKind.Recent => AppTheme.Brush("FolderHistoryForeground"),
             _ => AppTheme.Brush("MatchHighlight"),
         };
 
         // Owner policy (2026-11-14): the curated lists keep their defined
-        // folder colours — Favourites pink, Recent grey — while the whole-disk
-        // Search results section shows the REAL Explorer icon (folder icon for
-        // folders, registered type icon for files), same as the popup. The
-        // shared presenter owns size/column either way; a failed lookup
+        // folder colours — Favourites pink, History and Recent grey — while
+        // the whole-disk Search results section and every Recent FILE show
+        // the REAL Explorer icon (registered type icon), same as the popup.
+        // The shared presenter owns size/column either way; a failed lookup
         // degrades to the flat glyph.
         bool curatedFolder = row.IsFolder && row.Kind != GlobalSearchSectionKind.Results;
         Border iconHost = curatedFolder
@@ -963,7 +967,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         bool open, bool enabled, string shortcutLabel,
         bool showHistory, bool globalSearchShowHistory,
         string folderKeyword, string fileKeyword, string? keywordError,
-        int maxResults)
+        int maxResults, bool hasRecentItems)
     {
         try
         {
@@ -978,6 +982,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             _folderKeyword = folderKeyword ?? string.Empty;
             _fileKeyword = fileKeyword ?? string.Empty;
             _keywordError = keywordError;
+            _hasRecentItems = hasRecentItems;
             _maxResults = GlobalSearchSettings.ClampMaxResults(maxResults);
             SettingsPage.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
             if (!open)
@@ -1007,15 +1012,38 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
                 enabled ? _shortcutLabel : "Turn Global Search on to use a shortcut.",
                 shortcutActions));
 
-            SettingsHost.Children.Add(SettingsGroup("Show recent folders in the Open/Save folder panel"));
+            SettingsHost.Children.Add(SettingsGroup("Show History in the Open/Save folder panel"));
             SettingsHost.Children.Add(SettingsRow(
-                "Recent folders", "The same history list, shown inside Open and Save windows.",
+                "History", "The same history list, shown inside Open and Save windows.",
                 ToggleButton(showHistory, on => SectionToggled?.Invoke(GlobalSearchSwitch.PanelHistory, on))));
 
-            SettingsHost.Children.Add(SettingsGroup("Show recent folders in Global Search"));
+            SettingsHost.Children.Add(SettingsGroup("Show History in Global Search"));
             SettingsHost.Children.Add(SettingsRow(
-                "Recent folders", "Grey folder rows, newest first, capped at 20.",
+                "History", "Grey folder rows, newest first, capped at 20.",
                 ToggleButton(globalSearchShowHistory, on => SectionToggled?.Invoke(GlobalSearchSwitch.GlobalSearchHistory, on))));
+
+            SettingsHost.Children.Add(SettingsGroup("Recent"));
+            Border clearRecent = ActionButton(
+                "Clear",
+                () =>
+                {
+                    if (hasRecentItems)
+                        ClearRecentRequested?.Invoke(this, EventArgs.Empty);
+                });
+            System.Windows.Automation.AutomationProperties.SetAutomationId(
+                clearRecent, "ExplorerTypeSearch.GlobalSearchClearRecent");
+            if (!hasRecentItems)
+            {
+                clearRecent.IsEnabled = false;
+                clearRecent.Opacity = 0.4;
+                clearRecent.Cursor = Cursors.Arrow;
+            }
+            SettingsHost.Children.Add(SettingsRow(
+                "Clear recent",
+                hasRecentItems
+                    ? "Forget the files and folders remembered by @recent. History stays."
+                    : "Nothing is remembered by @recent. History stays.",
+                clearRecent));
 
             SettingsHost.Children.Add(SettingsGroup("Search keywords"));
             SettingsHost.Children.Add(BuildKeywordsEditor(_folderKeyword, _fileKeyword, _keywordError));
@@ -1037,7 +1065,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
                 manageExclusions, "ExplorerTypeSearch.GlobalSearchExclusionsSettingsManage");
             SettingsHost.Children.Add(SettingsRow(
                 "Excluded folders",
-                "Hidden from every search, with everything inside it. Favourites and Recent are not affected.",
+                "Hidden from every search, with everything inside it. Favourites, History, and Recent are not affected.",
                 manageExclusions));
 
             SettingsHost.Children.Add(SettingsGroup("Folder aliases"));
@@ -1063,9 +1091,10 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             var note = new TextBlock
             {
                 Text = "Favourites are managed from the Favourites page — the sliders button on the "
-                    + "Favourites header. Each favourite has its own PANEL and SEARCH switch. The recent "
-                    + "list is shared by both surfaces; turning Global Search off removes its shortcut "
-                    + "and window, while both lists stay saved.",
+                    + "Favourites header. Each favourite has its own PANEL and SEARCH switch. History "
+                    + "is shared by both surfaces; Recent remembers what you opened from Global Search. "
+                    + "Turning Global Search off removes its shortcut and window, while every list "
+                    + "stays saved.",
                 FontSize = 10,
                 Foreground = AppTheme.Brush("HintText"),
                 TextWrapping = TextWrapping.Wrap,
@@ -1603,7 +1632,8 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             _folderKeyword,
             _fileKeyword,
             _keywordError,
-            _maxResults);
+            _maxResults,
+            _hasRecentItems);
     }
 
     private Border ToggleButton(bool on, Action<bool> changed)
@@ -2756,6 +2786,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     public event EventHandler? EmptyEnterPressed;
     public event EventHandler? SettingsRequested;
     public event EventHandler? SettingsClosed;
+    public event EventHandler? ClearRecentRequested;
     public event Action<bool>? EnabledChanged;
     public event EventHandler? ShortcutRecordingRequested;
     public event Action<string>? ShortcutRecorded;

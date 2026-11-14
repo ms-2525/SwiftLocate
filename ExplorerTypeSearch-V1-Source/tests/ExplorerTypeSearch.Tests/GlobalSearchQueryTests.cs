@@ -407,4 +407,96 @@ public sealed class GlobalSearchQueryTests
             GlobalSearchQuery.Build("file:gst"),
             GlobalSearchQuery.Build(GlobalSearchQuery.Parse(parsed.ScopedText)));
     }
+
+    // ---- @recent (docs/Recent-Logic.md rule 1) ----
+
+    [Fact]
+    public void Recent_FirstWord_IsTheMode_AndNeverQueriesTheDisk()
+    {
+        GlobalSearchQuery.ParsedQuery parsed = GlobalSearchQuery.Parse("@recent");
+
+        Assert.True(parsed.RecentOnly);
+        Assert.Equal(string.Empty, parsed.RecentText);
+        Assert.Empty(parsed.Words);
+        Assert.False(GlobalSearchQuery.CanQuery(parsed));
+        Assert.Equal(string.Empty, GlobalSearchQuery.Build(parsed));
+    }
+
+    [Fact]
+    public void Recent_RemainderIsTheFilterText()
+    {
+        GlobalSearchQuery.ParsedQuery parsed = GlobalSearchQuery.Parse("@recent gst returns");
+
+        Assert.True(parsed.RecentOnly);
+        Assert.Equal("gst returns", parsed.RecentText);
+        Assert.Equal(new[] { "gst", "returns" }, parsed.Words);
+        Assert.Equal(SearchKind.Any, parsed.Kind);
+        Assert.False(GlobalSearchQuery.CanQuery(parsed));
+        Assert.Equal(string.Empty, GlobalSearchQuery.Build(parsed));
+    }
+
+    [Fact]
+    public void Recent_IsCaseInsensitive_AndIgnoresLeadingSpace()
+    {
+        GlobalSearchQuery.ParsedQuery parsed = GlobalSearchQuery.Parse("   @RECENT   gst");
+
+        Assert.True(parsed.RecentOnly);
+        Assert.Equal("gst", parsed.RecentText);
+        Assert.Equal(new[] { "gst" }, parsed.Words);
+    }
+
+    [Theory]
+    [InlineData("@recent~")]
+    [InlineData("@recent2")]
+    [InlineData("@recently")]
+    [InlineData("gst @recent")]
+    [InlineData("gst@recent")]
+    public void Recent_OnlyTheExactFirstWordIsTheMode(string typed)
+    {
+        Assert.False(GlobalSearchQuery.Parse(typed).RecentOnly);
+    }
+
+    [Fact]
+    public void Recent_KeepsTheKeywordsAndStripsThePathMarker()
+    {
+        GlobalSearchQuery.ParsedQuery files = GlobalSearchQuery.Parse("@recent file:gst");
+        Assert.True(files.RecentOnly);
+        Assert.Equal(SearchKind.Files, files.Kind);
+        Assert.Equal(new[] { "gst" }, files.Words);
+
+        GlobalSearchQuery.ParsedQuery path = GlobalSearchQuery.Parse("@recent ~gst");
+        Assert.True(path.RecentOnly);
+        Assert.True(path.PathSearch);
+        Assert.Equal(new[] { "gst" }, path.Words);
+        Assert.Equal(string.Empty, GlobalSearchQuery.Build(path));
+    }
+
+    [Fact]
+    public void Recent_WinsOverASavedAliasNamedRecent()
+    {
+        // Rule 10: the exact token is always the built-in list, even when an
+        // older settings file still carries an alias named `recent`.
+        GlobalSearchQuery.ParsedQuery exact =
+            GlobalSearchQuery.Parse("@recent gst", _ => true);
+
+        Assert.True(exact.RecentOnly);
+        Assert.Null(exact.Alias);
+
+        // The tilde form is NOT the built-in (rule 1), so that old alias still
+        // scopes on `@recent~` until the owner removes it.
+        GlobalSearchQuery.ParsedQuery tilde =
+            GlobalSearchQuery.Parse("@recent~ gst", _ => true);
+
+        Assert.False(tilde.RecentOnly);
+        Assert.Equal("recent", tilde.Alias);
+    }
+
+    [Fact]
+    public void Recent_MatchTextReturnsTheRemainderWords()
+    {
+        Assert.Equal("gst returns", GlobalSearchQuery.MatchText("@recent gst returns"));
+        Assert.Equal("gst", GlobalSearchQuery.MatchText("@recent file:gst"));
+        Assert.Equal(string.Empty, GlobalSearchQuery.MatchText("@recent"));
+        Assert.Equal(string.Empty, GlobalSearchQuery.MatchText("@recent file:"));
+    }
 }

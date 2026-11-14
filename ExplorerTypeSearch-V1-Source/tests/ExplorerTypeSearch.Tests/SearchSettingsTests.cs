@@ -106,6 +106,40 @@ public sealed class SearchSettingsTests : IDisposable
     }
 
     [Fact]
+    public void RoundTrip_PreservesRecentItems()
+    {
+        string file = FilePath("recent.json");
+
+        new SearchSettings
+        {
+            RecentItems =
+            [
+                new RecentItem(@"C:\Work\GST\Notice.pdf", false, 3, 1_763_100_000_000),
+                new RecentItem(@"D:\OneDrive\GST", true, 2, 1_763_000_000_000),
+            ],
+        }.Save(file);
+
+        SearchSettings loaded = SearchSettings.Load(file);
+        Assert.Equal(2, loaded.RecentItems.Count);
+        Assert.Equal(@"C:\Work\GST\Notice.pdf", loaded.RecentItems[0].Path);
+        Assert.False(loaded.RecentItems[0].IsFolder);
+        Assert.Equal(3, loaded.RecentItems[0].Opens);
+        Assert.Equal(1_763_100_000_000, loaded.RecentItems[0].LastOpenedMs);
+        Assert.True(loaded.RecentItems[1].IsFolder);
+    }
+
+    [Fact]
+    public void EmptyRecentList_WritesNoKey()
+    {
+        string file = FilePath("recent-empty.json");
+
+        new SearchSettings().Save(file);
+
+        Assert.DoesNotContain(
+            "globalSearchRecent", File.ReadAllText(file), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void LegacyFile_WithoutPopupScale_KeepsKeys_AndDefaultsTo100()
     {
         // Pre-size files carry only matchMode/maxResults: both must survive

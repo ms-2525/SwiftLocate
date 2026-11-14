@@ -261,4 +261,62 @@ public sealed class AliasSnippetConflictTests
         // No alias feature wired: nothing is ever reserved.
         Assert.False(SnippetStore.IsReservedByAlias("@od", null));
     }
+
+    // ---- the built-in @recent word (docs/Recent-Logic.md rule 10) ----
+
+    [Theory]
+    [InlineData("@recent")]
+    [InlineData("@RECENT")]
+    [InlineData("  @recent  ")]
+    public void RecentToken_IsTheReservedFirstWord(string text)
+    {
+        Assert.True(RecentScope.IsToken(text));
+    }
+
+    [Theory]
+    [InlineData("@recent~")]
+    [InlineData("@recent2")]
+    [InlineData("@recently")]
+    [InlineData("recent")]
+    [InlineData("gst @recent")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void RecentToken_RejectsEverythingElse(string? text)
+    {
+        Assert.False(RecentScope.IsToken(text));
+    }
+
+    [Fact]
+    public void RecentAlias_IsReserved_IgnoringCaseAndTheSign()
+    {
+        Assert.True(RecentScope.IsReservedAlias("recent"));
+        Assert.True(RecentScope.IsReservedAlias("@RECENT"));
+        Assert.False(RecentScope.IsReservedAlias("@recent2"));
+        Assert.False(RecentScope.IsReservedAlias("@recently"));
+        Assert.False(RecentScope.IsReservedAlias("od"));
+    }
+
+    [Fact]
+    public void RecentTrigger_IsOnlyTheTwoExactShapes()
+    {
+        Assert.True(RecentScope.IsReservedTrigger("@recent"));
+        Assert.True(RecentScope.IsReservedTrigger("@RECENT"));
+        Assert.True(RecentScope.IsReservedTrigger("@recent~"));
+        Assert.True(RecentScope.IsReservedTrigger(" @RECENT~ "));
+        Assert.False(RecentScope.IsReservedTrigger("@recent2"));
+        Assert.False(RecentScope.IsReservedTrigger("@recently"));
+        Assert.False(RecentScope.IsReservedTrigger("recent"));
+        Assert.False(RecentScope.IsReservedTrigger("@recent~x"));
+    }
+
+    [Fact]
+    public void Recent_RefusalsAreTheExactOwnerSentences()
+    {
+        Assert.Equal(
+            "That word is the built-in @recent command — pick a different alias.",
+            RecentScope.AliasReservedSentence);
+        Assert.Equal(
+            "That trigger is the built-in @recent command — pick a different trigger.",
+            RecentScope.TriggerReservedSentence);
+    }
 }

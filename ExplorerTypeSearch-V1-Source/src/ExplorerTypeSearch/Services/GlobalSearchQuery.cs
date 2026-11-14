@@ -11,6 +11,8 @@ namespace ExplorerTypeSearch.Services;
 /// refusal sentence). Wildcards (<c>*</c>/<c>?</c>) are passed through
 /// unquoted so Everything owns globbing, exactly like
 /// <see cref="EverythingQueryBuilder"/>. Never emits <c>parent:</c>.
+/// The exact first word <c>@recent</c> is the closed remembered list
+/// (<see cref="ParsedQuery.RecentOnly"/>): it emits no query at all.
 /// Never throws.
 /// </summary>
 public static class GlobalSearchQuery
@@ -64,6 +66,18 @@ public static class GlobalSearchQuery
         /// so an ordinary search keeps parsing the whole box.
         /// </summary>
         public string? ScopedText { get; init; }
+
+        /// <summary>
+        /// True when the first word is exactly <c>@recent</c>: the closed
+        /// remembered list, never a whole-disk query (docs/Recent-Logic.md).
+        /// </summary>
+        public bool RecentOnly { get; init; }
+
+        /// <summary>
+        /// The box with the <c>@recent</c> token removed — the text that
+        /// narrows the remembered list. Null when the mode is not active.
+        /// </summary>
+        public string? RecentText { get; init; }
     }
 
     /// <summary>
@@ -89,6 +103,20 @@ public static class GlobalSearchQuery
         try
         {
             string raw = text ?? string.Empty;
+            // The reserved word is checked FIRST and independently of the
+            // alias predicate: a saved alias named `recent` must never win
+            // over the built-in list on the exact token (rule 10).
+            if (TryFirstWord(raw, out string firstWord) &&
+                RecentScope.IsToken(firstWord))
+            {
+                string recentRemainder = Remainder(raw);
+                ParsedQuery recentScope = ParseCore(recentRemainder);
+                return recentScope with
+                {
+                    RecentOnly = true,
+                    RecentText = recentRemainder.Trim(),
+                };
+            }
             if (aliasExists is not null
                 && TrySplitAliasToken(raw, out string typedName, out bool directOnly))
             {
@@ -119,6 +147,25 @@ public static class GlobalSearchQuery
         {
             return new ParsedQuery(false, SearchKind.Any, Array.Empty<string>());
         }
+    }
+
+    /// <summary>
+    /// Reads the first whitespace-delimited word as typed (no trimming inside
+    /// it). False for a blank box. Never throws.
+    /// </summary>
+    private static bool TryFirstWord(string raw, out string firstWord)
+    {
+        string trimmed = raw.TrimStart();
+        if (trimmed.Length == 0)
+        {
+            firstWord = string.Empty;
+            return false;
+        }
+        int end = 0;
+        while (end < trimmed.Length && !char.IsWhiteSpace(trimmed[end]))
+            end++;
+        firstWord = trimmed[..end];
+        return true;
     }
 
     /// <summary>
@@ -180,7 +227,8 @@ public static class GlobalSearchQuery
     /// alias cannot either — that is the folder jump. Never throws.
     /// </summary>
     public static bool CanQuery(ParsedQuery parsed) =>
-        !parsed.IsConflict
+        !parsed.RecentOnly
+        && !parsed.IsConflict
         && (parsed.Words.Count > 0 || parsed.Kind is SearchKind.Folders or SearchKind.Files);
 
     /// <summary>
@@ -192,7 +240,7 @@ public static class GlobalSearchQuery
         FolderAliases.IsAliasNameValid(alias);
 
     /// <summary>
-    /// Match text for the pinned/recent lists: markers and kind words
+    /// Match text for the pinned/History lists: markers and kind words
     /// removed, whitespace runs collapsed (the disk tokenizer splits on
     /// them), trimmed. Empty means "no filter". A conflict filters nothing
     /// because the controller hides every section. Never throws.
@@ -225,6 +273,10 @@ public static class GlobalSearchQuery
     {
         try
         {
+            // `@recent` is a closed remembered list: it never asks Everything
+            // anything, not even for a keyword-only filter.
+            if (parsed.RecentOnly)
+                return string.Empty;
             // Both keywords at once: the controller shows the refusal sentence
             // and no disk query is sent, with or without name words.
             if (parsed.IsConflict)

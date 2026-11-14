@@ -57,6 +57,8 @@ public static class AppLogEvents
     public const string SessionEnd = "session.end";
     public const string ContextClassified = "context.classified";
     public const string ContextPrimed = "context.primed";
+    /// <summary>A keystroke in a foreground dialog could not start a search; detail carries the gate word.</summary>
+    public const string FilePickerSkipped = "picker.skip";
     public const string QueryDispatch = "query.dispatch";
     public const string QueryComplete = "query.complete";
     public const string QueryFetch = "query.fetch";
@@ -475,6 +477,21 @@ public static class AppLogger
     public static void ContextPrimed(IntPtr hwnd) =>
         Enqueue(AppLogLevel.Debug, AppLogCategories.Context, AppLogEvents.ContextPrimed,
             null, null, $"hwnd={HwndHex(hwnd)}");
+
+    /// <summary>
+    /// One keystroke in the foreground dialog was refused. Debug: one line per
+    /// key while an ineligible dialog owns focus (same volume as key.ignored).
+    /// Detail carries the closed gate word plus the focused control's class
+    /// and id — OS metadata only, never a title or path — so a "typed in the
+    /// file list and nothing opened" report names its own cause.
+    /// </summary>
+    public static void FilePickerSkipped(string reason, string? focusClass, int focusId) =>
+        Enqueue(AppLogLevel.Debug, AppLogCategories.Context, AppLogEvents.FilePickerSkipped,
+            null, null, FilePickerSkippedDetail(reason, focusClass, focusId));
+
+    /// <summary>Pure detail formatter for <c>picker.skip</c> (pinned by tests).</summary>
+    public static string FilePickerSkippedDetail(string reason, string? focusClass, int focusId) =>
+        $"reason={reason};fclass={SanitizeProcessName(focusClass)};fid={focusId}";
 
     /// <summary>Per-query dispatch. Debug: enable for full keystroke→request tracing.</summary>
     public static void QueryDispatch(long sessionId, long requestId, int queryLength, string folderId) =>

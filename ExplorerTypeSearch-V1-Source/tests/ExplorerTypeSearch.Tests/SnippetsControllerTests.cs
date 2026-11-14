@@ -360,4 +360,51 @@ public sealed class SnippetsControllerTests
         Assert.Equal("Keep the trigger to 32 characters or fewer.", ctx.View.Last.Error);
         Assert.Equal(0, ctx.Controller.Count);
     }
+
+    // ---- the built-in @recent word (docs/Recent-Logic.md rule 10) ----
+
+    [Theory]
+    [InlineData("@recent")]
+    [InlineData("@RECENT")]
+    [InlineData("@recent~")]
+    public void Submit_RefusesTheBuiltInRecentTrigger(string trigger)
+    {
+        Ctx ctx = Build();
+        ctx.Controller.Open();
+        ctx.Controller.BeginAdd();
+
+        ctx.Controller.Submit(trigger, "anything");
+
+        Assert.Equal(RecentScope.TriggerReservedSentence, ctx.View.Last.Error);
+        Assert.Empty(ctx.SavedItems);
+        Assert.Equal(0, ctx.Writes[0]);
+    }
+
+    [Fact]
+    public void Submit_AllowsTriggersThatMerelyStartWithRecent()
+    {
+        Ctx ctx = Build();
+        ctx.Controller.Open();
+        ctx.Controller.BeginAdd();
+
+        ctx.Controller.Submit("@recent2", "x");
+
+        Assert.Null(ctx.View.Last.Error);
+        Assert.Equal("@recent2", ctx.SavedItems.Single().Trigger);
+    }
+
+    [Fact]
+    public void Submit_EditingALegacyRecentSnippet_StillSavesItsText()
+    {
+        // A hand-edited older file may already carry this trigger. The built-in
+        // only governs new saves; editing the TEXT must never be blocked.
+        Ctx ctx = Build(new SnippetItem("@recent", "old", true));
+        ctx.Controller.Open();
+        ctx.Controller.BeginEdit("@recent");
+
+        ctx.Controller.Submit("@recent", "new");
+
+        Assert.Null(ctx.View.Last.Error);
+        Assert.Equal("new", ctx.SavedItems.Single().Text);
+    }
 }

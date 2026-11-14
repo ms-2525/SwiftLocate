@@ -42,6 +42,7 @@ public sealed class GlobalSearchControllerTests
         public FolderPanelSettings PanelSettings { get; } = new() { Enabled = true };
         public FolderPanelHistory History { get; }
         public FolderPanelFavourites Favourites { get; }
+        public GlobalSearchRecent RecentStore { get; } = new();
         public ExcludedPaths Exclusions { get; } = new();
         public FolderAliases Aliases { get; }
         public GlobalSearchController Controller { get; }
@@ -124,7 +125,8 @@ public sealed class GlobalSearchControllerTests
                 // Deterministic debounce: no wall clock, the test opens the gate.
                 (_, _) => Task.CompletedTask,
                 Aliases,
-                aliasReserved);
+                aliasReserved,
+                RecentStore);
         }
 
         public void Dispose() => Controller.Dispose();
@@ -267,7 +269,7 @@ public sealed class GlobalSearchControllerTests
 
         Assert.Equal(2, h.View.Sections.Count);
         Assert.Equal("Favourites · 1", h.View.Sections[0].HeaderText);
-        Assert.Equal("Recent · 1", h.View.Sections[1].HeaderText);
+        Assert.Equal("History · 1", h.View.Sections[1].HeaderText);
         Assert.Equal(0, h.View.SelectedIndex);
         Assert.Equal(1, h.View.FocusSearchCount);
         Assert.Equal("Ctrl Ctrl", h.View.ShortcutLabel);
@@ -625,7 +627,7 @@ public sealed class GlobalSearchControllerTests
     }
 
     [Fact]
-    public void FileRow_OpensWithTheDefaultApp_Closes_AndDoesNotTouchRecent()
+    public void FileRow_OpensWithTheDefaultApp_Closes_AndRecordsRecentOnly()
     {
         using var h = new Harness();
         h.Files.Add(@"D:\Work\GST\gst-notes.txt");
@@ -635,9 +637,16 @@ public sealed class GlobalSearchControllerTests
 
         Assert.Equal([@"D:\Work\GST\gst-notes.txt"], h.Opened);
         Assert.False(h.View.IsVisible);
+        // History is the shared folder list and is untouched by a file open;
+        // the new Recent list records the file with one count.
         Assert.Equal(Recent, h.History.Entries[0]);
+        RecentItem item = Assert.Single(h.RecentStore.Entries);
+        Assert.Equal(@"D:\Work\GST\gst-notes.txt", item.Path);
+        Assert.False(item.IsFolder);
+        Assert.Equal(1, item.Opens);
+        Assert.Single(h.Root.RecentItems);
+        Assert.Contains("save", h.PersistCalls);
         Assert.Empty(h.Navigated);
-        Assert.Empty(h.PersistCalls);
     }
 
     [Fact]
@@ -1397,7 +1406,7 @@ public sealed class GlobalSearchControllerTests
         Assert.DoesNotContain(
             h.View.Sections, s => s.Kind == GlobalSearchSectionKind.Favourites);
         Assert.DoesNotContain(
-            h.View.Sections, s => s.Kind == GlobalSearchSectionKind.Recent);
+            h.View.Sections, s => s.Kind == GlobalSearchSectionKind.History);
         Assert.Equal("@od gst", Assert.Single(h.Search.Texts));
         Assert.Null(h.View.EmptyText);
     }

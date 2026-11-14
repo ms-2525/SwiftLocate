@@ -31,12 +31,12 @@
 
 1. **First word only.** A token is an alias only when it is the first word and starts with `@`. A later `@word` (or `me@work`) is ordinary text.
 2. **`@od` is recursive, `@od~` is direct-only.** `@od gst` searches `D:\OneDrive` and everything under it; `@od~ gst` searches only the files and folders directly inside `D:\OneDrive`. The `~` must be attached to the alias. A `~` separated by a space is still the existing path-matching marker.
-3. **A matching scope shows only that folder's hits.** Favourites and Recent are hidden while the first word matches a saved alias. The box itself is the scope indicator.
+3. **A matching scope shows only that folder's hits.** Favourites and History are hidden while the first word matches a saved alias. The box itself is the scope indicator.
 4. **Aliases are case-insensitive.** `@OD`, `@Od` and `@od` are the same alias; the stored name is lower-case.
 5. **Green means the scope is live.** While the first word matches a saved alias **and** that folder still exists, the typed query is drawn green (`EngineStatusRunning`). The whole query text is green, not only the alias token: the box is one plain text field, and the scope applies to the whole query. No match, no valid shape, or a deleted folder keeps the normal query colour.
-6. **A non-matching `@word` is a normal search.** If the first word starts with `@` but is not a saved alias (or is not a valid alias shape), the box is searched exactly as today: the `@word` is an ordinary search word, the query stays in the normal colour, and Favourites/Recent stay visible. It is never a refusal.
+6. **A non-matching `@word` is a normal search.** If the first word starts with `@` but is not a saved alias (or is not a valid alias shape), the box is searched exactly as today: the `@word` is an ordinary search word, the query stays in the normal colour, and Favourites/History stay visible. It is never a refusal.
 7. **A deleted folder stays a scope, but is not green.** The alias matches, so the search is still confined to its path; the card says `The folder for @od was not found.` and no query is sent. The typed text keeps the normal colour because the scope cannot run. × on the Aliases page removes the stale alias.
-8. **A bare alias is a jump, not a dump.** `@od` (or `@od~`) with no words and no keyword is green, shows `Type what to find in OneDrive, or press Enter to open the folder.`, and sends no query. Pressing **Enter** opens the aliased folder exactly like a folder result: reuse the existing Explorer window, else open a new one; record it in Recent while the Recent switch is on; close Global Search. A keyword alone is still a real search: `@od file:` lists files under the alias, `@od~ folder:` lists the folder's direct subfolders.
+8. **A bare alias is a jump, not a dump.** `@od` (or `@od~`) with no words and no keyword is green, shows `Type what to find in OneDrive, or press Enter to open the folder.`, and sends no query. Pressing **Enter** opens the aliased folder exactly like a folder result: reuse the existing Explorer window, else open a new one; record it in History while the History switch is on and in Recent; close Global Search. A keyword alone is still a real search: `@od file:` lists files under the alias, `@od~ folder:` lists the folder's direct subfolders.
 9. **Scope and keywords combine.** `@od file:gst` = files only, inside OneDrive; `@od~ folder:gst` = direct subfolders only, name contains gst. Both keywords at once is still the existing refusal (`Use folder: or file:, not both.`) with no query.
 10. **Scope and the path marker combine.** `@od ~gst` = recursive scope with path matching on for the words (the existing `~` rule). `@od~ ~gst` = direct children only plus path matching.
 11. **The alias page owns management.** Add takes an alias and a folder path; the list shows `@od`, the full path and ×. Add and remove save immediately and apply to the next query without a restart.
@@ -47,11 +47,11 @@
 16. **Aliases are Global Search only.** The Explorer type-to-search, the Open/Save dialog search, and the folder panel do not understand `@od`; they keep today's behaviour.
 17. **Nothing is ever deleted, moved, or opened by an alias action.** Removing an alias only forgets the shortcut; the folder is untouched.
 18. **No alias or path in the log.** No new log vocabulary.
-19. **A word is an alias or a snippet — never both.** A saved snippet trigger that is shaped like an alias token (`@` plus 1–16 letters, numbers, `-` or `_`, ignoring case and a trailing `~`) cannot be added as an alias, and an alias's word cannot be added as such a snippet trigger. Each page refuses with its own plain sentence (`That word is a snippet trigger — pick a different alias.` / `That word is a folder alias — pick a different trigger.`) and dims Add before it can be pressed. The documented snippet shape `@gm@` can never collide, because an alias name cannot contain a second `@`. Pausing a snippet does not free its word, and editing an existing snippet's text never trips the rule (its trigger is unchanged). A word already saved on both sides in a hand-edited file keeps working: the rule only guards new adds and trigger changes.
+19. **A word is an alias or a snippet — never both.** A saved snippet trigger that is shaped like an alias token (`@` plus 1–16 letters, numbers, `-` or `_`, ignoring case and a trailing `~`) cannot be added as an alias, and an alias's word cannot be added as such a snippet trigger. Each page refuses with its own plain sentence (`That word is a snippet trigger — pick a different alias.` / `That word is a folder alias — pick a different trigger.`) and dims Add before it can be pressed. The documented snippet shape `@gm@` can never collide, because an alias name cannot contain a second `@`. Pausing a snippet does not free its word, and editing an existing snippet's text never trips the rule (its trigger is unchanged). A word already saved on both sides in a hand-edited file keeps working: the rule only guards new adds and trigger changes. **`recent` is also reserved by the built-in `@recent` list:** a new alias cannot use that word (`That word is the built-in @recent command — pick a different alias.`), and a snippet trigger `@recent` or `@recent~` is refused the same way on its own page. An alias named `recent` already saved in an older file is never deleted and still scopes on `@recent~`; only the exact token `@recent` always opens the built-in list (`docs/Recent-Logic.md` rule 10).
 
 ### 4-Path Shadow Data Check
 
-- **Path 1 (normal):** `@od gst` is drawn green and returns four OneDrive hits and nothing from Favourites, Recent, or other folders; `@od~ gst` returns only the direct ones.
+- **Path 1 (normal):** `@od gst` is drawn green and returns four OneDrive hits and nothing from Favourites, History, or other folders; `@od~ gst` returns only the direct ones.
 - **Path 2 (blank / missing input):** `@od` alone is green and shows `Type what to find in OneDrive, or press Enter to open the folder.`; Enter opens the folder and closes Global Search; no query is sent. Empty alias or empty path on the page → `Type an alias and a folder path.`
 - **Path 3 (zero / boundary):** no matches → `SEARCH RESULTS · 0` (still green); a drive-root alias (`@c` → `C:\`) works; `@od~` excludes every deeper row; a second alias for the same folder is allowed; `@nope gst` is an ordinary search in the normal colour.
 - **Path 4 (storage / upstream error):** alias folder deleted → plain card sentence, normal colour, no query, `Folder not found` on the page; unknown alias → ordinary search; Everything stopped → the scoped search shows the existing whole-disk message; a failed settings save keeps the list on screen for this session.
@@ -63,9 +63,9 @@
   - Only existing folders can be added; path normalisation matches the favourites store.
   - An alias token is read only from the first word; nothing later can change the scope.
   - `@alias` is recursive and `@alias~` is direct-only; the two can never be confused.
-  - A matching alias always hides Favourites and Recent.
+  - A matching alias always hides Favourites and History.
   - An unknown/invalid `@word` never changes the search: no scope, no green, ordinary words.
-  - A dead alias folder sends **no** query and shows **no** rows; Favourites/Recent stay hidden.
+  - A dead alias folder sends **no** query and shows **no** rows; Favourites/History stay hidden.
   - The scoped query text is produced only by `EverythingQueryBuilder` (direct) or `SubfolderQueryBuilder` (recursive); the alias path is never concatenated by hand.
   - Exclusions still filter scoped rows.
   - Green appears only for a matched alias with an existing folder.
@@ -85,7 +85,7 @@
   - Choosing short aliases that do not collide with words the owner types in filenames.
   - Remembering the alias must be the first word.
   - Deciding which folders deserve an alias.
-  - Accepting that a matching scope hides Favourites and Recent by design.
+  - Accepting that a matching scope hides Favourites and History by design.
   - Knowing `@od~` (attached) means no subfolders while `@od ~word` (spaced) means path matching.
 
 ## 4. Out of scope (not built in this task)
@@ -93,7 +93,7 @@
 - Aliases in the Explorer popup, Open/Save dialog search, or folder panel.
 - One alias pointing at several folders.
 - Editing or reordering an alias (remove then re-add instead).
-- Auto-creating aliases from favourites or recent folders.
+- Auto-creating aliases from favourites or History folders.
 - Aliases for single files.
 - Opening the alias folder directly from the Aliases page.
 - Combining two aliases (`@od @wk`) in one query.
@@ -156,23 +156,23 @@ Fixture:
 
 | # | Action | Exact expected result |
 |---|--------|-----------------------|
-| 1 | Type `@od gst` | Query text green. Only `SEARCH RESULTS · 4`: `GST Notes.txt`, `GST Old.pdf`, `GST Return 2026-27.xlsx`, `gst-todo.md`. Favourites and Recent are hidden; `D:\Work\GST\return.txt` and `E:\Compliance\GST Notices` are absent. |
+| 1 | Type `@od gst` | Query text green. Only `SEARCH RESULTS · 4`: `GST Notes.txt`, `GST Old.pdf`, `GST Return 2026-27.xlsx`, `gst-todo.md`. Favourites and History are hidden; `D:\Work\GST\return.txt` and `E:\Compliance\GST Notices` are absent. |
 | 2 | Type `@od~ gst` | Query text green. `SEARCH RESULTS · 1`: `GST Notes.txt` only. |
 | 3 | Type `@OD GST` | Same screen as row 1 (case-insensitive alias and words, still green). |
 | 4 | Type `@od file:gst` | Green; `SEARCH RESULTS · 4`; `GST Returns` (folder) is absent. |
 | 5 | Type `@od folder:gst` | Green; `SEARCH RESULTS · 1`: `D:\OneDrive\GST Returns`. |
 | 6 | Type `@od~ folder:gst` | Green; `SEARCH RESULTS · 1`: `D:\OneDrive\GST Returns` (direct child). |
 | 7 | Type `@od` | Green; no sections, empty card `Type what to find in OneDrive, or press Enter to open the folder.`, 0 disk queries. |
-| 7a | Press Enter on bare `@od` | The existing Explorer window navigates to `D:\OneDrive`; Global Search closes; Recent starts with `D:\OneDrive` while the Recent switch is on. No file is opened. |
+| 7a | Press Enter on bare `@od` | The existing Explorer window navigates to `D:\OneDrive`; Global Search closes; History starts with `D:\OneDrive` while the History switch is on. No file is opened. |
 | 7b | No Explorer window exists, press Enter on bare `@od` | A new Explorer window opens at `D:\OneDrive`; Global Search closes. |
 | 7c | Press Enter on `@od gst` (four rows) | The highlighted row opens as usual; the alias folder itself is **not** opened. |
 | 7d | Press Enter on `@od file:` (files listed) | The highlighted file opens as usual; the alias folder is not opened. |
 | 8 | Type `@od~` | Green; same card as row 7, 0 queries. Enter opens `D:\OneDrive` (the `~` limits the search, not the open target). |
-| 9 | Type `@nope gst` | Normal colour; Favourites and Recent are shown; the whole box is an ordinary AND search (`"@nope" "gst"`), so 0 rows match and the card reads `No files or folders match “@nope gst”`. No alias message, no scope. |
+| 9 | Type `@nope gst` | Normal colour; Favourites and History are shown; the whole box is an ordinary AND search (`"@nope" "gst"`), so 0 rows match and the card reads `No files or folders match “@nope gst”`. No alias message, no scope. |
 | 10 | Type `@o!x gst` | Normal colour; ordinary AND search (`"@o!x" "gst"`); no alias message, no scope. |
 | 11 | Type `@od ~gst` | Green; recursive scope with path matching: `GST Notes.txt`, `GST Old.pdf`, `GST Return 2026-27.xlsx`, `gst-todo.md`, **plus** `summary.docx` (its folder name carries gst). |
 | 12 | Type `@od~ ~gst` | Green; only direct children that match by name or path: `GST Notes.txt`, `GST Returns`, `GST Folder`; `summary.docx` is absent. |
-| 13 | Type `gst @od` | Today's unscoped search (the alias is not the first word); normal colour, Favourites and Recent shown. |
+| 13 | Type `gst @od` | Today's unscoped search (the alias is not the first word); normal colour, Favourites and History shown. |
 | 14 | Type `me@work` | Ordinary word search; the `@` is escaped by the existing builder, no alias scope, normal colour. |
 | 15 | Type `@od`, then Backspace to `@o` | The colour returns to normal as soon as `@o` is not a saved alias; no scope. |
 | 16 | Settings → Folder aliases → Manage… | Page: back, title `Folder aliases`, count `2 aliases`, alias box, folder box, Add, rows `@od` → `D:\OneDrive` and `@wk` → `D:\Work`, × on each. |
@@ -184,10 +184,10 @@ Fixture:
 | 22 | Type `@docs` | Green; empty card `Type what to find in My Documents.`, 0 queries. |
 | 23 | Back from the page | Returns to the Global Search settings page (not the list). |
 | 24 | Restart the app, type `@od gst` | Green; same four rows as row 1 (the list persisted). |
-| 25 | Delete `D:\OneDrive` from disk, open the Aliases page | `@od` row greyed with `Folder not found`; × still removes it. Typing `@od gst` keeps the normal colour, hides Favourites/Recent, shows `The folder for @od was not found.`, 0 queries. |
-| 26 | Click × on `@od`, then type `@od gst` | Normal colour; ordinary search (`"@od" "gst"`), no scope, Favourites/Recent shown. |
+| 25 | Delete `D:\OneDrive` from disk, open the Aliases page | `@od` row greyed with `Folder not found`; × still removes it. Typing `@od gst` keeps the normal colour, hides Favourites/History, shows `The folder for @od was not found.`, 0 queries. |
+| 26 | Click × on `@od`, then type `@od gst` | Normal colour; ordinary search (`"@od" "gst"`), no scope, Favourites/History shown. |
 | 27 | Exclude `D:\OneDrive\Reports` in Excluded folders, type `@od gst` | Green; `SEARCH RESULTS · 2`: `GST Notes.txt`, `gst-todo.md`; the Reports rows are filtered by the exclusion. |
-| 28 | Stop Everything, type `@od gst` | Green; no Search results; the existing `Whole-disk search needs Everything x64 running.` sentence; Favourites/Recent stay hidden. |
+| 28 | Stop Everything, type `@od gst` | Green; no Search results; the existing `Whole-disk search needs Everything x64 running.` sentence; Favourites/History stay hidden. |
 | 29 | Add alias `c` with `C:\`, type `@c windows` | Green; files and folders named windows anywhere on C: (capped at the visible limit); D: rows are absent. |
 | 30 | Remove `folderAliases` from `settings.json`, restart | Aliases page shows `No folder aliases yet — type an alias and a folder above, then Add.`; `@od gst` is an ordinary search again. |
 | 31 | Old `settings.json` with no `folderAliases` key | No aliases; every other search setting behaves exactly as today; nothing is rewritten by opening. |
@@ -202,16 +202,16 @@ Fixture:
 - **Settings:** root `"folderAliases": [{"alias":"od","path":"D:\\OneDrive"}]`, read by `SearchSettings.Load` into `List<FolderAliasEntry> Aliases` and written by `SearchSettings.Save` through `FolderAliases.MergeSavedJson`; an empty list omits the key so today's file stays byte-identical.
 - **Parser:** `Services/GlobalSearchQuery.cs` — `ParsedQuery` gains `string? Alias`, `bool AliasDirectOnly`, `string? ScopedText`. `Parse(text, Func<string,bool>? aliasExists = null)`: if the first word starts with `@`, split off an attached `~`, and when `aliasExists` says the name is saved, record the alias/direct flag and parse the remainder; otherwise parse the **whole box normally**, so an unknown `@word` stays an ordinary word. The alias `~` is never treated as the path marker. Add `CanQuery(ParsedQuery)` = `Words.Count > 0 || Kind is Folders or Files` (Conflict → false). Never throws; the existing no-argument call keeps today's behaviour (no aliases).
 - **Source:** `Services/EverythingGlobalSearchSource.cs` gains an optional `FolderAliases? aliases = null`. It calls the alias-aware `Parse`; with a resolved alias it builds `directOnly ? EverythingQueryBuilder.Build(entry.Path, parsed.ScopedText) : SubfolderQueryBuilder.Build(entry.Path, parsed.ScopedText)` (both tested builders own escaping and `parent:` vs `path:` scope). Then today's `Keep(kind)` + rank (`matchPath: parsed.PathSearch`). An unresolved alias falls through to today's whole-disk query. The alias path is never string-concatenated.
-- **Filter:** `GlobalSearchFilter.Apply(..., bool scoped = false)` — when `scoped`, skip the Favourites and Recent sections entirely (including the manage header). Results-section logic is unchanged.
+- **Filter:** `GlobalSearchFilter.Apply(..., bool scoped = false)` — when `scoped`, skip the Favourites and History sections entirely (including the manage header). Results-section logic is unchanged.
 - **Controller:** `GlobalSearchController` gains `FolderAliases` and page state `_aliasesPageOpen` / `_aliasesPageError`. On each query it calls the alias-aware `Parse`, resolves the entry, and:
   - no alias → today's screen, normal colour, `scoped = false`;
   - alias + dead folder → `scoped = true`, green **off**, `_emptyText = "The folder for @od was not found."`, no query; Enter does nothing;
   - alias + live folder → `scoped = true`, green **on**; no words/kind → `_emptyText = "Type what to find in OneDrive, or press Enter to open the folder."`, no query, `_scopeEntry` holds the entry; otherwise normal disk query and `_scopeEntry = null`.
-  `Paint` passes `scoped` to the filter, `aliasScoped` and `_emptyText` to the render. New `OpenScope()` (called by the view's empty Enter) opens `_scopeEntry.Path` through the existing `_navigateExisting` / `_openNewWindow` seams, records Recent through the existing history gate, closes on success, and paints `Could not open that folder.` on failure. Page handlers `OpenAliasesPage` / `CloseAliasesPage` (returns to settings), `OnAliasSubmitted(alias, path)` and `OnAliasRemoved(alias)` persist, clear `_disk`, re-query and paint; `Open()`/`Close()` reset the page flags and `_scopeEntry`.
+  `Paint` passes `scoped` to the filter, `aliasScoped` and `_emptyText` to the render. New `OpenScope()` (called by the view's empty Enter) opens `_scopeEntry.Path` through the existing `_navigateExisting` / `_openNewWindow` seams, records History through the existing history gate, closes on success, and paints `Could not open that folder.` on failure. Page handlers `OpenAliasesPage` / `CloseAliasesPage` (returns to settings), `OnAliasSubmitted(alias, path)` and `OnAliasRemoved(alias)` persist, clear `_disk`, re-query and paint; `Open()`/`Close()` reset the page flags and `_scopeEntry`.
 - **View:** `IGlobalSearchView.Render` gains trailing `string? emptyText = null, bool aliasScoped = false`. The window sets `QueryBox.Foreground = AppTheme.Brush(aliasScoped ? "EngineStatusRunning" : "QueryTextForeground")` on every paint (the placeholder keeps `HintText`), and when `emptyText` is non-empty with no rows it shows that sentence instead of `No files or folders match “…”`. A new `event EventHandler? EmptyEnterPressed` is raised by `OnPreviewKeyDown` when Enter is pressed and no row is highlighted; `ActivateSelected` keeps its row behaviour. New `ShowAliasesPage(bool open, IReadOnlyList<FolderAliasEntry> entries, string? error)`; events `AliasesManageRequested`, `AliasesPageClosed`, `AliasSubmitted(string alias, string path)`, `AliasRemoveRequested(string alias)`. `ShowSettings` keeps its signature; a new **FOLDER ALIASES** group with a `Manage…` button raises `AliasesManageRequested`.
 - **Window:** `UI/GlobalSearchWindow.xaml(.cs)` gains an `AliasesPage` grid mirroring the Exclusions page, with two add boxes (alias, folder path), Add, error line, list (`@alias` + path + ×), empty sentence, and footer hint `@alias = the folder and its subfolders · @alias~ = that folder only. Esc goes back.` AutomationIds: `…GlobalSearchAliasesPage`, `…AliasesBack`, `…AliasName`, `…AliasPath`, `…AliasesAdd`, `…AliasesList`, `…AliasesSettingsManage`. `Activated` focuses the alias box; `Hide()` collapses the page; `OnPreviewKeyDown` handles the page before the favourites/exclusions pages: Enter in either box adds, Esc clears both boxes then goes back. Back returns to settings.
 - **Composition:** `AppController` creates `var aliases = new FolderAliases(settings.Aliases)`, passes it to `new EverythingGlobalSearchSource(search, aliases)` and `GlobalSearchController`, and in the Global Search persist lambda adds `settings.Aliases = aliases.ToSaved().ToList();` before `settings.Save()`.
-- **Non-tautological test literals (from Section 6):** `FolderAliasesTests` (name normalise/shape/duplicate/dead folder/remove/read/merge), `GlobalSearchQueryTests` (first-word alias, `~` suffix, case, keywords, unknown falls through to the whole box, `CanQuery`), `EverythingGlobalSearchSourceTests` (recursive `path:` scope, direct `parent:` scope, unknown alias uses today's query), `GlobalSearchFilterTests` (scoped hides local lists), `GlobalSearchControllerTests` (green on/off, empty-card sentences, no query for dead/bare, empty Enter opens the scope folder / records Recent / closes, Enter on a row never opens the scope folder, unknown falls through, page add/remove/errors, re-query), `GlobalSearchWindowRenderTests` (settings row, aliases page rows/count/empty/error, two boxes, green vs normal query brush, empty Enter raised only with no rows).
+- **Non-tautological test literals (from Section 6):** `FolderAliasesTests` (name normalise/shape/duplicate/dead folder/remove/read/merge), `GlobalSearchQueryTests` (first-word alias, `~` suffix, case, keywords, unknown falls through to the whole box, `CanQuery`), `EverythingGlobalSearchSourceTests` (recursive `path:` scope, direct `parent:` scope, unknown alias uses today's query), `GlobalSearchFilterTests` (scoped hides local lists), `GlobalSearchControllerTests` (green on/off, empty-card sentences, no query for dead/bare, empty Enter opens the scope folder / records History / closes, Enter on a row never opens the scope folder, unknown falls through, page add/remove/errors, re-query), `GlobalSearchWindowRenderTests` (settings row, aliases page rows/count/empty/error, two boxes, green vs normal query brush, empty Enter raised only with no rows).
 - **Docs/ledger in the same change:** `docs/GLOSSARY.md`, `docs/Global-Search-Spec.md` (alias addendum + settings pointer), `AI_LEDGER.md` (state ownership, rule map, one-home row), `CURRENT_STATE.md`.
 - **Slices (≤3 production files each):**
   1. `FolderAliases` + `SearchSettings` root key (+ tests).

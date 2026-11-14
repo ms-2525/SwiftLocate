@@ -31,7 +31,7 @@ public sealed class GlobalSearchSettings
     /// </summary>
     public bool LegacyShowFavourites { get; set; } = true;
 
-    /// <summary>Show the shared recent list in Global Search.</summary>
+    /// <summary>Show the shared History list in Global Search.</summary>
     public bool ShowHistory { get; set; } = true;
 
     /// <summary>

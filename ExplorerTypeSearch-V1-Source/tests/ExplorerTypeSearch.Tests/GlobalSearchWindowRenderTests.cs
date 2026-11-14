@@ -14,7 +14,7 @@ namespace ExplorerTypeSearch.Tests;
 /// <summary>
 /// Render contract for the file rows and the keyword settings group
 /// (docs/Global-Search-Files-Logic.md): the curated lists keep their defined
-/// folder colours (Favourites pink, Recent grey) while whole-disk result rows
+/// folder colours (Favourites pink, History/Recent grey) while whole-disk result rows
 /// draw the real Explorer icon from the shared SystemFileIcons owner (folder
 /// icon or registered type icon), and the two keyword boxes carry the saved
 /// words plus stable AutomationIds. Same STA pattern as the other window
@@ -64,8 +64,8 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
                         GlobalSearchSectionKind.Favourites, "Favourites", "Favourites · 1",
                         [new GlobalSearchRow(@"D:\Work\GST Returns", GlobalSearchSectionKind.Favourites)]),
                     new GlobalSearchSection(
-                        GlobalSearchSectionKind.Recent, "Recent", "Recent · 1",
-                        [new GlobalSearchRow(@"D:\Work\GST", GlobalSearchSectionKind.Recent)]),
+                        GlobalSearchSectionKind.History, "History", "History · 1",
+                        [new GlobalSearchRow(@"D:\Work\GST", GlobalSearchSectionKind.History)]),
                     new GlobalSearchSection(
                         GlobalSearchSectionKind.Results, "Search results", "Search results · 2",
                         [
@@ -111,6 +111,79 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
     }
 
     [Fact]
+    public void RecentSection_FileUsesTheRealTypeIcon_FolderKeepsTheGreyGlyph()
+    {
+        RunOnSta(window =>
+        {
+            var view = (IGlobalSearchView)window;
+            view.Render(
+                [
+                    new GlobalSearchSection(
+                        GlobalSearchSectionKind.Recent, "Recent", "Recent · 2",
+                        [
+                            new GlobalSearchRow(
+                                @"C:\Work\GST", GlobalSearchSectionKind.Recent, IsFolder: true),
+                            new GlobalSearchRow(
+                                @"C:\Work\GST\Notice.pdf", GlobalSearchSectionKind.Recent,
+                                IsFolder: false),
+                        ]),
+                ],
+                0,
+                "@recent",
+                null,
+                "Ctrl Ctrl",
+                true,
+                null);
+
+            List<Border> rows = RowBorders(window);
+            Assert.Equal(2, rows.Count);
+
+            // The folder keeps the curated grey glyph.
+            Assert.Same(AppTheme.Brush("FolderHistoryForeground"), IconFill(rows[0]));
+            Assert.Empty(Descendants<Image>(rows[0]));
+
+            // The file draws the real registered type icon, like a result row.
+            Image? icon = Descendants<Image>(rows[1]).FirstOrDefault();
+            Assert.NotNull(icon);
+            Assert.Same(
+                SystemFileIcons.Lookup("Notice.pdf", null, isFolder: false),
+                icon!.Source);
+        });
+    }
+
+    [Fact]
+    public void SettingsPage_ClearRecentRow_IsEnabledOnlyWhenRecentHasItems()
+    {
+        RunOnSta(window =>
+        {
+            var view = (IGlobalSearchView)window;
+            view.ShowSettings(
+                true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20, true);
+
+            var host = (StackPanel)window.FindName("SettingsHost")!;
+            Border clear = Descendants<Border>(host).Single(b =>
+                AutomationProperties.GetAutomationId(b) ==
+                    "ExplorerTypeSearch.GlobalSearchClearRecent");
+            Assert.True(clear.IsEnabled);
+            Assert.Contains(
+                Descendants<TextBlock>(host),
+                t => t.Text == "Forget the files and folders remembered by @recent. History stays.");
+
+            view.ShowSettings(
+                true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20, false);
+
+            host = (StackPanel)window.FindName("SettingsHost")!;
+            clear = Descendants<Border>(host).Single(b =>
+                AutomationProperties.GetAutomationId(b) ==
+                    "ExplorerTypeSearch.GlobalSearchClearRecent");
+            Assert.False(clear.IsEnabled);
+            Assert.Contains(
+                Descendants<TextBlock>(host),
+                t => t.Text == "Nothing is remembered by @recent. History stays.");
+        });
+    }
+
+    [Fact]
     public void SettingsPage_ShowsBothKeywordBoxesAndTheError()
     {
         RunOnSta(window =>
@@ -118,7 +191,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
             var view = (IGlobalSearchView)window;
             view.ShowSettings(
                 true, true, "Ctrl Ctrl", true, true,
-                "dir:", "fi:", SearchKindWords.ShapeError, 20);
+                "dir:", "fi:", SearchKindWords.ShapeError, 20, true);
 
             var host = (StackPanel)window.FindName("SettingsHost")!;
             var boxes = Descendants<TextBox>(host)
@@ -140,7 +213,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
         RunOnSta(window =>
         {
             var view = (IGlobalSearchView)window;
-            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20);
+            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20, true);
 
             var host = (StackPanel)window.FindName("SettingsHost")!;
             List<string> texts = Descendants<TextBlock>(host)
@@ -196,7 +269,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
         {
             var view = (IGlobalSearchView)window;
             view.ShowSettings(
-                true, true, "Ctrl Ctrl", true, true, "dir:", "fi:", null, 20);
+                true, true, "Ctrl Ctrl", true, true, "dir:", "fi:", null, 20, true);
 
             var host = (StackPanel)window.FindName("SettingsHost")!;
             List<string> texts = Descendants<TextBlock>(host)
@@ -236,7 +309,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
         RunOnSta(window =>
         {
             var view = (IGlobalSearchView)window;
-            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20);
+            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20, true);
 
             var host = (StackPanel)window.FindName("SettingsHost")!;
             List<string> texts = Descendants<TextBlock>(host)
@@ -319,7 +392,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
         RunOnSta(window =>
         {
             var view = (IGlobalSearchView)window;
-            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20);
+            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20, true);
             view.ShowAliasesPage(true, [new FolderAliasPageEntry("od", @"D:\OneDrive", true)], null);
 
             view.ShowAliasesPage(false, [], null);
@@ -442,7 +515,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
         RunOnSta(window =>
         {
             var view = (IGlobalSearchView)window;
-            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20);
+            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20, true);
 
             var host = (StackPanel)window.FindName("SettingsHost")!;
             Border info = Descendants<Border>(host).Single(b =>
@@ -508,7 +581,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
         RunOnSta(window =>
         {
             var view = (IGlobalSearchView)window;
-            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20);
+            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20, true);
             var host = (StackPanel)window.FindName("SettingsHost")!;
             Border info = Descendants<Border>(host).Single(b =>
                 AutomationProperties.GetAutomationId(b) ==
@@ -516,7 +589,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
             ClickLeft(info);
 
             // A controller repaint rebuilds the page; the card must survive it.
-            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20);
+            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20, true);
 
             host = (StackPanel)window.FindName("SettingsHost")!;
             Assert.Contains(
@@ -532,13 +605,13 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
         RunOnSta(window =>
         {
             var view = (IGlobalSearchView)window;
-            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20);
+            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20, true);
             var host = (StackPanel)window.FindName("SettingsHost")!;
             ClickLeft(Descendants<Border>(host).Single(b =>
                 AutomationProperties.GetAutomationId(b) ==
                     "ExplorerTypeSearch.GlobalSearchAliasesRules"));
 
-            view.ShowSettings(false, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20);
+            view.ShowSettings(false, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20, true);
 
             var page = (Grid)window.FindName("SettingsPage")!;
             Assert.Equal(Visibility.Collapsed, page.Visibility);
@@ -559,7 +632,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
         RunOnSta(window =>
         {
             var view = (IGlobalSearchView)window;
-            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20);
+            view.ShowSettings(true, true, "Ctrl Ctrl", true, true, "folder:", "file:", null, 20, true);
 
             var host = (StackPanel)window.FindName("SettingsHost")!;
             Border reset = Descendants<Border>(host).Single(b =>
@@ -635,8 +708,8 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
                         GlobalSearchSectionKind.Favourites, "Favourites", "Favourites · 1",
                         [new GlobalSearchRow(@"D:\Work\GST Returns", GlobalSearchSectionKind.Favourites)]),
                     new GlobalSearchSection(
-                        GlobalSearchSectionKind.Recent, "Recent", "Recent · 1",
-                        [new GlobalSearchRow(@"E:\Compliance\GST Notices", GlobalSearchSectionKind.Recent)]),
+                        GlobalSearchSectionKind.History, "History", "History · 1",
+                        [new GlobalSearchRow(@"E:\Compliance\GST Notices", GlobalSearchSectionKind.History)]),
                 ],
                 0, "gst", null, "Ctrl Ctrl", true, null);
 

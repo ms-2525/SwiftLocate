@@ -243,7 +243,12 @@ stale guards, optimistic paint, ranking, settings reads. The show call is
   folder identity — recommended: compare the address fingerprint
   (`IFileDialogNavigator.ReadAddressFingerprint`) per keystroke or on a short
   TTL; acceptable phase-1 alternative: re-resolve the folder on every
-  keystroke's slow path. A mismatch ends the session (rebind on the next
+  keystroke's slow path. **The fingerprint is never an eligibility gate:** an
+  address band that cannot be fingerprinted (the expanded `41477` edit, or an
+  unreadable breadcrumb) still starts the session, and the empty hint makes
+  the fast path fall through to the slow path, which re-resolves the folder
+  (owner report 2026-11-14: the folder panel showed while typing in the file
+  list did nothing). A mismatch ends the session (rebind on the next
   printable); never keep searching the old folder silently.
 - Session kind must be readable from the hook thread (volatile, like
   `IsSessionActive`) only if 4.6's Delete decision requires it.
