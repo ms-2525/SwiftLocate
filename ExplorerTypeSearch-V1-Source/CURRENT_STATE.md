@@ -16,7 +16,7 @@
 | `SwiftLocate-Release-v13.0.0-win-x64.zip` (476 entries) | 90,420,823 | `c0ab853091acbb211bdc00c4b4247f699652a7df7b83db4b97f2890cc6d772b3` |
 | `SwiftLocate-Dev-v13.0.0-win-x64.zip` (476 entries) | 90,465,365 | `c59bb4b0a384eed2fb5770fc129be995290ede907423ac9bc60b94edc3881304` |
 
-Both exes: `ProductVersion 13.0.0+325cc3666d91cb81805ca8cb33d8f6f8bc984bc0`, `FileVersion 13.0.0.0`. Both publish folders hold 477 files; each zip holds 476 entries, flat, `/` separators, no `.pdb`, no `log.md` / `settings.json`. GitHub release v13.0.0 carries both zips; v12 is untouched. The version now lives in the csproj `<Version>` and is read by the rebuild script, so the asset names cannot drift.
+Both exes: `ProductVersion 13.0.0+325cc3666d91cb81805ca8cb33d8f6f8bc984bc0`, `FileVersion 13.0.0.0`. Both publish folders hold 477 files; each zip holds 476 entries, flat, `/` separators, no `.pdb`, no `log.md` / `settings.json`. GitHub release v13.0.0 is the only release page and the only tag; the v12 page and its zips, and every older tag, were removed on owner request (17/11/2026). The version now lives in the csproj `<Version>` and is read by the rebuild script, so the asset names cannot drift.
 
 **Closes the audit's release items:** version stamp, clean-tree zip, PDB out of the zip. Still open from that audit: Home/End docs vs code, the outside-click settings exemption, hidden Global Search slots, the default OFF "top N" sentence, the open-folder 120 ms poll, giant-file splits, and the missing user guide.
 

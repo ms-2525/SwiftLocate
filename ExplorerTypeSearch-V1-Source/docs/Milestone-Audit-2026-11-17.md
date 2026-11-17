@@ -3,11 +3,16 @@
 **Date:** 17/11/2026
 **Scope:** the whole working tree — 91 changed files at the audit baseline (+8,917/−945), now 117 files after the concurrent release-prep batch. Ten independent review tracks plus one consolidated pass.
 **Baseline:** working tree at commit `96aaa4d` plus the uncommitted audit batch.
-**Status:** Axis 1 and Axis 2 audited. Four code Blockers fixed and proven; full gate green. One release-process Blocker remains open (uncommitted tree / v12 mismatch). Owner click-through and three decisions are pending.
+**Status:** Axis 1 and Axis 2 audited. Four code Blockers fixed and proven; full gate green. **v13.0.0 is committed, tagged, pushed, and published with both zips** (digests above). Owner click-through and three decisions are pending; the remaining findings are hardening, documentation, and test gaps, not a blocked release.
 
 > This is the durable copy of the audit report. The short summaries live in `AI_LEDGER.md` (§ Last verified: 2026-11-17) and `CURRENT_STATE.md` (top section).
 >
-> **Post-audit update (17/11/2026, later):** the release-prep batch added `<Version>13.0.0</Version>`, the non-live test gate in the rebuild, both versioned zips, and `*.pdb`/`log.md`/`settings.json` exclusion; the batch is committed as `325cc3666d91cb81805ca8cb33d8f6f8bc984bc0`, tagged **v13.0.0**, and both zips are on GitHub. Those items are marked **Fixed** below. Still open: the publish-line `-p:Platform=x64`, atomic zip replacement, the `.cmd` exit code, the user guide, and the OFL text.
+> **Post-audit update (17/11/2026, later):** the release-prep batch added `<Version>13.0.0</Version>`, the non-live test gate in the rebuild, both versioned zips, and `*.pdb`/`log.md`/`settings.json` exclusion; the batch is committed as `325cc3666d91cb81805ca8cb33d8f6f8bc984bc0`, tagged **v13.0.0**, and the tree is pushed (`HEAD == origin/main`). The GitHub release **v13.0.0 is published** with both assets uploaded:
+>
+> - Release `SwiftLocate-Release-v13.0.0-win-x64.zip` — 90,420,823 bytes, sha256 `c0ab853091acbb211bdc00c4b4247f699652a7df7b83db4b97f2890cc6d772b3`
+> - Dev `SwiftLocate-Dev-v13.0.0-win-x64.zip` — 90,465,365 bytes, sha256 `c59bb4b0a384eed2fb5770fc129be995290ede907423ac9bc60b94edc3881304`
+>
+> Both local zips have 476 entries, no `.pdb`/`log.md`/`settings.json`, and `/` separators. The old v11 claim is gone from the ledger; the v12.0.0 page and the old tags were removed on owner request, so v13.0.0 is the only release page and tag. Still open: the publish-line `-p:Platform=x64`, atomic zip replacement, the `.cmd` exit code, the trap message, corrupt-settings recovery, the user guide, the OFL text, the root-level stale docs/scratch files, the doc drift, and the code/test findings below.
 
 ---
 
@@ -16,7 +21,7 @@
 | Axis | Verdict | Meaning |
 |---|---|---|
 | **Axis 1 — Business rules & spec truth** | **PASS after fixes** | Four code Blockers were found and fixed. No known wrong-result, crash, or data-loss defect remains in the audited code. Three wording/spec decisions still need the owner. |
-| **Axis 2 — Engineering & release safety** | **PASS after fixes, with open release items** | Build and the full suite are green; blocker-level code defects were fixed. The release is not reproducible yet: the zip is built from uncommitted code and GitHub is on v12 while the docs say v11. The version stamp, test gate, dual versioned zips, and PDB exclusion are now in place from the release-prep batch. |
+| **Axis 2 — Engineering & release safety** | **PASS after fixes, with open hardening items** | Build and the full suite are green; blocker-level code defects were fixed. v13.0.0 is committed (`325cc36`), tagged, pushed, and published with both zips and recorded digests. The version stamp, test gate, dual versioned zips, and PDB exclusion are in place. Remaining engineering items are publish-line platform pinning, atomic zip replacement, `.cmd` exit code, corrupt-settings recovery, the user guide, and test gaps. |
 
 **Gate evidence after the audit:**
 
