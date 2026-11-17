@@ -1,11 +1,13 @@
 # Milestone Audit — SwiftLocate / ExplorerTypeSearch
 
 **Date:** 17/11/2026
-**Scope:** the whole current working tree (91 changed files, +8,917/−945 lines), ten independent review tracks plus one consolidated pass.
+**Scope:** the whole working tree — 91 changed files at the audit baseline (+8,917/−945), now 117 files after the concurrent release-prep batch. Ten independent review tracks plus one consolidated pass.
 **Baseline:** working tree at commit `96aaa4d` plus the uncommitted audit batch.
 **Status:** Axis 1 and Axis 2 audited. Four code Blockers fixed and proven; full gate green. One release-process Blocker remains open (uncommitted tree / v12 mismatch). Owner click-through and three decisions are pending.
 
 > This is the durable copy of the audit report. The short summaries live in `AI_LEDGER.md` (§ Last verified: 2026-11-17) and `CURRENT_STATE.md` (top section).
+>
+> **Post-audit update (17/11/2026, later):** the release-prep batch added `<Version>13.0.0</Version>`, the non-live test gate in the rebuild, both versioned zips, and `*.pdb`/`log.md`/`settings.json` exclusion; the batch is committed as `325cc3666d91cb81805ca8cb33d8f6f8bc984bc0`, tagged **v13.0.0**, and both zips are on GitHub. Those items are marked **Fixed** below. Still open: the publish-line `-p:Platform=x64`, atomic zip replacement, the `.cmd` exit code, the user guide, and the OFL text.
 
 ---
 
@@ -14,7 +16,7 @@
 | Axis | Verdict | Meaning |
 |---|---|---|
 | **Axis 1 — Business rules & spec truth** | **PASS after fixes** | Four code Blockers were found and fixed. No known wrong-result, crash, or data-loss defect remains in the audited code. Three wording/spec decisions still need the owner. |
-| **Axis 2 — Engineering & release safety** | **PASS after fixes, with open release items** | Build and the full suite are green; blocker-level code defects were fixed. The release is not reproducible yet: the zip is built from uncommitted code, GitHub is on v12 while the docs say v11, and the binary has no semantic version. |
+| **Axis 2 — Engineering & release safety** | **PASS after fixes, with open release items** | Build and the full suite are green; blocker-level code defects were fixed. The release is not reproducible yet: the zip is built from uncommitted code and GitHub is on v12 while the docs say v11. The version stamp, test gate, dual versioned zips, and PDB exclusion are now in place from the release-prep batch. |
 
 **Gate evidence after the audit:**
 
@@ -41,12 +43,14 @@
 
 | Severity | Finding | Evidence |
 |---|---|---|
-| **Release blocker** | The candidate zip is built from **uncommitted code**. `ProductVersion` is `1.0.0+96aaa4dd…` (HEAD), while 91 files / ~8,900 lines are uncommitted and four feature files are untracked. No commit reproduces today's binary. | `git status`, binary version stamp |
-| **Major** | GitHub is on **v12** (release 14/11/2026, assets 81,152,593 / `c255f73b…`), while `AI_LEDGER.md` still says “the only GitHub download is v11 … 81,007,222 / `fd6c7a…`”; the v11 tag does not exist locally. The v12 download predates the 17/11 features (open-folder focus, run badge, list aliases, the fixes above). | `gh release list`, `git ls-remote --tags` |
-| **Major** | The binary has **no semantic version**: no `<Version>` in the csproj, every build is `1.0.0`. v11, v12, and today's build cannot be told apart from the file properties. | `ExplorerTypeSearch.csproj`, `SwiftLocate_Release.exe` metadata |
-| **Major** | The rebuild does **not run tests** and publishes without `-p:Platform=x64`; it deletes the old zip before writing the new one; the `.cmd` swallows the exit code after `pause`; the trap says “Nothing else was changed” even after it killed the app. | `Build-Release.ps1:24`, `Rebuild-SwiftLocate.ps1`, `Rebuild-SwiftLocate.cmd` |
+| **Fixed (v13.0.0)** | The audit batch is committed as `325cc3666d91cb81805ca8cb33d8f6f8bc984bc0` and tagged `v13.0.0`; both programs and both zips were rebuilt from that clean tree (`ProductVersion 13.0.0+325cc3666…`). The historical finding (a zip built from uncommitted code at `1.0.0+96aaa4dd…`) no longer applies. | `git log`, binary version stamp |
+| **Fixed (v13.0.0)** | GitHub now carries release **v13.0.0** with both zips (Release 90,420,823 / `c0ab8530…`; Dev 90,465,365 / `c59bb4b0…`), and `AI_LEDGER.md` / `CURRENT_STATE.md` record those facts. The v12 page remains. The historical finding was GitHub on **v12** while the docs said v11. | `gh release view v13.0.0`, `git ls-remote --tags` |
+| **Fixed (release prep)** | `<Version>13.0.0</Version>` and `<FileVersion>13.0.0.0</FileVersion>` are now in the csproj; the binary can finally be identified. | `ExplorerTypeSearch.csproj` |
+| **Fixed (release prep)** | The rebuild now runs `dotnet test -p:Platform=x64 --filter Category!=Live`, writes both versioned zips, excludes `*.pdb`/`log.md`/`settings.json` from the zips, and removes the old unversioned zip. | `Rebuild-SwiftLocate.ps1` |
+| **Fixed (wording)** | The script intentionally stops the running copy first (a locked exe blocks the publish) and runs the non-live gate second; the v13.0.0 wording in `AGENTS.md` now states that order, so the doc and the script agree. | `Rebuild-SwiftLocate.ps1:148-200`, `AGENTS.md` |
+| **Major (open)** | `Build-Release.ps1`/`Build-Dev.ps1` still omit `-p:Platform=x64` on the **publish** line (the build line has it); the zip is still deleted before the new one is written (no temp/readback); the `.cmd` still swallows the exit code after `pause`; the trap still says “Nothing else was changed” after it killed the app. | Build scripts, `Rebuild-SwiftLocate.cmd` |
 
-**Recommendation:** commit the batch, tag **v13.0.0**, add `<Version>13.0.0</Version>`, rebuild from a clean tree, run the non-live suite as part of the rebuild, exclude `*.pdb` from the public zip, and publish Release + Dev zips. Until then, the GitHub download does not contain the code being audited.
+**Recommendation (done 17/11/2026):** committed, tagged **v13.0.0**, rebuilt from the clean tree, and both zips published. Still open for a later pass: the publish-line `-p:Platform=x64`, atomic zip replacement, the `.cmd` exit code, the user guide, and the OFL text.
 
 ---
 
@@ -393,20 +397,21 @@ This is the union of the ten track reports, including items compressed in the ma
 
 | ID | Severity | Finding | Evidence | Status |
 |---|---|---|---|---|
-| H1 | **Blocker** | Candidate zip built from uncommitted code; no commit reproduces it. | ProductVersion `1.0.0+96aaa4d`; 91 dirty files | Open release |
+| H1 | **Blocker** | Candidate zip built from uncommitted code; no commit reproduces it. | ProductVersion `1.0.0+96aaa4d`; 117 dirty files | Open release |
 | H2 | Major | Docs say v11 current; GitHub is v12 (Release 81,152,593 / `c255f73b`; Dev 81,213,373 / `c27bcaa5`); v11 release not found. | `gh release list`; AI_LEDGER:45 | Open doc |
 | H3 | Major | Rebuild cleanup scans parent/deletes non-SwiftLocate exes. | `Rebuild-SwiftLocate.ps1` | **Fixed** |
 | H4 | Major | `Build-Release/Dev` publish omits `-p:Platform=x64`; output `bin\Release` vs gated `bin\x64\Release`; no `--no-build`. | Build scripts | Open |
 | H5 | Major | Old zip deleted before the new one is written; no temp/readback. | `Rebuild-SwiftLocate.ps1:290-309` | Open |
-| H6 | Major | No `dotnet test` step in the shipping path. | Build scripts | Open |
+| H6 | Major | No `dotnet test` step in the shipping path. | Build scripts | **Fixed (release prep)** |
 | H7 | Major | Trap says “Nothing else was changed” after the app was killed / files deleted. | `Rebuild-SwiftLocate.ps1:28-35,74,144` | Open |
 | H8 | Major | Corrupt settings silently reset; next save overwrites; no `.bak`/warning. | `SearchSettings` | Open |
 | H9 | Major | No user guide; card omits aliases/lists/exclusions and the other Bucket-3 notes. | Features card/README | Open |
 | H10 | Major | `.cmd` swallows the exit code after `pause`. | `Rebuild-SwiftLocate.cmd:7-15` | Open |
 | H11 | Major | Root-level stale duplicate docs (29/09 AI_LEDGER, 09/09–12/09 BRD/TDD/README, v2.0 docx). | Git root | Open |
-| H12 | Minor | PDB in public zip leaks `C:\Users\mayan\…`; OFL text missing. | Zip, THIRD-PARTY-NOTES | Open |
+| H12 | Minor | PDB in public zip leaks `C:\Users\mayan\…`; OFL text missing. | Zip, THIRD-PARTY-NOTES | **Fixed (PDB excluded from zips)**; OFL open |
 | H13 | Doc drift | Global Search spec “navigate existing window”; TEST-PLAN Home/End + visual colors; Folder-Panel-Spec real icons/status; Folder-Aliases 5–50; README cleanup scope/test command; TDD build command; BRD recursive/path baseline; Features card History/Recent; Subfolder-Spec missing `UI/SubfolderTemplates.xaml`; Check doc v11/log.md/git checkout v4. | Docs | Open |
-| H14 | Risk | Failed publish can half-update the only Release folder; no Dev zip from the rebuild; no `Set-StrictMode`; SDK checksum not verified; createdump claim unproven; no deterministic zip; test counts differ; Everything Lite unverified; Performance doc stale line refs; root-relative links resolve as `docs/docs/…`. | Track 8 | Open |
+| H14 | Risk | Failed publish can half-update the only Release folder; no `Set-StrictMode`; SDK checksum not verified; createdump claim unproven; no deterministic zip; test counts differ; Everything Lite unverified; Performance doc stale line refs; root-relative links resolve as `docs/docs/…`. | Track 8 | Open |
+| H15 | Major | The rebuild **stops the running copy at step 1 and runs the tests at step 2**, while AGENTS.md now says “runs the non-live test gate, then stops every copy”. The test gate can run before the stop. | `Rebuild-SwiftLocate.ps1:148-200` | Open |
 
 **Clean:** assembly names; self-contained folder; x64 DLL; mp3; zip entries/slashes/no settings; gitignore; start-nothing; shortcut retarget; single instance; frozen numeric values.
 
@@ -452,7 +457,7 @@ This is the union of the ten track reports, including items compressed in the ma
 
 | Status | Count (approx.) |
 |---|---|
-| Fixed in this batch | 16 (4 Blockers + 6 Majors + 6 test/docs/tooling) |
+| Fixed in this batch | 19 (4 Blockers + 6 Majors + 6 test/docs/tooling + 3 release-prep: version, test gate, dual zips/PDB) |
 | Open — product/UX | 14 |
 | Open — reliability/risk | 22 |
 | Open — release/docs/user guide | 18 |
