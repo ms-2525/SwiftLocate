@@ -62,6 +62,7 @@ public partial class SnippetWindow : Window, ISnippetView
     public SnippetWindow()
     {
         InitializeComponent();
+        PanelDepth.Attach((Grid)Content, RootBorder);
         TriggerBox.Focusable = true;
     }
 
@@ -104,6 +105,7 @@ public partial class SnippetWindow : Window, ISnippetView
             if (!_visible)
             {
                 Show();
+                Motion.Intro(this);
                 _visible = true;
             }
             Activate();

@@ -146,9 +146,10 @@ public static class RowChrome
         if (row.Child is Grid grid)
         {
             // Keep the row flush: the bar sits at the inside edge, outside
-            // the row's own content padding.
+            // the row's own content padding, and is a sibling of the content
+            // so no caller's child shape changes.
             bar.Margin = new Thickness(-row.Padding.Left, 0, 0, 0);
-            grid.Children.Insert(0, bar);
+            grid.Children.Add(bar);
             return bar;
         }
 
@@ -158,7 +159,7 @@ public static class RowChrome
         if (content is not null)
             wrap.Children.Add(content);
         bar.Margin = new Thickness(-row.Padding.Left, 0, 0, 0);
-        wrap.Children.Insert(0, bar);
+        wrap.Children.Add(bar);
         row.Child = wrap;
         return bar;
     }

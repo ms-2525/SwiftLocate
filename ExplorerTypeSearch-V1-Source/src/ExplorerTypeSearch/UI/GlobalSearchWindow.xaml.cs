@@ -58,6 +58,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         "M10.09,7.33 A4.3,4.3 0 1 1 8.15,2.28 M7.33,0.24 L8.15,2.28 L5.97,2.58");
 
     private bool _visible;
+    private bool _rowsEntranced;
     private bool _settingsOpen;
     private bool _recorderOpen;
     private bool _favouritesPageOpen;
@@ -152,6 +153,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     {
         InitializeComponent();
         _iconReveal = new IconReveal(Dispatcher);
+        PanelDepth.Attach((Grid)Content, RootBorder);
         _iconApplyTimer.Tick += (_, _) => DrainReadyIcons();
         PreviewKeyDown += OnPreviewKeyDown;
         PreviewKeyUp += OnPreviewKeyUp;
@@ -255,6 +257,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             {
                 CapturePreviousForeground();
                 Show();
+                Motion.Intro(this);
                 _visible = true;
             }
             long showMs = (long)System.Diagnostics.Stopwatch
@@ -659,6 +662,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             IReadOnlyList<string> words = GlobalSearchQuery.Parse(query).Words;
             int flat = 0;
             Border? selectedRow = null;
+            var paintedRows = new List<UIElement>();
             _visibleRows.Clear();
             foreach (GlobalSearchSection section in sections ?? Array.Empty<GlobalSearchSection>())
             {
@@ -669,11 +673,20 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
                     bool selected = flat == selectedIndex;
                     Border border = BuildRow(row, selected, flat, words);
                     SectionsHost.Children.Add(border);
+                    paintedRows.Add(border);
                     _visibleRows.Add(row);
                     if (selected)
                         selectedRow = border;
                     flat++;
                 }
+            }
+            // First results of a session settle in order (capped at twelve by
+            // UI/Motion); later keystrokes repaint instantly, because a fade on
+            // every key would shimmer constantly.
+            if (!_rowsEntranced && paintedRows.Count > 0)
+            {
+                _rowsEntranced = true;
+                Motion.Stagger(paintedRows);
             }
             _selectedIndex = flat == 0 ? 0 : Math.Clamp(selectedIndex, 0, flat - 1);
 
@@ -795,7 +808,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         var label = new TextBlock
         {
             Text = section.HeaderText.ToUpperInvariant(),
-            FontSize = 10,
+            FontSize = AppTheme.FontSize("MetaFontSize", 10),
             // One colour per list kind, on the header and its rows: the type is
             // readable before the first row (owner decision 2026-11-17).
             Foreground = KindBrush(section.Kind) ?? AppTheme.Brush("HintText"),
@@ -922,60 +935,13 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     /// slot. Three of these make the waiting area visible without pretending
     /// to know how many rows will arrive.
     /// </summary>
-    private static Border BuildSkeletonRow()
-    {
-        var bars = new StackPanel
-        {
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(12, 0, 0, 0),
-        };
-        bars.Children.Add(new Border
-        {
-            Width = 260,
-            Height = 10,
-            CornerRadius = new CornerRadius(5),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            Background = AppTheme.Brush("SelectedBackground"),
-            Margin = new Thickness(0, 0, 0, 6),
-        });
-        bars.Children.Add(new Border
-        {
-            Width = 180,
-            Height = 8,
-            CornerRadius = new CornerRadius(4),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            Background = AppTheme.Brush("QueryBarBorder"),
-        });
-        var grid = new Grid { Margin = new Thickness(10, 0, 10, 0) };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var icon = new Border
-        {
-            Width = 16,
-            Height = 16,
-            CornerRadius = new CornerRadius(4),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Center,
-            Background = AppTheme.Brush("HoverBackground"),
-        };
-        Grid.SetColumn(icon, 0);
-        Grid.SetColumn(bars, 1);
-        grid.Children.Add(icon);
-        grid.Children.Add(bars);
-        var row = new Border
-        {
-            MinHeight = 44,
-            Padding = AppTheme.Thickness("RowContentMargin", new Thickness(10, 5, 10, 5)),
-            CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", new CornerRadius(9)),
-            Background = Brushes.Transparent,
-            IsHitTestVisible = false,
-            Child = grid,
-        };
-        row.SetValue(
-            System.Windows.Automation.AutomationProperties.AutomationIdProperty,
-            "ExplorerTypeSearch.GlobalSearchSkeleton");
-        return row;
-    }
+    /// <summary>
+    /// One placeholder row for the loading band. Same builder as the popup,
+    /// so the shape the eye sees before results land is the shape it gets.
+    /// Never a result: no bool Tag (the selection helpers only read those),
+    /// no hit testing, no icon slot.
+    /// </summary>
+    private static Border BuildSkeletonRow() => SkeletonRow.Build(44);
 
     private Border BuildRow(
         GlobalSearchRow row, bool selected, int flatIndex,
@@ -1094,14 +1060,16 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         {
             MinHeight = 44,
             Padding = AppTheme.Thickness("RowContentMargin", new Thickness(10, 5, 10, 5)),
-            CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", new CornerRadius(9)),
-            Background = selected ? AppTheme.Brush("SelectedBackground") : Brushes.Transparent,
+            CornerRadius = AppTheme.CornerRadius("RowCornerRadius", new CornerRadius(9)),
+            Background = Brushes.Transparent,
             SnapsToDevicePixels = true,
             Cursor = Cursors.Hand,
             ToolTip = row.Path,
             Child = content,
             Tag = selected,
         };
+        RowChrome.Wire(border);
+        RowChrome.Apply(border, selected);
         RenderOptions.SetClearTypeHint(border, ClearTypeHint.Enabled);
         string path = rowPath;
         bool isFolder = rowIsFolder;
@@ -1122,17 +1090,6 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             e.Handled = true;
             SelectVisibleRow(flatIndex);
             RowMenuRequested?.Invoke(path, isFolder);
-        };
-        border.MouseEnter += (_, _) =>
-        {
-            if (border.Tag is not true)
-                border.Background = AppTheme.Brush("HoverBackground");
-        };
-        border.MouseLeave += (_, _) =>
-        {
-            border.Background = border.Tag is true
-                ? AppTheme.Brush("SelectedBackground")
-                : Brushes.Transparent;
         };
         return border;
     }
@@ -1282,6 +1239,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             {
                 try { _rowMenuOpen = false; } catch { }
             };
+            menu.Opened += (_, _) => Motion.Pop(menu);
             menu.IsOpen = true;
         }
         catch (Exception ex)
@@ -3546,9 +3504,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         {
             bool selected = i == _selectedIndex;
             rows[i].Tag = selected;
-            rows[i].Background = selected
-                ? AppTheme.Brush("SelectedBackground")
-                : Brushes.Transparent;
+            RowChrome.Apply(rows[i], selected);
         }
         // The controller owns the highlight and passes it into Render, so it
         // must learn about a move the owner made here. Without this, the next

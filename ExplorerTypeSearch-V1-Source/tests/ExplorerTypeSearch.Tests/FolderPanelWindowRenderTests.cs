@@ -736,7 +736,8 @@ public sealed class FolderPanelWindowRenderTests : IDisposable
             if (RowTooltip(first) != @"C:\F\One")
                 throw new InvalidOperationException("fav path");
             var grid = (Grid)first.Child;
-            if (grid.Children.Count != 2)
+            // Icon, text, and the shared chosen-row bar (UI/RowChrome).
+            if (grid.Children.Count != 3)
                 throw new InvalidOperationException($"row children={grid.Children.Count}");
         }, out var error, out var diag);
         Assert.True(error is null, $"diag=[{diag}] error=[{error}]");

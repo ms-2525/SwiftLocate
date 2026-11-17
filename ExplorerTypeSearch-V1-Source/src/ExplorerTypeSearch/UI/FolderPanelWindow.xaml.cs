@@ -61,6 +61,7 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
     public FolderPanelWindow()
     {
         InitializeComponent();
+        PanelDepth.Attach((Grid)Content, RootScaleHost);
         _basePanelWidth = AppTheme.FontSize("FolderPanelWidth", 448);
         _basePanelHeight = AppTheme.FontSize("FolderPanelHeight", 473);
         SetPanelScale(_panelScale);
@@ -521,13 +522,15 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
         {
             MinHeight = 40,
             Padding = AppTheme.Thickness("RowContentMargin", new Thickness(10, 3, 10, 3)),
-            CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", new CornerRadius(9)),
-            Background = RowBackground(selected),
+            CornerRadius = AppTheme.CornerRadius("RowCornerRadius", new CornerRadius(9)),
             SnapsToDevicePixels = true,
             Cursor = System.Windows.Input.Cursors.Hand,
             ToolTip = row.Path,
             Child = content,
+            Tag = selected,
         };
+        RowChrome.Wire(rowBorder);
+        RowChrome.Apply(rowBorder, selected && _filterActive);
         System.Windows.Media.RenderOptions.SetClearTypeHint(
             rowBorder, System.Windows.Media.ClearTypeHint.Enabled);
         string rowPath = row.Path;
@@ -535,21 +538,6 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
         {
             try { FolderRowActivated?.Invoke(rowPath); } catch { }
         };
-        rowBorder.MouseEnter += (_, _) =>
-        {
-            try
-            {
-                if (!IsActiveSelection(rowBorder))
-                    rowBorder.Background = AppTheme.Brush("HoverBackground");
-            }
-            catch { }
-        };
-        rowBorder.MouseLeave += (_, _) =>
-        {
-            try { rowBorder.Background = RowBackground(IsRowSelected(rowBorder)); }
-            catch { }
-        };
-        rowBorder.Tag = selected;
         return rowBorder;
     }
 
@@ -592,7 +580,7 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
             foreach (object child in SectionsHost.Children)
             {
                 if (child is Border row && row.Tag is bool selected)
-                    row.Background = RowBackground(selected);
+                    RowChrome.Apply(row, selected && _filterActive);
             }
         }
         catch { }
@@ -1022,6 +1010,7 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
             if (!_panelVisible)
             {
                 try { Show(); } catch { return; }
+                Motion.Intro(this);
                 _panelVisible = true;
             }
             _placementPin.Pin(left, top, width, height);

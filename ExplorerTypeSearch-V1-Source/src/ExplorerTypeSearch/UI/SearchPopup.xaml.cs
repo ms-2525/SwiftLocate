@@ -248,6 +248,7 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         ModeButton.ContextMenu.Opened += (_, _) =>
         {
             _menuOpen = true;
+            Motion.Pop(ModeButton.ContextMenu);
             StartOnLoginMenuOpening?.Invoke(this, EventArgs.Empty);
         };
         ModeButton.ContextMenu.Closed += (_, _) =>
@@ -897,6 +898,7 @@ public partial class SearchPopup : Window, ISearchPopupChrome
             }
             ClampFeaturesWindow();
             _featuresWindow.Show();
+            Motion.Intro(_featuresWindow);
             try { _featuresWindow.Activate(); }
             catch { }
         }

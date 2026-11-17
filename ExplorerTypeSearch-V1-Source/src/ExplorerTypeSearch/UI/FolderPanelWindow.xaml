@@ -168,20 +168,13 @@
                 </ScrollViewer>
                 <Border x:Name="PanelEmptyState"
                         AutomationProperties.AutomationId="ExplorerTypeSearch.FolderPanelEmptyState"
-                        MinWidth="{StaticResource EmptyStateMinWidth}"
-                        Background="{StaticResource QueryBarBackground}"
-                        BorderBrush="{StaticResource QueryBarBorder}"
-                        BorderThickness="1"
-                        CornerRadius="{StaticResource QueryBarCornerRadius}"
-                        Padding="{StaticResource EmptyStatePadding}"
+                        Style="{StaticResource AppEmptyState}"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center">
                     <TextBlock x:Name="PanelEmptyText"
                                Text="No folders yet"
-                               Foreground="{StaticResource HintText}"
-                               FontSize="{StaticResource ResultNameFontSize}"
-                               TextAlignment="Center"
-                               TextWrapping="Wrap"/>
+                               FontSize="{StaticResource PathFontSize}"
+                               Style="{StaticResource AppEmptyStateText}"/>
                 </Border>
             </Grid>
 

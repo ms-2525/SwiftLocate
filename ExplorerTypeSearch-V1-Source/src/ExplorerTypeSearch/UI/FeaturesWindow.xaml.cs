@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 
 namespace ExplorerTypeSearch.UI;
 
@@ -14,6 +15,14 @@ public partial class FeaturesWindow : Window
     public FeaturesWindow()
     {
         InitializeComponent();
+        if (Content is Border panel && panel.Parent is null)
+        {
+            var host = new Grid();
+            Content = null;
+            host.Children.Add(panel);
+            Content = host;
+            PanelDepth.Attach(host, panel);
+        }
     }
 
     private void CloseButton_Click(object sender, RoutedEventArgs e)

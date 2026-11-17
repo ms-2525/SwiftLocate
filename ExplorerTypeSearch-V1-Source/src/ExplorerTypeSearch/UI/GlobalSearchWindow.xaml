@@ -97,22 +97,15 @@
                                         AutomationProperties.Name="Folders"/>
                         </ScrollViewer>
                         <Border x:Name="EmptyCard"
-                                MinWidth="{StaticResource EmptyStateMinWidth}"
                                 MaxWidth="420"
-                                Padding="{StaticResource EmptyStatePadding}"
-                                Background="{StaticResource QueryBarBackground}"
-                                BorderBrush="{StaticResource QueryBarBorder}"
-                                BorderThickness="1"
-                                CornerRadius="{StaticResource QueryBarCornerRadius}"
+                                Style="{StaticResource AppEmptyState}"
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center"
                                 Visibility="Collapsed">
                             <TextBlock x:Name="EmptyText"
                                        Text="No folders yet"
-                                       Foreground="{StaticResource HintText}"
-                                       FontSize="{StaticResource ResultNameFontSize}"
-                                       TextAlignment="Center"
-                                       TextWrapping="Wrap"/>
+                                       FontSize="{StaticResource PathFontSize}"
+                                       Style="{StaticResource AppEmptyStateText}"/>
                         </Border>
                     </Grid>
                 </Grid>
