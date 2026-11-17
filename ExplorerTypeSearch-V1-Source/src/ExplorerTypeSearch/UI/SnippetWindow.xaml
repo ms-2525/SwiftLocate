@@ -33,6 +33,7 @@
                         Grid.Row="0"
                         Height="56"
                         Background="{StaticResource QueryBarBackground}"
+                        CornerRadius="{StaticResource PanelTopCornerRadius}"
                         BorderBrush="{StaticResource QueryBarBorder}"
                         BorderThickness="0,0,0,1"
                         Padding="20,0"

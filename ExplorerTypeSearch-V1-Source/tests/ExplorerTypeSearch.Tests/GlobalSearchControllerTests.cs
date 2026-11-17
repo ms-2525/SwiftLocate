@@ -263,19 +263,19 @@ public sealed class GlobalSearchControllerTests
         Assert.Equal(1, h.Search.Calls);
 
         // Second send at 3 s: same question, and the wait is named.
-        gate.Release(0);
+        await gate.Release(0);
         await WaitFor(() => h.Search.Calls == 2);
         Assert.Equal("real", h.Search.Texts[1]);
         Assert.Equal(GlobalSearchController.SlowEngineSentence, h.View.Footer);
         Assert.Equal(GlobalSearchPhasePolicy.SkeletonRowCount, h.View.SkeletonRows);
 
         // Third send at 6 s.
-        gate.Release(1);
+        await gate.Release(1);
         await WaitFor(() => h.Search.Calls == 3);
         Assert.Equal(GlobalSearchController.SlowEngineSentence, h.View.Footer);
 
         // 9 s: no fourth attempt; the card says what is wrong and what helps.
-        gate.Release(2);
+        await gate.Release(2);
         await WaitFor(() => h.View.EmptyText == GlobalSearchController.SilentEngineSentence);
 
         Assert.Equal(3, h.Search.Calls);
@@ -298,7 +298,7 @@ public sealed class GlobalSearchControllerTests
         await WaitFor(() => h.View.Paths.Contains(@"C:\real"));
 
         // The slow-engine wait fires after the answer: nothing left to resend.
-        gate.Release(0);
+        await gate.Release(0);
         await Task.Delay(50);
 
         Assert.Equal(1, h.Search.Calls);
@@ -312,7 +312,7 @@ public sealed class GlobalSearchControllerTests
         using var h = new Harness(slowEngineWait: gate.Wait);
         h.Controller.Open();
         h.View.Type("real");
-        gate.Release(0);
+        await gate.Release(0);
         await WaitFor(() => h.Search.Calls == 2);
         Assert.Equal(GlobalSearchController.SlowEngineSentence, h.View.Footer);
 
@@ -335,7 +335,7 @@ public sealed class GlobalSearchControllerTests
 
         // The name rows are on screen: a late tail must not be turned into a
         // fresh query that blanks them and starts over.
-        gate.Release(0);
+        await gate.Release(0);
         await Task.Delay(50);
 
         Assert.Equal(1, source.Calls);
@@ -476,10 +476,10 @@ public sealed class GlobalSearchControllerTests
         // Release the live wait first, then the superseded one: if the new
         // key had not cancelled the old wait, a second (stale) search would
         // arrive here.
-        gate.Release(1);
+        await gate.Release(1);
         await WaitFor(() => h.Search.Calls == 1);
         Assert.Equal("vsr papa", h.Search.Texts[0]);
-        gate.Release(0);
+        await gate.Release(0);
         await Task.Delay(30);
         Assert.Equal(1, h.Search.Calls);
     }
@@ -593,7 +593,7 @@ public sealed class GlobalSearchControllerTests
 
         h.View.Dismiss();
         Assert.False(h.Controller.IsVisible);
-        gate.Release(0);
+        await gate.Release(0);
         // Give the released (but cancelled) wait a real chance to misbehave:
         // a close that forgot to cancel would send a query for the old text.
         await Task.Delay(30);
@@ -2801,7 +2801,15 @@ public sealed class GlobalSearchControllerTests
             return waiter.Task;
         }
 
-        public void Release(int index) => _waiters[index].TrySetResult(true);
+        public async Task Release(int index)
+        {
+            // The controller registers the wait inside its async send, so a
+            // release issued right after Type() can beat the first waiter.
+            // Wait for the slot instead of indexing an empty list (this test
+            // flaked once in a full run for exactly that reason).
+            await WaitFor(() => _waiters.Count > index);
+            _waiters[index].TrySetResult(true);
+        }
     }
 
     private static SearchResult FolderRow(string path) =>

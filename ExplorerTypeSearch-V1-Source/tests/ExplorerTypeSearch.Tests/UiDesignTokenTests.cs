@@ -124,33 +124,55 @@ public sealed class UiDesignTokenTests
         Assert.Equal(FontStyles.Normal, Run(AppTheme.EmphasisFontStyle));
 
     [Fact]
-    public void TwoDistinctFamiliesResolve() => RunOnSta(() =>
+    public void TheBundledFontResolves() => RunOnSta(() =>
     {
-        FontFamily sans = AppTheme.SansFontFamily();
-        FontFamily mono = AppTheme.MonoFontFamily();
+        FontFamily family = AppTheme.MonoFontFamily();
 
-        Assert.Contains("#Inter", sans.Source, StringComparison.Ordinal);
-        Assert.Contains("#JetBrains Mono", mono.Source, StringComparison.Ordinal);
-        Assert.NotEqual(sans.Source, mono.Source);
+        Assert.Contains("#JetBrains Mono", family.Source, StringComparison.Ordinal);
+        // One family only: the redesign's reading font is gone, not just unused.
+        Assert.Null(Application.Current!.TryFindResource("AppUiFontFamily"));
     });
 
     [Fact]
-    public void TheImplicitWindowAndTextStyles_UseTheReadingFont() => RunOnSta(() =>
+    public void TheImplicitWindowAndTextStyles_UseTheBundledFont() => RunOnSta(() =>
     {
         var window = Assert.IsType<Style>(Application.Current!.TryFindResource(typeof(Window)));
         var text = Assert.IsType<Style>(Application.Current!.TryFindResource(typeof(TextBlock)));
-        var sans = AppTheme.SansFontFamily();
+        var mono = AppTheme.MonoFontFamily();
 
-        Assert.Equal(sans.Source, window.Setters.OfType<Setter>()
+        Assert.Equal(mono.Source, window.Setters.OfType<Setter>()
             .Single(s => s.Property == Window.FontFamilyProperty).Value.ToString());
-        Assert.Equal(sans.Source, text.Setters.OfType<Setter>()
+        Assert.Equal(mono.Source, text.Setters.OfType<Setter>()
             .Single(s => s.Property == TextBlock.FontFamilyProperty).Value.ToString());
-
-        // Mono is opt-in, never implied by a window.
-        Assert.DoesNotContain(text.Setters.OfType<Setter>(),
-            s => s.Property == TextBlock.FontFamilyProperty
-                 && s.Value.ToString()!.Contains("JetBrains", StringComparison.Ordinal));
     });
+
+    /// <summary>
+    /// A header band flush against the panel edge must round its own top
+    /// corners: WPF does not clip a Border's children to its CornerRadius, so
+    /// a square band paints over the panel's top two corners (the owner saw
+    /// rounded bottoms and square tops on Global Search).
+    /// </summary>
+    [Fact]
+    public void PanelTopRadius_MatchesThePanelStep()
+    {
+        Assert.Equal(new CornerRadius(12, 12, 0, 0),
+            Run(() => AppTheme.CornerRadius("PanelTopCornerRadius", new CornerRadius(-1))));
+    }
+
+    [Theory]
+    [InlineData("GlobalSearchWindow.xaml")]
+    [InlineData("SnippetWindow.xaml")]
+    public void FlushHeaderBands_RoundTheirTopCorners(string file)
+    {
+        string root = RepositoryConventionsTests.FindRepoRoot();
+        string xaml = File.ReadAllText(
+            Path.Combine(root, "src", "ExplorerTypeSearch", "UI", file));
+
+        Assert.Contains(
+            "CornerRadius=\"{StaticResource PanelTopCornerRadius}\"",
+            xaml,
+            StringComparison.Ordinal);
+    }
 
     // ---- radii ----
 

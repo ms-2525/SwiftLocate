@@ -83,11 +83,6 @@ public static class AppTheme
         return value;
     }
 
-    /// <summary>Bundled Inter with a system fallback: the reading voice.</summary>
-    public static System.Windows.Media.FontFamily SansFontFamily() =>
-        Find("AppUiFontFamily",
-            new System.Windows.Media.FontFamily("Segoe UI"));
-
     /// <summary>Bundled JetBrains Mono with system-mono fallbacks.</summary>
     public static System.Windows.Media.FontFamily MonoFontFamily() =>
         Find("AppMonoFontFamily",

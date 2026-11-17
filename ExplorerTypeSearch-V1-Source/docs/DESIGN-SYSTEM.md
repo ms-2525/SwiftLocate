@@ -118,6 +118,7 @@ here exists.
 | `QueryBarCornerRadius` | `9` |
 | `SmallCornerRadius` | `9` |
 | `KeyCapCornerRadius` | `4` |
+| `PanelTopCornerRadius` | `12,12,0,0` |
 | `MetaFontSize` | `10` |
 | `StatusFontSize` | `11` |
 | `PathFontSize` | `12` |
@@ -128,7 +129,6 @@ here exists.
 | `StatusCountFontWeight` | `Bold` |
 | `QueryFontSize` | `19` |
 | `LensFontSize` | `20` |
-| `AppUiFontFamily` | `./Assets/Fonts/#Inter, Segoe UI` |
 | `AppMonoFontFamily` | `./Assets/Fonts/#JetBrains Mono, Cascadia Mono, Consolas, Segoe UI` |
 | `TitleFontWeight` | `SemiBold` |
 | `PillFontWeight` | `SemiBold` |
@@ -283,13 +283,23 @@ the Subfolder feature), `LensFontSize` 20 (the lens glyph only).
 Weights are 400 (`BodyFontWeight`), 500 (buttons) and 600 (`TitleFontWeight`,
 `PillFontWeight`). No other weight.
 
-**Two typefaces, two jobs.** Inter (`AppUiFontFamily`, SIL OFL) reads names,
-paths and UI words; every implicit style inherits it. JetBrains Mono
-(`AppMonoFontFamily`) is opt-in for shortcut chips, type badges and counts.
-Never introduce a third family.
+**One typeface.** JetBrains Mono (`AppMonoFontFamily`, SIL OFL) is the app-wide
+font: names, paths, buttons, chips, badges and counts. Every implicit style
+inherits it; code-behind reads it through `AppTheme.MonoFontFamily()`. The
+owner compared it against a reading face and chose to keep it (2026-11-18),
+so do not add a second family.
 
 **Paths are upright.** `EmphasisFontStyle` is `Normal`; the token exists so a
 future emphasis change is one edit, but folder and result paths stay upright.
+
+### 3.4a A header flush to the panel top
+
+A panel's `CornerRadius` does not clip its children in WPF. A header band that
+sits flush against the panel edge must therefore carry
+`CornerRadius="{StaticResource PanelTopCornerRadius}"` (12 at the top, square
+below), or its fill squares off the panel's top corners. Global Search's
+search bar and Snippets' header band do this; sheets that inset their content
+by `PopupPadding` (the popup, folder panel, Features) do not need it.
 
 ### 3.5 Selection, hover and focus
 
@@ -423,7 +433,7 @@ Each of these fails a test or a review:
 |---|---|
 | `UiDesignConventionTests` | no literals under `UI/**`; `App.xaml` is a merge list in the documented order |
 | `DesignSystemDocTests` | §2 and `Tokens.xaml` agree in both directions |
-| `UiDesignTokenTests` | the approved chrome values, six sizes, four radii, six badge pairs, two families, upright paths |
+| `UiDesignTokenTests` | the approved chrome values, six sizes, four radii, one family, six badge pairs, upright paths, the panel-top radius |
 | `ControlStyleTests` | five button variants, one geometry, tooltip, key chip, card-free empty state, focus ring |
 | `MotionTests` | three durations, curve, stagger cap, once-only intro, reduced-motion short-circuit |
 | `PanelDepthTests` | childless static shadow, sheen, inset, window size untouched |

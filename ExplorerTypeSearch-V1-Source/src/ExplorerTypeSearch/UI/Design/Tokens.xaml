@@ -162,6 +162,12 @@
     <CornerRadius x:Key="SmallCornerRadius">9</CornerRadius>
     <CornerRadius x:Key="KeyCapCornerRadius">4</CornerRadius>
 
+    <!-- The panel-top radius: a header band that sits flush against the
+         panel edge must round its top corners to the panel step, or its
+         rectangular fill paints over the panel's top corners. Bottom stays
+         square because the band is cut off by its own divider. -->
+    <CornerRadius x:Key="PanelTopCornerRadius">12,12,0,0</CornerRadius>
+
     <!-- type scale: six sizes, three weights (400 / 500 / 600).
          Meta 10, Status 11, Path 12, Body 13, Name 14, Query 19.
          Every literal font size in the UI maps to one of these. -->
@@ -175,12 +181,11 @@
     <FontWeight x:Key="StatusCountFontWeight">Bold</FontWeight>
     <sys:Double x:Key="QueryFontSize">19</sys:Double>
     <sys:Double x:Key="LensFontSize">20</sys:Double>
-    <!-- Two typefaces, two jobs. Inter reads: names, paths and UI words.
-         JetBrains Mono is reserved for shortcut chips, type badges and
-         counts (OFL, see THIRD-PARTY-NOTES.md). Single owner: change here
-         and every window follows via the implicit styles in Base.xaml +
-         AppTheme.SansFontFamily() / MonoFontFamily() for code-behind. -->
-    <FontFamily x:Key="AppUiFontFamily">./Assets/Fonts/#Inter, Segoe UI</FontFamily>
+    <!-- Central theme font: bundled JetBrains Mono (OFL, see
+         THIRD-PARTY-NOTES.md) with system-mono fallbacks. One family for
+         every window, chip, badge and count. Single owner: change here and
+         every window follows via the implicit styles in Base.xaml +
+         AppTheme.MonoFontFamily() for code-behind. -->
     <FontFamily x:Key="AppMonoFontFamily">./Assets/Fonts/#JetBrains Mono, Cascadia Mono, Consolas, Segoe UI</FontFamily>
     <FontWeight x:Key="TitleFontWeight">SemiBold</FontWeight>
     <FontWeight x:Key="PillFontWeight">SemiBold</FontWeight>

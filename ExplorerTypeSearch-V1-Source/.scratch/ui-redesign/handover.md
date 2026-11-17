@@ -20,7 +20,9 @@
 ## Final proof
 
 - Build `dotnet build -p:Platform=x64 -warnaserror` → 0 warnings, 0 errors.
-- `dotnet test -p:Platform=x64 --filter "Category!=Live"` → **3123 passed, 0 failed, twice in a row**.
+- `dotnet test -p:Platform=x64 --filter "Category!=Live"` → **3126 passed, 0 failed, twice in a row**.
+- Font: the owner kept the app's previous monospaced face (JetBrains Mono, app-wide); Inter was removed.
+- Corners: a header band flush to the panel top now rounds its top corners (`PanelTopCornerRadius`), fixing Global Search and Snippets looking square at the top and rounded at the bottom.
 - Guard scans all of `UI/**`; any hex, numeric radius/size, `FromMilliseconds(<n>)` or `DropShadowEffect` outside its owner fails. Allow-list empty.
 - `scripts\Rebuild-SwiftLocate.ps1`: gate green, Release + Dev published, Start-on-login retargeted, 15 stale build files removed, both v13.0.0 zips written, **nothing started**.
 

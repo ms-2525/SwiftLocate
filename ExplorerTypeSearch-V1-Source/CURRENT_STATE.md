@@ -13,7 +13,8 @@ The approved `docs/UI-Redesign-Plan.md` and its ten tickets are implemented. Eve
 
 **What you see:**
 - Every window shares one flat graphite panel with a fine edge and a soft shadow that falls inside the existing window size.
-- Inter reads names, paths and UI words; JetBrains Mono appears only on shortcut chips, type badges and counts. Result and folder paths are upright, not italic.
+- The app keeps its previous monospaced font (bundled JetBrains Mono) everywhere: names, paths, buttons, chips, badges and counts. The owner compared it with a reading font on 18/11 and kept the mono one; Inter was removed. Result and folder paths are upright, not italic.
+- Headers that sit flush against the panel edge (Global Search's search bar, Snippets' header) round their top corners. They previously painted square over the panel's rounded top edge, so those two windows looked rounded at the bottom and square at the top.
 - Four corner sizes only: 4 (chips) / 6 (controls) / 9 (rows, fields) / 12 (panels).
 - A chosen row is a soft white wash with a thin 2px bar on its left, not a grey block. Hover fades in 120ms; a chosen row never takes the hover tint.
 - Six type badges (Excel, Word, PowerPoint, PDF, folder, neutral). Every other file kind uses the neutral chip; the eleven long-tail colours are gone.
@@ -21,18 +22,18 @@ The approved `docs/UI-Redesign-Plan.md` and its ten tickets are implemented. Eve
 - Empty states are one muted line with no bordered card.
 - Windows **Settings → Accessibility → Visual effects → Animation effects** off makes everything appear already in place, with nothing lost.
 
-**Proof:** `dotnet build -p:Platform=x64 -warnaserror` 0 warnings; `dotnet test -p:Platform=x64 --filter Category!=Live` → **3123 passed, 0 failed, twice in a row**; `scripts\Rebuild-SwiftLocate.ps1` ran its own gate, published Release + Dev, retargeted Start-on-login, removed 15 stale build files, wrote both v13.0.0 zips and started nothing.
+**Proof:** `dotnet build -p:Platform=x64 -warnaserror` 0 warnings; `dotnet test -p:Platform=x64 --filter Category!=Live` → **3126 passed, 0 failed, twice in a row**; `scripts\Rebuild-SwiftLocate.ps1` ran its own gate, published Release + Dev, retargeted Start-on-login, removed 15 stale build files, wrote both v13.0.0 zips and started nothing.
 
-`UiDesignConventionTests` scans all of `UI/**` with an **empty allow-list**: any hex colour, numeric radius, numeric font size, `FromMilliseconds(<n>)` or `DropShadowEffect` outside its owner fails with the file and the token to use. `DesignSystemDocTests` proves `docs/DESIGN-SYSTEM.md` §2 and `Tokens.xaml` agree in both directions. The final sweep migrated **135** hand-coded values. `TestApplication.Ensure` also gained a real fix: it now waits for the shared WPF host's resources instead of returning on a non-null `Application.Current`, which removes the intermittent empty-dictionary failures.
+`UiDesignConventionTests` scans all of `UI/**` with an **empty allow-list**: any hex colour, numeric radius, numeric font size, `FromMilliseconds(<n>)` or `DropShadowEffect` outside its owner fails with the file and the token to use. `DesignSystemDocTests` proves `docs/DESIGN-SYSTEM.md` §2 and `Tokens.xaml` agree in both directions. The final sweep migrated **135** hand-coded values. `TestApplication.Ensure` was fixed to wait for the shared WPF host's resources instead of returning on a non-null `Application.Current` (intermittent empty-dictionary failures). `GlobalSearchControllerTests.QuietWaitGate.Release` now waits for the slot to exist before releasing it: a release issued straight after `Type()` could beat the async send's registration and throw, which is the flake that fired once in the first run today and is now proven stable over three isolated runs plus two full green runs.
 
 **Where it lives:** `src/ExplorerTypeSearch/UI/Design/{Tokens,Base,Controls,Surfaces}.xaml` (values, implicit styles, controls, surfaces) merged by `App.xaml` in that order; `UI/Motion.cs` (time), `UI/PanelDepth.cs` (shadow, sheen, inset), `UI/RowChrome.cs` (wash, bar, hover), `UI/SkeletonRow.cs` (loading row). The written contract is `docs/DESIGN-SYSTEM.md`; the owner rows are in `AI_LEDGER.md` §4.
 
 ### Owner click-through
 
 1. Start `src\ExplorerTypeSearch\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\SwiftLocate_Release.exe`.
-2. Open any folder in Explorer and type `vsr`. Expected: the panel fades in, names and paths are upright in the new reading font, the chosen row is a soft band with a thin bar on its left, and the query line is larger (19px).
+2. Open any folder in Explorer and type `vsr`. Expected: the panel fades in, names and paths are upright in the app's usual monospaced font, the chosen row is a soft band with a thin bar on its left, and the query line is larger (19px).
 3. Type `pdf`. Expected: a red-tinted PDF badge. Type a kind with no badge pair (for example `.log`) and the chip is neutral grey, not coloured.
-4. Tap `Ctrl` twice and type `vsr papa office`. Expected: the Global Search window fades and rises; its first rows settle in order; right-click a row and the menu pops. It is still 1352×858 at the same place on screen.
+4. Tap `Ctrl` twice and type `vsr papa office`. Expected: the Global Search window fades and rises, all four of its corners are rounded, its first rows settle in order; right-click a row and the menu pops. It is still 1352×858 at the same place on screen.
 5. In an Open/Save dialog, open the folder panel. Expected: the same look; the selected row is tinted **only while the panel holds the keyboard**. Click back into the file list and the tint releases.
 6. Open Snippets, and the Features/notes card from the lens menu. Expected: the same panel edge and shadow, and empty lists show one muted line with no box around it.
 7. Optional: turn Windows animation effects off, then reopen. Expected: no fade or rise; everything is already in place.

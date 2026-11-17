@@ -87,9 +87,6 @@
     <Content Include="Assets\Fonts\OFL.txt" Link="Licenses\JetBrainsMono-OFL.txt">
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
-    <Content Include="Assets\Fonts\OFL-Inter.txt" Link="Licenses\Inter-OFL.txt">
-      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-    </Content>
     <None Include="Native\Everything64.dll" Condition="Exists('Native\Everything64.dll')">
       <Link>Everything64.dll</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
