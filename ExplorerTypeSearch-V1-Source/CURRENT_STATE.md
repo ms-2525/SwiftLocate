@@ -3,7 +3,22 @@
 **Updated:** 2026-11-17
 **LANE:** feature
 **LOGIC_SHEET:** docs/Open-Folder-Focus-Logic.md
-**Status:** Open-folder focus built; full suite green (2942); owner click-through pending. The list-colour/folder-alias work (now carried through the settings groups and management pages), list-alias feature, and run-count badge remain built and awaiting the owner's screen check.
+**Status:** v13.0.0 shipped (clean tree, tag pushed, both zips on GitHub). Open-folder focus built; owner click-through pending. The list-colour/folder-alias work (now carried through the settings groups and management pages), list-alias feature, and run-count badge remain built and awaiting the owner's screen check.
+
+## 2026-11-17 — v13.0.0 release (shipped)
+
+**Status:** shipped. Commit `325cc3666d91cb81805ca8cb33d8f6f8bc984bc0`, tag `v13.0.0` pushed to origin. Gate: `dotnet build -p:Platform=x64 -warnaserror` 0 warnings; full `dotnet test -p:Platform=x64` **2963 passed, 0 failed** (2956 non-live + 7 live). `scripts\Rebuild-SwiftLocate.ps1` ran from the clean tree: non-live gate 2956 passed, both publishes, Start-on-login retargeted, 21 stale items removed, both zips written, nothing started.
+
+| Artifact | Bytes | SHA256 |
+|---|---|---|
+| `SwiftLocate_Release.exe` | 173,056 | `b8b1649b8fe08879ae5293599b4d4bd0014c5eb3d4aa7dfb676857f4c35ee2b1` |
+| `SwiftLocate_Dev.exe` | 173,056 | `c569d7c416818f8940230dbe80b5ed83353f724d2ce43ee2b21ad5500315c7d7` |
+| `SwiftLocate-Release-v13.0.0-win-x64.zip` (476 entries) | 90,420,823 | `c0ab853091acbb211bdc00c4b4247f699652a7df7b83db4b97f2890cc6d772b3` |
+| `SwiftLocate-Dev-v13.0.0-win-x64.zip` (476 entries) | 90,465,365 | `c59bb4b0a384eed2fb5770fc129be995290ede907423ac9bc60b94edc3881304` |
+
+Both exes: `ProductVersion 13.0.0+325cc3666d91cb81805ca8cb33d8f6f8bc984bc0`, `FileVersion 13.0.0.0`. Both publish folders hold 477 files; each zip holds 476 entries, flat, `/` separators, no `.pdb`, no `log.md` / `settings.json`. GitHub release v13.0.0 carries both zips; v12 is untouched. The version now lives in the csproj `<Version>` and is read by the rebuild script, so the asset names cannot drift.
+
+**Closes the audit's release items:** version stamp, clean-tree zip, PDB out of the zip. Still open from that audit: Home/End docs vs code, the outside-click settings exemption, hidden Global Search slots, the default OFF "top N" sentence, the open-folder 120 ms poll, giant-file splits, and the missing user guide.
 
 ## 2026-11-17 — Milestone Audit (whole app, ten independent tracks)
 
