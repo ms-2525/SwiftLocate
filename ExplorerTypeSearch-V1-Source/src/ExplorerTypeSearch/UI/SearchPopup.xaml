@@ -221,6 +221,7 @@
                                     VerticalAlignment="Center">
                                 <TextBlock x:Name="PillText"
                                            Text="{Binding PillText}"
+                                           FontFamily="{StaticResource AppMonoFontFamily}"
                                            FontSize="{StaticResource PillFontSize}"
                                            FontWeight="{StaticResource PillFontWeight}"
                                            Foreground="{StaticResource PillOtherForeground}"
@@ -266,54 +267,12 @@
                                 <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillFolderBackground}"/>
                                 <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillFolderForeground}"/>
                             </DataTrigger>
-                            <DataTrigger Binding="{Binding Category}" Value="{x:Static svc:FileCategory.Text}">
-                                <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillTextBackground}"/>
-                                <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillTextForeground}"/>
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding Category}" Value="{x:Static svc:FileCategory.Code}">
-                                <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillCodeBackground}"/>
-                                <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillCodeForeground}"/>
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding Category}" Value="{x:Static svc:FileCategory.Image}">
-                                <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillImageBackground}"/>
-                                <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillImageForeground}"/>
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding Category}" Value="{x:Static svc:FileCategory.Audio}">
-                                <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillAudioBackground}"/>
-                                <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillAudioForeground}"/>
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding Category}" Value="{x:Static svc:FileCategory.Video}">
-                                <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillVideoBackground}"/>
-                                <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillVideoForeground}"/>
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding Category}" Value="{x:Static svc:FileCategory.Archive}">
-                                <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillArchiveBackground}"/>
-                                <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillArchiveForeground}"/>
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding Category}" Value="{x:Static svc:FileCategory.Executable}">
-                                <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillExecutableBackground}"/>
-                                <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillExecutableForeground}"/>
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding Category}" Value="{x:Static svc:FileCategory.Shortcut}">
-                                <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillShortcutBackground}"/>
-                                <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillShortcutForeground}"/>
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding Category}" Value="{x:Static svc:FileCategory.Database}">
-                                <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillDatabaseBackground}"/>
-                                <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillDatabaseForeground}"/>
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding Category}" Value="{x:Static svc:FileCategory.Web}">
-                                <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillShortcutBackground}"/>
-                                <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillShortcutForeground}"/>
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding Category}" Value="{x:Static svc:FileCategory.System}">
-                                <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillSystemBackground}"/>
-                                <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillSystemForeground}"/>
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding Category}" Value="{x:Static svc:FileCategory.Font}">
-                                <Setter TargetName="PillBorder" Property="Background" Value="{StaticResource PillFontBackground}"/>
-                                <Setter TargetName="PillText" Property="Foreground" Value="{StaticResource PillFontForeground}"/>
-                            </DataTrigger>
+                            <!-- Long-tail kinds (text, code, image, audio,
+                                 video, archive, executable, shortcut,
+                                 database, web, system, font) deliberately
+                                 have no trigger: they fall through to the
+                                 neutral PillOther pair above. Six badge
+                                 colours, not seventeen. -->
                             <!-- SUBFOLDER-EXT: start — delete with the Subfolder feature -->
                             <DataTrigger Binding="{Binding HasSubPath}" Value="True">
                                 <Setter TargetName="SubPath" Property="Visibility" Value="Visible"/>
@@ -1475,6 +1434,7 @@
                 <TextBlock x:Name="StatusText"
                            AutomationProperties.AutomationId="ExplorerTypeSearch.Status"
                            AutomationProperties.Name="Search status"
+                           FontFamily="{StaticResource AppMonoFontFamily}"
                            FontSize="{StaticResource StatusCountFontSize}"
                            Foreground="{StaticResource HintText}"
                            VerticalAlignment="Center"/>

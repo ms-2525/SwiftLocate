@@ -29,43 +29,44 @@
          ===================================================================== -->
 
     <!-- surfaces: the neutral ladder (paper, field, sunken, raised) -->
-    <!-- Preview.html dark theme (owner-confirmed 2026-09-11): popup
-         gradient #282828 to #1B1B1B, selected #333, hover #2B2B2B,
-         primary #F5F5F5, secondary #B9B9B9, muted/meta #858585,
-         hints #777, match highlight blue #72B4FF (was red #C00000;
-         SearchPopupRenderTests reads this token, so it follows). -->
-    <LinearGradientBrush x:Key="PopupBackground" StartPoint="0,0" EndPoint="1,1" po:Freeze="True">
-        <GradientStop Color="#FF282828" Offset="0"/>
-        <GradientStop Color="#FF1B1B1B" Offset="1"/>
-    </LinearGradientBrush>
-    <SolidColorBrush x:Key="PopupBorder" Color="#24FFFFFF" po:Freeze="True"/>
-    <SolidColorBrush x:Key="QueryBarBackground" Color="#292929" po:Freeze="True"/>
-    <SolidColorBrush x:Key="QueryBarBorder" Color="#24FFFFFF" po:Freeze="True"/>
-    <SolidColorBrush x:Key="KeyCapBackground" Color="#292929" po:Freeze="True"/>
-    <SolidColorBrush x:Key="KeyCapBorder" Color="#454545" po:Freeze="True"/>
-    <SolidColorBrush x:Key="KeyCapText" Color="#999999" po:Freeze="True"/>
+    <!-- One flat graphite panel. No gradient: depth is a 12% hairline
+         (PopupBorder) plus a 1px 5% inner top sheen (InnerSheenBrush).
+         Primary #F5F5F5, secondary #C7C7CC, muted #98989D, hints #77777E,
+         match highlight blue #72B4FF (SearchPopupRenderTests reads this
+         token, so it follows). -->
+    <SolidColorBrush x:Key="PopupBackground" Color="#FF1E1E20" po:Freeze="True"/>
+    <SolidColorBrush x:Key="PopupBorder" Color="#1FFFFFFF" po:Freeze="True"/>
+    <SolidColorBrush x:Key="DividerBrush" Color="#14FFFFFF" po:Freeze="True"/>
+    <SolidColorBrush x:Key="InnerSheenBrush" Color="#0DFFFFFF" po:Freeze="True"/>
+    <SolidColorBrush x:Key="QueryBarBackground" Color="#27272A" po:Freeze="True"/>
+    <SolidColorBrush x:Key="QueryBarBorder" Color="#1FFFFFFF" po:Freeze="True"/>
+    <SolidColorBrush x:Key="KeyCapBackground" Color="#12FFFFFF" po:Freeze="True"/>
+    <SolidColorBrush x:Key="KeyCapBorder" Color="#1AFFFFFF" po:Freeze="True"/>
+    <SolidColorBrush x:Key="KeyCapText" Color="#A8A8AE" po:Freeze="True"/>
     <SolidColorBrush x:Key="PillBorder" Color="#14FFFFFF" po:Freeze="True"/>
 
-    <!-- text ramp -->
+    <!-- text ramp: four steps, no hue -->
     <SolidColorBrush x:Key="PrimaryText" Color="#F5F5F5" po:Freeze="True"/>
     <SolidColorBrush x:Key="QueryTextForeground" Color="#FFFFFF" po:Freeze="True"/>
-    <SolidColorBrush x:Key="SecondaryText" Color="#B9B9B9" po:Freeze="True"/>
-    <SolidColorBrush x:Key="MutedText" Color="#858585" po:Freeze="True"/>
-    <SolidColorBrush x:Key="HintText" Color="#777777" po:Freeze="True"/>
+    <SolidColorBrush x:Key="SecondaryText" Color="#C7C7CC" po:Freeze="True"/>
+    <SolidColorBrush x:Key="MutedText" Color="#98989D" po:Freeze="True"/>
+    <SolidColorBrush x:Key="HintText" Color="#77777E" po:Freeze="True"/>
     <!-- SUBFOLDER-EXT: start, delete with the Subfolder feature -->
-    <SolidColorBrush x:Key="SubPathForeground" Color="#8DA2B8" po:Freeze="True"/>
+    <SolidColorBrush x:Key="SubPathForeground" Color="#8A8A91" po:Freeze="True"/>
     <sys:Double x:Key="SubPathFontSize">12</sys:Double>
     <!-- SUBFOLDER-EXT: end, delete with the Subfolder feature -->
 
-    <!-- state -->
-    <SolidColorBrush x:Key="SelectedBackground" Color="#333333" po:Freeze="True"/>
-    <SolidColorBrush x:Key="HoverBackground" Color="#2B2B2B" po:Freeze="True"/>
+    <!-- state: selection is a white wash over graphite, never blue -->
+    <SolidColorBrush x:Key="SelectedBackground" Color="#10FFFFFF" po:Freeze="True"/>
+    <SolidColorBrush x:Key="SelectedBarBrush" Color="#80F5F5F7" po:Freeze="True"/>
+    <SolidColorBrush x:Key="HoverBackground" Color="#0DFFFFFF" po:Freeze="True"/>
+    <SolidColorBrush x:Key="PressedBackground" Color="#16FFFFFF" po:Freeze="True"/>
     <SolidColorBrush x:Key="MatchHighlight" Color="#72B4FF" po:Freeze="True"/>
 
-    <!-- scrollbars: thumb over a transparent track -->
-    <SolidColorBrush x:Key="ScrollThumb" Color="#454545" po:Freeze="True"/>
-    <SolidColorBrush x:Key="ScrollThumbHover" Color="#555555" po:Freeze="True"/>
-    <SolidColorBrush x:Key="ScrollThumbPressed" Color="#666666" po:Freeze="True"/>
+    <!-- scrollbars: thumb over a transparent track, quiet -->
+    <SolidColorBrush x:Key="ScrollThumb" Color="#33FFFFFF" po:Freeze="True"/>
+    <SolidColorBrush x:Key="ScrollThumbHover" Color="#4DFFFFFF" po:Freeze="True"/>
+    <SolidColorBrush x:Key="ScrollThumbPressed" Color="#66FFFFFF" po:Freeze="True"/>
 
     <!-- curated list identity (owner decision 2026-11-17):
          one colour per list kind, drawn on the section header AND the curated
@@ -116,28 +117,11 @@
     <SolidColorBrush x:Key="PillPdfForeground" Color="#FF7777" po:Freeze="True"/>
     <SolidColorBrush x:Key="PillFolderBackground" Color="#2BEAB308" po:Freeze="True"/>
     <SolidColorBrush x:Key="PillFolderForeground" Color="#F6D35A" po:Freeze="True"/>
-    <SolidColorBrush x:Key="PillTextBackground" Color="#2BEC4899" po:Freeze="True"/>
-    <SolidColorBrush x:Key="PillTextForeground" Color="#F579B4" po:Freeze="True"/>
-    <SolidColorBrush x:Key="PillCodeBackground" Color="#2BA855F7" po:Freeze="True"/>
-    <SolidColorBrush x:Key="PillCodeForeground" Color="#C084FC" po:Freeze="True"/>
-    <SolidColorBrush x:Key="PillImageBackground" Color="#2906B6D4" po:Freeze="True"/>
-    <SolidColorBrush x:Key="PillImageForeground" Color="#67E8F9" po:Freeze="True"/>
-    <SolidColorBrush x:Key="PillAudioBackground" Color="#2914B8A6" po:Freeze="True"/>
-    <SolidColorBrush x:Key="PillAudioForeground" Color="#5EEAD4" po:Freeze="True"/>
-    <SolidColorBrush x:Key="PillVideoBackground" Color="#29F43F5E" po:Freeze="True"/>
-    <SolidColorBrush x:Key="PillVideoForeground" Color="#FB7185" po:Freeze="True"/>
-    <SolidColorBrush x:Key="PillArchiveBackground" Color="#29F59E0B" po:Freeze="True"/>
-    <SolidColorBrush x:Key="PillArchiveForeground" Color="#FBBF24" po:Freeze="True"/>
-    <SolidColorBrush x:Key="PillExecutableBackground" Color="#29DC2626" po:Freeze="True"/>
-    <SolidColorBrush x:Key="PillExecutableForeground" Color="#F87171" po:Freeze="True"/>
-    <SolidColorBrush x:Key="PillShortcutBackground" Color="#290EA5E9" po:Freeze="True"/>
-    <SolidColorBrush x:Key="PillShortcutForeground" Color="#7DD3FC" po:Freeze="True"/>
-    <SolidColorBrush x:Key="PillDatabaseBackground" Color="#298B5CF6" po:Freeze="True"/>
-    <SolidColorBrush x:Key="PillDatabaseForeground" Color="#A78BFA" po:Freeze="True"/>
-    <SolidColorBrush x:Key="PillSystemBackground" Color="#2964748B" po:Freeze="True"/>
-    <SolidColorBrush x:Key="PillSystemForeground" Color="#CBD5E1" po:Freeze="True"/>
-    <SolidColorBrush x:Key="PillFontBackground" Color="#249CA3AF" po:Freeze="True"/>
-    <SolidColorBrush x:Key="PillFontForeground" Color="#C4C9D1" po:Freeze="True"/>
+    <!-- The neutral badge: every file kind outside the five recognisable
+         Office/folder types (code, image, audio, video, archive, executable,
+         shortcut, database, system, font, text, other) reads as one quiet
+         grey chip. The long-tail colours were removed in the redesign
+         (owner decision: 6 pairs instead of 17). -->
     <SolidColorBrush x:Key="PillOtherBackground" Color="#249CA3AF" po:Freeze="True"/>
     <SolidColorBrush x:Key="PillOtherForeground" Color="#B9BEC7" po:Freeze="True"/>
 
@@ -162,28 +146,44 @@
     <sys:Double x:Key="FolderPanelHeight">473</sys:Double>
     <sys:Double x:Key="FolderPanelSearchHeight">34</sys:Double>
 
-    <!-- radii -->
-    <CornerRadius x:Key="PopupCornerRadius">7</CornerRadius>
-    <CornerRadius x:Key="QueryBarCornerRadius">11</CornerRadius>
+    <!-- radii: exactly four steps, each with one job.
+         Chip 4 (key caps, type badges) / Control 6 (buttons, small controls)
+         Row 9 (result rows, fields, tooltips) / Panel 12 (windows, dialogs).
+         The old 7 and 11 are gone; the legacy key names below resolve to the
+         step that owns their role. -->
+    <CornerRadius x:Key="ChipCornerRadius">4</CornerRadius>
+    <CornerRadius x:Key="ControlCornerRadius">6</CornerRadius>
+    <CornerRadius x:Key="RowCornerRadius">9</CornerRadius>
+    <CornerRadius x:Key="PanelCornerRadius">12</CornerRadius>
+    <CornerRadius x:Key="PopupCornerRadius">12</CornerRadius>
+    <CornerRadius x:Key="QueryBarCornerRadius">9</CornerRadius>
     <CornerRadius x:Key="SmallCornerRadius">9</CornerRadius>
     <CornerRadius x:Key="KeyCapCornerRadius">4</CornerRadius>
 
-    <!-- typography scale: result rows, meta line, query line, lens -->
+    <!-- type scale: six sizes, three weights (400 / 500 / 600).
+         Meta 10, Status 11, Path 12, Body 13, Name 14, Query 19.
+         Every literal font size in the UI maps to one of these. -->
+    <sys:Double x:Key="MetaFontSize">10</sys:Double>
+    <sys:Double x:Key="StatusFontSize">11</sys:Double>
+    <sys:Double x:Key="PathFontSize">12</sys:Double>
+    <sys:Double x:Key="BodyFontSize">13</sys:Double>
     <sys:Double x:Key="ResultNameFontSize">14</sys:Double>
     <sys:Double x:Key="PillFontSize">11</sys:Double>
-    <sys:Double x:Key="StatusFontSize">11</sys:Double>
     <sys:Double x:Key="StatusCountFontSize">12</sys:Double>
     <FontWeight x:Key="StatusCountFontWeight">Bold</FontWeight>
-    <sys:Double x:Key="QueryFontSize">16</sys:Double>
+    <sys:Double x:Key="QueryFontSize">19</sys:Double>
     <sys:Double x:Key="LensFontSize">20</sys:Double>
-    <!-- Central theme font: bundled JetBrains Mono (OFL, see
-         THIRD-PARTY-NOTES.md) with system-mono fallbacks. Single owner:
-         change here and every window follows via the implicit styles in
-         Base.xaml + AppTheme.MonoFontFamily() for code-behind. -->
+    <!-- Two typefaces, two jobs. Inter reads: names, paths and UI words.
+         JetBrains Mono is reserved for shortcut chips, type badges and
+         counts (OFL, see THIRD-PARTY-NOTES.md). Single owner: change here
+         and every window follows via the implicit styles in Base.xaml +
+         AppTheme.SansFontFamily() / MonoFontFamily() for code-behind. -->
+    <FontFamily x:Key="AppUiFontFamily">./Assets/Fonts/#Inter, Segoe UI</FontFamily>
     <FontFamily x:Key="AppMonoFontFamily">./Assets/Fonts/#JetBrains Mono, Cascadia Mono, Consolas, Segoe UI</FontFamily>
     <FontWeight x:Key="TitleFontWeight">SemiBold</FontWeight>
     <FontWeight x:Key="PillFontWeight">SemiBold</FontWeight>
-    <FontStyle x:Key="EmphasisFontStyle">Italic</FontStyle>
+    <FontWeight x:Key="BodyFontWeight">Normal</FontWeight>
+    <FontStyle x:Key="EmphasisFontStyle">Normal</FontStyle>
     <FontStyle x:Key="BodyFontStyle">Normal</FontStyle>
     <TextDecorationCollection x:Key="UnderlineDecoration">
         <TextDecoration Location="Underline" />
@@ -218,15 +218,15 @@
     <sys:Double x:Key="QueryBarHeight">48</sys:Double>
     <sys:Double x:Key="PillMinWidth">48</sys:Double>
     <sys:Double x:Key="PillHeight">20</sys:Double>
-    <sys:Double x:Key="KeyCapMinWidth">22</sys:Double>
-    <sys:Double x:Key="KeyCapHeight">16</sys:Double>
+    <sys:Double x:Key="KeyCapMinWidth">18</sys:Double>
+    <sys:Double x:Key="KeyCapHeight">18</sys:Double>
     <sys:Double x:Key="KeyCapIconSize">8</sys:Double>
     <sys:Double x:Key="KeyCapIconStroke">1.5</sys:Double>
     <sys:Double x:Key="KeyCapLabelSize">9</sys:Double>
     <sys:Double x:Key="KeyCapLabelEmSize">12</sys:Double>
     <Thickness x:Key="EmptyStatePadding">20,12</Thickness>
     <sys:Double x:Key="EmptyStateMinWidth">200</sys:Double>
-    <Thickness x:Key="KeyCapPadding">6,0</Thickness>
+    <Thickness x:Key="KeyCapPadding">5,0</Thickness>
     <Thickness x:Key="KeyCapMargin">0,0,5,0</Thickness>
     <Thickness x:Key="HintGroupMargin">0,0,13,0</Thickness>
     <Thickness x:Key="NoMargin">0</Thickness>

@@ -478,7 +478,7 @@ public sealed class FolderPanelWindowRenderTests : IDisposable
     }
 
     [Fact]
-    public void RowPath_WrapsAtSeparators_InItalic_NeverEllipsised()
+    public void RowPath_WrapsAtSeparators_Upright_NeverEllipsised()
     {
         RunPanelCase(panel =>
         {
@@ -488,8 +488,8 @@ public sealed class FolderPanelWindowRenderTests : IDisposable
             ((IFolderPanelView)panel).RenderSections(result.Sections, 0, null, "", 3);
 
             var path = RowPathBlock((Border)host.Children[1]);
-            if (path.FontStyle != FontStyles.Italic)
-                throw new InvalidOperationException($"italic={path.FontStyle}");
+            if (path.FontStyle != FontStyles.Normal)
+                throw new InvalidOperationException($"style={path.FontStyle}");
             // Same contract as the file-picker FolderPath: wrap, never trim.
             if (path.TextWrapping != TextWrapping.Wrap || path.TextTrimming != TextTrimming.None)
                 throw new InvalidOperationException($"wrap={path.TextWrapping} trim={path.TextTrimming}");

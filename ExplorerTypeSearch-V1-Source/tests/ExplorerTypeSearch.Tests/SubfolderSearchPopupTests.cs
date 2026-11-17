@@ -75,8 +75,8 @@ public sealed class SubfolderSearchPopupTests
             string status = StatusString(popup);
             if (status != "Showing 1+1=2")
                 throw new InvalidOperationException("status=" + status);
-            if (!DeeperCountIsItalic(popup))
-                throw new InvalidOperationException("deeper count is not italic");
+            if (!DeeperCountIsUpright(popup))
+                throw new InvalidOperationException("deeper count is not upright");
 
             var divider = FindText(popup, "Subfolders · 1 of 20");
             if (divider is null)
@@ -92,8 +92,8 @@ public sealed class SubfolderSearchPopupTests
             var expected = (Brush)popup.FindResource("SubPathForeground");
             if (!ReferenceEquals(path.Foreground, expected) && path.Foreground.ToString() != expected.ToString())
                 throw new InvalidOperationException("path brush " + path.Foreground);
-            if (path.FontStyle != FontStyles.Italic)
-                throw new InvalidOperationException("path is not italic");
+            if (path.FontStyle != FontStyles.Normal)
+                throw new InvalidOperationException("path is not upright");
             if (!PathHasMatch(popup, path))
                 throw new InvalidOperationException("recent should be highlighted in the path");
 
@@ -193,12 +193,12 @@ public sealed class SubfolderSearchPopupTests
         return false;
     }
 
-    private static bool DeeperCountIsItalic(SearchPopup popup)
+    private static bool DeeperCountIsUpright(SearchPopup popup)
     {
         var status = (TextBlock)popup.FindName("StatusText")!;
         foreach (var inline in status.Inlines)
         {
-            if (inline is Run run && run.Text == "1" && run.FontStyle == FontStyles.Italic)
+            if (inline is Run run && run.Text == "1" && run.FontStyle == FontStyles.Normal)
                 return true;
         }
         return false;

@@ -69,7 +69,7 @@ public sealed class FilePickerFolderPathTests
         Assert.True(thread.Join(TimeSpan.FromSeconds(20)), "Popup thread hung.");
         Assert.True(error is null, error?.ToString());
         Assert.Equal(Visibility.Visible, visibility);
-        Assert.Equal(FontStyles.Italic, style);
+        Assert.Equal(FontStyles.Normal, style);
         Assert.Equal(TextWrapping.Wrap, wrapping);
         Assert.Equal(TextTrimming.None, trimming);
         Assert.Equal(1, pathRow);
