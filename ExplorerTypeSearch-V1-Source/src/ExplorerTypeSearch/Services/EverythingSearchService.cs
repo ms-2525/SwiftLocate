@@ -31,27 +31,29 @@ public sealed class EverythingSearchService : ISearchService
 
     /// <summary>
     /// Candidate ceiling for one prepared query — the boundary's own guard,
-    /// never a visible-list size. Global Search asks for its NAME band at this
-    /// ceiling so the ranker orders the engine's whole answer for that word:
-    /// `publish` is 1,515 names and `doc` is 50,496 on this machine (measured
-    /// 2026-11-15), and the old 4×-visible window held none of the good ones.
-    /// The rows are read WITHOUT the engine's attribute load (~85 µs per row,
-    /// about 9× the rest of the read), so 50,000 rows cost ~150-250 ms; hidden
-    /// rows are filtered from the shortlist afterwards
+    /// never a visible-list size. Global Search asks every band it RANKS at
+    /// this ceiling — the name band, the path band, and a single-call `~`
+    /// name-only or `@alias` query — so the ranker orders the engine's whole
+    /// answer: `publish` is 1,515 names and `doc` is 50,496 on this machine
+    /// (measured 2026-11-15), and the old 4×-visible window held none of the
+    /// good ones. The rows are read WITHOUT the engine's attribute load
+    /// (~85 µs per row, about 9× the rest of the read), so 50,000 rows cost
+    /// ~150-250 ms; hidden rows are filtered from the shortlist afterwards
     /// (<see cref="DirectFolderListing.KeepVisible"/>). Above this is a single
-    /// letter — 4M+ names — where no ranking is meaningful anyway. The path
-    /// band still asks for <see cref="PreparedFetchLimit"/>.
+    /// letter — 4M+ names — where no ranking is meaningful anyway.
     /// </summary>
     public const int MaxPreparedFetch = 50000;
 
     /// <summary>
-    /// Candidate ceiling for a prepared query. Global Search can SHOW up to
-    /// <see cref="GlobalSearchSettings.MaxMaxResults"/> (100) rows, so its
-    /// candidate pool has to be a multiple of that — otherwise ranking would
-    /// cut the list down to its own visible count before the first row ranked.
-    /// This is the PATH-band headroom (path matches are unbounded, so they can
-    /// only ever fill the tail); the name band uses
-    /// <see cref="MaxPreparedFetch"/>.
+    /// Candidate ceiling for the one prepared query that is NOT ranked after
+    /// the fetch: a keyword-only box (`file:` / `folder:` with no word). Its
+    /// answer is painted in the engine's own alphabetical order, so once the
+    /// fetch covers the visible count (Global Search can show up to
+    /// <see cref="GlobalSearchSettings.MaxMaxResults"/> = 100) nothing further
+    /// can change. Every ranked call asks <see cref="MaxPreparedFetch"/>
+    /// instead — a smaller name-sorted cut can end before the row the ranker
+    /// wants (owner report 2026-11-17: the `VSR` folder for
+    /// `vsr papa office`).
     /// </summary>
     public const int PreparedFetchLimit = 4 * GlobalSearchSettings.MaxMaxResults;
 

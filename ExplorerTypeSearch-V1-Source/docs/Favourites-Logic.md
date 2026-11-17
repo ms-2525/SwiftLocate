@@ -86,8 +86,8 @@
 - **Path 3 (Zero / boundary):** every entry hidden in a surface → that surface shows
   `Favourites · 0` with the manage button and no rows; the page still lists them and
   can turn them back on. A query that matches nothing hides the section; clearing it
-  restores the header. A dead pin still shows `Folder not found`, Enter does nothing,
-  × removes it.
+  restores the header. A dead pin still shows `Folder not found`, Enter paints
+  `That folder was not found.` and Global Search stays open, × removes it.
 - **Path 4 (Storage error / bad path):** a failed save keeps the screen on the new
   choice for this session (existing fail-soft rule) and never loses the list. A wrong
   or non-existent path is refused in the page with

@@ -40,11 +40,15 @@ public sealed class EverythingQueryBuilderLiveTests : IDisposable
         bool indexed = await WaitForIndexAsync(service, cts.Token);
         Assert.True(indexed, "ENVIRONMENT: Everything did not index the query-builder live fixture within 60s.");
 
-        var spaced = await service.SearchAsync(_root, "etsqb annual report", 10, cts.Token);
+        // Engine-only: SearchAsync answers a plain word from the folder walk, so
+        // it would never exercise the builder's escaping against Everything.
+        var spaced = await service.QueryCandidatesAsync(
+            EverythingQueryBuilder.Build(_root, "etsqb annual report"), 10, matchPath: false, cts.Token);
         Assert.Contains(spaced, r => r.FullPath.EndsWith("etsqb annual report.txt", StringComparison.OrdinalIgnoreCase));
         Assert.All(spaced, r => Assert.StartsWith(_root + Path.DirectorySeparatorChar, r.FullPath, StringComparison.OrdinalIgnoreCase));
 
-        var bracket = await service.SearchAsync(_root, "etsqb[file]", 10, cts.Token);
+        var bracket = await service.QueryCandidatesAsync(
+            EverythingQueryBuilder.Build(_root, "etsqb[file]"), 10, matchPath: false, cts.Token);
         Assert.Contains(bracket, r => r.FullPath.EndsWith("etsqb[file].txt", StringComparison.OrdinalIgnoreCase));
     }
 

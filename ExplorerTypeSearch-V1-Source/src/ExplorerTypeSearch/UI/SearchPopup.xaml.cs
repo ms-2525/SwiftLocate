@@ -1617,12 +1617,30 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         catch { }
     }
 
-    /// <summary>Resolves one row's icon (the shared reveal's fill step). Never throws.</summary>
+    /// <summary>Resolves one row's icon (the shared reveal's fill step). The
+    /// shell lookup runs on the shared icon worker, so a slow cloud/network
+    /// icon can never freeze the typing bar; the result is applied only while
+    /// the row is still the live one at that index (owner report 2026-11-17).
+    /// Never throws.</summary>
     private void FillIconRow(int index)
     {
         if (index < 0 || index >= _iconRows.Count)
             return;
-        _iconRows[index].EnsureIcon();
+        SearchResultViewModel row = _iconRows[index];
+        if (row.IsDivider || row.Icon is not null)
+            return;
+        SystemFileIcons.Request(row.Result.Name, row.Result.FullPath, row.Result.IsFolder, icon =>
+        {
+            try
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (index < _iconRows.Count && ReferenceEquals(_iconRows[index], row))
+                        row.ApplyIcon(icon);
+                }));
+            }
+            catch { }
+        });
     }
 
     /// <summary>
@@ -2303,19 +2321,12 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         private ImageSource? _icon;
 
         /// <summary>
-        /// Resolves this row's icon once (idempotent: cache hits make repeats
-        /// free). Called ONLY by the trailing reveal tick for current rows —
-        /// never per keystroke, never for superseded renders. Never throws.
+        /// Applies an icon resolved on the shared icon worker. Called only for
+        /// a row that is still the live row at its index. Never throws.
         /// </summary>
-        public void EnsureIcon()
+        public void ApplyIcon(ImageSource? icon)
         {
-            try
-            {
-                if (IsDivider || _icon is not null)
-                    return;
-                Icon = SystemFileIcons.Lookup(Result.Name, Result.FullPath, Result.IsFolder);
-            }
-            catch { }
+            try { Icon = icon; } catch { }
         }
     }
 }

@@ -18,8 +18,11 @@ namespace ExplorerTypeSearch.Services;
 /// all 240 rows with files inside <c>…\publish\</c> folders, and not one row
 /// was named <c>publish…</c>). The whole point of the ranker — a name match
 /// always outranks a path-only row — needs those rows to exist, so they are
-/// asked for with match-path OFF first, and path-only rows are fetched second
-/// and only to fill the tail (they can never outrank a name row).
+/// asked for with match-path OFF first. The path-only tail is fetched second
+/// and asks for the engine's whole answer (up to the same ceiling): the
+/// nearest-to-name row can sort past any smaller, name-ordered cut (owner
+/// report 2026-11-17: the <c>VSR</c> folder itself was invisible under 340
+/// alphabetically earlier descendants).
 /// </para>
 /// <para>
 /// <b>What the owner already opened is always a candidate.</b> The engine's
@@ -256,25 +259,48 @@ public sealed class EverythingGlobalSearchSource : IGlobalSearchSource, IPartial
                 AddKnownPaths(candidates, seen);
             knownMs = ElapsedMs(stage);
             kept = kind.Keep(candidates);
+
+            // Stage 1 is NAME matches only (docs/Global-Search-Phased-
+            // Loading-Logic.md rule 4). The Recent working set still joins the
+            // final pool, but a remembered row whose own name does not carry
+            // every word belongs to Stage 2 and must never paint above the
+            // divider. Counted AFTER the Recent merge: a remembered NAME match
+            // fills a Stage 1 slot exactly like an engine row; a remembered
+            // PATH-only row never does.
+            int stageOneRows = 0;
+            foreach (SearchResult row in kept)
+            {
+                if (SearchResultRanker.IsNameMatch(row, parsed.Words))
+                    stageOneRows++;
+            }
             // Paint the name matches NOW, before the slower path band. The
             // path rows can only fill the tail, so making the first paint wait
             // for them is pure perceived latency (measured 2026-11-16: name
             // band 80–130 ms, path band 320–400 ms, one paint after both).
-            if (onPartial is not null && kept.Count != 0)
+            IReadOnlyList<SearchResult> early = Array.Empty<SearchResult>();
+            if (stageOneRows != 0)
             {
+                var nameOnly = new List<SearchResult>(stageOneRows);
+                foreach (SearchResult row in kept)
+                {
+                    if (SearchResultRanker.IsNameMatch(row, parsed.Words))
+                        nameOnly.Add(row);
+                }
                 stage = Stopwatch.GetTimestamp();
-                IReadOnlyList<SearchResult> early =
-                    RankAndKeep(kept, parsed, rankMatchPath, maxResults, usage, out _);
+                early = RankAndKeep(nameOnly, parsed, rankMatchPath, maxResults, usage, out _);
                 partialMs = ElapsedMs(stage);
-                if (early.Count != 0)
+                if (onPartial is not null && early.Count != 0)
                 {
                     try { onPartial(early); } catch { }
                 }
             }
             // Path-only rows rank below every name row, so fetching them is
-            // pure waste once the name band can already fill the visible list
-            // (measured: one call for a common word, two for a rare one).
-            if (kept.Count < limit)
+            // pure waste once Stage 1 can already fill the visible list
+            // (sheet rule 5): no divider, no skeleton, no scan. The test is
+            // the PAINTED name list, not the candidate count: a hidden row
+            // drops out of the visible list, and Stage 2 must run to fill the
+            // slot it left (audit 17/11/2026).
+            if (early.Count < limit)
             {
                 // Only now, once nothing more has been typed for a moment, is
                 // the tail worth its price: the scan is 300-600 ms and cannot
@@ -286,8 +312,17 @@ public sealed class EverythingGlobalSearchSource : IGlobalSearchSource, IPartial
                 stage = Stopwatch.GetTimestamp();
                 try
                 {
+                    // The whole path answer, not 4× the visible list: the
+                    // engine returns it sorted by NAME, so the row the ranker
+                    // would put first by path closeness can sort past the cut
+                    // (owner report 2026-11-17: "vsr papa office" never listed
+                    // the VSR folder itself — 340 rows of descendants named
+                    // 01…, .git and 2025-26 filled the window). Same boundary
+                    // ceiling as the name band, so ranking always sees the
+                    // answer it is asked to order.
                     IReadOnlyList<SearchResult> pathBand = await _search.QueryCandidatesAsync(
-                            query, CandidateBudget(maxResults), matchPath: true, cancellationToken)
+                            query, EverythingSearchService.MaxPreparedFetch,
+                            matchPath: true, cancellationToken)
                         .ConfigureAwait(false);
                     pathMs = ElapsedMs(stage);
                     pathRows = pathBand.Count;
@@ -315,9 +350,17 @@ public sealed class EverythingGlobalSearchSource : IGlobalSearchSource, IPartial
         }
         else
         {
+            // A single call that RANKS still asks for the whole answer: a `~`
+            // name-only query has no path band, so this call IS its name band;
+            // an @alias scope is its own bounded whole. Only a keyword-only
+            // query (no words) is pure alphabetical, where 4×visible is enough
+            // because nothing is re-ordered after the fetch.
+            int budget = parsed.Words.Count == 0
+                ? CandidateBudget(maxResults)
+                : NameBandBudget(parsed);
             long stage = Stopwatch.GetTimestamp();
             IReadOnlyList<SearchResult> single = await _search.QueryCandidatesAsync(
-                    query, CandidateBudget(maxResults), engineMatchPath, cancellationToken)
+                    query, budget, engineMatchPath, cancellationToken)
                 .ConfigureAwait(false);
             nameMs = ElapsedMs(stage);
             nameRows = single.Count;
@@ -403,10 +446,13 @@ public sealed class EverythingGlobalSearchSource : IGlobalSearchSource, IPartial
         IReadOnlyList<SearchResult> kept, GlobalSearchQuery.ParsedQuery parsed,
         bool rankMatchPath, int maxResults, Func<string, int>? usage, out long keepMs)
     {
+        // Rank the whole pool and let KeepVisible apply the cap: capping here
+        // first let hidden rows use up visible slots (audit 17/11/2026, A2).
+        int rankCap = Math.Max(maxResults, kept.Count);
         IReadOnlyList<SearchResult> ranked = parsed.Words.Count == 0
-            ? SearchResultRanker.ShapeAll(kept, maxResults, usage)
+            ? SearchResultRanker.ShapeAll(kept, rankCap, usage)
             : SearchResultRanker.Shape(
-                kept, parsed.Words, SearchMatchMode.And, maxResults,
+                kept, parsed.Words, SearchMatchMode.And, rankCap,
                 matchPath: rankMatchPath, usageRank: usage);
         long keepStartedAt = Stopwatch.GetTimestamp();
         IReadOnlyList<SearchResult> visible = DirectFolderListing.KeepVisible(ranked, maxResults);
@@ -561,11 +607,12 @@ public sealed class EverythingGlobalSearchSource : IGlobalSearchSource, IPartial
     }
 
     /// <summary>
-    /// Candidates to fetch for a visible limit. Everything returns rows in
-    /// name order, and the ranker re-orders them AFTER the fact, so the fetch
-    /// must exceed the visible count or the best prefix matches can be cut
-    /// before they are ranked. Same 4× headroom as the service's own prepared
-    /// ceiling, so a 100-row list is filled by 400 ranked candidates.
+    /// Candidates to fetch for a visible limit on the ONE shape that is not
+    /// ranked after the fetch: a keyword-only box (`file:` / `folder:` with no
+    /// word), whose answer is already alphabetical. Every ranked single call
+    /// (`~` name-only, `@alias`) uses <see cref="NameBandBudget"/> instead.
+    /// Everything returns rows in name order and the ranker re-orders them
+    /// after the fact, so the fetch exceeds the visible count.
     /// </summary>
     private static int CandidateBudget(int maxResults)
     {

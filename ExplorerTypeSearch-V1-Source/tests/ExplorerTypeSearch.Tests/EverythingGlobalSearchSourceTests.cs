@@ -65,6 +65,32 @@ public sealed class EverythingGlobalSearchSourceTests
         }
     }
 
+    /// <summary>
+    /// The engine stand-in for the truncation rule: Everything answers a name /
+    /// path query sorted by NAME and stops at the asked limit, so a late-named
+    /// row can be cut before the ranker ever sees it.
+    /// </summary>
+    private sealed class TruncatingSearch : ISearchService
+    {
+        public List<(string Query, int Limit, bool MatchPath)> Calls { get; } = new();
+        public IReadOnlyList<SearchResult> PathAnswer { get; set; } = Array.Empty<SearchResult>();
+        public IReadOnlyList<SearchResult> NameAnswer { get; set; } = Array.Empty<SearchResult>();
+
+        public Task<IReadOnlyList<SearchResult>> SearchAsync(
+            string folder, string text, int maxResults, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<SearchResult>> QueryCandidatesAsync(
+            string preparedQuery, int fetchLimit, bool matchPath, CancellationToken cancellationToken)
+        {
+            Calls.Add((preparedQuery, fetchLimit, matchPath));
+            IReadOnlyList<SearchResult> rows = (matchPath ? PathAnswer : NameAnswer)
+                .Take(fetchLimit)
+                .ToList();
+            return Task.FromResult(rows);
+        }
+    }
+
     /// <summary>No wall clock: the settle window is a production concern.</summary>
     private static Task NoSettle(CancellationToken _) => Task.CompletedTask;
 
@@ -431,6 +457,55 @@ public sealed class EverythingGlobalSearchSourceTests
     }
 
     [Fact]
+    public async Task PathBand_AsksForTheWholeAnswer_SoALateNamedFolderLeads()
+    {
+        // Owner report 2026-11-17: typing "vsr papa office" never listed the
+        // VSR folder itself. Everything answers a path query sorted by NAME
+        // and truncates at the asked limit; 4 × the visible list filled up
+        // with its descendants (01…, .git, 2025-26), so VSR — the row nearest
+        // the match — never reached the ranker at all. The path band must ask
+        // for the boundary's whole-answer ceiling, exactly like the name band.
+        const string root = @"C:\Users\mayan\Documents\Papa Office\mayank work\VSR";
+        var answer = Enumerable.Range(0, 400)
+            .Select(i => Folder($"01{i:0000}", $@"{root}\2025-26\FinancialStatementsApp\{i:0000}"))
+            .Append(Folder("VSR", root))
+            .ToList();
+        var search = new TruncatingSearch { PathAnswer = answer };
+
+        IReadOnlyList<SearchResult> rows = await new EverythingGlobalSearchSource(
+                search, pathBandSettle: NoSettle)
+            .SearchAsync("vsr papa office", 20, CancellationToken.None);
+
+        // The folder itself is in the answer, and the ranker's nearest-to-name
+        // tiebreak puts it first — above every descendant whose name sorts
+        // before it and matches none of the typed words.
+        Assert.Equal(root, rows[0].FullPath);
+        Assert.Equal(EverythingSearchService.MaxPreparedFetch, search.Calls[^1].Limit);
+    }
+
+    [Fact]
+    public async Task NameOnlyQuery_AsksForTheWholeNameAnswer_SoALateNamedRowIsNotCut()
+    {
+        // A `~` box has no path band, so its one engine call IS the name band.
+        // It must ask for the whole answer too: the same alphabetical cut and
+        // the same failure (a late-named exact folder never reaches the ranker).
+        const string root = @"C:\Users\mayan\Documents\Papa Office\mayank work\VSR";
+        var answer = Enumerable.Range(0, 400)
+            .Select(i => Folder($"a-{i:0000}", $@"D:\Work\a-{i:0000}"))
+            .Append(Folder("VSR", root))
+            .ToList();
+        var search = new TruncatingSearch { NameAnswer = answer };
+
+        IReadOnlyList<SearchResult> rows = await new EverythingGlobalSearchSource(
+                search, pathBandSettle: NoSettle)
+            .SearchAsync("~vsr", 20, CancellationToken.None);
+
+        Assert.Single(search.Calls);
+        Assert.Equal(EverythingSearchService.MaxPreparedFetch, search.Calls[0].Limit);
+        Assert.Equal(root, rows[0].FullPath);
+    }
+
+    [Fact]
     public async Task AFullNameBand_NeverAsksForPathRows()
     {
         // Path-only rows rank below every name row, so once the name band can
@@ -536,6 +611,123 @@ public sealed class EverythingGlobalSearchSourceTests
             }
             catch { }
         }
+    }
+
+    [Fact]
+    public async Task HiddenNameRows_DoNotFillTheStageOneLimit_SoThePathBandStillRuns()
+    {
+        // Rule 5 skips Stage 2 when the PAINTED name list fills the visible
+        // limit. Twenty hidden name matches are not a full list: the owner
+        // would see an empty screen while path matches existed (audit
+        // 17/11/2026). The skip must measure the ranked, visible rows.
+        string root = Path.Combine(
+            Path.GetTempPath(), "ets-stage-skip-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var hiddenFiles = new List<string>();
+        var hiddenRows = new List<SearchResult>();
+        for (int i = 0; i < 20; i++)
+        {
+            string folder = Path.Combine(root, $"h{i}");
+            Directory.CreateDirectory(folder);
+            string hidden = Path.Combine(folder, "gst.txt");
+            System.IO.File.WriteAllText(hidden, "h");
+            System.IO.File.SetAttributes(hidden, System.IO.FileAttributes.Hidden);
+            hiddenFiles.Add(hidden);
+            hiddenRows.Add(File("gst.txt", hidden));
+        }
+        var search = new RecordingSearch
+        {
+            Responder = (_, matchPath) => matchPath
+                ? [File("notes.txt", @"D:\GST Work\notes.txt")]
+                : hiddenRows,
+        };
+        try
+        {
+            var source = new EverythingGlobalSearchSource(
+                search, aliases: null, pathBandSettle: NoSettle);
+
+            IReadOnlyList<SearchResult> answer = await source.SearchAsync(
+                "gst", 20, CancellationToken.None);
+
+            Assert.Contains(search.Calls, call => call.MatchPath);
+            Assert.Contains(answer, row => row.FullPath == @"D:\GST Work\notes.txt");
+            Assert.DoesNotContain(answer, row => hiddenFiles.Contains(row.FullPath));
+        }
+        finally
+        {
+            try
+            {
+                foreach (string hidden in hiddenFiles)
+                    System.IO.File.SetAttributes(hidden, System.IO.FileAttributes.Normal);
+                Directory.Delete(root, recursive: true);
+            }
+            catch { }
+        }
+    }
+
+    [Fact]
+    public async Task HiddenRowsRankedFirst_StillLeaveAFullListOfVisibleRows()
+    {
+        // Audit 17/11/2026 (A2): the ranker used to cap at Max results BEFORE
+        // the hidden rows were dropped, so three hidden exact matches left 17
+        // rows on screen although 23 visible matches existed.
+        string root = Path.Combine(
+            Path.GetTempPath(), "ets-hidden-cap-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var rows = new List<SearchResult>();
+        var hiddenFiles = new List<string>();
+        for (int i = 0; i < 3; i++)
+        {
+            string folder = Path.Combine(root, $"h{i}");
+            Directory.CreateDirectory(folder);
+            string hidden = Path.Combine(folder, "gst.txt");
+            System.IO.File.WriteAllText(hidden, "h");
+            System.IO.File.SetAttributes(hidden, System.IO.FileAttributes.Hidden);
+            hiddenFiles.Add(hidden);
+            rows.Add(File("gst.txt", hidden)); // exact-name matches rank first
+        }
+        for (int i = 0; i < 23; i++)
+            rows.Add(File($"gst_visible_{i:00}.txt", Path.Combine(root, $"gst_visible_{i:00}.txt")));
+        try
+        {
+            IReadOnlyList<string> paths = await RunAsync(new RecordingSearch { Rows = rows }, "gst");
+
+            Assert.Equal(20, paths.Count);
+            Assert.DoesNotContain(paths, p => hiddenFiles.Contains(p));
+        }
+        finally
+        {
+            try
+            {
+                foreach (string hidden in hiddenFiles)
+                    System.IO.File.SetAttributes(hidden, System.IO.FileAttributes.Normal);
+                Directory.Delete(root, recursive: true);
+            }
+            catch { }
+        }
+    }
+
+    [Fact]
+    public async Task AFullRecentList_DoesNotSkipThePathBand()
+    {
+        // Audit 17/11/2026: every live Recent path joins the pool whether or
+        // not it matches, and the "name band already fills the list" check
+        // counted them — so with 20+ Recent items a folder-path match never
+        // showed. Only the name matches may decide that the path band is waste.
+        var usage = new GlobalSearchRecent();
+        for (int i = 0; i < 25; i++)
+            usage.Record($@"D:\Other\unrelated-{i:00}.txt", false, 1000 + i);
+        var search = new RecordingSearch
+        {
+            Responder = (_, matchPath) => matchPath
+                ? [File("notes.txt", @"D:\GST Work\notes.txt")]
+                : [File("gst.txt", @"D:\A\gst.txt")],
+        };
+
+        IReadOnlyList<string> paths = await RunWithKnownPathsAsync(search, usage, "gst");
+
+        Assert.Contains(search.Calls, c => c.MatchPath);
+        Assert.Equal([@"D:\A\gst.txt", @"D:\GST Work\notes.txt"], paths);
     }
 
     [Fact]
@@ -960,6 +1152,69 @@ public sealed class EverythingGlobalSearchSourceTests
 
         Assert.Equal(2, final.Count);
         Assert.Contains(final, row => row.FullPath == @"C:\Tools\publish\old");
+    }
+
+    [Fact]
+    public async Task Partial_IsNameMatchesOnly_EvenWhenARememberedPathOnlyRowMatchesTheFolderPath()
+    {
+        // Owner rule 2026-11-15 keeps every opened path in the pool. The
+        // phased-loading sheet makes Stage 1 the NAME matches only: a
+        // remembered row whose own name lacks a word is a folder-path row and
+        // must not paint above the divider (audit 2026-11-17).
+        var pathGate = new TaskCompletionSource<IReadOnlyList<SearchResult>>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var search = new GatedSearch
+        {
+            NameRows = [Folder("publish", @"C:\Tools\publish")],
+            PathRows = pathGate.Task,
+        };
+        var usage = new GlobalSearchRecent();
+        usage.Record(@"D:\Work\publish\notes.txt", false, 3000);
+        var source = new EverythingGlobalSearchSource(
+            search, aliases: null, usage: usage, exists: (_, _) => true,
+            pathBandSettle: NoSettle);
+        var partial = new TaskCompletionSource<IReadOnlyList<string>>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+
+        Task<IReadOnlyList<SearchResult>> finalTask = source.SearchAsync(
+            "publish", 20, CancellationToken.None,
+            rows => partial.TrySetResult(rows.Select(r => r.FullPath).ToList()));
+
+        IReadOnlyList<string> early = await partial.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal([@"C:\Tools\publish"], early);
+        Assert.False(finalTask.IsCompleted);
+
+        pathGate.SetResult([File("notes.txt", @"D:\Work\publish\notes.txt")]);
+        IReadOnlyList<SearchResult> final = await finalTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Contains(final, row => row.FullPath == @"D:\Work\publish\notes.txt");
+    }
+
+    [Fact]
+    public async Task RememberedNameMatches_FillStageOne_SoThePathBandIsNotSent()
+    {
+        // The Stage-2 skip is about the rows the owner can SEE, including a
+        // remembered name match the engine's window missed. Twenty of them
+        // fill a twenty-row list, so the expensive path scan is pure waste
+        // (sheet rule 5).
+        var usage = new GlobalSearchRecent();
+        for (int i = 0; i < 20; i++)
+            usage.Record($@"D:\Other\publish-{i:00}", true, 1000 + i);
+        var search = new RecordingSearch
+        {
+            Responder = (_, matchPath) => matchPath
+                ? [Folder("publish", @"D:\Other\publish-tail")]
+                : Array.Empty<SearchResult>(),
+        };
+        var source = new EverythingGlobalSearchSource(
+            search, aliases: null, usage: usage, exists: (_, _) => true,
+            pathBandSettle: NoSettle);
+
+        IReadOnlyList<SearchResult> rows = await source.SearchAsync(
+            "publish", 20, CancellationToken.None);
+
+        Assert.Equal(20, rows.Count);
+        Assert.DoesNotContain(search.Calls, call => call.MatchPath);
     }
 
     [Fact]

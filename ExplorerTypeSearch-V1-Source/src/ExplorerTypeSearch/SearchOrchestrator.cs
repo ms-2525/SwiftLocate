@@ -479,15 +479,20 @@ public sealed class SearchOrchestrator : IDisposable
         }
 
         // Stale-list guard for a destructive action: the target must still
-        // be a direct child of the session's bound folder snapshot.
+        // sit inside the session's bound folder snapshot — a direct child, or
+        // a deeper row from Include subfolders (audit 17/11/2026: a deeper
+        // row was refused silently, the highlight jumped to row 0, and a
+        // second Delete then recycled a different file).
         try
         {
             string? dir = Path.GetDirectoryName(
                 target.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-            if (!string.Equals(
-                    dir?.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-                    folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-                    StringComparison.OrdinalIgnoreCase))
+            string bound = folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string? parent = dir?.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            bool inside = parent is not null
+                && (string.Equals(parent, bound, StringComparison.OrdinalIgnoreCase)
+                    || parent.StartsWith(bound + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+            if (!inside)
             {
                 AppLogger.DeletionFailed(sessionId, action, "stale");
                 await DispatchAsync().ConfigureAwait(false);

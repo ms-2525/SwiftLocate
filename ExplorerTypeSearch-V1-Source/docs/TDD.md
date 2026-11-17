@@ -293,12 +293,12 @@ Special keys:
 - Enter (session-owned: swallowed, activates immediately);
 - Up/Down (session-owned: swallowed, move OUR selection — native focus
   no longer follows);
-- Home/End (session-owned: swallowed; jump to OUR first/last result with
-  mirror sync — native focus must not slam to the first/last file and tear
-  the mirrored selection; silent no-op on an empty list);
-- Left/Right (session-owned: swallowed; collapse an active query selection,
-  else silent no-op — native focus must not move under the mirrored
-  selection; there is no caret, arrows never move one);
+- Home/End (session-owned: swallowed; move the typing caret to the start/end
+  of the query — they do NOT jump to the first/last result, and native focus
+  must not slam to the first/last file and tear the mirrored selection);
+- Left/Right and Ctrl+Left/Right (session-owned: swallowed; move the typing
+  caret, Shift extends the selection — native focus must not move under the
+  mirrored selection; `KeyDispatchPolicy` returns `MoveCaret`);
 - Delete (session-owned: swallowed for timing control — the dispatcher
   deletes the popup's OWN highlighted result via the native-equivalent
   Shell delete: recycle normally, permanent with Shift+Delete (press-time
@@ -919,7 +919,8 @@ The key goal is testability and the ability to replace Windows integration piece
 
 For development:
 ```powershell
-dotnet build -c Debug
+dotnet build -p:Platform=x64 -warnaserror
+dotnet test -p:Platform=x64
 ```
 
 For self-contained x64, ship a **folder** publish (not a single-file exe). Release (the exe the owner runs, Information-only logging): `scripts/Build-Release.ps1`. Dev diagnostics copy (Debug build, logs Debug): `scripts/Build-Dev.ps1`. `scripts/Rebuild-SwiftLocate.ps1` publishes both, keeps both, and starts nothing.

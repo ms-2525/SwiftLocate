@@ -55,7 +55,16 @@ behaviour unchanged.
    phrase → same order → any order, and then the match **nearest the row's own
    name** wins (fzf's `pathname` tiebreak: `…\ShareX\Screenshots` beats
    `…\ShareX\Screenshots\2026-03`), then the earliest match position, then
-   alphabetical with a full-path tiebreak.
+   alphabetical with a full-path tiebreak. The path band is fetched as the
+   engine's **whole answer** (the same 50,000-row ceiling as the name band), not
+   a multiple of the visible rows: Everything returns it name-sorted, so a
+   smaller cut can end before the nearest-to-name row (owner report 2026-11-17:
+   `vsr papa office` hid the `VSR` folder itself under 340 alphabetically
+   earlier descendants such as `01…`, `.git` and `2025-26`). The same
+   whole-answer rule applies to a `~` name-only box and an `@alias` scope: their
+   one engine call is the band the ranker orders. Only a keyword-only box
+   (`file:` / `folder:` with no word) keeps the 4 × visible fetch, because its
+   answer is already alphabetical and nothing is re-ordered after it.
 6. **Used rows lead their band (owner decision 2026-11-15).** Inside the name
    band: the rows whose path the owner already opened from Global Search (the
    ranked Recent list, count → newest → path) come first, then the name matches
@@ -177,8 +186,10 @@ Extra disk fixture folders:
     `NameTierOf`.
   - `Services/EverythingGlobalSearchSource.cs` — two flags: `engineMatchPath` (what
     Everything is told; always false for a scoped alias) and `rankMatchPath` (what the
-    ranker may keep), plus the two-band fetch: the name band first (`matchPath: false`)
-    and path-only rows second, only to fill the tail.
+    ranker may keep), plus the two-band fetch: the name band first (`matchPath: false`),
+    then the path band (`matchPath: true`) as the engine's whole answer up to the
+    50,000-row ceiling. A ranked single call (`~` / `@alias`) asks for the same whole
+    answer; only a keyword-only box keeps `CandidateBudget`'s 4× visible fetch.
   - `Services/SubfolderQueryBuilder.cs` — recursive scope, `pathSearch` true = the word
     may match a folder name, false = name-only (`path:"<root>*"` scope + plain words).
   - `Services/GlobalSearchFilter.cs` — local lists receive the marker-stripped text;

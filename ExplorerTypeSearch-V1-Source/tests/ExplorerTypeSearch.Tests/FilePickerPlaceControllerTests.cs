@@ -80,7 +80,8 @@ public sealed class FilePickerPlaceControllerTests : IDisposable
                         new ExplorerContextService(),
                         orch,
                         new SearchPopup(),
-                        dialogNavigator: nav);
+                        dialogNavigator: nav,
+                        persistSettings: () => { });
                     typeof(AppController).GetMethod(
                         "ActivateResult",
                         System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
@@ -148,7 +149,8 @@ public sealed class FilePickerPlaceControllerTests : IDisposable
                         new ExplorerContextService(),
                         orch,
                         new SearchPopup(),
-                        dialogNavigator: nav);
+                        dialogNavigator: nav,
+                        persistSettings: () => { });
                     var result = new SearchResult(Path.GetFileName(target), target, isFolder);
                     typeof(AppController).GetMethod("ActivateResult", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
                         .Invoke(controller, new object[] { result });

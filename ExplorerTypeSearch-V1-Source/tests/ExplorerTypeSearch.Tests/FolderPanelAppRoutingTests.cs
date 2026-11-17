@@ -151,7 +151,8 @@ public sealed class FolderPanelAppRoutingTests : IDisposable
             settings ?? new SearchSettings(),
             dialogSync: dialogSync,
             folderPanel: panel,
-            persistSettings: persistSettings);
+            // Default no-op: a null here would fall back to the real settings.json.
+            persistSettings: persistSettings ?? (() => { }));
 
     private static void Key(AppController controller, KeyboardEvent e) =>
         KeyMethod.Invoke(controller, new object[] { e });
@@ -440,10 +441,7 @@ public sealed class FolderPanelAppRoutingTests : IDisposable
             var settings = new SearchSettings();
             settings.FolderPanel.Enabled = true;
             using var controller = BuildController(orch, new SearchPopup(), scope, settings);
-            IntPtr foreground = NativeMethods.GetForegroundWindow();
-            IntPtr root = foreground == IntPtr.Zero
-                ? IntPtr.Zero
-                : NativeMethods.GetRootWindow(foreground);
+            IntPtr root = TestForeground.Root();
             hadRoot = root != IntPtr.Zero;
             if (!hadRoot)
                 return;
@@ -537,10 +535,7 @@ public sealed class FolderPanelAppRoutingTests : IDisposable
             var settings = new SearchSettings();
             settings.FolderPanel.Enabled = true;
             using var controller = BuildController(orch, new SearchPopup(), scope, settings);
-            IntPtr foreground = NativeMethods.GetForegroundWindow();
-            IntPtr root = foreground == IntPtr.Zero
-                ? IntPtr.Zero
-                : NativeMethods.GetRootWindow(foreground);
+            IntPtr root = TestForeground.Root();
             hadRoot = root != IntPtr.Zero;
             if (!hadRoot)
                 return;
@@ -573,10 +568,7 @@ public sealed class FolderPanelAppRoutingTests : IDisposable
             using var controller = BuildController(orch, new SearchPopup(), scope, settings);
             // Bind the panel context to the LIVE foreground root so the
             // hook gate can agree deterministically (existing precedent).
-            IntPtr foreground = NativeMethods.GetForegroundWindow();
-            IntPtr root = foreground == IntPtr.Zero
-                ? IntPtr.Zero
-                : NativeMethods.GetRootWindow(foreground);
+            IntPtr root = TestForeground.Root();
             hadRoot = root != IntPtr.Zero;
             if (!hadRoot)
                 return;

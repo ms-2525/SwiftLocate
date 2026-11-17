@@ -80,9 +80,10 @@ The Global Search surface is its own module, not a mode bolted onto the Explorer
    below, never repeating a path already shown above.
 5. As the owner, Up/Down moves, Enter opens the highlighted row (a folder navigates, a file opens),
    Esc closes Global Search (with or without text, and from its settings page), clicking outside
-   also closes it, and pressing the shortcut again when it is already open closes it too.
-6. As the owner, Enter goes to the folder in the Explorer window I already have open; if none is
-   open, a new Explorer window opens there.
+   also closes it on the plain search screen (never while a settings or management page is open),
+   and pressing the shortcut again when it is already open closes it too.
+6. As the owner, Enter brings forward the Explorer window that already shows exactly that folder
+   (single tab only); otherwise a new Explorer window opens there.
 7. As the owner, I pin the folder I am looking at, reorder pins, and remove them, and the same pins
    are available inside the Open/Save folder panel if I leave that switch on.
 8. As the owner, I can change the shortcut (double-tap or chord) inside Global Search, and the change
@@ -125,8 +126,8 @@ The Global Search surface is its own module, not a mode bolted onto the Explorer
 
 ## Soft warnings (Bucket 2 — allow with a plain message)
 
-- A saved pin whose folder no longer exists: shown greyed with `Folder not found`; Enter is a
-  no-op; × removes it.
+- A saved pin whose folder no longer exists: shown greyed with `Folder not found`; Enter paints
+  `That folder was not found.` in the footer and Global Search stays open; × removes it.
 - Everything stopped/not installed: local lists still work; the disk section shows
   `Whole-disk search needs Everything x64 running.`
 - Shortcut refused by Windows (already used): the recorder says
@@ -200,9 +201,14 @@ The Global Search surface is its own module, not a mode bolted onto the Explorer
   on/off, shortcut recorder + reset, the History switch, editable search
   keywords, Clear recent, and Manage pages for Favourites, Excluded folders,
   and Folder aliases.
-- Esc closes Global Search (with or without text, and from its settings page). Clicking outside
-  closes. Losing foreground closes — a watchdog enforces this even when Windows skips the
-  deactivate event, and a Global Search that never becomes active closes itself. The shortcut is a
+- Esc closes Global Search (with or without text, and from its settings page). On the plain
+  search screen, clicking outside closes, and losing foreground closes — a watchdog enforces this
+  even when Windows skips the deactivate event, and a Global Search that never becomes active
+  closes itself. **Exception (owner decision 16/11/2026):** Global Search never auto-dismisses
+  while the settings page, the shortcut recorder or any management page (Favourites, Excluded
+  folders, Folder aliases, My lists, list items) is open — configuring is working in the app, and
+  our own Browse dialog takes the foreground. Esc closes from the settings page; on a management
+  page Esc first clears the box, then goes Back. The shortcut is a
   toggle: pressing it while Global Search is open closes it. A dismissal hands the foreground back
   to the window that owned it before Global Search appeared; a close that follows opening a row
   leaves the foreground to the launched file or folder. Opening Global Search never steals focus
@@ -214,15 +220,21 @@ The Global Search surface is its own module, not a mode bolted onto the Explorer
   picker shows only when at least one alias is saved). A History folder that no longer
   exists is left out of the list entirely; a dead favourite still shows, flagged, so it can be
   managed. A dead alias stays in the picker flagged so it can be fixed on the Aliases page.
-- Typing: instant local filter (case-insensitive contains over the full path via `NameMatcher`),
-  then Everything is asked for files and folders on the whole disk **with no typing pause**: the
-  name band answers in ~60-130 ms (measured 2026-11-16), the name rows paint, and only the
-  whole-disk path tail waits for its own 250 ms quiet window inside the source (that scan is
-  300-600 ms and cannot be aborted, so a burst must never send one). A newer keystroke cancels the
-  older query at any point.
-- While that answer is outstanding and nothing local matches, the card reads
-  `Searching the whole disk…`. `No files or folders match “…”` appears only once Everything has
-  answered — a pending query is never painted as a verdict (owner report 2026-11-15).
+- Typing: instant local filter (case-insensitive contains over the full path via `NameMatcher`).
+  The whole-disk query starts only after the owner's **150 ms quiet wait**
+  (`GlobalSearchPhasePolicy.QuietWaitMs`, a code value; set it to 0 and the search starts on
+  every key). A newer keystroke restarts the wait and cancels the older query at any point.
+  **Stage 1** then asks for the name matches (the name band answers ~60-130 ms after the wait)
+  and paints them at the top of `Search results`. **Stage 2** appends the folder-path matches
+  under the `Also matching folder paths` divider, keeping the existing 250 ms settle inside the
+  source for that 300-600 ms scan; when Stage 1 already fills the visible limit, Stage 2 is
+  skipped (no divider, no scan), and a name row never moves below a path row.
+- While a stage is pending, the list paints **three grey skeleton rows** (never results: not
+  selectable, not openable, not counted) and the footer reads `Searching the whole disk…`.
+  `No files or folders match “…”` appears only once Everything has answered — a pending query is
+  never painted as a verdict (owner report 2026-11-15). A failure removes the skeleton, keeps any
+  painted name rows and the local lists, and shows the existing failure sentence. Every query is
+  fresh: no answer is reused (the reuse cache is Step 2).
 - Row icons follow the text, exactly like the Explorer popup: the name and path paint immediately
   and the shell icon lands through the one shared schedule (`UI/IconReveal` — 125 ms pause, then
   4 rows per batch, 15 ms apart), so a long Search results list never holds its own paint behind
@@ -242,7 +254,10 @@ The Global Search surface is its own module, not a mode bolted onto the Explorer
   (name and parent folders). A `~` anywhere in the box turns the **whole** disk query
   to the row's own NAME only; the marker itself is never matched. Name matches still
   rank above path-only matches, and inside the path band the match nearest the row's
-  name wins. Pinned/History keep matching the full path as today. A box with only `~`
+  name wins. That path band is the engine's whole answer up to the 50,000-row ceiling,
+  never a name-sorted sample: a smaller cut can end before the nearest row (owner report
+  2026-11-17: `vsr papa office` never listed the `VSR` folder itself). Pinned/History
+  keep matching the full path as today. A box with only `~`
   behaves as empty (no disk query).
 - Disk rows are ranked by the existing `SearchResultRanker` (name exact → prefix →
   word boundary → contains → all words; then path-only rows by proximity, alphabetical
@@ -258,14 +273,14 @@ The Global Search surface is its own module, not a mode bolted onto the Explorer
 
 ### Opening
 
-- Enter/click on a row: navigate the most recent Explorer window to that folder
-  (`ExplorerSelectionService.TryNavigateExistingWindow`); if none, start a new Explorer window at
-  that folder. Never `/select`, never a file launch.
+- Enter/click on a row: bring forward the Explorer window already showing exactly that folder
+  (single tab only); otherwise open a new Explorer window at that folder
+  (`docs/Open-Folder-Focus-Logic.md`). Never `/select`, never a file launch.
 - The opened folder is recorded in History (newest first, cap 20) and in Recent (count +1,
   last-open now), then Global Search closes. A file opens with its default app, is recorded in
   Recent, and leaves History untouched. Copy, reveal, properties, pin, and failed opens never
   record.
-- Enter on a `Folder not found` pin does nothing.
+- Enter on a `Folder not found` pin paints `That folder was not found.` and Global Search stays open.
 
 ### Pins
 
@@ -333,8 +348,9 @@ Shared keyword pair (root level, used by Global Search **and** the Explorer popu
   History stays.`; empty it reads `Nothing is remembered by @recent. History stays.` and the button
   is disabled. Clear empties only this array and saves at once — never History, Favourites,
   aliases, exclusions, or any file on disk.
-- `globalSearch` defaults to on (the owner asked for this feature); the factory default is
-  written once so the choice is explicit.
+- `globalSearch` defaults to on (the owner asked for this feature). The factory-default object is
+  NOT written: the `globalSearch` object appears in `settings.json` only once any field differs
+  from the factory value, so an untouched file stays byte-identical.
 - History records while **either** surface is enabled; with both off nothing is recorded or saved.
 
 ### Folder aliases (addendum — full contract in `docs/Folder-Aliases-Logic.md`)
@@ -397,7 +413,7 @@ flowchart TD
   M -- Enter / click --> N[Open in existing Explorer window, else new window]
   N --> O[Record in History, close Global Search]
   M -- Esc --> R[Close Global Search]
-  M -- Click outside / focus loss --> R
+  M -- Click outside / focus loss (plain search screen only; never while settings, the recorder or a management page is open) --> R
   M -- Shortcut again --> R
 ```
 
@@ -415,8 +431,8 @@ Fixture History entries, newest first:
 | 1 | Fresh install, tap Ctrl twice (second tap within 400 ms) | Global Search opens, 1352 × 858, centred on the mouse monitor; `Favourites · 3`, `History · 5`; 0 disk queries sent. Tap Ctrl twice again: Global Search closes. |
 | 2 | Press `Ctrl+C`, then `Ctrl+V` within 300 ms | Global Search does **not** open. |
 | 3 | Tap Ctrl, wait 1 s, tap Ctrl | Global Search does **not** open. |
-| 4 | Type `gst` | `Favourites · 1` = `GST Returns`; `History · 3` = `GST Audit 2025-26`, `GST Notices`, `GST Returns 2025`; the card reads `Searching the whole disk…` until the engine answers, then `Search results · 1` = `E:\Compliance\GST Reconciliation`. No path appears twice. |
-| 5 | Press Down 4× then Enter on `E:\Compliance\GST Reconciliation` | The existing Explorer window navigates there; Global Search closes; History becomes `E:\Compliance\GST Reconciliation`, `D:\Work\Audit FY25-26`, … (cap 20). |
+| 4 | Type `gst` | `Favourites · 1` = `GST Returns`; `History · 3` = `GST Audit 2025-26`, `GST Notices`, `GST Returns 2025`. For 150 ms the local lists are already filtered and the whole-disk area shows three grey skeleton rows with `Searching the whole disk…` in the footer; then `Search results` paints its name rows (`E:\Compliance\GST Reconciliation` among them) and any folder-path matches follow under `Also matching folder paths`. No path appears twice. |
+| 5 | Press Down 4× then Enter on `E:\Compliance\GST Reconciliation` | If an Explorer window already shows exactly that folder it comes to the front, otherwise a new window opens there; Global Search closes; History becomes `E:\Compliance\GST Reconciliation`, `D:\Work\Audit FY25-26`, … (cap 20). |
 | 6 | Open Global Search with no Explorer window in existence, Enter on a row | A new Explorer window opens at that folder. |
 | 7 | Manage favourites → type `D:\Work\New Folder` (exists) → Add | `Favourites · 4`, new pin last with `PANEL ON`, `SEARCH ON`; folder panel shows it on its next render. |
 | 8 | Manage favourites → type `D:\Nope` → Add | Plain message `That folder was not found.`; count stays 3. |

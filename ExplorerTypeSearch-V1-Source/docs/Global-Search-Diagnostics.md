@@ -13,9 +13,13 @@ owner typed.
 
 | Event | Level | Fields | Meaning |
 |---|---|---|---|
-| `globalsearch.query` | Debug, **Warning when `elapsedMs >= 500`** | `phase`, `elapsedMs`, `rows`, `words`, `chars` | One whole-disk answer from the keystroke to the paint that used it. `phase=partial` is the name band painted before the path tail; `phase=final` is the completed answer. |
+| `globalsearch.query` | Debug, **Warning when `elapsedMs >= 500`** | `phase`, `elapsedMs`, `rows`, `words`, `chars` | One whole-disk answer timed from the **last key** (including the 150 ms quiet wait), to the paint that used it. `phase=partial` is the name band painted before the path tail; `phase=final` is the completed answer. A query started by a settings/page refresh (no key) starts its clock at the send. |
 | `globalsearch.stages` | Debug, **Warning when `totalMs >= 500` or `pathFailed=True`** | `totalMs`, `nameMs`, `nameRows`, `knownMs`, `partialMs`, `pathMs`, `pathRows`, `finalMs`, `keepMs`, `finalRows`, `matchPath`, `pathSkipped`, `pathFailed` | The source-side breakdown. `nameMs` is the Everything name band; `pathMs` the path-only band; `finalMs` ranking; `keepMs` the hidden-attribute checks on the shortlist; `knownMs` the Recent existence merge. |
 | `globalsearch.paint` | Debug, **Warning when `elapsedMs >= 150`** | `elapsedMs`, `rows`, `sections` | One full screen paint: filter + list render + the closed management pages. A paint over the UI budget blocks typing. |
+| `globalsearch.icon` | Debug, **Warning when `elapsedMs >= 100`** | `elapsedMs`, `kind` | One shell icon lookup on the STA icon worker. It runs off the UI thread, so this records how slow the shell was, not a UI freeze. |
+| `globalsearch.open` | Information | `elapsedMs` | The whole shortcut-open step: local paint + `Show()` + focus. |
+| `globalsearch.shown` | Information | `showMs`, `activateMs` | The two halves of a show: WPF `Show()` and the foreground handover. |
+| `globalsearch.focus` | Information | `elapsedMs` | A refocus of the already-open window (the toggle path). |
 | `globalsearch.query.cancelled` | Debug, **Warning when `elapsedMs >= 500`** | `elapsedMs` | A query superseded by a newer keystroke, and how long the abandoned query had been running. A burst of long cancels means the engine is behind the typist. |
 | `key.dispatch` | Debug, **Warning when `queueMs >= 200`** | `queueMs` | Hook-thread to UI-thread wait. A high value means the UI thread was blocked **before** Global Search could even start the query. |
 | `globalsearch.search.failed` | Warning | category/type/HRESULT | The whole-disk query failed. Existing event, unchanged. |
@@ -28,8 +32,9 @@ ordinary typing does not fill the log with warnings.
 ## How to read a slow case
 
 1. **`key.dispatch queueMs` high** — the UI thread was busy before the search
-   began. Look for a matching `globalsearch.paint` warning (row building) or
-   icon work; the query itself is not the cause.
+   began. Look for a matching `globalsearch.paint` warning (row building) or a
+   slow `globalsearch.icon` lookup (the shell, not the search). The query
+   itself is not the cause.
 2. **`globalsearch.stages nameMs` high** — Everything's name band was slow.
    This is the engine/index, not the app's ranking.
 3. **`pathMs` high** — the path-only band was slow. The name rows should
@@ -42,6 +47,17 @@ ordinary typing does not fill the log with warnings.
    blocking the UI thread. Compare `rows` with the normal 100-row case.
 6. **`globalsearch.query phase=final elapsedMs` high with a normal `stages`
    total** — the gap is the queue/UI hop, not the engine.
+7. **`globalsearch.query.cancelled` over 3 s with no `globalsearch.stages`
+   line for that request** — Everything never answered it. The native call is
+   a blocking wait with no timeout, so no stage can be logged; this is the
+   engine's own stall, not the app's ranking. Measured three times at
+   6.7-11.5 s (2026-11-16 09:59, 2026-11-17 17:45, 2026-11-18 18:48 UTC);
+   the same word answered in 0.1-0.3 s minutes later. Since 18/11/2026 the
+   controller sends the same text three times, 3 s apart (`EngineAttempts`),
+   the footer names the engine (`SlowEngineSentence`), and after the third
+   unanswered wait the card carries `SilentEngineSentence`; that give-up
+   shows as one `query.cancelled` at about 9 s, because the silent request
+   cannot be cancelled.
 
 ## Where to find it
 
@@ -84,6 +100,13 @@ while the tail is still running.
   rows, the name rows stay on screen and the failure is logged at Warning
   (`pathFailed=True`). If the name band is also empty, the failure propagates
   so the existing "needs Everything" sentence is painted.
+- **Slow-engine resend** (owner decision 18/11/2026,
+  `GlobalSearchPhasePolicy.SlowEngineMs`/`EngineAttempts`): a whole-disk
+  request still unanswered at 3 s is abandoned and the same text is sent
+  again, three sends in total; the footer says the engine is slow, and after
+  the third unanswered wait the card says it is not answering and what to do.
+  It cannot jump the engine boundary's one-at-a-time queue, so it buys
+  recovery from a lost reply, not a faster answer to a slow one.
 
 ## Known gaps not fixed in this pass
 
@@ -93,7 +116,12 @@ while the tail is still running.
 - `Directory.Exists`/`File.Exists` checks for Favourites/History/Recent still
   run per paint (local paths are cheap; a dead network path is not). The
   `globalsearch.paint` warning is the trigger to fix this next.
-- The 150 ms debounce is gone (2026-11-16): the name band is asked on the
-  keystroke, and only the whole-disk path tail waits for a 250 ms quiet window
-  inside EverythingGlobalSearchSource (PathBandSettleMs). The Recent
-  existence checks now answer from a 2-second memo (StillAlive).
+- The 150 ms debounce that delayed every paint was removed (2026-11-16). The
+  owner's 2026-11-17 phased-loading step adds a different pause: a 150 ms
+  **quiet wait** before the whole-disk query only
+  (`GlobalSearchPhasePolicy.QuietWaitMs`; the local lists and the skeleton
+  paint on the key). The name band is then asked, and the whole-disk path tail
+  keeps its 250 ms quiet window inside `EverythingGlobalSearchSource`
+  (`PathBandSettleMs`). The Recent existence checks answer from a 2-second
+  memo (`StillAlive`). A key that returns after more than 50 ms is now a
+  defect, not the expected debounce.

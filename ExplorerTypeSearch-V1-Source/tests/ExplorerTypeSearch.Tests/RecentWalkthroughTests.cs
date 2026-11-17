@@ -103,7 +103,13 @@ public sealed class RecentWalkthroughTests
                 },
                 Aliases,
                 null,
-                Recent);
+                Recent,
+                // These walkthrough rows assert send-on-key behaviour, which
+                // is not their contract: the controller's 150 ms quiet wait
+                // has its own literal tests (GlobalSearchControllerTests
+                // QuietWait_*). A completed wait keeps every other row's
+                // timing deterministic.
+                quietWait: _ => Task.CompletedTask);
         }
 
         public void Dispose() => Controller.Dispose();

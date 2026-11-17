@@ -79,6 +79,13 @@ public static class GlobalSearchFilter
     public const string ResultsTitle = "Search results";
 
     /// <summary>
+    /// Divider over Stage 2's folder-path matches
+    /// (docs/Global-Search-Phased-Loading-Logic.md rule 5). Stage 1's name
+    /// rows stay above it and never move.
+    /// </summary>
+    public const string PathStageTitle = "Also matching folder paths";
+
+    /// <summary>
     /// Applies the filter. <paramref name="favourites"/> is already limited to
     /// the entries shown in Global Search; <paramref name="showHistory"/>
     /// remains the whole-section History switch; null disk rows mean "no disk
@@ -94,7 +101,10 @@ public static class GlobalSearchFilter
     /// (see <see cref="IsAliasPicker"/>). Disk rows keep
     /// the order the source ranked them in — the usage tiebreak lives in
     /// <see cref="SearchResultRanker"/> (docs/Recent-Logic.md rule 16), so this
-    /// type never re-orders them. Never throws.
+    /// type never re-orders them. <paramref name="pathTail"/> is Stage 2's
+    /// folder-path answer: it paints under the <see cref="PathStageTitle"/>
+    /// divider, after every name row, and a path already shown above is never
+    /// repeated. Never throws.
     /// </summary>
     public static GlobalSearchResult Apply(
         IReadOnlyList<string>? favourites,
@@ -106,7 +116,8 @@ public static class GlobalSearchFilter
         Func<string, bool>? exists = null,
         bool scoped = false,
         Func<string, int>? runCount = null,
-        IReadOnlyList<FolderAliasEntry>? aliases = null)
+        IReadOnlyList<FolderAliasEntry>? aliases = null,
+        IReadOnlyList<SearchResult>? pathTail = null)
     {
         try
         {
@@ -244,22 +255,41 @@ public static class GlobalSearchFilter
             // an empty box is the two local lists, never a whole-disk dump.
             if (active && disk is not null)
             {
-                var rows = new List<GlobalSearchRow>();
-                foreach (SearchResult hit in disk)
+                // One row builder for both bands: Stage 1's name rows and
+                // Stage 2's path tail obey the same kind and de-duplication
+                // rules, so the divider can never hide a duplicate.
+                List<GlobalSearchRow> DiskRows(IReadOnlyList<SearchResult> hits)
                 {
-                    if (hit is null || string.IsNullOrWhiteSpace(hit.FullPath))
-                        continue;
-                    // The source already kind-filters; repeat it here so the
-                    // visible list can never disagree with the typed keyword.
-                    if (kind == SearchKind.Files && hit.IsFolder)
-                        continue;
-                    if (kind == SearchKind.Folders && !hit.IsFolder)
-                        continue;
-                    if (!shown.Add(hit.FullPath))
-                        continue;
-                    rows.Add(new GlobalSearchRow(
-                        hit.FullPath, GlobalSearchSectionKind.Results, hit.IsFolder,
-                        Opens: RunCountOf(runCount, hit.FullPath)));
+                    var made = new List<GlobalSearchRow>();
+                    foreach (SearchResult hit in hits)
+                    {
+                        if (hit is null || string.IsNullOrWhiteSpace(hit.FullPath))
+                            continue;
+                        // The source already kind-filters; repeat it here so the
+                        // visible list can never disagree with the typed keyword.
+                        if (kind == SearchKind.Files && hit.IsFolder)
+                            continue;
+                        if (kind == SearchKind.Folders && !hit.IsFolder)
+                            continue;
+                        if (!shown.Add(hit.FullPath))
+                            continue;
+                        made.Add(new GlobalSearchRow(
+                            hit.FullPath, GlobalSearchSectionKind.Results, hit.IsFolder,
+                            Opens: RunCountOf(runCount, hit.FullPath)));
+                    }
+                    return made;
+                }
+
+                List<GlobalSearchRow> rows = DiskRows(disk);
+                List<GlobalSearchRow> tail = pathTail is null
+                    ? new List<GlobalSearchRow>()
+                    : DiskRows(pathTail);
+                // A name section that lost every row to the local lists above
+                // must not leave an empty header over the path rows.
+                if (rows.Count == 0 && tail.Count != 0)
+                {
+                    rows = tail;
+                    tail = new List<GlobalSearchRow>();
                 }
                 sections.Add(new GlobalSearchSection(
                     GlobalSearchSectionKind.Results,
@@ -267,6 +297,15 @@ public static class GlobalSearchFilter
                     Header(ResultsTitle, rows.Count, rows.Count, filtering: false),
                     rows));
                 flat.AddRange(rows);
+                if (tail.Count != 0)
+                {
+                    sections.Add(new GlobalSearchSection(
+                        GlobalSearchSectionKind.Results,
+                        PathStageTitle,
+                        Header(PathStageTitle, tail.Count, tail.Count, filtering: false),
+                        tail));
+                    flat.AddRange(tail);
+                }
             }
 
             return new GlobalSearchResult(sections, flat, flat.Count, notice);

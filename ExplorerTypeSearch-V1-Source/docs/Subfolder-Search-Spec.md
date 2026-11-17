@@ -49,7 +49,7 @@
   `OFF`/`ON`.
   AutomationIds: `ExplorerTypeSearch.SubfoldersToggle`
   (+ row `ExplorerTypeSearch.Subfolders`).
-- Divider row: non-selectable, non-activatable, skipped by Up/Down/Home/End.
+- Divider row: non-selectable, non-activatable, skipped by Up/Down.
   Text: `Subfolders · N of M` (thin rules either side, hint-colored label).
   AutomationId: `ExplorerTypeSearch.SubfolderDivider`.
 - Subfolder row: line 1 = file name (existing highlight); line 2 =
@@ -116,7 +116,7 @@ New files ONLY (prefix `Subfolder` — no `*V2/*New` renames of existing files):
 | `Services/SubfolderQueryBuilder.cs` | recursive scoped query string only |
 | `Services/SubfolderRanker.cs` | relative-dir match + tier rank + group cap |
 | `Services/SubfolderSearchDecorator.cs` | Called when Include subfolders is on, or when a `*`/`?` name asks Everything. ON adds one deeper query and keeps the direct hits if that query fails. A normal OFF search does not call this (`CompleteFromFolderAsync`) |
-| `UI/SubfolderTemplates.xaml` | divider style + two-line row path style + `SubPathForeground` token reference |
+| ~~`UI/SubfolderTemplates.xaml`~~ | Not shipped — this file does not exist; the divider and two-line row path styling live in `UI/SearchPopup.xaml` and use the `SubPathForeground` token from `App.xaml` |
 | `tests/.../Subfolder*.cs` | builder/split/rank/merge/divider-nav tests |
 
 Marked integration regions (each `// SUBFOLDER-EXT: start/end — delete

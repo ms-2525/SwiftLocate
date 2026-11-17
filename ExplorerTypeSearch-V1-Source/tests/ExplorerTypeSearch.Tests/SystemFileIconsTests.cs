@@ -1,3 +1,4 @@
+using System.Windows.Media;
 using ExplorerTypeSearch.Services;
 using Xunit;
 
@@ -58,6 +59,7 @@ public sealed class SystemFileIconsTests
         var first = SystemFileIcons.Lookup("a.txt", null, isFolder: false);
         var second = SystemFileIcons.Lookup("b.txt", null, isFolder: false);
 
+        Assert.NotNull(first);
         Assert.Same(first, second);
     }
 
@@ -67,6 +69,7 @@ public sealed class SystemFileIconsTests
         var lower = SystemFileIcons.Lookup("report.xlsx", null, isFolder: false);
         var upper = SystemFileIcons.Lookup("REPORT.XLSX", null, isFolder: false);
 
+        Assert.NotNull(lower);
         Assert.Same(lower, upper);
     }
 
@@ -76,6 +79,7 @@ public sealed class SystemFileIconsTests
         var first = SystemFileIcons.Lookup("A", @"C:\A", isFolder: true);
         var second = SystemFileIcons.Lookup("B", @"D:\B", isFolder: true);
 
+        Assert.NotNull(first);
         Assert.Same(first, second);
     }
 
@@ -87,6 +91,29 @@ public sealed class SystemFileIconsTests
         string exe = Environment.ProcessPath ?? typeof(object).Assembly.Location;
 
         Assert.NotNull(SystemFileIcons.Lookup("testhost.exe", exe, isFolder: false));
+    }
+
+    [Fact]
+    public async Task Request_ResolvesOnTheIconWorker_SoTheUiThreadNeverWaits()
+    {
+        // Owner report 2026-11-17: a slow shell icon froze typing. The request
+        // must run OFF the calling thread and hand back a frozen source.
+        var done = new TaskCompletionSource<ImageSource?>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        int caller = Environment.CurrentManagedThreadId;
+        bool offCaller = false;
+
+        SystemFileIcons.Request("notes.txt", null, isFolder: false, icon =>
+        {
+            offCaller = Environment.CurrentManagedThreadId != caller;
+            done.TrySetResult(icon);
+        });
+
+        ImageSource? icon = await done.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.NotNull(icon);
+        Assert.True(icon!.IsFrozen);
+        Assert.True(offCaller);
     }
 
     [Fact]

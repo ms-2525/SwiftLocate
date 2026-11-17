@@ -25,6 +25,25 @@ public sealed class GlobalSearchController : IDisposable
     public const string SearchingSentence = "Searching the whole disk…";
 
     /// <summary>
+    /// Footer once the whole-disk answer is late (owner decision 18/11/2026).
+    /// Everything's single native query cannot be cancelled or timed out, and
+    /// it blocked for 6.7-11.5 s three times (log 2026-11-16/17/18) while
+    /// ordinary answers take 100-900 ms. The wait stays; the sentence stops
+    /// implying a normal wait and names the slow part.
+    /// </summary>
+    public const string SlowEngineSentence = "Everything is slow to answer — still searching…";
+
+    /// <summary>
+    /// The card once every attempt has gone unanswered (owner decision
+    /// 18/11/2026). It replaces the "no files or folders match" verdict,
+    /// which would blame the query for the engine's silence, and it tells the
+    /// owner the two things that actually help.
+    /// </summary>
+    public const string SilentEngineSentence =
+        "Unable to search — Everything is not answering. Check that it is running, "
+        + "or close Global Search and open it again.";
+
+    /// <summary>
     /// How long one close suppresses the next trigger. This exists only for
     /// the same-gesture race: the window's own second-tap close and the global
     /// hook's trigger for that same release land a few milliseconds apart, so
@@ -99,11 +118,30 @@ public sealed class GlobalSearchController : IDisposable
     private readonly Func<string, bool> _navigateExisting;
     private readonly Func<string, bool> _openNewWindow;
     private readonly Func<string, bool>? _aliasReserved;
+    private readonly Func<CancellationToken, Task> _quietWait;
+    private readonly Func<CancellationToken, Task> _slowEngineWait;
 
     private IGlobalSearchView? _view;
     private CancellationTokenSource? _diskCts;
+    // The quiet wait before the whole-disk search (docs/Global-Search-Phased-
+    // Loading-Logic.md rule 2). Separate from _diskCts because it starts
+    // BEFORE any engine call exists; a new key cancels both.
+    private CancellationTokenSource? _quietCts;
     private long _diskStartedAt;
+    // The key that started the current query, so the logged elapsed time
+    // includes the quiet wait (the felt time, not just the engine time).
+    private long _lastKeyAt;
     private int _diskRequest;
+    // Stage 1's painted answer for the live query (null: no name band, or no
+    // streaming source). It is what splits the final answer into "Search
+    // results" and the "Also matching folder paths" divider.
+    private IReadOnlyList<SearchResult>? _nameBand;
+    // The path-only tail of the final answer, painted under the divider.
+    private IReadOnlyList<SearchResult>? _pathTail;
+    private GlobalSearchLoadStage _loadStage = GlobalSearchLoadStage.None;
+    // True once the live query has passed the slow-engine wait: the footer
+    // then names the engine instead of implying a normal wait.
+    private bool _engineSlow;
     private IReadOnlyList<SearchResult>? _disk;
     private string _query = string.Empty;
     private int _selected;
@@ -169,7 +207,9 @@ public sealed class GlobalSearchController : IDisposable
         FolderAliases? aliases = null,
         Func<string, bool>? aliasReserved = null,
         GlobalSearchRecent? recent = null,
-        ListAliases? lists = null)
+        ListAliases? lists = null,
+        Func<CancellationToken, Task>? quietWait = null,
+        Func<CancellationToken, Task>? slowEngineWait = null)
     {
         _viewFactory = viewFactory;
         _placement = placement;
@@ -193,7 +233,25 @@ public sealed class GlobalSearchController : IDisposable
         _navigateExisting = navigateExisting;
         _openNewWindow = openNewWindow;
         _aliasReserved = aliasReserved;
+        _quietWait = quietWait ?? DefaultQuietWait;
+        _slowEngineWait = slowEngineWait ?? DefaultSlowEngineWait;
     }
+
+    /// <summary>
+    /// Production quiet wait: the owner's 150 ms code value. Zero is a valid
+    /// value and means "search on every key" — the behaviour before this step.
+    /// </summary>
+    private static Task DefaultQuietWait(CancellationToken token) =>
+        GlobalSearchPhasePolicy.QuietWaitMs <= 0
+            ? Task.CompletedTask
+            : Task.Delay(GlobalSearchPhasePolicy.QuietWaitMs, token);
+
+    /// <summary>
+    /// How long a sent whole-disk query may stay silent before the controller
+    /// asks the engine again (<see cref="GlobalSearchPhasePolicy.SlowEngineMs"/>).
+    /// </summary>
+    private static Task DefaultSlowEngineWait(CancellationToken token) =>
+        Task.Delay(GlobalSearchPhasePolicy.SlowEngineMs, token);
 
     /// <summary>True while Global Search window is on screen.</summary>
     public bool IsVisible => _view?.IsVisible == true;
@@ -212,6 +270,13 @@ public sealed class GlobalSearchController : IDisposable
     /// (docs/Global-Search-Spec.md rule 9). Never thrown by listeners.
     /// </summary>
     public event Func<ShortcutGesture, bool, string?>? ShortcutNeedsApply;
+
+    /// <summary>
+    /// Raised when turning Global Search ON could not arm its saved shortcut,
+    /// with the plain-English refusal. The recorder page shows its own
+    /// refusal, so only the master switch raises this (audit 17/11/2026, J2).
+    /// </summary>
+    public event Action<string>? ShortcutRefused;
 
     /// <summary>
     /// Builds the window at idle so the owner's first shortcut does not pay
@@ -245,6 +310,7 @@ public sealed class GlobalSearchController : IDisposable
         {
             if (_disposed || !_settings.Enabled)
                 return;
+            long openStartedAt = Stopwatch.GetTimestamp();
             GlobalSearchPlacement? spot = _placement();
             if (spot is null)
                 return;
@@ -270,6 +336,9 @@ public sealed class GlobalSearchController : IDisposable
             _selectedPath = null;
             _selectedKind = null;
             _disk = null;
+            _nameBand = null;
+            _pathTail = null;
+            _loadStage = GlobalSearchLoadStage.None;
             CancelDisk();
             view.SetRecorder(false, null, null);
             view.ShowSettings(false, true, Gesture.ToDisplay(),
@@ -284,6 +353,7 @@ public sealed class GlobalSearchController : IDisposable
             Paint(view);
             ShowCentred(view, spot.Value);
             view.FocusSearch();
+            AppLogger.GlobalSearchOpened(ElapsedMs(openStartedAt));
         }
         catch (Exception ex)
         {
@@ -312,6 +382,9 @@ public sealed class GlobalSearchController : IDisposable
             _selectedPath = null;
             _selectedKind = null;
             _disk = null;
+            _nameBand = null;
+            _pathTail = null;
+            _loadStage = GlobalSearchLoadStage.None;
             CancelDisk();
             view.SetRecorder(false, null, null);
             _settingsOpen = true;
@@ -361,7 +434,9 @@ public sealed class GlobalSearchController : IDisposable
                 // hotkey did nothing" report. Re-assert it instead.
                 if (_view is not null && !_view.IsForeground)
                 {
+                    long focusStartedAt = Stopwatch.GetTimestamp();
                     _view.FocusSearch();
+                    AppLogger.GlobalSearchFocus(ElapsedMs(focusStartedAt));
                     return;
                 }
                 Close();
@@ -402,6 +477,9 @@ public sealed class GlobalSearchController : IDisposable
             _recentOnly = false;
             _query = string.Empty;
             _disk = null;
+            _nameBand = null;
+            _pathTail = null;
+            _loadStage = GlobalSearchLoadStage.None;
             _footer = null;
             _view?.Hide();
         }
@@ -478,7 +556,11 @@ public sealed class GlobalSearchController : IDisposable
                 return;
             _settings.Enabled = enabled;
             Persist();
-            ApplyShortcut();
+            string? refusal = ApplyShortcut();
+            if (enabled && refusal is not null)
+            {
+                try { ShortcutRefused?.Invoke(refusal); } catch { }
+            }
             if (!enabled)
                 Close();
             else
@@ -525,12 +607,19 @@ public sealed class GlobalSearchController : IDisposable
         try
         {
             _query = text ?? string.Empty;
+            _lastKeyAt = Stopwatch.GetTimestamp();
+            // The slow note belongs to the text that was waiting, and this
+            // paint happens before the quiet wait can reset it.
+            _engineSlow = false;
             _selected = 0;
             // A new query is a new list: the highlight goes back to the first
             // row, so the remembered row must not be re-found in it.
             _selectedPath = null;
             _selectedKind = null;
             _disk = null;
+            _nameBand = null;
+            _pathTail = null;
+            _loadStage = GlobalSearchLoadStage.None;
             _footer = null;
             _scopeEntry = null;
             _emptyText = null;
@@ -560,9 +649,27 @@ public sealed class GlobalSearchController : IDisposable
             {
                 _footer = ConflictFooter();
             }
+            // Rule 3: the old whole-disk rows are gone from the moment the
+            // text changes. Rule 2: the disk search itself waits for the
+            // quiet window; the local lists and the skeleton paint now.
+            bool willQuery = !_recentOnly
+                && parsed.ListAlias is null
+                && ShouldQueryDisk(parsed);
+            if (willQuery)
+            {
+                _loadStage = GlobalSearchLoadStage.Names;
+            }
+            else
+            {
+                // Rules 3 and 6: every key cancels the answer for the previous
+                // text, including a key that starts no new query (an emptied
+                // box, a conflict, a dead or bare alias). Without this, a late
+                // answer for the old text could paint under the new text.
+                CancelDisk();
+            }
             Paint(view);
-            if (!_recentOnly && parsed.ListAlias is null)
-                StartDiskQuery(view);
+            if (willQuery)
+                BeginDiskQueryAfterQuietWait(view);
         }
         catch (Exception ex)
         {
@@ -843,6 +950,170 @@ public sealed class GlobalSearchController : IDisposable
         }
     }
 
+    /// <summary>
+    /// Starts the quiet wait for a typed query (docs/Global-Search-Phased-
+    /// Loading-Logic.md rule 2): each keystroke restarts the wait and cancels
+    /// the search it superseded. The local lists and the skeleton were
+    /// already painted by the caller. Never throws.
+    /// </summary>
+    private void BeginDiskQueryAfterQuietWait(IGlobalSearchView view)
+    {
+        CancelDisk();
+        var cts = new CancellationTokenSource();
+        _quietCts = cts;
+        _ = RunAfterQuietWaitAsync(view, cts);
+    }
+
+    /// <summary>
+    /// Awaits the quiet window, then sends the whole-disk query. The token is
+    /// cancelled by the next key, a close, or a master-switch change, so a
+    /// superseded wait never sends anything. ConfigureAwait(true) keeps the
+    /// send on the UI context the view's query event came from, because
+    /// <see cref="StartDiskQuery"/> captures that context for its partial
+    /// callback. Never throws.
+    /// </summary>
+    private async Task RunAfterQuietWaitAsync(
+        IGlobalSearchView view, CancellationTokenSource cts)
+    {
+        try
+        {
+            await _quietWait(cts.Token).ConfigureAwait(true);
+            cts.Token.ThrowIfCancellationRequested();
+            if (_disposed || !ReferenceEquals(_quietCts, cts))
+                return;
+            _quietCts = null;
+            StartDiskQuery(view);
+            // The typed path owns the engine resend: if Everything stays
+            // silent past the slow-engine wait, ask it again (owner decision
+            // 18/11/2026). The wait uses the query's own token, so a newer
+            // key, a close, or the answer itself ends it.
+            if (_diskCts is { })
+                _ = ResendWhenLateAsync(view, _diskRequest);
+        }
+        catch (OperationCanceledException)
+        {
+            // A newer key (or a close): nothing is sent, nothing is painted.
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("globalsearch", AppLogger.ErrorCategory(ex));
+        }
+        finally
+        {
+            try { cts.Dispose(); } catch { }
+        }
+    }
+
+    /// <summary>
+    /// Everything's single native query cannot be cancelled or timed out: when
+    /// the engine takes 6.7-11.5 s (log 2026-11-16/17/18) the popup can only
+    /// wait. The owner's decision (18/11/2026) is to ask again rather than keep
+    /// waiting on the same silent request: the abandoned answer is thrown away
+    /// and the same text is sent again, up to
+    /// <see cref="GlobalSearchPhasePolicy.EngineAttempts"/> sends in total
+    /// (3 s apart), and the footer names the slow part meanwhile. When every
+    /// attempt is spent the card says the engine is not answering and what to
+    /// do (<see cref="SilentEngineSentence"/>). A resend cannot jump the queue
+    /// — the engine boundary serves one query at a time — so this never
+    /// answers sooner than the first request would have; it recovers a request
+    /// whose answer never comes (a lost reply or an engine error), which is the
+    /// one case the wait alone cannot fix. The loop is armed once per query,
+    /// so a resend never starts a second loop. Never throws.
+    /// </summary>
+    private async Task ResendWhenLateAsync(
+        IGlobalSearchView view, int request)
+    {
+        try
+        {
+            for (int attempt = 2; attempt <= GlobalSearchPhasePolicy.EngineAttempts; attempt++)
+            {
+                // Each wait belongs to the LIVE request: a resend replaces it,
+                // and a new key or a close cancels it, which ends this loop.
+                if (!TryCurrentDiskToken(out CancellationToken token))
+                    return;
+                await _slowEngineWait(token).ConfigureAwait(true);
+                if (!CanResend(request))
+                    return;
+                long feltStart = _diskStartedAt;
+                // Keep the owner's clock: the answer (or the give-up) must log
+                // the wait from the key, not from the resend
+                // (Global-Search-Diagnostics rule).
+                _lastKeyAt = feltStart;
+                StartDiskQuery(view);
+                if (_diskCts is null)
+                    return;
+                request = _diskRequest;
+                _engineSlow = true;
+                Paint(view);
+            }
+            // Every attempt is out and the engine still has not answered.
+            if (!TryCurrentDiskToken(out CancellationToken last))
+                return;
+            await _slowEngineWait(last).ConfigureAwait(true);
+            if (!CanResend(request))
+                return;
+            GiveUpOnSilentEngine(view);
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded, closed, or answered: nothing to do.
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("globalsearch", AppLogger.ErrorCategory(ex));
+        }
+    }
+
+    /// <summary>
+    /// True while this query may still be resent: a newer key, a close, a
+    /// finished/failed query, or the answer itself ends the loop. Only the
+    /// "nothing at all has arrived" stage is resent: a slow path band already
+    /// has its name rows on screen, and throwing them away to ask again would
+    /// blank a working list.
+    /// </summary>
+    private bool CanResend(int request) =>
+        !_disposed
+        && request == _diskRequest
+        && _loadStage == GlobalSearchLoadStage.Names;
+
+    /// <summary>
+    /// The live whole-disk request's token, or false when there is none (the
+    /// query finished, failed, closed, or was superseded).
+    /// </summary>
+    private bool TryCurrentDiskToken(out CancellationToken token)
+    {
+        token = default;
+        try
+        {
+            CancellationTokenSource? cts = _diskCts;
+            if (cts is null || cts.IsCancellationRequested)
+                return false;
+            token = cts.Token;
+            return true;
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Stops waiting on an engine that has not answered any attempt: the silent
+    /// request is abandoned (so a late answer can never paint), the skeleton is
+    /// removed, and the card carries the plain sentence instead of a "no match"
+    /// verdict the engine never gave. Never throws.
+    /// </summary>
+    private void GiveUpOnSilentEngine(IGlobalSearchView view)
+    {
+        CancelDisk();
+        _loadStage = GlobalSearchLoadStage.None;
+        _pathTail = null;
+        _disk = Array.Empty<SearchResult>();
+        _footer = null;
+        _emptyText = SilentEngineSentence;
+        Paint(view);
+    }
+
     private void StartDiskQuery(IGlobalSearchView view)
     {
         CancelDisk();
@@ -855,6 +1126,14 @@ public sealed class GlobalSearchController : IDisposable
         // bare alias is a jump (rule 8), and a conflict builds no query.
         if (!ShouldQueryDisk(parsed))
             return;
+        // A query is on its way: the skeleton marks the waiting area until
+        // the name band paints (stage changes in ApplyPartial / the final).
+        // Stage 1 state from a previous query is never reused by this one:
+        // SetMaxResults and the page refreshes call this method directly,
+        // without passing through OnQueryChanged.
+        _nameBand = null;
+        _pathTail = null;
+        _loadStage = GlobalSearchLoadStage.Names;
         var cts = new CancellationTokenSource();
         _diskCts = cts;
         int request = ++_diskRequest;
@@ -863,7 +1142,12 @@ public sealed class GlobalSearchController : IDisposable
         // callback arrives on a worker thread, so the UI context is captured
         // here, at the view's own query event.
         SynchronizationContext? ui = SynchronizationContext.Current;
-        long startedAt = Stopwatch.GetTimestamp();
+        // The felt clock starts at the last key, not after the quiet wait, so
+        // the logged final elapsedMs matches what the owner waited through.
+        long startedAt = _lastKeyAt;
+        _lastKeyAt = 0;
+        if (startedAt == 0)
+            startedAt = Stopwatch.GetTimestamp();
         _diskStartedAt = startedAt;
         _ = RunDiskQueryAsync(
             view, text, limit, request, cts.Token, ui, startedAt,
@@ -896,13 +1180,15 @@ public sealed class GlobalSearchController : IDisposable
         var state = new PartialState();
         try
         {
-            // No debounce: the name band paints within ~60-130 ms of the key
-            // (measured 2026-11-16) and the only expensive band — the whole
-            // disk path scan — carries its own settle window inside the source
+            // The quiet wait already happened in BeginDiskQueryAfterQuietWait
+            // (docs/Global-Search-Phased-Loading-Logic.md rule 2), so this
+            // method runs only after 150 ms of no key: the name band paints
+            // first, and the only expensive band — the whole-disk path scan —
+            // carries its own settle window inside the source
             // (EverythingGlobalSearchSource.PathBandSettleMs), where it can be
-            // dropped without waiting. A keystroke therefore costs a render
-            // (~19 ms for 43 rows, measured) plus the name band, never a
-            // 150 ms pause before anything is asked.
+            // dropped without waiting. A keystroke itself therefore costs a
+            // local paint plus three skeleton rows (7.9-9.6 ms, measured
+            // 2026-11-17), never a disk call.
             token.ThrowIfCancellationRequested();
             IReadOnlyList<SearchResult> rows;
             if (_search is IPartialGlobalSearchSource streaming)
@@ -912,7 +1198,7 @@ public sealed class GlobalSearchController : IDisposable
                 rows = await streaming.SearchAsync(
                         text, limit, token,
                         early => OnPartialRows(
-                            view, early, request, token, ui, state, startedAt, words, chars))
+                            view, early, request, token, ui, state, startedAt, words, chars, limit))
                     .ConfigureAwait(true);
             }
             else
@@ -927,7 +1213,7 @@ public sealed class GlobalSearchController : IDisposable
             if (request != _diskRequest || _disposed)
                 return;
             IReadOnlyList<SearchResult> finalRows = rows ?? Array.Empty<SearchResult>();
-            _disk = finalRows;
+            SetFinalDiskRows(finalRows);
             AppLogger.GlobalSearchQuery("final", ElapsedMs(startedAt), finalRows.Count, words, chars);
             Refresh(view);
         }
@@ -941,8 +1227,13 @@ public sealed class GlobalSearchController : IDisposable
             Interlocked.Exchange(ref state.Final, 1);
             if (request != _diskRequest)
                 return;
-            // Fail-soft (spec shadow path 4): local lists stay usable.
-            _disk = Array.Empty<SearchResult>();
+            // Fail-soft (spec shadow path 4): local lists stay usable. A name
+            // stage that already painted is the truth for the new text, so it
+            // stays too (docs/Global-Search-Phased-Loading-Logic.md rule 11);
+            // only a failure before any name row shows an empty disk area.
+            _loadStage = GlobalSearchLoadStage.None;
+            _pathTail = null;
+            _disk = _nameBand is { Count: > 0 } ? _nameBand : Array.Empty<SearchResult>();
             _footer = "Whole-disk search needs Everything x64 running.";
             AppLogger.GlobalSearchSearchFailed(
                 AppLogger.ErrorCategory(ex), AppLogger.ExceptionType(ex), AppLogger.HResultHex(ex));
@@ -963,7 +1254,7 @@ public sealed class GlobalSearchController : IDisposable
     private void OnPartialRows(
         IGlobalSearchView view, IReadOnlyList<SearchResult> rows, int request,
         CancellationToken token, SynchronizationContext? ui, PartialState state,
-        long startedAt, int words, int chars)
+        long startedAt, int words, int chars, int limit)
     {
         try
         {
@@ -971,11 +1262,11 @@ public sealed class GlobalSearchController : IDisposable
                 return;
             if (ui is null)
             {
-                ApplyPartial(view, rows, request, token, state, startedAt, words, chars);
+                ApplyPartial(view, rows, request, token, state, startedAt, words, chars, limit);
                 return;
             }
             ui.Post(
-                _ => ApplyPartial(view, rows, request, token, state, startedAt, words, chars),
+                _ => ApplyPartial(view, rows, request, token, state, startedAt, words, chars, limit),
                 null);
         }
         catch
@@ -991,7 +1282,8 @@ public sealed class GlobalSearchController : IDisposable
     /// </summary>
     private void ApplyPartial(
         IGlobalSearchView view, IReadOnlyList<SearchResult> rows, int request,
-        CancellationToken token, PartialState state, long startedAt, int words, int chars)
+        CancellationToken token, PartialState state, long startedAt, int words, int chars,
+        int limit)
     {
         try
         {
@@ -1000,7 +1292,14 @@ public sealed class GlobalSearchController : IDisposable
                 || request != _diskRequest
                 || token.IsCancellationRequested)
                 return;
+            // Stage 1 owns the list until the final answer. Its rows are kept
+            // so the final split can name the divider's boundary instead of
+            // guessing it from match quality (the source ranked both bands
+            // together).
             _disk = rows;
+            _nameBand = rows;
+            _pathTail = null;
+            _loadStage = GlobalSearchPhasePolicy.StageAfterNameStage(rows.Count, limit);
             AppLogger.GlobalSearchQuery("partial", ElapsedMs(startedAt), rows.Count, words, chars);
             Refresh(view);
         }
@@ -1008,6 +1307,81 @@ public sealed class GlobalSearchController : IDisposable
         {
             AppLogger.Unexpected("globalsearch", AppLogger.ErrorCategory(ex));
         }
+    }
+
+    /// <summary>
+    /// Adopts the final whole-disk answer (docs/Global-Search-Phased-Loading-
+    /// Logic.md rules 4 and 5). When Stage 1 painted name rows, the rows that
+    /// came from that band stay in their own section and every later row is
+    /// the path tail under the divider; name rows never move. With no name
+    /// band (no name match, <c>~</c>, a keyword-only box, an <c>@alias</c>
+    /// scope) the answer paints as one section, exactly as before. Never
+    /// throws.
+    /// </summary>
+    private void SetFinalDiskRows(IReadOnlyList<SearchResult> rows)
+    {
+        _loadStage = GlobalSearchLoadStage.None;
+        _pathTail = null;
+        if (_nameBand is null || _nameBand.Count == 0)
+        {
+            SplitOneStageAnswer(rows);
+            return;
+        }
+        var namePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (SearchResult row in _nameBand)
+        {
+            if (row is not null && !string.IsNullOrWhiteSpace(row.FullPath))
+                namePaths.Add(row.FullPath);
+        }
+        var names = new List<SearchResult>();
+        var paths = new List<SearchResult>();
+        foreach (SearchResult row in rows)
+        {
+            if (row is null || string.IsNullOrWhiteSpace(row.FullPath))
+                continue;
+            (namePaths.Contains(row.FullPath) ? names : paths).Add(row);
+        }
+        // Every Stage 1 row can be missing from the final list (a hidden row
+        // or the visible cap). Then the answer is one list, not a divider
+        // over an empty name section.
+        if (names.Count == 0)
+        {
+            _disk = rows;
+            return;
+        }
+        _disk = names;
+        _pathTail = paths.Count == 0 ? null : paths;
+    }
+
+    /// <summary>
+    /// Splits a ONE-STAGE answer for display: a folder-alias scope
+    /// (docs/Global-Search-Phased-Loading-Logic.md rule 10) and any source
+    /// that does not stream deliver name and path matches in a single answer.
+    /// The name matches keep the <c>Search results</c> header and the
+    /// path-only rows move under the divider, so the sheet's two named bands
+    /// are true inside the scope too — with no second scan (rule 8). A
+    /// name-only (<c>~</c>) or keyword-only box has no path rows to move, so
+    /// it keeps one section. Never throws.
+    /// </summary>
+    private void SplitOneStageAnswer(IReadOnlyList<SearchResult> rows)
+    {
+        _disk = rows;
+        IReadOnlyList<string> words = ParseQuery().Words;
+        if (words.Count == 0)
+            return;
+        var names = new List<SearchResult>();
+        var paths = new List<SearchResult>();
+        foreach (SearchResult row in rows)
+        {
+            if (row is null || string.IsNullOrWhiteSpace(row.FullPath))
+                continue;
+            (SearchResultRanker.IsNameMatch(row, words) ? names : paths).Add(row);
+        }
+        // Nothing to divide: a pure name or pure path answer keeps one list.
+        if (names.Count == 0 || paths.Count == 0)
+            return;
+        _disk = names;
+        _pathTail = paths;
     }
 
     /// <summary>Milliseconds since the keystroke that started this query.</summary>
@@ -1027,6 +1401,14 @@ public sealed class GlobalSearchController : IDisposable
     {
         if (_diskCts is not null)
             AppLogger.GlobalSearchQueryCancelled(ElapsedMs(_diskStartedAt));
+        // A new query is never slow until it has waited: the note belongs to
+        // the request that is being abandoned, not to the one replacing it.
+        _engineSlow = false;
+        // The quiet wait is part of the same supersession: a new key must
+        // never let the previous wait fire a query for the old text.
+        try { _quietCts?.Cancel(); } catch { }
+        try { _quietCts?.Dispose(); } catch { }
+        _quietCts = null;
         try
         {
             _diskCts?.Cancel();
@@ -1084,7 +1466,8 @@ public sealed class GlobalSearchController : IDisposable
                 _folderExists,
                 scoped,
                 _recent.OpensOf,
-                _aliases.Entries);
+                _aliases.Entries,
+                _pathTail);
         }
         int selected = IndexOfSelected(result);
         _selected = selected;
@@ -1105,17 +1488,25 @@ public sealed class GlobalSearchController : IDisposable
         if (footer is null && listScoped && result.FlatRows.Count != 0
             && parsed.Words.Count == 0 && parsed.Kind == SearchKind.Any)
             footer = $"Type to narrow @{parsed.ListAlias}, or press Enter to open the highlighted item.";
-        // No disk answer yet (the debounce has not even fired) with nothing
-        // local to show: that is "still looking", not "nothing matches". The
-        // false no-match card was the visible half of the slow-feeling search.
+        // No disk answer yet (the quiet wait or a band is still running) with
+        // nothing local to show: the skeleton marks the waiting area. The
+        // sentence below is the fail-safe when a caller painted without a
+        // started query — "still looking", never "nothing matches".
         string? emptyText = _emptyText;
         if (emptyText is null
             && result.FlatRows.Count == 0
+            && _loadStage == GlobalSearchLoadStage.None
             && _disk is null
             && ShouldQueryDisk(parsed))
         {
             emptyText = SearchingSentence;
         }
+        // While a stage is pending the footer carries the existing searching
+        // sentence (the count is not final yet), so the skeleton is never
+        // paired with a "0 matches" line.
+        int skeletonRows = GlobalSearchPhasePolicy.SkeletonRows(_loadStage);
+        if (footer is null && _loadStage != GlobalSearchLoadStage.None)
+            footer = _engineSlow ? SlowEngineSentence : SearchingSentence;
         view.Render(
             result.Sections,
             selected,
@@ -1125,7 +1516,8 @@ public sealed class GlobalSearchController : IDisposable
             _settings.Enabled,
             null,
             emptyText,
-            live || parsed.RecentOnly);
+            live || parsed.RecentOnly,
+            skeletonRows);
         view.ShowSettings(
             _settingsOpen,
             _settings.Enabled,
@@ -1813,6 +2205,9 @@ public sealed class GlobalSearchController : IDisposable
     private void RefreshAfterExclusionChange(IGlobalSearchView view)
     {
         _disk = null;
+        _nameBand = null;
+        _pathTail = null;
+        _loadStage = GlobalSearchLoadStage.None;
         Paint(view);
         StartDiskQuery(view);
     }
@@ -2300,6 +2695,9 @@ public sealed class GlobalSearchController : IDisposable
     private void RefreshAfterListChange(IGlobalSearchView view)
     {
         _disk = null;
+        _nameBand = null;
+        _pathTail = null;
+        _loadStage = GlobalSearchLoadStage.None;
         _emptyText = null;
         GlobalSearchQuery.ParsedQuery parsed = ParseQuery();
         if (parsed.IsConflict)
@@ -2317,6 +2715,9 @@ public sealed class GlobalSearchController : IDisposable
     private void RefreshAfterAliasChange(IGlobalSearchView view)
     {
         _disk = null;
+        _nameBand = null;
+        _pathTail = null;
+        _loadStage = GlobalSearchLoadStage.None;
         _scopeEntry = null;
         _emptyText = null;
         GlobalSearchQuery.ParsedQuery parsed = ParseQuery();

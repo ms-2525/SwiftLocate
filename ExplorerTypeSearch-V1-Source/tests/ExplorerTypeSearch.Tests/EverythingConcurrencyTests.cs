@@ -64,12 +64,17 @@ public sealed class EverythingConcurrencyTests : IDisposable
         for (int i = 0; i < perFolder; i++)
         {
             int n = i;
+            // Engine-only (QueryCandidatesAsync): SearchAsync answers a plain
+            // word from the folder walk BEFORE the static gate, so it would
+            // never contend for the SDK's global query state.
             tasks.Add(Task.Run(async () =>
                 (dirA, $"etsconcA{n:00}",
-                 await service.SearchAsync(dirA, $"etsconcA{n:00}", 10, cts.Token))));
+                 await service.QueryCandidatesAsync(
+                     EverythingQueryBuilder.Build(dirA, $"etsconcA{n:00}"), 10, false, cts.Token))));
             tasks.Add(Task.Run(async () =>
                 (dirB, $"etsconcB{n:00}",
-                 await service.SearchAsync(dirB, $"etsconcB{n:00}", 10, cts.Token))));
+                 await service.QueryCandidatesAsync(
+                     EverythingQueryBuilder.Build(dirB, $"etsconcB{n:00}"), 10, false, cts.Token))));
         }
 
         var outcomes = await Task.WhenAll(tasks);
@@ -90,13 +95,15 @@ public sealed class EverythingConcurrencyTests : IDisposable
     private static async Task<bool> WaitForIndexAsync(
         EverythingSearchService service, string folder, string sentinel, CancellationToken token)
     {
+        // Engine-only: the folder walk would report "indexed" before Everything did.
+        string prepared = EverythingQueryBuilder.Build(folder, sentinel);
         var deadline = DateTime.UtcNow.AddSeconds(60);
         while (DateTime.UtcNow < deadline)
         {
             token.ThrowIfCancellationRequested();
             try
             {
-                var results = await service.SearchAsync(folder, sentinel, 5, token);
+                var results = await service.QueryCandidatesAsync(prepared, 5, false, token);
                 if (results.Any(r => r.FullPath.EndsWith(sentinel + ".txt",
                     StringComparison.OrdinalIgnoreCase)))
                     return true;

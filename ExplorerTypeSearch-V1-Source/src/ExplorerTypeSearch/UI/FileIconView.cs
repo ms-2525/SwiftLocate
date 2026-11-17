@@ -61,10 +61,26 @@ internal static class FileIconView
     {
         if (slot is null)
             return;
+        ImageSource? source = null;
+        try { source = SystemFileIcons.Lookup(fileName, fullPath, isFolder); } catch { }
+        ApplySlot(slot, source, fallbackGeometry, fallbackBrush);
+    }
+
+    /// <summary>
+    /// Applies an already-resolved icon (or the flat glyph when null) to a slot
+    /// made by <see cref="CreateEmptySlot"/>. The icon worker calls this on the
+    /// UI thread after a slow shell lookup, so the fill itself never blocks.
+    /// Safe to call twice. Never throws.
+    /// </summary>
+    internal static void ApplySlot(
+        Border? slot, ImageSource? source,
+        Geometry? fallbackGeometry = null, Brush? fallbackBrush = null)
+    {
+        if (slot is null)
+            return;
         double size = AppTheme.Double("ResultIconSize", 24);
         try
         {
-            ImageSource? source = SystemFileIcons.Lookup(fileName, fullPath, isFolder);
             if (source is not null)
             {
                 var image = new Image

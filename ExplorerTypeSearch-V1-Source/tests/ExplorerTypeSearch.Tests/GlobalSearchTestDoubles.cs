@@ -93,7 +93,8 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
         bool enabled,
         string? notice,
         string? emptyText = null,
-        bool aliasScoped = false)
+        bool aliasScoped = false,
+        int skeletonRows = 0)
     {
         Calls.Add("render");
         RenderCount++;
@@ -105,7 +106,11 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
         EnabledPainted = enabled;
         EmptyText = emptyText;
         AliasScoped = aliasScoped;
+        SkeletonRows = skeletonRows;
     }
+
+    /// <summary>Grey placeholder rows the controller asked the view to paint.</summary>
+    public int SkeletonRows { get; private set; }
 
     public void FocusSearch() => FocusSearchCount++;
 

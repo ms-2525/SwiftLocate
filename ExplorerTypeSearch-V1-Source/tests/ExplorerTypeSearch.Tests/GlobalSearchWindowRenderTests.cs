@@ -1324,6 +1324,86 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
             RoutedEvent = UIElement.MouseLeftButtonDownEvent,
         });
 
+    // ---- phased loading (docs/Global-Search-Phased-Loading-Logic.md) ----
+
+    [Fact]
+    public void Skeleton_PaintsGreyPlaceholders_ThatAreNeverRowsOrTheEmptyCard()
+    {
+        RunOnSta(window =>
+        {
+            var view = (IGlobalSearchView)window;
+            view.Render(
+                Array.Empty<GlobalSearchSection>(),
+                0,
+                "vsr",
+                GlobalSearchController.SearchingSentence,
+                "Ctrl Ctrl",
+                true,
+                null,
+                null,
+                false,
+                skeletonRows: 3);
+
+            var host = (StackPanel)window.FindName("SectionsHost")!;
+            List<Border> skeletons = host.Children.OfType<Border>()
+                .Where(b => AutomationProperties.GetAutomationId(b)
+                    == "ExplorerTypeSearch.GlobalSearchSkeleton")
+                .ToList();
+
+            Assert.Equal(3, skeletons.Count);
+            Assert.All(skeletons, s => Assert.False(s.IsHitTestVisible));
+            // Never a result: the selection helpers only read bool-tagged
+            // Borders, so a skeleton can never be highlighted, opened or
+            // counted.
+            Assert.Empty(RowBorders(window));
+            // The card would claim a verdict before the engine answered.
+            Assert.Equal(
+                Visibility.Collapsed,
+                ((Border)window.FindName("EmptyCard")!).Visibility);
+            Assert.Empty(Descendants<TextBlock>(skeletons[0]));
+            Assert.Empty(Descendants<Image>(skeletons[0]));
+        });
+    }
+
+    [Fact]
+    public void PathStageDivider_RendersItsOwnHeader_AndThePathRowsAfterTheNameRows()
+    {
+        RunOnSta(window =>
+        {
+            var view = (IGlobalSearchView)window;
+            view.Render(
+            [
+                new GlobalSearchSection(
+                    GlobalSearchSectionKind.Results, "Search results", "Search results · 1",
+                    [new GlobalSearchRow(@"C:\Tools\publish", GlobalSearchSectionKind.Results)]),
+                new GlobalSearchSection(
+                    GlobalSearchSectionKind.Results,
+                    GlobalSearchFilter.PathStageTitle,
+                    GlobalSearchFilter.PathStageTitle + " · 1",
+                    [new GlobalSearchRow(
+                        @"C:\Tools\publish\old", GlobalSearchSectionKind.Results)]),
+            ],
+                0,
+                "publish",
+                null,
+                "Ctrl Ctrl",
+                true,
+                null);
+
+            List<Border> rows = RowBorders(window);
+            Assert.Equal(2, rows.Count);
+            Assert.Equal(@"C:\Tools\publish", rows[0].ToolTip);
+            Assert.Equal(@"C:\Tools\publish\old", rows[1].ToolTip);
+            Assert.NotNull(HeaderLabel(window, "ALSO MATCHING FOLDER PATHS"));
+            // The skeleton is gone: the divider replaced it with real rows.
+            var host = (StackPanel)window.FindName("SectionsHost")!;
+            Assert.DoesNotContain(
+                host.Children.OfType<Border>(),
+                b => AutomationProperties.GetAutomationId(b)
+                    == "ExplorerTypeSearch.GlobalSearchSkeleton");
+        });
+    }
+
     private static List<Border> RowBorders(GlobalSearchWindow window)
     {
         var host = (StackPanel)window.FindName("SectionsHost")!;

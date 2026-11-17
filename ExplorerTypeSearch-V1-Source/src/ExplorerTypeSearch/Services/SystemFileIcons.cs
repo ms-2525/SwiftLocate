@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -63,6 +65,64 @@ public static class SystemFileIcons
         new(StringComparer.OrdinalIgnoreCase);
     private static readonly object Gate = new();
     private static ImageSource? _folderIcon;
+
+    // One STA worker owns the shell calls. SHGetFileInfo can block for seconds
+    // on a cloud placeholder or a disconnected share; running it on the UI
+    // thread froze typing (owner report 2026-11-17: keys queued 848 ms). The
+    // caches above are lock-guarded and the returned sources are frozen, so the
+    // worker and the UI can share them safely.
+    private static readonly BlockingCollection<Action> IconWork = new();
+    private static readonly Thread IconWorker = StartIconWorker();
+
+    [DllImport("ole32.dll")]
+    private static extern int CoInitializeEx(IntPtr reserved, uint coInit);
+
+    private static Thread StartIconWorker()
+    {
+        var thread = new Thread(() =>
+        {
+            try { CoInitializeEx(IntPtr.Zero, 0x2); } catch { } // COINIT_APARTMENTTHREADED
+            foreach (Action job in IconWork.GetConsumingEnumerable())
+            {
+                try { job(); } catch { }
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "SwiftLocate.Icons",
+        };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        return thread;
+    }
+
+    /// <summary>
+    /// Resolves one icon on the icon worker and hands the frozen source back on
+    /// that worker. The caller marshals to its own thread. Used by result lists
+    /// so a slow shell lookup can never block typing. Never throws.
+    /// </summary>
+    public static void Request(
+        string? fileName, string? fullPath, bool isFolder, Action<ImageSource?> completed)
+    {
+        if (completed is null)
+            return;
+        try
+        {
+            IconWork.Add(() =>
+            {
+                ImageSource? source = null;
+                long startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+                try { source = Lookup(fileName, fullPath, isFolder); } catch { }
+                long elapsedMs = (long)System.Diagnostics.Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds;
+                AppLogger.GlobalSearchIconLookup(elapsedMs, isFolder);
+                try { completed(source); } catch { }
+            });
+        }
+        catch
+        {
+            // A shut-down queue must not break a paint: leave the placeholder.
+        }
+    }
 
     /// <summary>
     /// Icon for one result row. Never throws: null means "render blank".

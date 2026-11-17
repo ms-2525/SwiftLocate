@@ -61,7 +61,8 @@ public sealed class DiagnosticsToggleTests : IDisposable
             new SearchOrchestrator(
                 new InstantSearch(@"C:\Diag", "alpha.txt"), new RecordingPopup(), new InlineInvoker()),
             popup,
-            new SearchSettings());
+            new SearchSettings(),
+            persistSettings: () => { }); // never write the owner's real settings.json
 
     private sealed class RecordingPopup : ISearchPopup
     {

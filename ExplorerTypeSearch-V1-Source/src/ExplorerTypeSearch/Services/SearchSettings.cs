@@ -286,17 +286,32 @@ public sealed class SearchSettings
         }
     }
 
-    /// <summary>Loads settings; missing/corrupt/unknown content yields defaults. Never throws.</summary>
+    /// <summary>
+    /// True when Load hit a file it could neither read nor copy aside: Save
+    /// then leaves that file alone, so a passing lock can never turn into a
+    /// silent overwrite with defaults.
+    /// </summary>
+    internal bool SaveBlocked { get; private set; }
+
+    private static bool _saveFailing;
+
+    /// <summary>
+    /// Loads settings; missing/unknown content yields defaults. A file that
+    /// exists but cannot be read or parsed is copied to
+    /// <c>settings.corrupt-yyyyMMdd-HHmmss.json</c> beside it before the
+    /// defaults are returned, so the next save can never destroy the owner's
+    /// Favourites, aliases, lists, or snippets. Never throws.
+    /// </summary>
     public static SearchSettings Load(string? path = null)
     {
+        string file = string.IsNullOrWhiteSpace(path) ? DefaultPath() : path;
         try
         {
-            string file = string.IsNullOrWhiteSpace(path) ? DefaultPath() : path;
             if (!File.Exists(file))
                 return new SearchSettings();
             using var doc = JsonDocument.Parse(File.ReadAllText(file));
             if (doc.RootElement.ValueKind != JsonValueKind.Object)
-                return new SearchSettings();
+                throw new InvalidDataException("settings root is not an object");
             var settings = new SearchSettings();
             if (doc.RootElement.TryGetProperty("matchMode", out var mode) &&
                 mode.ValueKind == JsonValueKind.String)
@@ -405,15 +420,46 @@ public sealed class SearchSettings
             }
             return settings;
         }
-        catch
+        catch (Exception ex)
         {
-            return new SearchSettings();
+            AppLogger.Unexpected("settings-load", AppLogger.ErrorCategory(ex));
+            return new SearchSettings { SaveBlocked = !TryQuarantine(file) };
         }
     }
 
-    /// <summary>Persists settings. Never throws (failures are dropped).</summary>
+    /// <summary>
+    /// Copies an unreadable settings file aside (bytes unchanged). True when
+    /// the copy exists, or when there was no file to protect. Never throws.
+    /// </summary>
+    private static bool TryQuarantine(string file)
+    {
+        try
+        {
+            if (!File.Exists(file))
+                return true;
+            string copy = Path.Combine(
+                Path.GetDirectoryName(file) ?? string.Empty,
+                Path.GetFileNameWithoutExtension(file) + ".corrupt-"
+                    + DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture)
+                    + Path.GetExtension(file));
+            File.Copy(file, copy, overwrite: false);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("settings-quarantine", AppLogger.ErrorCategory(ex));
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Persists settings. Never throws; a failure is logged once per failing
+    /// streak (the folder panel saves on every visit).
+    /// </summary>
     public void Save(string? path = null)
     {
+        if (SaveBlocked)
+            return;
         try
         {
             string file = string.IsNullOrWhiteSpace(path) ? DefaultPath() : path;
@@ -449,14 +495,26 @@ public sealed class SearchSettings
             // file (Load fail-softs to defaults, so that meant lost
             // preferences). Same directory: one volume, so the move is atomic.
             string staged = file + ".tmp";
-            File.WriteAllText(staged, json);
+            // Same bytes as File.WriteAllText (UTF-8, no BOM), flushed to the
+            // disk so a power cut after the swap cannot leave an empty file.
+            using (var stream = new FileStream(staged, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                stream.Write(new System.Text.UTF8Encoding(false).GetBytes(json));
+                stream.Flush(flushToDisk: true);
+            }
             if (File.Exists(file))
                 File.Replace(staged, file, null);
             else
                 File.Move(staged, file);
+            _saveFailing = false;
         }
-        catch
+        catch (Exception ex)
         {
+            if (!_saveFailing)
+            {
+                _saveFailing = true;
+                AppLogger.Unexpected("settings-save", AppLogger.ErrorCategory(ex));
+            }
             try
             {
                 string staged = (string.IsNullOrWhiteSpace(path) ? DefaultPath() : path) + ".tmp";

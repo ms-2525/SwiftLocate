@@ -253,31 +253,61 @@ public static class ExplorerSelectionService
                 return false;
             }
 
-            if (NativeMethods.IsIconic(hwnd))
-                NativeMethods.ShowWindow(hwnd, NativeMethods.SW_RESTORE);
-
-            // Already in front: nothing to hand over.
-            if (NativeMethods.GetForegroundWindow() == hwnd)
-                return true;
-
-            // We are the foreground process when Enter is pressed, so the
-            // normal activation call is allowed. Verify it: a refused call must
-            // fall back to a new window rather than close Global Search onto
-            // nothing.
-            if (NativeMethods.SetForegroundWindow(hwnd)
-                && NativeMethods.GetForegroundWindow() == hwnd)
-            {
-                return true;
-            }
-
-            // The taskbar's own activation path — the same fallback the app
-            // already uses for its own window when the foreground lock refuses.
-            NativeMethods.SwitchToThisWindow(hwnd, true);
-            return NativeMethods.GetForegroundWindow() == hwnd;
+            return BringToFront(
+                hwnd,
+                NativeMethods.IsIconic,
+                h => NativeMethods.ShowWindow(h, NativeMethods.SW_RESTORE),
+                NativeMethods.GetForegroundWindow,
+                NativeMethods.SetForegroundWindow,
+                h => NativeMethods.SwitchToThisWindow(h, true),
+                Thread.Sleep);
         }
         catch
         {
             return false;
+        }
+    }
+
+    /// <summary>How long a late activation may take to land (Logic Sheet: ~120 ms).</summary>
+    internal const int FocusPollMs = 120;
+
+    private const int FocusPollStepMs = 10;
+
+    /// <summary>
+    /// The verified focus primitive (docs/Open-Folder-Focus-Logic.md): restore
+    /// a minimised window, then <c>SetForegroundWindow</c>; if that did not
+    /// land, the taskbar's own <c>SwitchToThisWindow</c>, then poll the
+    /// foreground for up to <see cref="FocusPollMs"/>. True only when the
+    /// target is actually in front — a refused or late-failing handover falls
+    /// back to a new window instead of closing Global Search onto nothing.
+    /// The primitives are passed in so the rule is tested without a desktop.
+    /// </summary>
+    internal static bool BringToFront(
+        IntPtr hwnd,
+        Func<IntPtr, bool> isIconic,
+        Action<IntPtr> restore,
+        Func<IntPtr> foreground,
+        Func<IntPtr, bool> setForeground,
+        Action<IntPtr> switchTo,
+        Action<int> sleep)
+    {
+        if (isIconic(hwnd))
+            restore(hwnd);
+        // Already in front: nothing to hand over.
+        if (foreground() == hwnd)
+            return true;
+        // We are the foreground process when Enter is pressed, so the normal
+        // activation call is allowed.
+        if (setForeground(hwnd) && foreground() == hwnd)
+            return true;
+        switchTo(hwnd);
+        for (int waited = 0; ; waited += FocusPollStepMs)
+        {
+            if (foreground() == hwnd)
+                return true;
+            if (waited >= FocusPollMs)
+                return false;
+            sleep(FocusPollStepMs);
         }
     }
 

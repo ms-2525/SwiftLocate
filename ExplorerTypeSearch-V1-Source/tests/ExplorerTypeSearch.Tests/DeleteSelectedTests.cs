@@ -212,6 +212,46 @@ public sealed class DeleteSelectedTests : IDisposable
     }
 
     [Fact]
+    public async Task Delete_DeeperSubfolderRow_DeletesThatRow()
+    {
+        // Audit 17/11/2026 (F3): with Include subfolders on, a deeper row is
+        // inside the bound folder and must be deleted like a direct child —
+        // never refused silently (the refusal jumped the highlight to row 0).
+        var (folder, _) = MakeRealFile();
+        string deeper = Path.Combine(folder, "2025", "Q1");
+        Directory.CreateDirectory(deeper);
+        string full = Path.Combine(deeper, "deep.txt");
+        File.WriteAllText(full, "scratch");
+        var (orch, _, deleter, _) = StartSession(new SearchResult("deep.txt", full, false), folder);
+        using (orch)
+        {
+            await orch.DeleteSelectedAsync(permanent: false);
+
+            Assert.Equal(full, Assert.Single(deleter.Calls).Path);
+        }
+    }
+
+    [Fact]
+    public async Task Delete_SiblingFolderSharingThePrefix_IsStillRefused()
+    {
+        // "inside" means under the folder plus a separator: D:\Work2 is not
+        // inside D:\Work.
+        var (folder, _) = MakeRealFile();
+        string sibling = folder + "2";
+        Directory.CreateDirectory(sibling);
+        _tempDirs.Add(sibling);
+        string full = Path.Combine(sibling, "near.txt");
+        File.WriteAllText(full, "scratch");
+        var (orch, _, deleter, _) = StartSession(new SearchResult("near.txt", full, false), folder);
+        using (orch)
+        {
+            await orch.DeleteSelectedAsync(permanent: false);
+
+            Assert.Empty(deleter.Calls);
+        }
+    }
+
+    [Fact]
     public async Task Delete_UserCancelled_SessionAlreadyClosed_NoRefresh()
     {
         // The session closes BEFORE the Shell dialog shows (so the dialog

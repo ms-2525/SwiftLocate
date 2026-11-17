@@ -1178,6 +1178,18 @@ public sealed class FolderPanelController
                 Observe(foregroundHwnd);
                 return;
             }
+            // Our own picker can come front before its address band exists;
+            // hand it to the same late-band recheck another program's picker
+            // gets (audit 17/11/2026, E2). Only an unfinished dialog says yes,
+            // so the lens menu, Features card and Snippets page never do.
+            bool mayStillOpen = false;
+            try { mayStillOpen = _probe.MayStillBecomePicker(foregroundHwnd); }
+            catch { mayStillOpen = false; }
+            if (mayStillOpen)
+            {
+                Observe(foregroundHwnd);
+                return;
+            }
             // Our own non-picker window (menu, Features card, Snippets page)
             // is not the panel's keyboard surface any more.
             if (_ownsKeyboard)

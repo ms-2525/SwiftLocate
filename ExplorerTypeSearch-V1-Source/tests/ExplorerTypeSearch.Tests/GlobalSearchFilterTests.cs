@@ -240,6 +240,56 @@ public sealed class GlobalSearchFilterTests
         Assert.Equal(2, result.Sections.Count);
     }
 
+    [Fact]
+    public void PathTail_PaintsUnderItsOwnDivider_AfterEveryNameRow()
+    {
+        GlobalSearchResult result = GlobalSearchFilter.Apply(
+            Pins, HistoryEntries,
+            [Folder(@"E:\Compliance\GST Reconciliation")],
+            "gst", showHistory: true,
+            pathTail: [Folder(@"D:\Work\GST\2025-26")]);
+
+        List<GlobalSearchSection> results = result.Sections
+            .Where(s => s.Kind == GlobalSearchSectionKind.Results)
+            .ToList();
+        Assert.Equal(2, results.Count);
+        Assert.Equal("Search results · 1", results[0].HeaderText);
+        Assert.Equal("Also matching folder paths · 1", results[1].HeaderText);
+        Assert.Equal(@"E:\Compliance\GST Reconciliation", results[0].Rows[0].Path);
+        Assert.Equal(@"D:\Work\GST\2025-26", results[1].Rows[0].Path);
+
+        // Stage 1's rows never move below the divider in the flat order.
+        int nameAt = result.FlatRows.ToList().FindIndex(
+            r => r.Path == @"E:\Compliance\GST Reconciliation");
+        int pathAt = result.FlatRows.ToList().FindIndex(
+            r => r.Path == @"D:\Work\GST\2025-26");
+        Assert.True(nameAt < pathAt);
+    }
+
+    [Fact]
+    public void PathTail_DropsAPathAlreadyShownAbove()
+    {
+        GlobalSearchResult result = GlobalSearchFilter.Apply(
+            Pins, HistoryEntries,
+            [Folder(@"E:\Compliance\GST Reconciliation")],
+            "gst", showHistory: true,
+            pathTail:
+            [
+                Folder(@"D:\Work\GST Returns"),          // already a Favourites row
+                Folder(@"D:\Work\GST\2025-26"),          // new path row
+            ]);
+
+        GlobalSearchSection tail = result.Sections
+            .Last(s => s.Kind == GlobalSearchSectionKind.Results);
+        Assert.Equal("Also matching folder paths · 1", tail.HeaderText);
+        Assert.Single(tail.Rows);
+        Assert.Equal(@"D:\Work\GST\2025-26", tail.Rows[0].Path);
+        // No path appears twice across the whole screen.
+        Assert.Equal(
+            result.FlatRows.Count,
+            result.FlatRows.Select(r => r.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+    }
+
     // ---- dead pin notice ----
 
     [Fact]

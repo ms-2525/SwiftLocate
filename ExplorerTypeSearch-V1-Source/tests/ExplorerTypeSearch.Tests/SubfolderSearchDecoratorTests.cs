@@ -177,6 +177,25 @@ public sealed class SubfolderSearchDecoratorTests
     }
 
     [Fact]
+    public async Task On_DeeperFailure_WithNoDirectHits_Rethrows()
+    {
+        // No direct rows: swallowing would show "No match found" for a
+        // subfolder half that never ran; the orchestrator needs the exception.
+        var inner = new RecordingSearch
+        {
+            Results = Array.Empty<SearchResult>(),
+            PreparedError = new TimeoutException(),
+        };
+        var options = new SubfolderSearchOptions { IncludeSubfolders = true };
+        var decorator = new SubfolderSearchDecorator(inner, options);
+
+        await Assert.ThrowsAsync<TimeoutException>(() =>
+            decorator.SearchAsync(@"C:\pdfs", "a", 20, CancellationToken.None));
+
+        Assert.Equal(1, inner.PreparedCalls);
+    }
+
+    [Fact]
     public async Task On_UnexpectedDeeperShape_ReturnsDirectHits()
     {
         var direct = new SearchResult("a.pdf", @"C:\pdfs\a.pdf", false);

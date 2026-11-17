@@ -52,11 +52,14 @@ Expected: selected item is opened/selected according to final activation specifi
 Search with several results.
 Expected: selection moves and wraps correctly.
 
-### P0-06a Home/End
-Search with several results, move into the middle, press Home then End.
-Expected: Home highlights OUR first result (Explorer's file focus follows
-it via the mirror), End highlights OUR last result; Explorer's own
-first/last-file jump never fires. On an empty list both are silent.
+### P0-06a Home/End and caret keys
+Type a query of several characters with several results showing, note the
+highlighted result, then press Home, End, Left, Right and Ctrl+Left/Right.
+Expected: the typing caret moves inside the query text (Home to the start,
+End to the end, Left/Right one character, Ctrl+arrows one word); the
+highlighted result does not change and never jumps to the first or last
+result; Explorer's own first/last-file jump never fires. Up/Down still move
+the highlighted result.
 
 ### P0-07 Scope
 Current folder:
@@ -190,10 +193,12 @@ Expected: ellipsis/truncation, no layout break.
 No path is displayed (UX-005, owner 2026-09-10).
 Expected: name-only rows; popup remains stable. Rows show the Explorer
 icon for the file type (same as Explorer shows); the matched query text
-inside each filename renders red (rest of the name default color);
-scrollbar is the thin rounded modern style; query bar is the white
-rounded pill. Selected row is blue (also while hovered); a merely
-hovered row is grey.
+inside each filename renders light blue (`MatchHighlight`, #72B4FF; rest
+of the name default color); scrollbar is the thin rounded modern style;
+query bar is the dark rounded pill (`QueryBarBackground`, #292929).
+Selected row is dark grey (`SelectedBackground`, #333333, also while
+hovered); a merely hovered row is a slightly darker grey
+(`HoverBackground`, #2B2B2B).
 
 ### P1-11 Query select (Ctrl+A)
 Start search, type 2+ characters, press Ctrl+A.
@@ -273,7 +278,7 @@ After every fix:
 - Esc.
 - Enter.
 - Up/Down.
-- Home/End.
+- Home/End (caret moves in the query).
 - Scope.
 - Non-Explorer safety.
 - Address bar.

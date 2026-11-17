@@ -75,6 +75,18 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
+    <!-- Shipped in the download: the user guide, the third-party notices, and
+         the OFL text the bundled JetBrains Mono licence requires to travel
+         with the font. Publish only; the build output does not need them. -->
+    <Content Include="..\..\docs\USER_GUIDE.md" Link="USER_GUIDE.md">
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\..\THIRD-PARTY-NOTES.md" Link="THIRD-PARTY-NOTES.md">
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="Assets\Fonts\OFL.txt" Link="Licenses\JetBrainsMono-OFL.txt">
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
     <None Include="Native\Everything64.dll" Condition="Exists('Native\Everything64.dll')">
       <Link>Everything64.dll</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

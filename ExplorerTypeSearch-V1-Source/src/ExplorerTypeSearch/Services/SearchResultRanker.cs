@@ -397,6 +397,22 @@ public static class SearchResultRanker
         return InSameOrder(name, words) ? NameAllWordsInOrder : NameAllWordsAnyOrder;
     }
 
+    /// <summary>
+    /// True when the row's own NAME contains every typed word — the one
+    /// definition Stage 1 of Global Search paints
+    /// (docs/Global-Search-Phased-Loading-Logic.md): the name band, including
+    /// a remembered Recent path whose name matches. A row reached only through
+    /// its folder path is Stage 2. Shares <see cref="NameTierOf"/> with the
+    /// ranker, so the display split and the ranking can never disagree. Never
+    /// throws.
+    /// </summary>
+    internal static bool IsNameMatch(SearchResult? row, IReadOnlyList<string>? words)
+    {
+        if (row is null || words is null || words.Count == 0)
+            return false;
+        return NameTierOf(row.Name, words, string.Join(" ", words)) >= 0;
+    }
+
     /// <summary>OR-mode partials: first word first, then any other word.</summary>
     private static int OrTierOf(string name, IReadOnlyList<string> words)
     {

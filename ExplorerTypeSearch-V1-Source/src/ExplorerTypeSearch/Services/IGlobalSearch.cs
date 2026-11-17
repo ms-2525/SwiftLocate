@@ -44,8 +44,11 @@ public interface IGlobalSearchView
     /// pending <see cref="GlobalSearchController.SearchingSentence"/> while
     /// the whole-disk answer is still on its way).
     /// <paramref name="aliasScoped"/> draws the typed query in the app's green
-    /// while an <c>@alias</c> scope is live. Must run on the UI thread.
-    /// Never throws.
+    /// while an <c>@alias</c> scope is live. <paramref name="skeletonRows"/>
+    /// paints grey placeholder rows after the real sections while a loading
+    /// stage is pending (docs/Global-Search-Phased-Loading-Logic.md); they are
+    /// never rows — not selectable, not openable, not counted. Must run on the
+    /// UI thread. Never throws.
     /// </summary>
     void Render(
         IReadOnlyList<GlobalSearchSection> sections,
@@ -56,7 +59,8 @@ public interface IGlobalSearchView
         bool enabled,
         string? notice,
         string? emptyText = null,
-        bool aliasScoped = false);
+        bool aliasScoped = false,
+        int skeletonRows = 0);
 
     /// <summary>Puts keyboard focus on the search box (window already shown).</summary>
     void FocusSearch();

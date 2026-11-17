@@ -116,6 +116,30 @@ public sealed class FolderPanelControllerTests : IDisposable
     }
 
     [Fact]
+    public void OwnPicker_StillBuildingItsBand_IsLookedAtAgain_ThenShowsThePanel()
+    {
+        // Audit 17/11/2026 (E2): our own Browse picker can come front before
+        // its address band exists. Another program's picker is looked at
+        // again until the band lands; ours returned at once, so the panel
+        // never showed for it.
+        var scope = new Scope();
+        var pending = new Queue<Action>();
+        var controller = scope.Build(scheduleRecheck: pending.Enqueue);
+        controller.SetEnabled(true);
+        scope.Probe.OnProbe = _ => null;
+        scope.Probe.MayBecome = true;
+
+        controller.ObserveOwnWindow(Foreground);
+        Assert.Empty(scope.View.Shown);
+
+        scope.Probe.OnProbe = _ => Placement; // the band is built now
+        while (pending.Count > 0)
+            pending.Dequeue().Invoke();
+
+        Assert.Single(scope.View.Shown);
+    }
+
+    [Fact]
     public void OwnPicker_Closed_OwnerInFront_HidesThePanel()
     {
         // The picker's owner (Global Search) comes back when Browse closes.

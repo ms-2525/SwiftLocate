@@ -98,6 +98,10 @@ public static class AppLogEvents
     public const string GlobalSearchQueryCancelled = "globalsearch.query.cancelled";
     public const string GlobalSearchStages = "globalsearch.stages";
     public const string GlobalSearchPaint = "globalsearch.paint";
+    public const string GlobalSearchIcon = "globalsearch.icon";
+    public const string GlobalSearchOpen = "globalsearch.open";
+    public const string GlobalSearchShown = "globalsearch.shown";
+    public const string GlobalSearchFocus = "globalsearch.focus";
     public const string GlobalSearchSearchFailed = "globalsearch.search.failed";
     public const string GlobalSearchPinned = "globalsearch.pinned";
     public const string GlobalSearchShortcutSet = "globalsearch.shortcut";
@@ -904,6 +908,31 @@ public static class AppLogger
         Enqueue(elapsedMs >= SlowPaintMs ? AppLogLevel.Warning : AppLogLevel.Debug,
             AppLogCategories.GlobalSearch, AppLogEvents.GlobalSearchPaint,
             null, null, $"elapsedMs={elapsedMs};rows={rows};sections={sections}");
+
+    /// <summary>
+    /// One shell icon lookup on the shared icon worker. Slow ones survive the
+    /// Release filter so a freeze can name its cause without paths (kind only).
+    /// </summary>
+    public static void GlobalSearchIconLookup(long elapsedMs, bool isFolder) =>
+        Enqueue(elapsedMs >= 100 ? AppLogLevel.Warning : AppLogLevel.Debug,
+            AppLogCategories.GlobalSearch, AppLogEvents.GlobalSearchIcon,
+            null, null, $"elapsedMs={elapsedMs};kind={(isFolder ? "folder" : "file")}");
+
+    /// <summary>The whole window-open step (local paint + Show + focus), so the felt delay is one number.</summary>
+    public static void GlobalSearchOpened(long elapsedMs) =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.GlobalSearch,
+            AppLogEvents.GlobalSearchOpen, null, null, $"elapsedMs={elapsedMs}");
+
+    /// <summary>The two Win32/WPF halves of a show: Show() and the foreground handover.</summary>
+    public static void GlobalSearchShown(long showMs, long activateMs) =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.GlobalSearch,
+            AppLogEvents.GlobalSearchShown, null, null,
+            $"showMs={showMs};activateMs={activateMs}");
+
+    /// <summary>A refocus of the already-open window (the toggle path), timed separately.</summary>
+    public static void GlobalSearchFocus(long elapsedMs) =>
+        Enqueue(AppLogLevel.Information, AppLogCategories.GlobalSearch,
+            AppLogEvents.GlobalSearchFocus, null, null, $"elapsedMs={elapsedMs}");
 
     /// <summary>
     /// The Global Search's whole-disk query failed. Category/type/HResult only

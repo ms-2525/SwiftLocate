@@ -1,5 +1,9 @@
 # ExplorerTypeSearch
 
+## Install and run (users)
+
+Unzip the whole `SwiftLocate-Release-v<version>-win-x64.zip` folder anywhere and run `SwiftLocate_Release.exe` from inside it. The plain-English guide is [docs/USER_GUIDE.md](docs/USER_GUIDE.md); it is also shipped inside the zip as `USER_GUIDE.md`. The sections below are for developers.
+
 A small Windows utility that adds a Listary-style type-to-search interaction to File Explorer.
 
 ## Product boundary

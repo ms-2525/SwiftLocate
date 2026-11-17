@@ -74,8 +74,9 @@ on a file writes that name and presses Open or Save.*
    narrow the set incrementally.
 5. As a user, I want Backspace to edit my query (and never close the popup),
    so that typing mistakes are cheap.
-6. As a user, I want Up/Down/Home/End to move within the result list without
-   the dialog's own list fighting my selection, so that navigation is
+6. As a user, I want Up/Down to move within the result list, and
+   Left/Right/Home/End to move the caret in my search text, without the
+   dialog's own list fighting my selection, so that navigation is
    predictable.
 7. As a user, I want Esc to close the search and leave the dialog exactly as
    it was, so that cancelling search is never destructive.
@@ -228,10 +229,13 @@ stale guards, optimistic paint, ranking, settings reads. The show call is
   (`PopupPlacement.AlignDialogBesidePanel`) the first time that window
   is shown. A later show of the same open window, including after a drag
   or after switching away and back, leaves it where it is — the only
-  exception is the app jumping it straight back to where it opened within
-  about 2 seconds, which is parked again. A different
-  file window is moved on its own first show. Turning the panel off puts
-  each moved window back where it was before that first move.
+  exception is the app jumping it straight back to where it opened, which
+  is parked again by whichever later look finds it, with no time limit
+  (owner decision 11/10/2026). A different
+  file window is moved on its own first show. A window that does not fit
+  beside the panel is shrunk to the work area. Turning the panel off puts
+  each moved window back where it was before that first move (its original
+  size too).
 - Explorer `Compute` / `ComputePhysical` / `PositionNearExplorer` stay the
   File Explorer fit. Do not send a picker session through that fit, and do
   not change those Explorer results to make a dialog pass.

@@ -53,7 +53,7 @@ The desired experience is:
 - Global keyboard observation with strict Explorer-only activation.
 - Active Explorer detection.
 - Current Explorer folder resolution.
-- Recursive search within the current folder.
+- Search of the current folder's direct children; deeper rows only when Include subfolders is on (owner 10/09/2026).
 - Incremental search as the user types.
 - Compact Listary-inspired popup.
 - Result name and path display.
@@ -250,7 +250,7 @@ While an Explorer session is active, unmodified Delete deletes the popup's
 highlighted result via the native-equivalent Shell delete (recycle bin with
 the standard Explorer confirm dialog); Shift+Delete permanently deletes it
 (same Shell path without recycle, with the standard permanent-delete
-warning). Delete NEVER edits query text (there is no caret). Delete ENDS the
+warning). Delete NEVER edits query text (it removes a file, not a character). Delete ENDS the
 session first — the popup hides so the Shell confirm dialog takes focus and
 answers Enter/Esc immediately; there is no re-query afterwards (cancel at
 the dialog simply leaves the search closed). After Yes or No, keyboard
@@ -271,11 +271,11 @@ see `docs/File-Dialog-Search-Spec.md` D3).
 Escape closes the popup and clears the active session.
 
 ### FR-013 — Navigation
-Up and Down change the selected result with wrap-around. Home jumps to
-the first result of OUR list and End to the last (owner requirement
-2026-09-10) — Explorer's native first/last-file jump is swallowed while a
-session is active so the mirrored selection never tears; both are silent
-no-ops on an empty list.
+Up and Down change the selected result with wrap-around. Left/Right,
+Home/End and Ctrl+arrows move the typing caret inside the query text; they
+do not jump to the first or last result (owner decision recorded in
+AI_LEDGER). Explorer's native first/last-file jump is swallowed while a
+session is active so the mirrored selection never tears.
 
 ### FR-014 — Enter
 Enter activates the selected result.

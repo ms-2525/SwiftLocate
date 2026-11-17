@@ -55,7 +55,9 @@ public sealed class GlobalSearchControllerTests
             string shortcut = ShortcutGesture.DefaultText,
             Func<string, bool>? aliasReserved = null,
             IGlobalSearchSource? source = null,
-            Func<IGlobalSearchView>? viewFactory = null)
+            Func<IGlobalSearchView>? viewFactory = null,
+            Func<CancellationToken, Task>? quietWait = null,
+            Func<CancellationToken, Task>? slowEngineWait = null)
         {
             Settings = new GlobalSearchSettings { Enabled = enabled, Shortcut = shortcut };
             History = new FolderPanelHistory([Recent]);
@@ -128,7 +130,13 @@ public sealed class GlobalSearchControllerTests
                 Aliases,
                 aliasReserved,
                 RecentStore,
-                Lists);
+                Lists,
+                // Deterministic by default: the controller's production wait
+                // (150 ms) is tested through an injected gate instead of a
+                // wall clock, so a typing burst never slows the suite.
+                quietWait ?? (_ => Task.CompletedTask),
+                // Same rule for the slow-engine resend (3 s in production).
+                slowEngineWait ?? (token => Task.Delay(Timeout.Infinite, token)));
         }
 
         public void Dispose() => Controller.Dispose();
@@ -204,7 +212,7 @@ public sealed class GlobalSearchControllerTests
     }
 
     [Fact]
-    public void WhileTheDiskAnswerIsPending_TheCardSaysSearching_NotNoMatch()
+    public void WhileTheDiskAnswerIsPending_TheSkeletonMarksTheWaitingArea_NotANoMatchCard()
     {
         using var h = new Harness();
         h.Controller.Open();
@@ -212,25 +220,127 @@ public sealed class GlobalSearchControllerTests
         // Nothing local matches "papa office" and the disk answer has not
         // landed yet. That is "still looking", never a verdict — the owner saw
         // a false "no result" card and then the rows arrive (2026-11-15).
+        // The phased-loading step marks it with the skeleton, and the existing
+        // searching sentence moves to the footer (the count is not final).
         h.View.Type("papa office");
 
         Assert.Empty(h.View.Paths);
-        Assert.Equal("Searching the whole disk…", h.View.EmptyText);
+        Assert.Equal(GlobalSearchPhasePolicy.SkeletonRowCount, h.View.SkeletonRows);
+        Assert.Null(h.View.EmptyText);
+        Assert.Equal(GlobalSearchController.SearchingSentence, h.View.Footer);
     }
 
     [Fact]
-    public async Task WhenTheDiskAnswerLands_TheSearchingCardIsGone()
+    public async Task WhenTheDiskAnswerLands_TheSkeletonIsGone()
     {
         using var h = new Harness();
         h.Controller.Open();
         h.View.Type("papa office");
-        Assert.Equal("Searching the whole disk…", h.View.EmptyText);
+        Assert.Equal(GlobalSearchPhasePolicy.SkeletonRowCount, h.View.SkeletonRows);
 
         h.Search.Complete(
             0, [new SearchResult("Papa Office", @"C:\Users\mayan\Documents\Papa Office", true)]);
-        await WaitFor(() => h.View.EmptyText is null);
+        await WaitFor(() => h.View.SkeletonRows == 0
+            && h.View.Paths.Contains(@"C:\Users\mayan\Documents\Papa Office"));
 
+        Assert.Null(h.View.EmptyText);
+        Assert.Null(h.View.Footer);
         Assert.Contains(@"C:\Users\mayan\Documents\Papa Office", h.View.Paths);
+    }
+
+    [Fact]
+    public async Task ASilentEngine_IsAskedThreeTimes_ThenSaysItCannotSearch()
+    {
+        // The owner's 2026-11-18 report: typed "real", no answer for 7 s, then
+        // a reopen worked. Everything's single native query cannot be
+        // cancelled, so the only way to trigger the engine again is a fresh
+        // request for the same text. Owner decision: three sends, 3 s apart,
+        // then a plain give-up sentence.
+        var gate = new QuietWaitGate();
+        using var h = new Harness(slowEngineWait: gate.Wait);
+        h.Controller.Open();
+        h.View.Type("real");
+        Assert.Equal(1, h.Search.Calls);
+
+        // Second send at 3 s: same question, and the wait is named.
+        gate.Release(0);
+        await WaitFor(() => h.Search.Calls == 2);
+        Assert.Equal("real", h.Search.Texts[1]);
+        Assert.Equal(GlobalSearchController.SlowEngineSentence, h.View.Footer);
+        Assert.Equal(GlobalSearchPhasePolicy.SkeletonRowCount, h.View.SkeletonRows);
+
+        // Third send at 6 s.
+        gate.Release(1);
+        await WaitFor(() => h.Search.Calls == 3);
+        Assert.Equal(GlobalSearchController.SlowEngineSentence, h.View.Footer);
+
+        // 9 s: no fourth attempt; the card says what is wrong and what helps.
+        gate.Release(2);
+        await WaitFor(() => h.View.EmptyText == GlobalSearchController.SilentEngineSentence);
+
+        Assert.Equal(3, h.Search.Calls);
+        Assert.Equal(0, h.View.SkeletonRows);
+        Assert.Null(h.View.Footer);
+
+        // The fresh answer owns the screen as usual when the engine recovers.
+        h.View.Type("real");
+        Assert.Null(h.View.EmptyText);
+    }
+
+    [Fact]
+    public async Task AFastEngine_IsNeverAskedTwice()
+    {
+        var gate = new QuietWaitGate();
+        using var h = new Harness(slowEngineWait: gate.Wait);
+        h.Controller.Open();
+        h.View.Type("real");
+        h.Search.Complete(0, [FolderRow(@"C:\real")]);
+        await WaitFor(() => h.View.Paths.Contains(@"C:\real"));
+
+        // The slow-engine wait fires after the answer: nothing left to resend.
+        gate.Release(0);
+        await Task.Delay(50);
+
+        Assert.Equal(1, h.Search.Calls);
+        Assert.Null(h.View.Footer);
+    }
+
+    [Fact]
+    public async Task ANewKey_KeepsTheSlowNoteOffTheNewQuery()
+    {
+        var gate = new QuietWaitGate();
+        using var h = new Harness(slowEngineWait: gate.Wait);
+        h.Controller.Open();
+        h.View.Type("real");
+        gate.Release(0);
+        await WaitFor(() => h.Search.Calls == 2);
+        Assert.Equal(GlobalSearchController.SlowEngineSentence, h.View.Footer);
+
+        // Typing again is a new request: the old note must not carry over.
+        h.View.Type("real estate");
+
+        Assert.Equal(GlobalSearchController.SearchingSentence, h.View.Footer);
+    }
+
+    [Fact]
+    public async Task ASlowPathBand_KeepsItsNameRows_AndIsNotAskedAgain()
+    {
+        var source = new FakePartialGlobalSearchSource();
+        var gate = new QuietWaitGate();
+        using var h = new Harness(source: source, slowEngineWait: gate.Wait);
+        h.Controller.Open();
+        h.View.Type("publish");
+        source.ReportPartial([FolderRow(@"C:\Tools\publish")]);
+        await WaitFor(() => h.View.Paths.Contains(@"C:\Tools\publish"));
+
+        // The name rows are on screen: a late tail must not be turned into a
+        // fresh query that blanks them and starts over.
+        gate.Release(0);
+        await Task.Delay(50);
+
+        Assert.Equal(1, source.Calls);
+        Assert.Contains(@"C:\Tools\publish", h.View.Paths);
+        Assert.Equal(GlobalSearchController.SearchingSentence, h.View.Footer);
     }
 
     [Fact]
@@ -241,13 +351,18 @@ public sealed class GlobalSearchControllerTests
         h.Controller.Open();
         h.View.Type("publish");
 
-        // The whole-disk query is still running: the card says so.
-        Assert.Equal(GlobalSearchController.SearchingSentence, h.View.EmptyText);
+        // The whole-disk query is still running: the skeleton marks it.
+        Assert.Equal(GlobalSearchPhasePolicy.SkeletonRowCount, h.View.SkeletonRows);
+        Assert.Equal(GlobalSearchController.SearchingSentence, h.View.Footer);
 
         // The name band lands first: its rows paint now, without the path tail.
         source.ReportPartial([new SearchResult("publish", @"C:\Tools\publish", true)]);
         await WaitFor(() => h.View.Paths.Contains(@"C:\Tools\publish"));
         Assert.Null(h.View.EmptyText);
+        // Stage 2 is still coming, so the skeleton stays below the name rows
+        // and the footer keeps the searching sentence until the count is final.
+        Assert.Equal(GlobalSearchPhasePolicy.SkeletonRowCount, h.View.SkeletonRows);
+        Assert.Equal(GlobalSearchController.SearchingSentence, h.View.Footer);
         Assert.DoesNotContain(@"C:\Tools\publish\old", h.View.Paths);
 
         // The final answer replaces the early list with both bands.
@@ -259,6 +374,7 @@ public sealed class GlobalSearchControllerTests
         await WaitFor(() => h.View.Paths.Count == 2);
 
         Assert.Contains(@"C:\Tools\publish\old", h.View.Paths);
+        Assert.Equal(0, h.View.SkeletonRows);
     }
 
     [Fact]
@@ -284,18 +400,233 @@ public sealed class GlobalSearchControllerTests
     }
 
     [Fact]
-    public async Task AnEmptyDiskAnswer_StopsTheSearchingCard()
+    public async Task AnEmptyDiskAnswer_RemovesTheSkeleton_AndLeavesTheNoMatchVerdict()
     {
         using var h = new Harness();
         h.Controller.Open();
         h.View.Type("papa office");
+        Assert.Equal(GlobalSearchPhasePolicy.SkeletonRowCount, h.View.SkeletonRows);
 
-        // Zero rows is a real answer: the card falls back to the view's own
-        // "No files or folders match" sentence instead of claiming to search.
+        // Zero rows is a real answer: the skeleton goes, and the view falls
+        // back to its own "No files or folders match" sentence.
         h.Search.Complete(0, Array.Empty<SearchResult>());
-        await WaitFor(() => h.View.EmptyText is null);
+        await WaitFor(() => h.View.SkeletonRows == 0 && h.View.Footer is null);
 
         Assert.Empty(h.View.Paths);
+        Assert.Null(h.View.EmptyText);
+    }
+
+    // ---------------- phased loading (docs/Global-Search-Phased-Loading-Logic.md) ----------------
+
+    [Fact]
+    public async Task Typing_RemovesTheOldDiskRowsAtOnce_AndPaintsTheSkeleton()
+    {
+        using var h = new Harness();
+        h.Controller.Open();
+        h.View.Type("gst");
+        h.Search.Complete(0, [FolderRow(@"E:\Compliance\GST Reconciliation")]);
+        await WaitFor(() => h.View.Paths.Contains(@"E:\Compliance\GST Reconciliation"));
+
+        h.View.Type("gstr");
+
+        // Rule 3: a row found for the previous text is never shown against the
+        // new text, and the skeleton takes the whole-disk area at the first key.
+        Assert.DoesNotContain(@"E:\Compliance\GST Reconciliation", h.View.Paths);
+        Assert.Empty(h.View.Paths);
+        Assert.Equal(GlobalSearchPhasePolicy.SkeletonRowCount, h.View.SkeletonRows);
+    }
+
+    [Fact]
+    public async Task AKeyThatStartsNoNewQuery_CancelsTheOneInFlight_SoOldRowsNeverPaint()
+    {
+        using var h = new Harness();
+        h.Controller.Open();
+        h.View.Type("work");
+        Assert.Equal(1, h.Search.Calls);
+
+        // The alias folder is gone, so this key starts no new disk query. The
+        // answer already running for "work" must still die with the old text
+        // (rules 3 and 6): otherwise its rows paint under "@wk publish".
+        h.Existing.Remove(@"D:\Work");
+        h.View.Type("@wk publish");
+
+        h.Search.Complete(0, [FolderRow(@"E:\Old\work-rows")]);
+        await Task.Delay(30);
+
+        Assert.Empty(h.View.Paths);
+    }
+
+    [Fact]
+    public async Task QuietWait_HoldsTheDiskQuery_AndANewKeyReplacesIt()
+    {
+        var gate = new QuietWaitGate();
+        using var h = new Harness(quietWait: gate.Wait);
+        h.Controller.Open();
+
+        h.View.Type("vsr");
+        Assert.Equal(0, h.Search.Calls);
+        Assert.Equal(1, gate.Calls);
+        Assert.Equal(GlobalSearchPhasePolicy.SkeletonRowCount, h.View.SkeletonRows);
+
+        // A new key restarts the wait: the first one is cancelled, never sent.
+        h.View.Type("vsr papa");
+        Assert.Equal(0, h.Search.Calls);
+        Assert.Equal(2, gate.Calls);
+
+        // Release the live wait first, then the superseded one: if the new
+        // key had not cancelled the old wait, a second (stale) search would
+        // arrive here.
+        gate.Release(1);
+        await WaitFor(() => h.Search.Calls == 1);
+        Assert.Equal("vsr papa", h.Search.Texts[0]);
+        gate.Release(0);
+        await Task.Delay(30);
+        Assert.Equal(1, h.Search.Calls);
+    }
+
+    [Fact]
+    public async Task NameStage_PaintsAboveThePathStageDivider()
+    {
+        var source = new FakePartialGlobalSearchSource();
+        using var h = new Harness(source: source);
+        h.Controller.Open();
+        h.View.Type("publish");
+
+        source.ReportPartial([FolderRow(@"C:\Tools\publish")]);
+        await WaitFor(() => h.View.Paths.Contains(@"C:\Tools\publish"));
+        source.Complete([FolderRow(@"C:\Tools\publish"), FolderRow(@"C:\Tools\publish\old")]);
+        await WaitFor(() => h.View.Paths.Count == 2);
+
+        List<GlobalSearchSection> results = h.View.Sections
+            .Where(s => s.Kind == GlobalSearchSectionKind.Results)
+            .ToList();
+        Assert.Equal(2, results.Count);
+        // Stage 1 keeps the plain "Search results" header; Stage 2's path rows
+        // sit under the divider, name rows untouched above it.
+        Assert.Equal("Search results · 1", results[0].HeaderText);
+        Assert.StartsWith(
+            GlobalSearchFilter.PathStageTitle, results[1].HeaderText, StringComparison.Ordinal);
+        Assert.Equal(@"C:\Tools\publish", results[0].Rows[0].Path);
+        Assert.Equal(@"C:\Tools\publish\old", results[1].Rows[0].Path);
+    }
+
+    [Fact]
+    public async Task StageTwo_IsSkipped_WhenTheNameStageFillsTheVisibleLimit()
+    {
+        var source = new FakePartialGlobalSearchSource();
+        using var h = new Harness(source: source);
+        h.Settings.MaxResults = 5;
+        h.Controller.Open();
+        h.View.Type("alpha");
+
+        List<SearchResult> names = Enumerable.Range(0, 5)
+            .Select(i => FolderRow($@"D:\Gst\name{i}"))
+            .ToList();
+        source.ReportPartial(names);
+        await WaitFor(() => h.View.Paths.Count == 5);
+
+        // Rule 5: a full name stage skips Stage 2 — no divider, no skeleton.
+        Assert.Equal(0, h.View.SkeletonRows);
+        Assert.Single(h.View.Sections, s => s.Kind == GlobalSearchSectionKind.Results);
+
+        source.Complete(names);
+        await WaitFor(() => h.View.SkeletonRows == 0);
+        Assert.Single(h.View.Sections, s => s.Kind == GlobalSearchSectionKind.Results);
+    }
+
+    [Fact]
+    public async Task AliasScope_ShowsItsNameMatchesAboveThePathDivider_FromOneScan()
+    {
+        // Rule 10: the sheet's two named bands are true inside an @alias
+        // scope too. The scope is ONE existing engine call (rule 8), so the
+        // controller splits the answer for display after it lands.
+        using var h = new Harness();
+        h.Controller.Open();
+        h.View.Type("@wk publish");
+        Assert.Equal(1, h.Search.Calls);
+
+        h.Search.Complete(0,
+        [
+            FolderRow(@"D:\Work\publish"),
+            FolderRow(@"D:\Work\publish\old"),
+        ]);
+        await WaitFor(() => h.View.Paths.Count == 2);
+
+        List<GlobalSearchSection> results = h.View.Sections
+            .Where(s => s.Kind == GlobalSearchSectionKind.Results)
+            .ToList();
+        Assert.Equal(2, results.Count);
+        Assert.Equal("Search results · 1", results[0].HeaderText);
+        Assert.StartsWith(
+            GlobalSearchFilter.PathStageTitle, results[1].HeaderText, StringComparison.Ordinal);
+        Assert.Equal(@"D:\Work\publish", results[0].Rows[0].Path);
+        Assert.Equal(@"D:\Work\publish\old", results[1].Rows[0].Path);
+    }
+
+    [Fact]
+    public async Task WhenThePathStageFails_TheNameRowsStay_AndTheFailureSentenceShows()
+    {
+        var source = new FakePartialGlobalSearchSource();
+        using var h = new Harness(source: source);
+        h.Controller.Open();
+        h.View.Type("publish");
+        source.ReportPartial([FolderRow(@"C:\Tools\publish")]);
+        await WaitFor(() => h.View.Paths.Contains(@"C:\Tools\publish"));
+
+        source.Fail(new InvalidOperationException("engine"));
+
+        // Rule 11: the name rows and local lists stay; the skeleton goes; the
+        // existing failure sentence is shown.
+        await WaitFor(() => h.View.Footer == "Whole-disk search needs Everything x64 running.");
+        Assert.Contains(@"C:\Tools\publish", h.View.Paths);
+        Assert.Equal(0, h.View.SkeletonRows);
+    }
+
+    [Fact]
+    public async Task EscapeWhileWaiting_CancelsTheWait_AndTheNextOpenStartsFresh()
+    {
+        var gate = new QuietWaitGate();
+        using var h = new Harness(quietWait: gate.Wait);
+        h.Controller.Open();
+        h.View.Type("vsr");
+        Assert.Equal(GlobalSearchPhasePolicy.SkeletonRowCount, h.View.SkeletonRows);
+
+        h.View.Dismiss();
+        Assert.False(h.Controller.IsVisible);
+        gate.Release(0);
+        // Give the released (but cancelled) wait a real chance to misbehave:
+        // a close that forgot to cancel would send a query for the old text.
+        await Task.Delay(30);
+        Assert.Equal(0, h.Search.Calls);
+
+        h.Controller.Open();
+        Assert.Equal(0, h.Search.Calls);
+        Assert.Equal(0, h.View.SkeletonRows);
+        Assert.DoesNotContain(h.View.Sections, s => s.Kind == GlobalSearchSectionKind.Results);
+    }
+
+    [Fact]
+    public void EmptyBoxAndLocalOnlyLists_SendNoDiskQuery_AndShowNoSkeleton()
+    {
+        using var h = new Harness();
+        h.Controller.Open();
+        h.View.Type("@recent");
+
+        // Rule 10: the local lists never wait and never show the skeleton.
+        Assert.Equal(0, h.Search.Calls);
+        Assert.Equal(0, h.View.SkeletonRows);
+        Assert.Empty(h.View.Paths);
+    }
+
+    [Fact]
+    public void QuietWaitZero_StartsTheSearchOnEveryKey()
+    {
+        using var h = new Harness();
+        h.Controller.Open();
+        h.View.Type("gst");
+
+        // The owner can set the code value to 0 to get the old behaviour.
+        Assert.Equal(1, h.Search.Calls);
     }
 
     // ---------------- off mode ----------------
@@ -397,6 +728,25 @@ public sealed class GlobalSearchControllerTests
         Assert.True(h.Settings.Enabled);
         Assert.True(h.View.SettingsOpen);
         Assert.True(h.View.EnabledPainted);
+    }
+
+    [Fact]
+    public void TurningOn_WithARefusedShortcut_ReportsTheRefusalOnce()
+    {
+        // Audit 17/11/2026 (J2): the refusal used to be dropped, so the
+        // shortcut silently did nothing. Turning OFF never reports.
+        using var h = new Harness(enabled: false);
+        h.Controller.ShortcutNeedsApply += (_, _) => "That shortcut is used by another app — try another.";
+        var reported = new List<string>();
+        h.Controller.ShortcutRefused += reported.Add;
+
+        h.Controller.SetEnabled(true);
+        Assert.Equal(["That shortcut is used by another app — try another."], reported);
+        h.Controller.SetEnabled(false);
+        Assert.Single(reported);
+        Assert.Equal(
+            "That shortcut is used by another app — try another. Open the tray menu → Global Search settings to pick another shortcut.",
+            AppController.ShortcutRefusedNotice(reported[0]));
     }
 
     // ---------------- opening ----------------
@@ -582,12 +932,16 @@ public sealed class GlobalSearchControllerTests
     }
 
     [Fact]
-    public void EmptyBox_SendsNoDiskQuery()
+    public void EmptyBox_SendsNoDiskQuery_AndShowsNoSkeleton()
     {
         using var h = new Harness();
         h.Controller.Open();
         h.View.Type("");
         Assert.Equal(0, h.Search.Calls);
+        // Rule 10: the empty box is the local lists and the alias picker;
+        // nothing is loading, so a skeleton would be a lie.
+        Assert.Equal(0, h.View.SkeletonRows);
+        Assert.Null(h.View.Footer);
     }
 
     [Fact]
@@ -1798,7 +2152,7 @@ public sealed class GlobalSearchControllerTests
         // A scoped search that fails paints the existing whole-disk sentence,
         // keeps the scope's colour, and shows no local list.
         h.Search.Fail(0, new InvalidOperationException("engine down"));
-        await WaitFor(() => h.View.Footer is not null);
+        await WaitFor(() => h.View.Footer == "Whole-disk search needs Everything x64 running.");
 
         Assert.Equal("Whole-disk search needs Everything x64 running.", h.View.Footer);
         Assert.True(h.View.AliasScoped);
@@ -1818,9 +2172,11 @@ public sealed class GlobalSearchControllerTests
         Assert.False(h.View.AliasScoped);
         Assert.Equal("@nope gst", Assert.Single(h.Search.Texts));
         // The Favourites footer sentence is absent: this is a plain search.
-        Assert.Null(h.View.Footer);
+        // While the first answer is on its way the footer carries the shared
+        // searching sentence, never an alias card.
+        Assert.Equal(GlobalSearchController.SearchingSentence, h.View.Footer);
         h.Search.CompleteAll();
-        await WaitFor(() => h.View.EmptyText is null);
+        await WaitFor(() => h.View.Footer is null);
     }
 
     [Fact]
@@ -2424,6 +2780,29 @@ public sealed class GlobalSearchControllerTests
     }
 
     // ---------------- helpers ----------------
+
+    /// <summary>
+    /// Scripted quiet wait: each keystroke registers a waiter, and the test
+    /// decides when (or whether) that wait finishes. Cancellation is a
+    /// cancelled waiter, exactly like the production token.
+    /// </summary>
+    private sealed class QuietWaitGate
+    {
+        private readonly List<TaskCompletionSource<bool>> _waiters = new();
+
+        public int Calls => _waiters.Count;
+
+        public Task Wait(CancellationToken token)
+        {
+            var waiter = new TaskCompletionSource<bool>(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            _waiters.Add(waiter);
+            token.Register(() => waiter.TrySetCanceled(token));
+            return waiter.Task;
+        }
+
+        public void Release(int index) => _waiters[index].TrySetResult(true);
+    }
 
     private static SearchResult FolderRow(string path) =>
         new(GlobalSearchFilter.NameOfPath(path), path, true);

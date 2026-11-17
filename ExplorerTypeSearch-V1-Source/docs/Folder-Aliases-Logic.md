@@ -25,7 +25,7 @@
   - In the search box: `@alias` as the first word, followed by an optional space and search words.
 - **Optional inputs & defaults:**
   - `~` immediately after the alias (`@od~`) → direct children only. Default is recursive.
-  - The shared `folder:` / `file:` keyword, the standalone `~` name-only marker, and the 5–50 visible limit all keep working inside a scope.
+  - The shared `folder:` / `file:` keyword, the standalone `~` name-only marker, and the 5–100 visible limit (Global Search Max results) all keep working inside a scope.
   - The alias list (default: empty — today's exact behaviour, and no `folderAliases` key is written).
 
 ## 2. Core business rules & 4-path data flow
@@ -94,7 +94,7 @@
 
 - Aliases in the Explorer popup, Open/Save dialog search, or folder panel.
 - One alias pointing at several folders.
-- Editing or reordering an alias (remove then re-add instead).
+- Reordering an alias. Renaming is supported (`FolderAliases.TryRename`, wired in the Global Search controller); to change the folder an alias points at, remove then re-add it.
 - Auto-creating aliases from favourites or History folders.
 - Aliases for single files.
 - Opening the alias folder directly from the Aliases page.
@@ -148,17 +148,19 @@ flowchart TD
 
 ## 6. Concrete walkthrough table (use these literals in tests)
 
+Correction 17/11/2026: row 1 now reads 7 rows (it printed 4 before). Path matching is on by default, so the two GST folders and `summary.docx` count as well; `tests/ExplorerTypeSearch.Tests/FolderAliasWalkthroughTests.cs` pins this.
+
 Fixture:
 - Aliases: `od` → `D:\OneDrive`, `wk` → `D:\Work`.
 - Favourite `D:\Work\GST Returns` (SEARCH ON); recent `E:\Compliance\GST Notices`.
-- Disk rows: `D:\OneDrive\GST Notes.txt`, `D:\OneDrive\GST Returns` (folder),
+- Disk rows: `D:\OneDrive\GST Notes.txt`, `D:\OneDrive\GST Returns` (folder), `D:\OneDrive\GST Folder` (folder),
   `D:\OneDrive\Reports\GST Return 2026-27.xlsx`, `D:\OneDrive\Reports\Old\2024\GST Old.pdf`,
   `D:\OneDrive\Personal\gst-todo.md`, `D:\OneDrive\GST Folder\summary.docx`,
   `D:\Work\GST\return.txt`, `E:\Compliance\GST Notices`.
 
 | # | Action | Exact expected result |
 |---|--------|-----------------------|
-| 1 | Type `@od gst` | Query text green. Only `SEARCH RESULTS · 4`: `GST Notes.txt`, `GST Old.pdf`, `GST Return 2026-27.xlsx`, `gst-todo.md`. Favourites and History are hidden; `D:\Work\GST\return.txt` and `E:\Compliance\GST Notices` are absent. |
+| 1 | Type `@od gst` | Query text green. Only `SEARCH RESULTS · 7`: `GST Folder`, `GST Notes.txt`, `GST Old.pdf`, `GST Return 2026-27.xlsx`, `GST Returns`, `gst-todo.md`, `summary.docx` (path matching is on, so the two GST folders and the file inside `GST Folder` count). Favourites and History are hidden; `D:\Work\GST\return.txt` and `E:\Compliance\GST Notices` are absent. |
 | 2 | Type `@od~ gst` | Query text green. `SEARCH RESULTS · 1`: `GST Notes.txt` only. |
 | 3 | Type `@OD GST` | Same screen as row 1 (case-insensitive alias and words, still green). |
 | 4 | Type `@od file:gst` | Green; `SEARCH RESULTS · 4`; `GST Returns` (folder) is absent. |
@@ -167,7 +169,7 @@ Fixture:
 | 7 | Type `@od` | Green; no sections, empty card `Type what to find in OneDrive, or press Enter to open the folder.`, 0 disk queries. |
 | 7a | Press Enter on bare `@od` | The existing Explorer window navigates to `D:\OneDrive`; Global Search closes; History starts with `D:\OneDrive` while the History switch is on. No file is opened. |
 | 7b | No Explorer window exists, press Enter on bare `@od` | A new Explorer window opens at `D:\OneDrive`; Global Search closes. |
-| 7c | Press Enter on `@od gst` (four rows) | The highlighted row opens as usual; the alias folder itself is **not** opened. |
+| 7c | Press Enter on `@od gst` (seven rows) | The highlighted row opens as usual; the alias folder itself is **not** opened. |
 | 7d | Press Enter on `@od file:` (files listed) | The highlighted file opens as usual; the alias folder is not opened. |
 | 8 | Type `@od~` | Green; same card as row 7, 0 queries. Enter opens `D:\OneDrive` (the `~` limits the search, not the open target). |
 | 9 | Type `@nope gst` | Normal colour; Favourites and History are shown; the whole box is an ordinary AND search (`"@nope" "gst"`), so 0 rows match and the card reads `No files or folders match “@nope gst”`. No alias message, no scope. |

@@ -6,6 +6,7 @@ TestResults/
 *.user
 *.suo
 *.zip
+*.zip.partial
 src/ExplorerTypeSearch/Native/Everything64.dll
 .augment/settings.local.json
 # Added by code-review-graph

@@ -142,6 +142,9 @@ public sealed class AppController : IDisposable
         if (_globalSearch is not null)
             _dialogSync.ExplorerVisitRecorded += folder => _globalSearch.RecordVisit(folder);
 
+        if (_globalSearch is not null)
+            _globalSearch.ShortcutRefused += ShowShortcutRefused;
+
         _trayIcon = LoadProductIcon(out _ownsTrayIcon);
         _tray = new NotifyIcon
         {
@@ -725,7 +728,7 @@ public sealed class AppController : IDisposable
         // never be late (Windows removes late low-level hooks).
         var shortcut = new GlobalShortcutService(
             () => dispatcher.BeginInvoke(DispatcherPriority.Send, () => globalSearch.Toggle()));
-        shortcut.Apply(globalSearch.Gesture, settings.GlobalSearch.Enabled);
+        string? startupShortcutError = shortcut.Apply(globalSearch.Gesture, settings.GlobalSearch.Enabled);
         // Changes made inside Global Search must reach the live hotkey and both
         // menu rows, otherwise the saved gesture and the working gesture
         // diverge until a restart.
@@ -798,7 +801,7 @@ public sealed class AppController : IDisposable
             },
             triggerReserved: aliases.Has,
             triggerListReserved: lists.Has);
-        return new AppController(
+        var controller = new AppController(
             dispatcher,
             new KeyboardHookService(),
             new MouseHookService(),
@@ -815,6 +818,11 @@ public sealed class AppController : IDisposable
             snippets: snippets,
             extraDisposables: [globalSearch, shortcut, snippets],
             repairGlobalShortcut: shortcut.Repair);
+        // A refused saved shortcut used to be dropped here, so the shortcut
+        // simply did nothing with no word why (audit 17/11/2026, J2).
+        if (startupShortcutError is not null)
+            controller.ShowShortcutRefused(startupShortcutError);
+        return controller;
     }
 
     /// <summary>
@@ -937,6 +945,26 @@ public sealed class AppController : IDisposable
         {
             return false;
         }
+    }
+
+    /// <summary>The tray sentence for a refused Global Search shortcut.</summary>
+    internal static string ShortcutRefusedNotice(string refusal) =>
+        refusal + " Open the tray menu → Global Search settings to pick another shortcut.";
+
+    /// <summary>
+    /// Tells the owner, once, that the saved Global Search shortcut is not
+    /// working (another app owns it, or it could not be registered). Never
+    /// throws.
+    /// </summary>
+    internal void ShowShortcutRefused(string refusal)
+    {
+        try
+        {
+            _tray.ShowBalloonTip(
+                10000, "SwiftLocate — Global Search shortcut",
+                ShortcutRefusedNotice(refusal), ToolTipIcon.Warning);
+        }
+        catch { }
     }
 
     public void Start()
@@ -1198,8 +1226,30 @@ public sealed class AppController : IDisposable
         if (allReinstalled)
             AppLogger.HookReinstalled(reason);
         try { _popup.RecoverAfterResume(); } catch { }
+        // A display, DPI, or resolution change (or resume) can leave the
+        // panel pinned to a rect that is now off the work area; look at the
+        // window in front again so it re-parks now, not at the next
+        // foreground change (audit 17/11/2026, E4).
+        try { ObserveFolderPanel(NativeMethods.GetForegroundWindow()); } catch { }
         try { ShellWindowLocator.Warmup(); } catch { }
         try { WarmForExplorer(NativeMethods.GetForegroundWindow()); } catch { }
+    }
+
+    /// <summary>
+    /// The one folder-panel look for a foreground window: our own windows go
+    /// through the own-window rule (only our Browse picker shows the panel),
+    /// every other program's through the picker gate. Never throws.
+    /// </summary>
+    private void ObserveFolderPanel(IntPtr foregroundHwnd)
+    {
+        try
+        {
+            if (IsOwnProcessWindow(foregroundHwnd))
+                _folderPanel?.ObserveOwnWindow(foregroundHwnd);
+            else
+                _folderPanel?.Observe(foregroundHwnd);
+        }
+        catch { }
     }
 
     /// <summary>
@@ -1242,14 +1292,7 @@ public sealed class AppController : IDisposable
         // window: the panel follows it like any other program's, above Global
         // Search and below the picker, and hides when that picker closes and
         // its owner comes back (owner report 2026-11-16).
-        try
-        {
-            if (IsOwnProcessWindow(foregroundHwnd))
-                _folderPanel?.ObserveOwnWindow(foregroundHwnd);
-            else
-                _folderPanel?.Observe(foregroundHwnd);
-        }
-        catch { }
+        ObserveFolderPanel(foregroundHwnd);
         try { WarmForExplorer(foregroundHwnd); } catch { }
         if (!_sessions.IsSessionActive)
             return;

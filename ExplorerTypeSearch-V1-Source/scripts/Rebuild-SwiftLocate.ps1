@@ -253,7 +253,8 @@ Write-Step 7 'Remove old copies of the program' 'Keeps only the two publish fold
 # 5. Delete stale SwiftLocate copies and the three build-only helpers under
 #    the PROJECT folder. Two kinds:
 #    - a stale SwiftLocate copy (`SwiftLocate*.exe`): the old one-exe rule, so
-#      the folder that copy sits in goes too when it holds nothing else;
+#      the folder that copy sits in goes too (build output is rebuildable, so
+#      the test project's own output folder can go with it);
 #    - a build-only exe that is never the owner's program: apphost.exe (the
 #      obj\ scratch copy of the apphost), createdump.exe (crash-dump helper) and
 #      testhost.exe (test runner). Only the file is removed — its folder holds

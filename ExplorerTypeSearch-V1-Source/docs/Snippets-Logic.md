@@ -127,7 +127,7 @@ Expected outcomes are literals, so the domain test copies these exact rows.
 
 ## 7. Snippets Page (owner-facing spec for visual review)
 
-- One standalone window, dark theme, **720 × 640** at 100% DPI, minimum 420 × 320, centred on the monitor under the mouse. Single instance, created lazily; Esc or × hides it and the next open reuses it.
+- One standalone window, dark theme, **720 × 640** at 100% DPI, minimum 420 × 320, centred horizontally and placed one-third of the way down the monitor under the mouse (the same placement as Global Search). Single instance, created lazily; Esc or × hides it and the next open reuses it.
 - **Header band (draggable):** title **Snippets**, count line **(3 snippets)**, the master switch pill **ON / OFF**, and a close **×** on the right.
 - **× colour:** every × in the app — this close, a row delete, and a remove favourite/exclusion — is the shared **CloseGlyph red** (`#F87171`), brightening to `#FCA5A5` on hover.
 - **List toolbar:** **Saved snippets** on the left and **+ Add snippet** on the right. The add form is hidden until **+ Add snippet** is pressed (or a row's text is clicked to edit), so the list is the default view.

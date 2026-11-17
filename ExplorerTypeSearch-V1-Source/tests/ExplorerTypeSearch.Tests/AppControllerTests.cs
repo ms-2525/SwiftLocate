@@ -115,7 +115,8 @@ public sealed class AppControllerTests : IDisposable
             popup,
             settings ?? new SearchSettings(),
             host: host,
-            fileTypeClick: fileTypeClick);
+            fileTypeClick: fileTypeClick,
+            persistSettings: () => { }); // never write the owner's real settings.json
 
     private static SearchOrchestrator StartSession(VisibilityPopup popup)
     {
@@ -210,6 +211,7 @@ public sealed class AppControllerTests : IDisposable
         bool swallowed = false;
         bool menuClosed = false;
         bool sessionKept = false;
+        bool hadForeground = false;
         RunOnSta(() =>
         {
             var sessionPopup = new VisibilityPopup();
@@ -219,12 +221,10 @@ public sealed class AppControllerTests : IDisposable
             using var controller = BuildController(orch, popup);
             try
             {
-                IntPtr foreground = NativeMethods.GetForegroundWindow();
-                IntPtr root = foreground == IntPtr.Zero
-                    ? IntPtr.Zero
-                    : NativeMethods.GetRootWindow(foreground);
-                if (root == IntPtr.Zero)
-                    throw new InvalidOperationException("needs a foreground window");
+                IntPtr root = TestForeground.Root();
+                hadForeground = root != IntPtr.Zero;
+                if (!hadForeground)
+                    return;
                 orch.StartSessionAsync(root, Folder, 'a', kind: SearchSessionKind.FilePicker);
                 popup.OpenOptionsMenu();
                 if (!popup.IsMenuOpen)
@@ -244,6 +244,7 @@ public sealed class AppControllerTests : IDisposable
         }, out var error);
 
         Assert.True(error is null, $"error=[{error}]");
+        Assert.True(hadForeground, "The test needs a foreground window to prove the menu Esc swallow.");
         Assert.True(swallowed, "Menu-open Esc reached the file dialog (Cancel).");
         Assert.True(menuClosed, "Esc did not close the lens menu.");
         Assert.True(sessionKept, "Esc with the menu open ended the picker session.");
@@ -318,10 +319,7 @@ public sealed class AppControllerTests : IDisposable
                 new InstantSearch(Folder, "alpha.txt"), sessionPopup, new InlineInvoker());
             using var controller = BuildController(orch, new SearchPopup());
             idleEsc = SwallowKey(controller, 0x1B);
-            IntPtr foreground = NativeMethods.GetForegroundWindow();
-            IntPtr root = foreground == IntPtr.Zero
-                ? IntPtr.Zero
-                : NativeMethods.GetRootWindow(foreground);
+            IntPtr root = TestForeground.Root();
             hadForeground = root != IntPtr.Zero;
             if (!hadForeground)
                 return;
@@ -887,14 +885,25 @@ public sealed class AppControllerTests : IDisposable
         // settings fail-soft loaded) and the full teardown path. Never
         // calls Start: no global hook is installed by this test.
         bool wired = false;
-        RunOnSta(() =>
+        // CreateDefault applies the owner's saved keyword pair to the process-
+        // wide static; put it back so no later test sees a changed pair.
+        var savedKeywords = SearchKindWords.Current;
+        Exception? error;
+        try
         {
-            using var controller = AppController.CreateDefault(Dispatcher.CurrentDispatcher);
-            var host = typeof(AppController)
-                .GetField("_host", BindingFlags.NonPublic | BindingFlags.Instance)!
-                .GetValue(controller);
-            wired = controller is not null && host is EverythingHostService;
-        }, out var error);
+            RunOnSta(() =>
+            {
+                using var controller = AppController.CreateDefault(Dispatcher.CurrentDispatcher);
+                var host = typeof(AppController)
+                    .GetField("_host", BindingFlags.NonPublic | BindingFlags.Instance)!
+                    .GetValue(controller);
+                wired = controller is not null && host is EverythingHostService;
+            }, out error);
+        }
+        finally
+        {
+            SearchKindWords.Apply(savedKeywords);
+        }
 
         Assert.True(error is null, $"error=[{error}]");
         Assert.True(wired);

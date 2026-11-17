@@ -21,5 +21,8 @@ if ($LASTEXITCODE -ne 0) { Write-Host "The Release build failed ($LASTEXITCODE).
 # (DllNotFoundException in SetWindowLongPtrWndProc — 5 Event Viewer hits,
 # including a pre-existing build) while identical code as folder-publish and
 # Debug runs clean. Do not re-enable without a verified startup run.
-dotnet publish src\ExplorerTypeSearch\ExplorerTypeSearch.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -warnaserror
+# -p:Platform=x64 (AGENTS.md rule 1) on its own moves the output under
+# bin\x64; -o pins it to the one publish folder the Start-on-login shortcut
+# and AGENTS.md rule 2 name.
+dotnet publish src\ExplorerTypeSearch\ExplorerTypeSearch.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:Platform=x64 -warnaserror -o src\ExplorerTypeSearch\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish
 exit $LASTEXITCODE

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -26,7 +27,7 @@ namespace ExplorerTypeSearch.UI;
 /// <summary>
 /// Global Search window (owner-approved prototype 2026-11-11): a
 /// centred Raycast-style list over any app. Renders state and dispatches
-/// intents only — filtering, selection, debounce and persistence live in
+/// intents only — filtering, selection, the quiet wait and persistence live in
 /// <see cref="GlobalSearchController"/>; placement math in
 /// <see cref="PopupPlacement"/>. Never throws out of a handed event.
 /// </summary>
@@ -99,6 +100,14 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     private readonly IconReveal _iconReveal;
     // Slots waiting for their icon in the current render, in row order.
     private readonly List<IconSlot> _iconSlots = new();
+    // Icons resolved on the shared worker. They are applied in ONE dispatcher
+    // tick, not one layout pass per icon: 85 separate child changes after the
+    // final paint queued the owner's keys for 1.3 s (live log 2026-11-17).
+    private readonly ConcurrentQueue<(IconSlot Slot, ImageSource? Source)> _iconReady = new();
+    private readonly System.Windows.Threading.DispatcherTimer _iconApplyTimer = new()
+    {
+        Interval = TimeSpan.FromMilliseconds(20),
+    };
     // Foreground watchdog: WPF's Deactivated is the fast path, but tool /
     // topmost windows can miss it, leaving an unfocused Global Search on screen.
     private readonly System.Windows.Threading.DispatcherTimer _focusWatch = new()
@@ -143,6 +152,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     {
         InitializeComponent();
         _iconReveal = new IconReveal(Dispatcher);
+        _iconApplyTimer.Tick += (_, _) => DrainReadyIcons();
         PreviewKeyDown += OnPreviewKeyDown;
         PreviewKeyUp += OnPreviewKeyUp;
         // Focus loss is a dismissal for the whole window — clicking
@@ -240,17 +250,24 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             _pin.Pin(leftPx, topPx, widthPx, heightPx);
             WindowPlacementPin.MovePhysical(this, leftPx, topPx, widthPx, heightPx);
             _shownMs = Environment.TickCount64;
+            long showStartedAt = System.Diagnostics.Stopwatch.GetTimestamp();
             if (!_visible)
             {
                 CapturePreviousForeground();
                 Show();
                 _visible = true;
             }
+            long showMs = (long)System.Diagnostics.Stopwatch
+                .GetElapsedTime(showStartedAt).TotalMilliseconds;
             // Activate() alone is refused when Global Search is opened from the
             // global shortcut while Explorer owns the foreground (Windows'
             // foreground lock): the window appeared but stayed inactive, so
             // Esc went to Explorer and no caret showed in the search box.
+            long activateStartedAt = System.Diagnostics.Stopwatch.GetTimestamp();
             BringToForeground();
+            long activateMs = (long)System.Diagnostics.Stopwatch
+                .GetElapsedTime(activateStartedAt).TotalMilliseconds;
+            AppLogger.GlobalSearchShown(showMs, activateMs);
             // The first show can still lose the race with WPF's own
             // activation/layout pass. Re-assert once the dispatcher is idle:
             // by then the window exists, so this is the call that sticks.
@@ -563,6 +580,8 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             // A hidden window never resolves icons: the next render arms a
             // fresh run, and this generation can no longer fill a slot.
             _iconReveal.Cancel();
+            _iconReady.Clear();
+            _iconApplyTimer.Stop();
             Hide();
             // Hiding the foreground window does not give the foreground to
             // the window behind it: the system can keep returning this
@@ -590,7 +609,11 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     {
         try
         {
+            long focusStartedAt = System.Diagnostics.Stopwatch.GetTimestamp();
             BringToForeground();
+            long focusMs = (long)System.Diagnostics.Stopwatch
+                .GetElapsedTime(focusStartedAt).TotalMilliseconds;
+            AppLogger.GlobalSearchFocus(focusMs);
             QueryBox.Focus();
             Keyboard.Focus(QueryBox);
             QueryBox.CaretIndex = QueryBox.Text.Length;
@@ -609,7 +632,8 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         // Explicit interface implementations cannot carry default arguments;
         // IGlobalSearchView.Render is the declaration callers bind to.
         string? emptyText,
-        bool aliasScoped)
+        bool aliasScoped,
+        int skeletonRows)
     {
         try
         {
@@ -653,14 +677,25 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             }
             _selectedIndex = flat == 0 ? 0 : Math.Clamp(selectedIndex, 0, flat - 1);
 
+            // Grey placeholder rows mark a loading stage
+            // (docs/Global-Search-Phased-Loading-Logic.md). They are appended
+            // after the real sections and carry no bool Tag, so Up/Down,
+            // Enter and click can never land on one.
+            bool loading = skeletonRows > 0;
+            for (int i = 0; i < Math.Max(0, skeletonRows); i++)
+                SectionsHost.Children.Add(BuildSkeletonRow());
+
             // Rows and text are painted; the reserved icon slots fill from the
             // shared trailing schedule (pause, then small batches). A newer
             // render or a hide cancels this run through its generation.
             _iconReveal.Arm(_iconSlots.Count, FillIconSlot);
 
             bool empty = flat == 0;
-            EmptyCard.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
-            if (empty)
+            // While a stage is loading the skeleton is the message; the empty
+            // card would claim a verdict ("No files or folders match") before
+            // the engine has answered.
+            EmptyCard.Visibility = empty && !loading ? Visibility.Visible : Visibility.Collapsed;
+            if (empty && !loading)
             {
                 string q = (query ?? string.Empty).Trim();
                 if (!string.IsNullOrEmpty(emptyText))
@@ -795,22 +830,72 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
 
     /// <summary>
     /// Fills one reserved icon slot (the <see cref="IconReveal"/> fill step).
-    /// Fail-soft: the presenter already degrades to the flat glyph. Never throws.
+    /// The shell lookup runs on the shared icon worker, so a slow cloud or
+    /// network icon can never freeze typing; the frozen result is applied on
+    /// the dispatcher only while that slot is still on screen (owner report
+    /// 2026-11-17: keys queued up to 848 ms). Fail-soft: the presenter
+    /// already degrades to the flat glyph. Never throws.
     /// </summary>
     private void FillIconSlot(int index)
     {
         if (index < 0 || index >= _iconSlots.Count)
             return;
         IconSlot slot = _iconSlots[index];
-        FileIconView.FillSlot(
-            slot.Slot, slot.Name, slot.Path, slot.IsFolder, slot.Geometry, slot.Brush);
+        SystemFileIcons.Request(slot.Name, slot.Path, slot.IsFolder, source =>
+        {
+            _iconReady.Enqueue((slot, source));
+            try { Dispatcher.BeginInvoke(new Action(StartIconApply)); } catch { }
+        });
+    }
+
+    /// <summary>Starts the one batched apply tick (UI thread). Never throws.</summary>
+    private void StartIconApply()
+    {
+        try
+        {
+            if (!_iconApplyTimer.IsEnabled)
+                _iconApplyTimer.Start();
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Applies every icon the worker has finished, in one UI tick, so a full
+    /// list costs one layout pass instead of one per row. A slot from a
+    /// superseded render is skipped. Never throws.
+    /// </summary>
+    private void DrainReadyIcons()
+    {
+        try
+        {
+            while (_iconReady.TryDequeue(out (IconSlot Slot, ImageSource? Source) ready))
+            {
+                if (!_iconSlots.Contains(ready.Slot))
+                    continue;
+                FileIconView.ApplySlot(
+                    ready.Slot.Slot, ready.Source, ready.Slot.Geometry, ready.Slot.Brush);
+            }
+            if (_iconReady.IsEmpty)
+                _iconApplyTimer.Stop();
+        }
+        catch { }
     }
 
     /// <summary>
     /// Fills every pending icon now. Tests only: the schedule itself is
-    /// covered by <c>IconRevealTests</c> on the same fill step.
+    /// covered by <c>IconRevealTests</c> on the same fill step. Runs the
+    /// lookup inline so a render test never waits on the icon worker.
     /// </summary>
-    internal void FlushIconRevealForTests() => _iconReveal.Flush();
+    internal void FlushIconRevealForTests()
+    {
+        _iconReveal.Cancel();
+        for (int i = 0; i < _iconSlots.Count; i++)
+        {
+            IconSlot slot = _iconSlots[i];
+            FileIconView.FillSlot(
+                slot.Slot, slot.Name, slot.Path, slot.IsFolder, slot.Geometry, slot.Brush);
+        }
+    }
 
     /// <summary>
     /// The one colour of a curated list kind (owner decision 2026-11-17):
@@ -829,6 +914,68 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         GlobalSearchSectionKind.FolderAlias => AppTheme.Brush("FolderAliasForeground"),
         _ => null,
     };
+
+    /// <summary>
+    /// One grey placeholder row for a loading stage
+    /// (docs/Global-Search-Phased-Loading-Logic.md). Never a result: no bool
+    /// Tag (the selection helpers only read those), no hit testing, no icon
+    /// slot. Three of these make the waiting area visible without pretending
+    /// to know how many rows will arrive.
+    /// </summary>
+    private static Border BuildSkeletonRow()
+    {
+        var bars = new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(12, 0, 0, 0),
+        };
+        bars.Children.Add(new Border
+        {
+            Width = 260,
+            Height = 10,
+            CornerRadius = new CornerRadius(5),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Background = AppTheme.Brush("SelectedBackground"),
+            Margin = new Thickness(0, 0, 0, 6),
+        });
+        bars.Children.Add(new Border
+        {
+            Width = 180,
+            Height = 8,
+            CornerRadius = new CornerRadius(4),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Background = AppTheme.Brush("QueryBarBorder"),
+        });
+        var grid = new Grid { Margin = new Thickness(10, 0, 10, 0) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var icon = new Border
+        {
+            Width = 16,
+            Height = 16,
+            CornerRadius = new CornerRadius(4),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+            Background = AppTheme.Brush("HoverBackground"),
+        };
+        Grid.SetColumn(icon, 0);
+        Grid.SetColumn(bars, 1);
+        grid.Children.Add(icon);
+        grid.Children.Add(bars);
+        var row = new Border
+        {
+            MinHeight = 44,
+            Padding = AppTheme.Thickness("RowContentMargin", new Thickness(10, 5, 10, 5)),
+            CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", new CornerRadius(9)),
+            Background = Brushes.Transparent,
+            IsHitTestVisible = false,
+            Child = grid,
+        };
+        row.SetValue(
+            System.Windows.Automation.AutomationProperties.AutomationIdProperty,
+            "ExplorerTypeSearch.GlobalSearchSkeleton");
+        return row;
+    }
 
     private Border BuildRow(
         GlobalSearchRow row, bool selected, int flatIndex,

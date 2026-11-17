@@ -2,8 +2,78 @@
 
 **Updated:** 2026-11-17
 **LANE:** feature
-**LOGIC_SHEET:** docs/Open-Folder-Focus-Logic.md
-**Status:** v13.0.0 shipped (clean tree, tag pushed, both zips on GitHub). Open-folder focus built; owner click-through pending. The list-colour/folder-alias work (now carried through the settings groups and management pages), list-alias feature, and run-count badge remain built and awaiting the owner's screen check.
+**LOGIC_SHEET:** docs/Global-Search-Phased-Loading-Logic.md
+**Status:** v13.0.0 shipped (clean tree, tag pushed, both zips on GitHub). **Global Search Step 1 (phased loading) is built and waiting for the owner's screen check** (see the top entry). Open-folder focus built; owner click-through pending. The list-colour/folder-alias work (now carried through the settings groups and management pages), list-alias feature, and run-count badge remain built and awaiting the owner's screen check. 2026-11-17 bug fix: the `VSR` folder now appears for `vsr papa office` (see its entry).
+
+**Next planned step:** the owner checks Step 1 on screen. **Step 2 — the reuse cache — is NOT started** and must not start until that check passes; it needs its own Logic Sheet with its own exactness gates.
+
+## 2026-11-17 — live freeze after the Step 1 check (fixed; published)
+
+The owner's 22:01 test is in `log-5.md`: the full list took 0.8–1.06 s from the last key (0.65–0.91 s of search plus the 150 ms quiet wait), and five keys queued **up to 848 ms** when the window reopened. The log under-reported the felt time because the query clock started after the quiet wait and the key-queue wait was a separate line.
+
+**Fixed:** result-row icons now resolve on one shared **STA icon worker** (`SystemFileIcons.Request`) and are applied on the dispatcher only while the row is still on screen — a slow cloud/network `SHGetFileInfo` can no longer freeze typing. Both the Global Search list and the Explorer popup use it; only the folder panel and short management-page lists still resolve inline. The query clock now starts at the last key, and `globalsearch.open` / `.shown` / `.focus` / `.icon` make the window open and the shell lookups visible. Gate: **3018 passed, 0 failed**; both publishes rebuilt and the Release exe restarted.
+
+**Still true:** the complete answer has a floor of 150 ms quiet wait + 250 ms path settle + 0.33–0.61 s Everything path scan. The name rows appear at ~0.2 s. Cutting that floor means changing the owner's 150 ms or the safety pause, or building the Step 2 cache — each needs the owner's decision.
+
+**Second live test (23:00):** opening took 607 ms (`showMs=494`), the first result 745 ms, and two keys still queued **1336 / 1155 ms** after the final paint. The shell icon lookups took 524 and 1171 ms but ran on the worker — the freeze was the worker's results being applied **one dispatcher action per icon**, so 85 rows caused 85 layout passes. Fixed by queueing finished icons and applying them in one 20 ms tick (`GlobalSearchWindow.DrainReadyIcons`). The full-list answer also showed `nameMs=380` + `partialMs=197` for a 200-name row band; the hidden-attribute check on 85 shortlist rows is the 197 ms part.
+
+**23:15 — no results:** not the app. Everything's UI window had vanished while its process and service stayed alive; a direct SDK query took **8.3 s, then 52 s**. Restarting the Everything UI process reloaded the index (direct query **420 ms**); SwiftLocate was restarted too, so it connects to the new process. The app still has no timeout, so a hung engine shows the skeleton forever — the non-blocking SDK is tech debt #17.
+
+**23:40 — rebuild gate flake fixed:** the four swallow tests that need a live foreground window were failing the gate only when run inside the full suite (they passed alone): `GetForegroundWindow()` can be zero for an instant while another test destroys its window. They now poll up to 2 s through `TestForeground.Root`; assertions are unchanged. Rebuild passed 3018/0 and published Release + Dev (v13.0.0). SwiftLocate starts Everything when it is missing; the index took ~90 s to reload, then a direct query returned **362 ms / 42 results**.
+
+## 2026-11-17 — Global Search Step 1: phased loading (approved; built, waiting for your check)
+
+The owner approved `docs/Global-Search-Phased-Loading-Logic.md` on 17/11/2026. Step 1 is built to the frozen rules, with one documented limit (an `@alias` scope paints both bands in one paint from its single scoped scan — see "Not done / limits"): typing paints instantly; after a 150 ms quiet wait the name matches paint, then the folder-path matches fill in below a divider; grey skeleton rows mark each loading stage; old whole-disk rows vanish at the first key. **No reuse cache** — that is Step 2 and is not started.
+
+**What the owner now sees:**
+- Every key: the character, caret and local Favourites/History/aliases paint at once; the previous whole-disk rows are gone; three grey skeleton rows mark the whole-disk area and the footer reads `Searching the whole disk…`.
+- 150 ms after the last key, Stage 1 paints the name matches under `Search results`.
+- Stage 2 appends the folder-path matches under `Also matching folder paths`, keeping the existing 250 ms settle for that scan. When Stage 1 already fills the Max results limit, Stage 2 is skipped entirely (no divider, no scan).
+- No name match: the skeleton stays until both stages finish, then `No files or folders match “…”`.
+- A failure removes the skeleton, keeps any painted name rows and the local lists, and shows the existing failure sentence.
+- `~`, `file:`/`folder:`, `@recent`, My lists keep today's shapes. An `@alias` scope shows the same two named bands — name matches above the `Also matching folder paths` divider — from its one scoped scan, but both bands appear in the same paint because the scan is one answer. Every search after the wait is fresh.
+
+**Where it lives:** `Services/GlobalSearchPhasePolicy.cs` (the 150 ms quiet wait, the Stage-2 skip rule, three skeleton rows); `Services/GlobalSearchController.cs` (`BeginDiskQueryAfterQuietWait`, the `_loadStage` state, `_nameBand`/`_pathTail`, `SetFinalDiskRows`, failure keeps Stage 1); `Services/GlobalSearchFilter.cs` (`pathTail`, `PathStageTitle`, one shared `DiskRows` builder for both bands); `Services/IGlobalSearch.cs` (`Render(..., skeletonRows)`); `UI/GlobalSearchWindow.xaml.cs` (`BuildSkeletonRow`, the empty card hidden while loading). No new setting, screen, saved key, or log line.
+
+**Proof:** 30 new non-live test cases — `GlobalSearchPhasePolicyTests` (literal 150/3 values and the Stage-2 boundary table), `GlobalSearchControllerTests` (quiet wait holds/replaces, clear-on-key, divider split, Stage-2 skip, failure keeps name rows, Escape, local-only lists, quiet wait 0, a key that starts no query cancels the one in flight, alias divider from one scan), `EverythingGlobalSearchSourceTests` (name-only partial, remembered name matches fill Stage 1, hidden name rows do not fill it), `GlobalSearchFilterTests` (divider order and no path twice), `GlobalSearchWindowRenderTests` (skeleton never a row, empty card hidden, divider header + row order). **Eleven mutations** were run and restored red: bypass the quiet wait, `<=` in the Stage-2 boundary, make a skeleton a row, drop the path tail, keep old disk rows on the key, wipe name rows on failure, let a path-only remembered row into Stage 1, skip Stage 2 on remembered name matches, disable the alias split, skip the cancel on a key that starts no query, and count candidates instead of painted rows for the Stage-2 skip. Gate: `dotnet build -p:Platform=x64 -warnaserror` → **0 warnings, 0 errors**; `dotnet test -p:Platform=x64 --filter Category!=Live` → **3017 passed, 0 failed** (from 2984; multiple consecutive full runs green. One earlier run aborted with a test-host process crash after 699 tests and did not reproduce — recorded, not hidden.)
+
+**Milestone audit (dual-axis, 17/11/2026, after the build):** Axis 1 (the approved sheet) found four real gaps, all fixed and mutation-proven: (a) Stage 1 could include a remembered Recent path whose own name lacked a word — Stage 1 is now **name matches only**, through one shared `SearchResultRanker.IsNameMatch`; (b) the Stage-2 skip counted raw name candidates, so hidden rows could fill the limit and leave a short list — it now counts the **ranked, visible** name rows; (c) an `@alias` answer painted as one plain section — it is now split for display into the same two named bands from the same single scan (Rule 8 kept); (d) a key that starts no new query (emptied box, conflict, dead or bare alias) did not cancel the answer in flight, so a late answer for the old text could paint — every key now cancels. Axis 2: build 0 warnings; no money/database surface touched; loading/empty/error states and the non-selectable skeleton re-checked; no duplicate owner or dead code. The convention test also caught that `scripts/Rebuild-SwiftLocate.ps1` had vanished from the working tree (it cannot delete itself; the rebuild script only removes `.exe` files) — restored exactly from HEAD before the final run.
+
+**Live probe (temporary harness, deleted after the run):** real Everything index — name band 42-75 ms, `vsr papa office` total 663 ms (the path band is the 588 ms part); the controller's key handler returned in **0.28 ms average / 3.76 ms maximum** over a 15-key burst while real searches were in flight (zero keys over 50 ms); the real window's typing paint (10 local rows + 3 skeleton rows) averaged **7.9-9.6 ms**, against **52.5-65 ms** for the old 85-whole-disk-row paint; the final query painted 20 rows with no skeleton.
+
+**Gate repair (unrelated pre-existing flake, test-only):** `SearchPopupRenderTests.Icons_StayBlankThroughTheFirstSlice_ThenLandFromTheSharedReveal` carried a 200 ms wall-clock budget and failed 1 of 3 isolated runs on this loaded machine — the same clock-measures-the-machine shape the sibling four-row test fixed on 2026-11-15. The budget is gone; the landing wait is a generous 3 s, and the speed stays pinned clock-free by `IconSchedule_IsHalfThePreviousPause_BatchStaysSmall`. 3/3 isolated runs green afterwards; the test was renamed because it no longer claims the old-pause timing.
+
+### Owner click-through
+
+1. Start `src\ExplorerTypeSearch\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\SwiftLocate_Release.exe` (or the Dev exe).
+2. Tap `Ctrl` twice and type `vsr` one key at a time. Expected: each character lands immediately; three grey placeholder rows sit under the lists; a moment later the `VSR` folder appears under `Search results`.
+3. Type on to `vsr papa office`. Expected: the two agent-session folders whose names spell all three words paint first, then `Also matching folder paths` fills in below with the `VSR` folder, `2024-25`, `2025-26` and the rest.
+4. Delete the whole word `office` in one sweep. Expected: the old path rows vanish at the first key, the skeleton returns, and a fresh `vsr papa` answer paints; no `office` row survives into the new answer.
+5. Type into the box while Stage 2 is still filling in. Expected: every character appears at once; the late Stage 2 rows for the old text never paint.
+
+**Not done / limits:**
+- An `@alias` scope does not paint in two timed stages: its existing scoped engine call is a single name-or-path scan, so the skeleton shows and then both named bands (name matches above the `Also matching folder paths` divider, path-only rows below) appear in the same paint. Splitting it into two scans would violate the sheet's Rule 8; the display split keeps the sheet's two named bands true inside the scope without a second search.
+- The 50 ms input target is measured as key handler + window paint (0.28 ms / 7.9-9.6 ms), not with a physical keyboard from this session; the click-through above is the live check of the real feel.
+- The first `Ctrl Ctrl` hook/window install was already paid at startup (`GlobalSearchController.Warm()` at idle and the shortcut registered in `AppController.Start`), so no new warm code was needed; that part is unchanged, not newly measured.
+- The reuse cache (Step 2) is **not** built.
+
+**Docs:** Logic Sheet marked APPROVED 17/11/2026; `AI_LEDGER.md` (Global Search bullet, two one-home rows, tech debt 15 rewritten, a new trap separating "debounce" from "quiet wait", plus the four audit traps), `docs/Global-Search-Spec.md` (Typing + walkthrough row 4), `docs/Global-Search-Diagnostics.md`, `docs/Performance-Best-Practices.md` (item 2 + §8.1 addendum), `docs/GLOSSARY.md` (name match, path match, quiet wait, skeleton), `docs/USER_GUIDE.md` (what happens while you type), `CURRENT_STATE.md`.
+
+## 2026-11-17 — "vsr papa office" never listed the VSR folder (bug, owner report)
+
+Owner report with screenshot: typing `vsr papa office` listed deep descendants under `…\mayank work\VSR` but never the `VSR` folder itself. Root cause: the path band asked Everything for 4 × the visible rows (340 at `maxResults` 85). Everything answers a path query sorted by NAME and truncates, so 340 descendants named `01…`, `.git`, `2025-26` filled the window before `VSR` — the ranker's nearest-to-name rule had no row to rank. Measured on the live index: `"vsr" "papa" "office"` is **4,583 path matches**; the folder sorts after the 340-row cut.
+
+**Fix:** `EverythingGlobalSearchSource` asks for the engine's **whole answer** (`EverythingSearchService.MaxPreparedFetch`, 50,000) on every band it ranks: the ordinary split-band path tail, and the single call a `~` name-only / `@alias` query makes (that call IS its name band). `CandidateBudget` (4× visible, ceiling 400) remains only for a keyword-only box (`file:` / `folder:` with no word), whose answer is already alphabetical and is never re-ranked. No new setting, screen, or log line, and the name band still paints first.
+
+**Proof:** two new tests, each red-proven against the 4× cut and green after it — `EverythingGlobalSearchSourceTests.PathBand_AsksForTheWholeAnswer_SoALateNamedFolderLeads` (first row was `…\VSR\2025-26\FinancialStatementsApp`) and `NameOnlyQuery_AsksForTheWholeNameAnswer_SoALateNamedRowIsNotCut` (asked 80 rows, now 50,000; the late exact row leads). Temporary live probe through the real `EverythingGlobalSearchSource` on this index (deleted after the run): **`VSR` is row 2 of 85** behind the two `.commandcode` / `.grok` session folders whose names spell all three words; `…\Papa Office\VSR` and `…\VSR Pvt Ltd` follow at rows 3-4; the answer took 408 ms (name band + path band + rank). Gate: build 0 warnings; `dotnet test -p:Platform=x64` → **2984 passed, 0 failed**.
+
+**Where it lives:** `Services/EverythingGlobalSearchSource.cs` (path-band call + `CandidateBudget` comment), `Services/EverythingSearchService.cs` (`PreparedFetchLimit` comment). Docs: `docs/Global-Search-Path-Logic.md` rule 5 + handoff, `docs/Global-Search-Spec.md` path bullet, `docs/Performance-Best-Practices.md` items 7/1.6, `AI_LEDGER.md` candidate-pool row.
+
+### Owner click-through
+
+1. Start `src\ExplorerTypeSearch\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\SwiftLocate_Release.exe` (or the Dev exe).
+2. Tap `Ctrl` twice and type `vsr papa office`.
+3. Expected: the `VSR` folder is one of the first four Search results. The two `.commandcode` / `.grok` session folders whose names spell the three words come first, and your used `FinancialStatementsApp` folder may sit just above it; `VSR Pvt Ltd` and the other VSR folders follow.
 
 ## 2026-11-17 — v13.0.0 release (shipped)
 
