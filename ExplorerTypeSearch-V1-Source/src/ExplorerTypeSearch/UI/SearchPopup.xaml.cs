@@ -201,13 +201,6 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     //   teardown delay. The snap reads as snappy, Listary-like, not janky.
     private bool _searching;
     private bool _emptyStateShown;
-    private Storyboard? _searchPulse;
-
-    private const double OpenFadeMs = 110;
-    private const double OpenRiseMs = 150;
-    private const double OpenRisePx = 10;
-    private const double ListEntranceMs = 110;
-    private const double WorkPulseMs = 650;
 
     /// <summary>True when a render clock exists (real presentation).</summary>
     private bool IsComposed()
@@ -277,6 +270,8 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         };
         ApplyKeyCapLabel(HintKeyEnterIcon, "Enter");
         ApplyKeyCapLabel(HintKeyEscIcon, "Esc");
+        BuildSkeletonRows();
+        PanelDepth.Attach(RootHost, RootScaleHost);
         // Slider range from the single settings-owned range (XAML cannot take
         // an int x:Static for the double-typed range — it throws at first
         // render). Suppressed: raising Minimum coerces Value and would
@@ -1074,26 +1069,40 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     }
 
     /// <summary>
-    /// Open motion: inner host fades 0→1 while rising 10px→0 (ease-out).
-    /// Base values in XAML ARE the final state; the From values below only
-    /// manifest with a render clock (see <see cref="IsComposed"/>). Skipped
-    /// headless: sync final state, zero test impact. Never throws.
+    /// Fills the first-paint skeleton from the one shared builder: three
+    /// rows with a real result's icon square, name bone, path bone, height
+    /// and radius. No bordered cards; the bones breathe through
+    /// <see cref="Motion.Pulse"/> while a search is in flight.
+    /// </summary>
+    private void BuildSkeletonRows()
+    {
+        double height = AppTheme.Double("ResultRowMinHeight", 32);
+        for (int i = 0; i < 3; i++)
+            SkeletonHost.Children.Add(SkeletonRow.Build(height));
+    }
+
+    /// <summary>
+    /// Open motion: the panel fades 0→1 while rising 10px→0 over the shared
+    /// Quick duration. Base values in XAML ARE the final state; the From
+    /// values only manifest with a render clock and with animations enabled.
+    /// Skipped headless or under reduced motion: sync final state, zero test
+    /// impact. Never throws.
     /// </summary>
     private void PlayOpenAnimation()
     {
-        if (!IsComposed())
+        if (!IsComposed() || !Motion.Animate())
             return;
         try
         {
-            var fade = new DoubleAnimation(0.0, 1.0, new Duration(TimeSpan.FromMilliseconds(OpenFadeMs)))
+            var fade = new DoubleAnimation(0.0, 1.0, Ms(Motion.QuickMs))
             {
                 FillBehavior = FillBehavior.Stop,
             };
             Storyboard.SetTarget(fade, RootScaleHost);
             Storyboard.SetTargetProperty(fade, new PropertyPath(UIElement.OpacityProperty));
-            var rise = new DoubleAnimation(OpenRisePx, 0.0, new Duration(TimeSpan.FromMilliseconds(OpenRiseMs)))
+            var rise = new DoubleAnimation(Motion.IntroRisePx, 0.0, Ms(Motion.QuickMs))
             {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+                EasingFunction = Motion.Ease(),
                 FillBehavior = FillBehavior.Stop,
             };
             Storyboard.SetTarget(rise, RootRiseTransform);
@@ -1107,26 +1116,28 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     }
 
     /// <summary>
-    /// First-results entrance: the list fades 0.35→1 once per session (empty
-    /// → rows transition only). Per-keystroke re-renders paint instantly —
-    /// fading every keystroke would shimmer constantly. Composed-only, like
-    /// <see cref="PlayOpenAnimation"/>. Never throws.
+    /// First-results entrance: the first twelve rows settle in order over the
+    /// shared durations (UI/Motion owns the timing and the cap). Per-keystroke
+    /// re-renders paint instantly; a fade on every keystroke would shimmer
+    /// constantly. Composed-only, like <see cref="PlayOpenAnimation"/>.
+    /// Never throws.
     /// </summary>
     private void PlayListEntrance()
     {
-        if (!IsComposed())
+        if (!IsComposed() || !Motion.Animate())
             return;
         try
         {
-            var fade = new DoubleAnimation(0.35, 1.0, new Duration(TimeSpan.FromMilliseconds(ListEntranceMs)))
+            var rows = new List<UIElement>();
+            int count = Math.Min(ResultsList.Items.Count, Motion.StaggerMax);
+            for (int i = 0; i < count; i++)
             {
-                FillBehavior = FillBehavior.Stop,
-            };
-            Storyboard.SetTarget(fade, ResultsList);
-            Storyboard.SetTargetProperty(fade, new PropertyPath(UIElement.OpacityProperty));
-            var sb = new Storyboard();
-            sb.Children.Add(fade);
-            sb.Begin(this);
+                if (ResultsList.ItemContainerGenerator.ContainerFromIndex(i) is UIElement row)
+                    rows.Add(row);
+            }
+            if (rows.Count == 0)
+                rows.Add(ResultsList);
+            Motion.Stagger(rows);
         }
         catch { }
     }
@@ -1156,10 +1167,10 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     }
 
     /// <summary>
-    /// In-flight shimmer: the skeleton breathes 0.45↔1 until stopped.
-    /// Composed-only (a clockless Begin would freeze the From value).
-    /// Controllable (stopped by name owner) so Hide/results restore base
-    /// values deterministically. Never throws.
+    /// In-flight breathing: the skeleton rows pulse through UI/Motion (one
+    /// owner of the duration and the stagger). Composed-only; stopped by
+    /// <see cref="StopSearchPulse"/> so Hide/results restore the base value
+    /// deterministically. Never throws.
     /// </summary>
     private void StartSearchPulse()
     {
@@ -1167,26 +1178,30 @@ public partial class SearchPopup : Window, ISearchPopupChrome
             return;
         try
         {
-            var sb = new Storyboard
-            {
-                RepeatBehavior = RepeatBehavior.Forever,
-                AutoReverse = true,
-            };
-            var bones = new DoubleAnimation(0.45, 1.0, new Duration(TimeSpan.FromMilliseconds(WorkPulseMs)));
-            Storyboard.SetTarget(bones, SkeletonHost);
-            Storyboard.SetTargetProperty(bones, new PropertyPath(UIElement.OpacityProperty));
-            sb.Children.Add(bones);
-            _searchPulse = sb;
-            sb.Begin(this, true);
+            var bones = SkeletonHost.Children.OfType<UIElement>().ToList();
+            Motion.Pulse(bones);
         }
         catch { }
     }
 
     private void StopSearchPulse()
     {
-        try { _searchPulse?.Stop(this); } catch { }
-        _searchPulse = null;
+        try
+        {
+            SkeletonHost.BeginAnimation(UIElement.OpacityProperty, null);
+            foreach (UIElement bone in SkeletonHost.Children.OfType<UIElement>())
+            {
+                bone.BeginAnimation(UIElement.OpacityProperty, null);
+                bone.Opacity = 1.0;
+            }
+            SkeletonHost.Opacity = 1.0;
+        }
+        catch { }
     }
+
+    /// <summary>Duration helper: the value itself lives in UI/Motion.</summary>
+    private static Duration Ms(double milliseconds) =>
+        new(TimeSpan.FromMilliseconds(milliseconds));
 
     /// <summary>
     /// One-shot first-frame tick (see <c>_showKeyTs</c>): logs
