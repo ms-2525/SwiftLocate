@@ -18,10 +18,7 @@
         AutomationProperties.Name="Folder panel">
     <Grid>
     <Border x:Name="RootScaleHost"
-            Background="{StaticResource PopupBackground}"
-            BorderBrush="{StaticResource PopupBorder}"
-            BorderThickness="1"
-            CornerRadius="{StaticResource PopupCornerRadius}"
+            Style="{StaticResource AppPanelFrame}"
             Padding="{StaticResource PopupPadding}">
         <!-- ClearTypeHint goes BELOW the scaled RootScaleHost (same rule as
              the search popup): layered windows disable ClearType, and this is

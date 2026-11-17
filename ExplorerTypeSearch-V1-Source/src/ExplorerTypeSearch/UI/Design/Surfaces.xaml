@@ -1,0 +1,19 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- =====================================================================
+         SURFACES: how a surface is composed — the panel frame, row chrome,
+         section headers, empty states, skeletons. Values come from
+         Tokens.xaml; nothing here declares a colour literal.
+         ===================================================================== -->
+
+    <!-- The window panel: the one edge every window shares. Opaque by
+         design (a layered window needs an opaque backdrop for ClearType),
+         one 1px hairline, one corner radius. Padding stays per window. -->
+    <Style x:Key="AppPanelFrame" TargetType="{x:Type Border}">
+        <Setter Property="Background" Value="{StaticResource PopupBackground}"/>
+        <Setter Property="BorderBrush" Value="{StaticResource PopupBorder}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="{StaticResource PopupCornerRadius}"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+    </Style>
+</ResourceDictionary>

@@ -48,10 +48,7 @@
     </Window.Resources>
     <Grid>
     <Border x:Name="RootScaleHost"
-            Background="{StaticResource PopupBackground}"
-            BorderBrush="{StaticResource PopupBorder}"
-            BorderThickness="1"
-            CornerRadius="{StaticResource PopupCornerRadius}"
+            Style="{StaticResource AppPanelFrame}"
             Padding="{StaticResource PopupPadding}">
         <!-- Entrance motion target (code-behind, From-based): opacity +
              rise on ShowFor. Base values ARE the final state, so headless /

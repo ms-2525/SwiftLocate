@@ -17,10 +17,7 @@
         AutomationProperties.Name="Global Search">
     <Grid>
         <Border x:Name="RootBorder"
-                Background="{StaticResource PopupBackground}"
-                BorderBrush="{StaticResource PopupBorder}"
-                BorderThickness="1"
-                CornerRadius="{StaticResource PopupCornerRadius}">
+                Style="{StaticResource AppPanelFrame}">
             <!-- ClearTypeHint goes below the layered window's root: an opaque
                  backdrop plus this hint is what keeps text crisp (same rule
                  as the search popup and the folder panel). -->

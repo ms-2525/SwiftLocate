@@ -19,10 +19,7 @@
         PreviewKeyDown="Window_PreviewKeyDown">
     <Grid>
         <Border x:Name="RootBorder"
-                Background="{StaticResource PopupBackground}"
-                BorderBrush="{StaticResource PopupBorder}"
-                BorderThickness="1"
-                CornerRadius="{StaticResource PopupCornerRadius}">
+                Style="{StaticResource AppPanelFrame}">
             <!-- Opaque backdrop + this hint keep text crisp in a layered window. -->
             <Grid RenderOptions.ClearTypeHint="Enabled">
                 <Grid.RowDefinitions>

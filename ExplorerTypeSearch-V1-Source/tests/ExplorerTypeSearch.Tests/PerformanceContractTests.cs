@@ -40,22 +40,23 @@ public sealed class PerformanceContractTests : IDisposable
     }
 
     /// <summary>
-    /// Every theme brush in App.xaml is frozen. An unfrozen brush registers a
-    /// change-notification handler per element that uses it, so assigning one
-    /// to a row subscribes that row to the brush — per row, per keystroke. A
-    /// frozen brush also keeps the token shareable across threads, which
-    /// background icon extraction depends on.
+    /// Every theme brush in the design dictionaries is frozen. An unfrozen
+    /// brush registers a change-notification handler per element that uses
+    /// it, so assigning one to a row subscribes that row to the brush — per
+    /// row, per keystroke. A frozen brush also keeps the token shareable
+    /// across threads, which background icon extraction depends on.
+    /// The app's resource root is a merge list (App.xaml), so the walk has to
+    /// include every merged dictionary.
     /// </summary>
     [Fact]
     public void ThemeBrushes_AreFrozen()
     {
         RunOnSta(() =>
         {
-            var resources = System.Windows.Application.Current!.Resources;
             var brushes = new List<(string Key, Brush Brush)>();
-            foreach (object key in resources.Keys)
+            foreach ((object key, object value) in Flatten(System.Windows.Application.Current!.Resources))
             {
-                if (resources[key] is Brush brush)
+                if (value is Brush brush)
                     brushes.Add((key.ToString() ?? "?", brush));
             }
 
@@ -70,6 +71,15 @@ public sealed class PerformanceContractTests : IDisposable
                 "These theme brushes are not frozen and will register change "
                 + "handlers on every row that uses them: " + string.Join(", ", unfrozen));
         });
+    }
+
+    private static IEnumerable<(object Key, object Value)> Flatten(ResourceDictionary dictionary)
+    {
+        foreach (object key in dictionary.Keys)
+            yield return (key, dictionary[key]);
+        foreach (ResourceDictionary merged in dictionary.MergedDictionaries)
+            foreach ((object key, object value) in Flatten(merged))
+                yield return (key, value);
     }
 
     /// <summary>

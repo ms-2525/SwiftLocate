@@ -1,0 +1,104 @@
+<ResourceDictionary x:Class="ExplorerTypeSearch.UI.Design.BaseResources"
+                    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- =====================================================================
+         BASE: the implicit styles every control in the app inherits.
+         Window, TextBlock, TextBox, Run, ScrollBar, ScrollViewer.
+         Values come from Tokens.xaml only. No per-feature layout here.
+         ===================================================================== -->
+
+    <!-- Modern scrollbar (app-wide implicit: results list AND the
+         Features readme window): thin rounded thumb floating over a
+         transparent track — no 90s arrow buttons. Vertical only: no
+         horizontal template is provided on purpose. Thumb drag,
+         track-click paging and mouse-wheel all keep working: the
+         template preserves PART_Track with page commands. -->
+    <Style TargetType="{x:Type ScrollBar}">
+        <Setter Property="Width" Value="{StaticResource ScrollBarWidth}"/>
+        <Setter Property="MinWidth" Value="{StaticResource ScrollBarWidth}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ScrollBar}">
+                    <Grid Background="Transparent">
+                        <Track x:Name="PART_Track"
+                               IsDirectionReversed="True"
+                               Focusable="False">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Command="ScrollBar.PageUpCommand"
+                                              Focusable="False">
+                                    <RepeatButton.Template>
+                                        <ControlTemplate TargetType="{x:Type RepeatButton}">
+                                            <Rectangle Fill="Transparent"/>
+                                        </ControlTemplate>
+                                    </RepeatButton.Template>
+                                </RepeatButton>
+                            </Track.DecreaseRepeatButton>
+                            <Track.Thumb>
+                                <Thumb Focusable="False">
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="{x:Type Thumb}">
+                                            <Border x:Name="ThumbBorder"
+                                                    Background="{StaticResource ScrollThumb}"
+                                                    CornerRadius="{StaticResource SmallCornerRadius}"
+                                                    Margin="{StaticResource ScrollThumbMargin}"
+                                                    MinHeight="{StaticResource ScrollThumbMinHeight}"/>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="ThumbBorder"
+                                                            Property="Background"
+                                                            Value="{StaticResource ScrollThumbHover}"/>
+                                                </Trigger>
+                                                <Trigger Property="IsDragging" Value="True">
+                                                    <Setter TargetName="ThumbBorder"
+                                                            Property="Background"
+                                                            Value="{StaticResource ScrollThumbPressed}"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Track.Thumb>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Command="ScrollBar.PageDownCommand"
+                                              Focusable="False">
+                                    <RepeatButton.Template>
+                                        <ControlTemplate TargetType="{x:Type RepeatButton}">
+                                            <Rectangle Fill="Transparent"/>
+                                        </ControlTemplate>
+                                    </RepeatButton.Template>
+                                </RepeatButton>
+                            </Track.IncreaseRepeatButton>
+                        </Track>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <!-- Wheel scrolling app-wide: moves in proportion to the wheel delta
+         instead of once per wheel MESSAGE. Stock WPF over-scrolls
+         precision trackpads (a burst of small deltas) because it ignores
+         the magnitude; see Services/WheelScroll. Implicit so the results
+         list (inside the ListBox template) and plain text panels behave
+         the same. The handler lives in Base.xaml.cs because an EventSetter
+         resolves against its dictionary's own class. -->
+    <Style TargetType="{x:Type ScrollViewer}">
+        <EventSetter Event="PreviewMouseWheel" Handler="OnScrollViewerPreviewMouseWheel"/>
+    </Style>
+    <!-- Central theme font link: every window inherits the bundled voice
+         via these implicit styles (no per-TextBlock FontFamily needed).
+         Explicit local FontFamily still wins where set. -->
+    <Style TargetType="{x:Type Window}">
+        <Setter Property="FontFamily" Value="{StaticResource AppMonoFontFamily}"/>
+        <Setter Property="FontStyle" Value="{StaticResource BodyFontStyle}"/>
+    </Style>
+    <Style TargetType="{x:Type TextBlock}">
+        <Setter Property="FontFamily" Value="{StaticResource AppMonoFontFamily}"/>
+    </Style>
+    <Style TargetType="{x:Type TextBox}">
+        <Setter Property="FontFamily" Value="{StaticResource AppMonoFontFamily}"/>
+    </Style>
+    <Style TargetType="{x:Type Run}">
+        <Setter Property="FontFamily" Value="{StaticResource AppMonoFontFamily}"/>
+    </Style>
+</ResourceDictionary>

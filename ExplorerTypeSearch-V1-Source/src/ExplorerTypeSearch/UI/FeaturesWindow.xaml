@@ -20,12 +20,8 @@
          notes" row. Same dark chrome as the search popup. The text lives
          here in XAML — add more TextBlocks below and the ScrollViewer grows
          a scrollbar automatically, no code change needed. -->
-    <Border Background="{StaticResource PopupBackground}"
-            BorderBrush="{StaticResource PopupBorder}"
-            BorderThickness="1"
-            CornerRadius="{StaticResource PopupCornerRadius}"
+    <Border Style="{StaticResource AppPanelFrame}"
             Padding="{StaticResource PopupPadding}"
-            SnapsToDevicePixels="True"
             RenderOptions.ClearTypeHint="Enabled">
         <Grid>
             <Grid.RowDefinitions>

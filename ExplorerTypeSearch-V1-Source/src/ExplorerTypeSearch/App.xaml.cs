@@ -1,6 +1,4 @@
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
 using ExplorerTypeSearch.Services;
 
 namespace ExplorerTypeSearch;
@@ -81,19 +79,6 @@ public partial class App : System.Windows.Application
             // Fail fast per TDD §15, but leave the diagnostic behind.
             AppLogger.Unexpected("startup", AppLogger.ErrorCategory(ex));
             throw;
-        }
-    }
-
-    /// <summary>
-    /// App-wide wheel scrolling (implicit ScrollViewer style in App.xaml):
-    /// delta-proportional, so precision-trackpad bursts no longer over-scroll.
-    /// </summary>
-    private void OnScrollViewerPreviewMouseWheel(object sender, MouseWheelEventArgs e)
-    {
-        if (sender is ScrollViewer scroller
-            && WheelScroll.Handle(scroller, e.Delta, e.OriginalSource as DependencyObject))
-        {
-            e.Handled = true;
         }
     }
 
