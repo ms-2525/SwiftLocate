@@ -157,6 +157,24 @@ public sealed class GlobalSearchControllerTests
         Assert.Equal(75, h.View.MaxResultsPainted);
     }
 
+    /// <summary>
+    /// The three list sections carry their live sizes; the window only draws
+    /// them, so the controller must pass the store counts on every paint.
+    /// </summary>
+    [Fact]
+    public void SettingsPage_IsToldTheLiveListCounts()
+    {
+        using var h = new Harness();
+        h.Exclusions.TryAdd(@"D:\No", _ => true);
+        h.Lists.TryAddList("myexe", _ => false);
+
+        h.Controller.OpenSettings();
+
+        Assert.Equal(1, h.View.ExclusionCount);
+        Assert.Equal(2, h.View.AliasCount);   // the harness fixture: od + wk
+        Assert.Equal(1, h.View.ListCount);
+    }
+
     [Fact]
     public void PickMaxResults_PersistsTheGlobalLimit_AndLeavesThePopupLimitAlone()
     {

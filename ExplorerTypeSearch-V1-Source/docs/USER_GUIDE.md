@@ -148,7 +148,9 @@ Handy tricks:
 
 To change anything, click the small gear button at the bottom of Global
 Search. Settings has pages for Favourites, Excluded folders, Folder aliases
-and My lists. While you are on a settings page, Global Search stays open even
+and My lists. Beside each section title it also shows how many entries that
+list holds right now, so you can see at a glance whether it is empty. While
+you are on a settings page, Global Search stays open even
 if you click elsewhere. Press **Esc** (or the **Back** button) to leave. On
 a page with a text box, the first Esc clears the box and the next one goes
 back.

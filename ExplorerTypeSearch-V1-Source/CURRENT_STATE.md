@@ -16,6 +16,7 @@ The approved `docs/UI-Redesign-Plan.md` and its ten tickets are implemented. Eve
 - The app keeps its previous monospaced font (bundled JetBrains Mono) everywhere: names, paths, buttons, chips, badges and counts. The owner compared it with a reading font on 18/11 and kept the mono one; Inter was removed. Result and folder paths are upright, not italic.
 - Headers that sit flush against the panel edge (Global Search's search bar, Snippets' header) round their top corners. They previously painted square over the panel's rounded top edge, so those two windows looked rounded at the bottom and square at the top.
 - The Global Search shortcut strip now uses the same vector key caps as the Explorer popup: chevron arrows, and Enter/Esc built as filled letter outlines by `UI/KeyCapLabel.cs`. Previously those caps were 9px text glyphs, so the Enter symbol blurred and sat off-centre. The word labels use the shared 11px hint style.
+- Global Search **settings** shows the live item count beside the `Excluded folders`, `Folder aliases` and `My lists` section titles, in each section's colour. The tiles below no longer repeat the section name; they keep the explanation and the Manage button.
 - Four corner sizes only: 4 (chips) / 6 (controls) / 9 (rows, fields) / 12 (panels).
 - A chosen row is a soft white wash with a thin 2px bar on its left, not a grey block. Hover fades in 120ms; a chosen row never takes the hover tint.
 - Six type badges (Excel, Word, PowerPoint, PDF, folder, neutral). Every other file kind uses the neutral chip; the eleven long-tail colours are gone.
@@ -23,7 +24,7 @@ The approved `docs/UI-Redesign-Plan.md` and its ten tickets are implemented. Eve
 - Empty states are one muted line with no bordered card.
 - Windows **Settings → Accessibility → Visual effects → Animation effects** off makes everything appear already in place, with nothing lost.
 
-**Proof:** `dotnet build -p:Platform=x64 -warnaserror` 0 warnings; `dotnet test -p:Platform=x64 --filter Category!=Live` → **3127 passed, 0 failed, twice in a row**; `scripts\Rebuild-SwiftLocate.ps1` ran its own gate, published Release + Dev, retargeted Start-on-login, removed 15 stale build files, wrote both v13.0.0 zips and started nothing.
+**Proof:** `dotnet build -p:Platform=x64 -warnaserror` 0 warnings; `dotnet test -p:Platform=x64 --filter Category!=Live` → **3129 passed, 0 failed, twice in a row**; `scripts\Rebuild-SwiftLocate.ps1` ran its own gate, published Release + Dev, retargeted Start-on-login, removed 15 stale build files, wrote both v13.0.0 zips and started nothing.
 
 `UiDesignConventionTests` scans all of `UI/**` with an **empty allow-list**: any hex colour, numeric radius, numeric font size, `FromMilliseconds(<n>)` or `DropShadowEffect` outside its owner fails with the file and the token to use. `DesignSystemDocTests` proves `docs/DESIGN-SYSTEM.md` §2 and `Tokens.xaml` agree in both directions. The final sweep migrated **135** hand-coded values. `TestApplication.Ensure` was fixed to wait for the shared WPF host's resources instead of returning on a non-null `Application.Current` (intermittent empty-dictionary failures). `GlobalSearchControllerTests.QuietWaitGate.Release` now waits for the slot to exist before releasing it: a release issued straight after `Type()` could beat the async send's registration and throw, which is the flake that fired once in the first run today and is now proven stable over three isolated runs plus two full green runs.
 
@@ -36,8 +37,9 @@ The approved `docs/UI-Redesign-Plan.md` and its ten tickets are implemented. Eve
 3. Type `pdf`. Expected: a red-tinted PDF badge. Type a kind with no badge pair (for example `.log`) and the chip is neutral grey, not coloured.
 4. Tap `Ctrl` twice and type `vsr papa office`. Expected: the Global Search window fades and rises, all four of its corners are rounded, its first rows settle in order; right-click a row and the menu pops. It is still 1352×858 at the same place on screen.
 5. In an Open/Save dialog, open the folder panel. Expected: the same look; the selected row is tinted **only while the panel holds the keyboard**. Click back into the file list and the tint releases.
-6. Open Snippets, and the Features/notes card from the lens menu. Expected: the same panel edge and shadow, and empty lists show one muted line with no box around it.
-7. Optional: turn Windows animation effects off, then reopen. Expected: no fade or rise; everything is already in place.
+6. Open the gear in Global Search. Expected: `EXCLUDED FOLDERS · n`, `FOLDER ALIASES · n` and `MY LISTS · n` show the live counts in each section's colour, and the tiles below explain the feature without repeating the name. Add or remove one item and reopen the gear; the count follows.
+7. Open Snippets, and the Features/notes card from the lens menu. Expected: the same panel edge and shadow, and empty lists show one muted line with no box around it.
+8. Optional: turn Windows animation effects off, then reopen. Expected: no fade or rise; everything is already in place.
 
 ### Not done / limits
 

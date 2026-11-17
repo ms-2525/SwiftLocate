@@ -68,7 +68,9 @@ public interface IGlobalSearchView
     /// <summary>
     /// Renders the settings page instead of the list.
     /// <paramref name="hasRecentItems"/> decides the Clear recent row's
-    /// sentence and whether its button is enabled.
+    /// sentence and whether its button is enabled. The three counts are the
+    /// live sizes of the Excluded folders, Folder aliases and My lists
+    /// sections, shown once in each section title.
     /// </summary>
     void ShowSettings(
         bool open,
@@ -79,7 +81,10 @@ public interface IGlobalSearchView
         string fileKeyword,
         string? keywordError,
         int maxResults,
-        bool hasRecentItems);
+        bool hasRecentItems,
+        int exclusionCount = 0,
+        int aliasCount = 0,
+        int listCount = 0);
 
     /// <summary>
     /// Opens the row action menu (Ctrl+K / right-click) for the already

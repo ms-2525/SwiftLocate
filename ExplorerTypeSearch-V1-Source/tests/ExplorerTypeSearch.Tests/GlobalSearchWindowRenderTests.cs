@@ -420,6 +420,52 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
         });
     }
 
+    /// <summary>
+    /// Owner request 18/11: the three list sections show how many items they
+    /// hold, once, in the section title's colour — and the tile no longer
+    /// repeats the section name as a row title.
+    /// </summary>
+    [Fact]
+    public void SettingsSections_ShowTheirItemCount_AndDoNotRepeatTheNameInTheRow()
+    {
+        RunOnSta(window =>
+        {
+            var view = (IGlobalSearchView)window;
+            view.ShowSettings(
+                true, true, "Ctrl Ctrl", true, "folder:", "file:", null, 20, true,
+                exclusionCount: 3, aliasCount: 2, listCount: 4);
+
+            var host = (StackPanel)window.FindName("SettingsHost")!;
+            var texts = Descendants<TextBlock>(host).ToList();
+
+            void CountIs(string text, string brush)
+            {
+                TextBlock count = texts.Single(t => t.Text == text);
+                Assert.Same(AppTheme.Brush(brush), count.Foreground);
+            }
+
+            CountIs("· 3", "CloseGlyph");
+            CountIs("· 2", "FolderAliasForeground");
+            CountIs("· 4", "FolderListForeground");
+
+            // The name appears only as the section title, never again in a row.
+            Assert.DoesNotContain(texts, t => t.Text == "Excluded folders");
+            Assert.DoesNotContain(texts, t => t.Text == "Folder aliases");
+            Assert.DoesNotContain(texts, t => t.Text == "My lists");
+
+            // A later paint updates the numbers instead of keeping stale ones.
+            view.ShowSettings(
+                true, true, "Ctrl Ctrl", true, "folder:", "file:", null, 20, true,
+                exclusionCount: 7, aliasCount: 0, listCount: 1);
+            host = (StackPanel)window.FindName("SettingsHost")!;
+            texts = Descendants<TextBlock>(host).ToList();
+            Assert.Contains(texts, t => t.Text == "· 7");
+            Assert.Contains(texts, t => t.Text == "· 0");
+            Assert.Contains(texts, t => t.Text == "· 1");
+            Assert.DoesNotContain(texts, t => t.Text == "· 3");
+        });
+    }
+
     [Fact]
     public void SettingsPage_HasOneHistorySwitch_OnlyForGlobalSearch()
     {
@@ -483,8 +529,10 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
                 .ToList();
 
             Assert.Contains("EXCLUDED FOLDERS", texts);
-            Assert.Contains("Excluded folders", texts);
+            Assert.DoesNotContain("Excluded folders", texts);
             Assert.Contains("Manage…", texts);
+            Assert.Contains(
+                texts, t => t.StartsWith("Hidden from every search", StringComparison.Ordinal));
             Assert.Contains(
                 Descendants<Border>(host),
                 b => AutomationProperties.GetAutomationId(b) ==
@@ -579,7 +627,9 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
                 .ToList();
 
             Assert.Contains("FOLDER ALIASES", texts);
-            Assert.Contains("Folder aliases", texts);
+            Assert.DoesNotContain("Folder aliases", texts);
+            Assert.Contains(
+                texts, t => t.StartsWith("Type @alias as the first word", StringComparison.Ordinal));
             Assert.Contains(
                 Descendants<Border>(host),
                 b => AutomationProperties.GetAutomationId(b) ==
@@ -680,7 +730,9 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
                 .ToList();
 
             Assert.Contains("MY LISTS", texts);
-            Assert.Contains("My lists", texts);
+            Assert.DoesNotContain("My lists", texts);
+            Assert.Contains(
+                texts, t => t.StartsWith("Type @name as the first word", StringComparison.Ordinal));
             Assert.Contains(
                 Descendants<Border>(host),
                 b => AutomationProperties.GetAutomationId(b) ==

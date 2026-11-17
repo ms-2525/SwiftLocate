@@ -1527,7 +1527,10 @@ public sealed class GlobalSearchController : IDisposable
             _rootSettings.Keywords.File,
             _keywordError,
             _settings.MaxResults,
-            _recent.Count > 0);
+            _recent.Count > 0,
+            _exclusions.Count,
+            _aliases.Count,
+            _lists.Count);
         IReadOnlyList<FavouriteEntry> entries = Array.Empty<FavouriteEntry>();
         try { entries = _favourites.DisplayEntries; } catch { }
         view.ShowFavouritesPage(_favouritesPageOpen, entries, _favouritesPageError);

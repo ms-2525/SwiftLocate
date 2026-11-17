@@ -88,6 +88,11 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     // True while the Recent store holds at least one path: the settings page's
     // Clear recent button is enabled only then.
     private bool _hasRecentItems;
+    // Live list sizes as last drawn, so the settings titles can be rebuilt by
+    // the "i" toggle without asking the controller again.
+    private int _exclusionCount;
+    private int _aliasCount;
+    private int _listCount;
     // Whole-disk row limit as last drawn, so the slider can repaint this page
     // on its own and the pill can never disagree with the saved value.
     private int _maxResults = GlobalSearchSettings.DefaultMaxResults;
@@ -1287,7 +1292,8 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         bool open, bool enabled, string shortcutLabel,
         bool showHistory,
         string folderKeyword, string fileKeyword, string? keywordError,
-        int maxResults, bool hasRecentItems)
+        int maxResults, bool hasRecentItems,
+        int exclusionCount, int aliasCount, int listCount)
     {
         try
         {
@@ -1302,6 +1308,9 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             _fileKeyword = fileKeyword ?? string.Empty;
             _keywordError = keywordError;
             _hasRecentItems = hasRecentItems;
+            _exclusionCount = Math.Max(0, exclusionCount);
+            _aliasCount = Math.Max(0, aliasCount);
+            _listCount = Math.Max(0, listCount);
             _maxResults = GlobalSearchSettings.ClampMaxResults(maxResults);
             SettingsPage.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
             if (!open)
@@ -1371,18 +1380,18 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
                     + ". Separate from the Explorer popup's own limit.",
                 BuildMaxResultsControl()));
 
-            SettingsHost.Children.Add(SettingsGroup("Excluded folders", "CloseGlyph"));
+            SettingsHost.Children.Add(SettingsGroup("Excluded folders", "CloseGlyph", _exclusionCount));
             Border manageExclusions = ActionButton(
                 "Manage…",
                 () => ExclusionsManageRequested?.Invoke(this, EventArgs.Empty));
             System.Windows.Automation.AutomationProperties.SetAutomationId(
                 manageExclusions, "ExplorerTypeSearch.GlobalSearchExclusionsSettingsManage");
             SettingsHost.Children.Add(SettingsRow(
-                "Excluded folders",
+                null,
                 "Hidden from every search, with everything inside it. Favourites, History, and Recent are not affected.",
                 manageExclusions));
 
-            SettingsHost.Children.Add(SettingsGroup("Folder aliases", "FolderAliasForeground"));
+            SettingsHost.Children.Add(SettingsGroup("Folder aliases", "FolderAliasForeground", _aliasCount));
             Border manageAliases = ActionButton(
                 "Manage…",
                 () => AliasesManageRequested?.Invoke(this, EventArgs.Empty));
@@ -1396,20 +1405,20 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             aliasActions.Children.Add(BuildAliasRulesButton());
             aliasActions.Children.Add(manageAliases);
             SettingsHost.Children.Add(SettingsRow(
-                "Folder aliases",
+                null,
                 "Type @alias as the first word to search one folder. A matching alias turns the query green.",
                 aliasActions));
             if (_aliasRulesOpen)
                 SettingsHost.Children.Add(BuildAliasRulesTable());
 
-            SettingsHost.Children.Add(SettingsGroup("My lists", "FolderListForeground"));
+            SettingsHost.Children.Add(SettingsGroup("My lists", "FolderListForeground", _listCount));
             Border manageLists = ActionButton(
                 "Manage…",
                 () => ListsManageRequested?.Invoke(this, EventArgs.Empty));
             System.Windows.Automation.AutomationProperties.SetAutomationId(
                 manageLists, "ExplorerTypeSearch.GlobalSearchListsSettingsManage");
             SettingsHost.Children.Add(SettingsRow(
-                "My lists",
+                null,
                 "Type @name as the first word to see only your picked files and folders.",
                 manageLists));
 
@@ -1763,27 +1772,56 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     /// same colour as that list's section header and rows (owner decision
     /// 2026-11-17); neutral groups keep <c>HintText</c>. Never throws.
     /// </summary>
-    private TextBlock SettingsGroup(string title, string? brushToken = null) => new()
+    /// <summary>
+    /// A settings section title in its list colour. The optional count is
+    /// drawn once, here, and never repeated as a row title inside the tile.
+    /// </summary>
+    private UIElement SettingsGroup(string title, string? brushToken = null, int? count = null)
     {
-        Text = title.ToUpperInvariant(),
-        FontSize = AppTheme.FontSize("MetaFontSize", 10),
-        Foreground = AppTheme.Brush(brushToken ?? "HintText"),
-        Margin = new Thickness(2, 14, 2, 6),
-    };
+        var brush = AppTheme.Brush(brushToken ?? "HintText");
+        var row = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Margin = new Thickness(2, 14, 2, 6),
+        };
+        row.Children.Add(new TextBlock
+        {
+            Text = title.ToUpperInvariant(),
+            FontSize = AppTheme.FontSize("MetaFontSize", 10),
+            Foreground = brush,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        if (count is int value)
+        {
+            row.Children.Add(new TextBlock
+            {
+                Text = "· " + value,
+                FontFamily = AppTheme.MonoFontFamily(),
+                FontSize = AppTheme.FontSize("MetaFontSize", 10),
+                Foreground = brush,
+                Margin = new Thickness(8, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+        }
+        return row;
+    }
 
-    private Border SettingsRow(string name, string description, UIElement action)
+    private Border SettingsRow(string? name, string description, UIElement action)
     {
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var text = new StackPanel();
-        text.Children.Add(new TextBlock
+        if (!string.IsNullOrWhiteSpace(name))
         {
-            Text = name,
-            FontSize = AppTheme.FontSize("PathFontSize", 12),
-            Foreground = AppTheme.Brush("PrimaryText"),
-        });
+            text.Children.Add(new TextBlock
+            {
+                Text = name,
+                FontSize = AppTheme.FontSize("PathFontSize", 12),
+                Foreground = AppTheme.Brush("PrimaryText"),
+            });
+        }
         text.Children.Add(new TextBlock
         {
             Text = description,
@@ -1964,7 +2002,10 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             _fileKeyword,
             _keywordError,
             _maxResults,
-            _hasRecentItems);
+            _hasRecentItems,
+            _exclusionCount,
+            _aliasCount,
+            _listCount);
     }
 
     private Border ToggleButton(bool on, Action<bool> changed)

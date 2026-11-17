@@ -123,7 +123,10 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
         string fileKeyword,
         string? keywordError,
         int maxResults,
-        bool hasRecentItems)
+        bool hasRecentItems,
+        int exclusionCount = 0,
+        int aliasCount = 0,
+        int listCount = 0)
     {
         SettingsOpen = open;
         GlobalSearchHistory = showHistory;
@@ -132,8 +135,18 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
         KeywordError = keywordError;
         MaxResultsPainted = maxResults;
         HasRecentItems = hasRecentItems;
+        ExclusionCount = exclusionCount;
+        AliasCount = aliasCount;
+        ListCount = listCount;
         SettingsPaintCount++;
     }
+
+    /// <summary>Live sizes the settings page was told to show.</summary>
+    public int ExclusionCount { get; private set; }
+
+    public int AliasCount { get; private set; }
+
+    public int ListCount { get; private set; }
 
     /// <summary>True when the settings page was told Recent has paths.</summary>
     public bool HasRecentItems { get; private set; }
