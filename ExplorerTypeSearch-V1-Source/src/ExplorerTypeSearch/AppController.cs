@@ -593,6 +593,9 @@ public sealed class AppController : IDisposable
         // One live alias store for Global Search: typed `@alias` as the first
         // word scopes the whole query to that folder (docs/Folder-Aliases-Logic.md).
         var aliases = new FolderAliases(settings.Aliases);
+        // One live list-alias store: typed `@name` shows only its picked
+        // files and folders (docs/List-Aliases-Logic.md).
+        var lists = new ListAliases(settings.ListAliases);
         // The Recent list is separate from History: files and folders opened
         // from Global Search, count-ranked and capped at 50.
         var recent = new GlobalSearchRecent(settings.RecentItems);
@@ -659,7 +662,26 @@ public sealed class AppController : IDisposable
         var globalSearch = new GlobalSearchController(
             () => new UI.GlobalSearchWindow(),
             () => MouseMonitorPlacement(),
-            new EverythingGlobalSearchSource(search, aliases),
+            new EverythingGlobalSearchSource(
+                search,
+                aliases,
+                recent,
+                // A path the owner already opened is always a candidate, so it
+                // has to be one that may be shown at all: still on disk and not
+                // in the excluded list (the one rule every search surface obeys).
+                (path, isFolder) => !exclusions.IsExcluded(path)
+                    && (isFolder ? SafeDirectoryExists(path) : SafeFileExists(path)),
+                // `@od~` is that folder's own children: read the folder instead
+                // of paying Everything's 250-500 ms parent: scan. Exclusions are
+                // applied here, because this answer never reaches the service
+                // that normally applies them.
+                (folder, parsed) =>
+                {
+                    DirectFolderListing.FolderRead read =
+                        DirectFolderListing.ReadFolder(folder, parsed, DialogFileTypeFilter.ShowAll);
+                    return new DirectFolderListing.FolderRead(
+                        exclusions.Keep(read.Rows), read.Complete);
+                }),
             panelHistory,
             panelFavourites,
             exclusions,
@@ -675,6 +697,7 @@ public sealed class AppController : IDisposable
                     settings.FolderPanel.FavouriteDisplay = panelFavourites.ToSavedDisplay();
                     settings.Exclusions = exclusions.ToSaved().ToList();
                     settings.Aliases = aliases.ToSaved().ToList();
+                    settings.ListAliases = lists.ToSaved().ToList();
                     settings.RecentItems = recent.ToSaved().ToList();
                     settings.Save();
                 }
@@ -686,11 +709,12 @@ public sealed class AppController : IDisposable
             revealInExplorer: path => SafeRevealInExplorer(path),
             copyText: text => SafeCopyText(text),
             showProperties: path => ShellProperties.Show(path),
-            navigateExisting: path => SafeOpenFolder(path),
+            navigateExisting: path => SafeFocusExistingFolder(path),
             openNewWindow: path => SafeOpenFolder(path),
             aliases: aliases,
             aliasReserved: snippetStore.OwnsAliasWord,
-            recent: recent);
+            recent: recent,
+            lists: lists);
         // The trigger runs on the shortcut's own listener thread for a
         // double-tap gesture (a low-level hook callback). A WPF window can
         // only be built on the dispatcher thread, so marshal first — this is
@@ -772,7 +796,8 @@ public sealed class AppController : IDisposable
                 }
                 catch { }
             },
-            triggerReserved: aliases.Has);
+            triggerReserved: aliases.Has,
+            triggerListReserved: lists.Has);
         return new AppController(
             dispatcher,
             new KeyboardHookService(),
@@ -875,6 +900,25 @@ public sealed class AppController : IDisposable
     }
 
     /// <summary>
+    /// The "existing window" half of a Global Search folder open: brings
+    /// forward the Explorer window already showing exactly that folder
+    /// (docs/Open-Folder-Focus-Logic.md). False means "nothing provably
+    /// showing it" and the caller opens a new window, exactly as before.
+    /// Never navigates, moves or resizes the window; never throws.
+    /// </summary>
+    private static bool SafeFocusExistingFolder(string folder)
+    {
+        try
+        {
+            return ExplorerSelectionService.TryFocusExistingFolder(folder);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Opens a folder with the Shell (the same call the app already uses for
     /// folders): an existing Explorer window is reused when Windows can, and
     /// a new one opens otherwise. A folder open is navigation only — never a
@@ -957,7 +1001,8 @@ public sealed class AppController : IDisposable
         {
             _mouse.Start(
                 e => _dispatcher.BeginInvoke(() => HandleMouseClick(e)),
-                () => _sessions.IsSessionActive || PanelOwnsKeyboard);
+                () => _sessions.IsSessionActive || PanelOwnsKeyboard
+                    || (_snippets?.IsEnabled == true));
             _foreground.Start(
                 hwnd => _dispatcher.BeginInvoke(() => HandleForeground(hwnd)));
         }
@@ -1059,6 +1104,10 @@ public sealed class AppController : IDisposable
             try { _ = System.Windows.Forms.Screen.AllScreens.Length; } catch { }
             try { ShellWindowLocator.Warmup(); } catch { }
             try { SystemFileIcons.Warmup(); } catch { }
+            // Global Search's window is built lazily on its first shortcut;
+            // paying the XAML/JIT bill at idle keeps that first open instant.
+            // Warm() is inert while the component is off.
+            try { _globalSearch?.Warm(); } catch { }
             // The window in front may already be File Explorer. It will not
             // send a "came to the front" signal for a window that was open
             // before this program started.
@@ -1188,7 +1237,19 @@ public sealed class AppController : IDisposable
         // Folder panel follows the same foreground event (observe-only; the
         // panel controller shows/hides its own window). Never affects
         // dismissal below. Disabled (or unwired) is a no-op by contract.
-        try { _folderPanel?.Observe(foregroundHwnd); } catch { }
+        // Our own windows are never a search surface, but the file picker we
+        // open ourselves (Browse on a Global Search page) IS a real Open
+        // window: the panel follows it like any other program's, above Global
+        // Search and below the picker, and hides when that picker closes and
+        // its owner comes back (owner report 2026-11-16).
+        try
+        {
+            if (IsOwnProcessWindow(foregroundHwnd))
+                _folderPanel?.ObserveOwnWindow(foregroundHwnd);
+            else
+                _folderPanel?.Observe(foregroundHwnd);
+        }
+        catch { }
         try { WarmForExplorer(foregroundHwnd); } catch { }
         if (!_sessions.IsSessionActive)
             return;
@@ -1210,11 +1271,22 @@ public sealed class AppController : IDisposable
     }
 
     /// <summary>
+    /// The one attention-loss decision for a non-picker dialog: a foreign
+    /// dialog ends the session; our own chrome (lens menu, Features card,
+    /// Snippets page, own Browse picker) never does. Pinned by the literal
+    /// table in <c>AppControllerTests</c>. Never throws.
+    /// </summary>
+    internal static bool IsAttentionLoss(bool isDialog, bool ownProcess) =>
+        isDialog && !ownProcess;
+
+    /// <summary>
     /// True when <paramref name="hwnd"/> (GA_ROOT-resolved inside) belongs
-    /// to this process — i.e. our own popup, lens menu, Features pop, or
-    /// tray menu. Used for dismissal only: any such foreground / click is
-    /// interacting with the search app, never attention loss. Zero or
-    /// unreadable resolves to false (fail-safe toward closing). Never throws.
+    /// to this process — i.e. our own popup, lens menu, Features pop,
+    /// tray menu, settings window, or our own file picker. Used for
+    /// dismissal, panel follow, and session start: any such foreground /
+    /// click is interacting with the search app, never attention loss, and
+    /// our own windows are never a search surface. Zero or unreadable
+    /// resolves to false (fail-safe toward closing). Never throws.
     /// </summary>
     private static bool IsOwnProcessWindow(IntPtr hwnd)
     {
@@ -1388,6 +1460,11 @@ public sealed class AppController : IDisposable
     /// </summary>
     private void HandleMouseClick(MouseClickEvent e)
     {
+        // Snippets Rule 5: any mouse click clears the typed tail — even with
+        // no session and no panel keyboard (the mouse gate above stays open
+        // while the snippet switch is on so this line is reached). First, so
+        // the session-active early return below can never skip it.
+        try { _snippets?.NotifyExternalClick(); } catch { }
         // Folder panel owns the keyboard: a click on the panel belongs to
         // it (the search-bar click acquires via the view event); any click
         // elsewhere hands the keyboard back FIRST, then routes as today
@@ -1815,7 +1892,14 @@ public sealed class AppController : IDisposable
         bool filePicker = TryReadFilePicker(out hwnd, out folder, out binding, out dialogFingerprint, out bool isDialog);
         if (!filePicker && isDialog)
         {
-            _sessions.ContextLost();
+            // Our own chrome (lens menu, Features card, Snippets page, or the
+            // Browse picker we opened) is not attention loss. A key pressed
+            // there must not end the live session; a foreign dialog still does.
+            if (IsAttentionLoss(isDialog: true,
+                    ownProcess: IsOwnProcessWindow(NativeMethods.GetForegroundWindow())))
+            {
+                _sessions.ContextLost();
+            }
             return;
         }
         if (!filePicker && !_explorer.TryGetPrimedFileList(out hwnd, out folder, out binding))
@@ -1905,6 +1989,16 @@ public sealed class AppController : IDisposable
         isDialog = false;
         try
         {
+            // Our own windows are never a search surface — notably our own
+            // file picker (Browse from a list): typing there stays native,
+            // and no session, popup, or panel follow can hijack it. Marked
+            // as a dialog so the keystroke never falls through into Explorer
+            // classification either. Never throws.
+            if (IsOwnProcessWindow(NativeMethods.GetForegroundWindow()))
+            {
+                isDialog = true;
+                return false;
+            }
             IntPtr root = FileWindowInFront(NativeMethods.GetForegroundWindow());
             if (root == IntPtr.Zero)
                 return false;

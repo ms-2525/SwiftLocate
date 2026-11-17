@@ -17,6 +17,8 @@ The user should be able to open any normal File Explorer folder, leave the Explo
 
 The product is intentionally narrow. It is not intended to become a general launcher, desktop search application, content search engine, clipboard manager, or replacement for Everything.
 
+Two owner-requested additions extend it without changing that boundary: **Global Search** (a separate Raycast-style whole-PC file/folder surface with its own master switch — `docs/Global-Search-Spec.md`) and **Snippets** (text expansion with its own master switch — `docs/Snippets-Logic.md`). The Explorer type-to-search popup stays the core product.
+
 The product's value is the interaction layer:
 
 **Explorer + type-to-search + Listary-like result popup + Everything search speed.**

@@ -19,21 +19,36 @@ namespace ExplorerTypeSearch.Services;
 /// Pure function over data — fully unit-testable, no Everything/COM/UI.
 ///
 /// Multi-word shaping (<see cref="Shape(IEnumerable{SearchResult}, IReadOnlyList{string}, SearchMatchMode, int)"/>)
-/// extends the same contract per owner decision (entire phrase first):
+/// extends the same contract with the name-quality order used by launcher
+/// and fuzzy finders (fzf's exact → prefix → boundary → contains bonuses,
+/// with its "prefer the match in the filename portion" path tiebreak):
 /// <list type="number">
+/// <item>Name EQUALS the entire phrase (owner report 2026-11-15: the folder
+/// actually called <c>sharex</c> must outrank everything else).</item>
 /// <item>Name STARTS WITH the entire phrase (single word = the rule above).</item>
+/// <item>Entire phrase at a word boundary (after a space, <c>-</c>, <c>_</c>,
+/// <c>.</c>, or a lower→Upper camel hump).</item>
 /// <item>Entire phrase contained elsewhere.</item>
-/// <item>Every word contained, in the same order.</item>
-/// <item>Every word contained, in any order.</item>
+/// <item>Every word contained in the name, in the same order.</item>
+/// <item>Every word contained in the name, in any order.</item>
 /// <item>OR mode only: first word contained (partial match).</item>
 /// <item>OR mode only: some other word contained (partial match).</item>
+/// <item>Path mode only: entire phrase in the full path.</item>
+/// <item>Path mode only: every word in the full path, in the same order.</item>
+/// <item>Path mode only: every word in the full path, in any order.</item>
 /// </list>
-/// then alphabetical (case-insensitive, ordinal tiebreak — the same total
-/// determinism, so same-name file+folder collisions keep a stable pick).
-/// AND mode filters to tiers 0–3; single-word queries behave identically
-/// in both modes. Per-word matching is <see cref="NameMatcher"/> (contains
-/// for literals; wildcard words are not re-filtered). Phrase tiers 0–1
-/// apply only when the phrase has no wildcards.
+/// then, inside one tier: a path already opened from Global Search first (its
+/// 0-based Recent position), then the most matched words, then — for path-only
+/// rows — the match closest to the file name (fewest folder segments after
+/// it), then the earliest match position in the matched text (name for name
+/// rows, full path for path rows), then alphabetical (case-insensitive,
+/// ordinal tiebreak — the same total determinism, so same-name file+folder
+/// collisions keep a stable pick).
+/// AND mode filters to name tiers 0–5; path mode adds path tiers 8–10.
+/// Single-word
+/// queries behave identically in both modes. Per-word matching is
+/// <see cref="NameMatcher"/> (contains for literals; wildcard words are not
+/// re-filtered). Phrase tiers 0–3 apply only when the phrase has no wildcards.
 /// </summary>
 public static class SearchResultRanker
 {
@@ -44,6 +59,20 @@ public static class SearchResultRanker
     /// from "more than N".
     /// </summary>
     public const int VisibleCap = 50;
+
+    // One ordered vocabulary for the whole app (see the class table). Lower
+    // ranks first; a name match is ALWAYS a lower rank than any path-only one.
+    private const int NameExact = 0;
+    private const int NamePrefix = 1;
+    private const int NameWordBoundary = 2;
+    private const int NameContains = 3;
+    private const int NameAllWordsInOrder = 4;
+    private const int NameAllWordsAnyOrder = 5;
+    private const int OrFirstWord = 6;
+    private const int OrOtherWord = 7;
+    private const int PathPhrase = 8;
+    private const int PathSameOrder = 9;
+    private const int PathAnyOrder = 10;
 
     /// <summary>
     /// Keeps at most <paramref name="visibleCap"/> rows and reports whether
@@ -62,7 +91,8 @@ public static class SearchResultRanker
     }
 
     public static IReadOnlyList<SearchResult> Shape(
-        IEnumerable<SearchResult> candidates, string normalizedQuery, int maxResults)
+        IEnumerable<SearchResult> candidates, string normalizedQuery, int maxResults,
+        Func<string, int>? usageRank = null)
     {
         if (candidates is null) throw new ArgumentNullException(nameof(candidates));
         if (string.IsNullOrEmpty(normalizedQuery))
@@ -70,20 +100,18 @@ public static class SearchResultRanker
         if (maxResults <= 0)
             throw new ArgumentOutOfRangeException(nameof(maxResults), "Must be positive.");
 
-        return candidates
-            .Where(r => NameMatcher.Matches(r.Name, normalizedQuery))
-            .OrderBy(r => PrefixBucket(r.Name, normalizedQuery))
-            .ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(r => r.Name, StringComparer.Ordinal)
-            .Take(maxResults)
-            .ToList();
+        // One ranking owner: a single word is just a one-word phrase, so both
+        // overloads can never drift into two different orders.
+        return Shape(candidates, new[] { normalizedQuery }, SearchMatchMode.And, maxResults,
+            usageRank: usageRank);
     }
 
     /// <summary>
-    /// Kind word with no name: alphabetical, already limited to that kind.
+    /// Kind word with no name: paths already opened from Global Search first
+    /// (their Recent position), then alphabetical, already limited to that kind.
     /// </summary>
     public static IReadOnlyList<SearchResult> ShapeAll(
-        IEnumerable<SearchResult> candidates, int maxResults)
+        IEnumerable<SearchResult> candidates, int maxResults, Func<string, int>? usageRank = null)
     {
         if (candidates is null)
             throw new ArgumentNullException(nameof(candidates));
@@ -92,7 +120,8 @@ public static class SearchResultRanker
 
         return candidates
             .Where(r => r is not null)
-            .OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(r => UsageOf(usageRank, r.FullPath))
+            .ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(r => r.Name, StringComparer.Ordinal)
             .Take(maxResults)
             .ToList();
@@ -139,13 +168,24 @@ public static class SearchResultRanker
     /// non-empty (use <see cref="EverythingQueryBuilder.Tokenize"/>);
     /// the phrase is the single-spaced join of the words.
     /// <paramref name="matchPath"/> keeps rows whose folder NAME does not
-    /// match but whose full path contains every word (Global Search's <c>~</c>
-    /// mode). Name matches always rank above path-only rows; path-only rows
-    /// are then ordered phrase → same order → any order, alphabetical inside.
+    /// match but whose full path contains every word (Global Search's default
+    /// path matching). A name that matches the words always ranks above a row
+    /// reached only through its folder path; inside the path tiers the match
+    /// nearest the file name wins (fzf's <c>pathname</c> tiebreak), then
+    /// alphabetical.
+    /// <paramref name="usageRank"/> is the owner's usage signal (docs/Recent-Logic.md
+    /// rule 16): 0-based position in the ranked list of paths already opened
+    /// from Global Search, or a negative number / no delegate for "never
+    /// used". A used NAME match leads the name band, most-used first — the
+    /// thing the owner uses comes back even when hundreds of identically named
+    /// folders sort above it (owner report 2026-11-15: their own
+    /// <c>publish.cmd</c> was buried under every <c>…\publish</c> folder on
+    /// the disk). It still never lifts a row that only matches through its
+    /// folder path above a name match (owner decision 2026-11-15).
     /// </summary>
     public static IReadOnlyList<SearchResult> Shape(
         IEnumerable<SearchResult> candidates, IReadOnlyList<string> words, SearchMatchMode mode, int maxResults,
-        bool matchPath = false)
+        bool matchPath = false, Func<string, int>? usageRank = null)
     {
         if (candidates is null) throw new ArgumentNullException(nameof(candidates));
         if (words is null || words.Count == 0)
@@ -158,18 +198,46 @@ public static class SearchResultRanker
         // tiers below are unreachable when only one word exists.
         bool orMode = mode == SearchMatchMode.Or && words.Count > 1;
 
-        var scored = new List<(SearchResult Result, int Tier)>();
+        var scored = new List<(SearchResult Result, int Tier, int MatchedWords, int Closeness, int Position, int Usage)>();
         foreach (var r in candidates)
         {
-            int tier = TierOf(r.Name, words, phrase, orMode);
+            if (r is null)
+                continue;
+            int matchedWords = NameWordsMatched(r.Name, words);
+            int tier = NameTierOf(r.Name, words, phrase);
+            if (tier < 0 && orMode)
+                tier = OrTierOf(r.Name, words);
+            int closeness = 0;
             if (tier < 0 && matchPath)
+            {
                 tier = PathTierOf(r.FullPath, words, phrase);
+                if (tier >= 0)
+                    closeness = PathCloseness(r.FullPath, words, phrase);
+            }
             if (tier >= 0)
-                scored.Add((r, tier));
+                scored.Add((r, tier, matchedWords, closeness,
+                    MatchPosition(tier < PathPhrase ? r.Name : r.FullPath, words, phrase),
+                    UsageOf(usageRank, r.FullPath)));
         }
 
-        IOrderedEnumerable<(SearchResult Result, int Tier)> ordered = scored
-            .OrderBy(t => t.Tier)
+        IOrderedEnumerable<(SearchResult Result, int Tier, int MatchedWords, int Closeness, int Position, int Usage)> ordered = scored
+            // Band first: every name match (the OR partials included) stays
+            // above every path-only row.
+            .OrderBy(t => t.Tier < PathPhrase ? 0 : 1)
+            // INSIDE the band the owner's own opens lead, in Recent order
+            // (rule 16): a name match he uses must never be buried under
+            // hundreds of identical names he never opened. A path-only row
+            // still cannot rise above a name match — the band key above holds.
+            .ThenBy(t => t.Usage)
+            .ThenBy(t => t.Tier)
+            .ThenByDescending(t => t.MatchedWords)
+            .ThenBy(t => t.Closeness)
+            // Then the earliest match wins: the file actually called X sits
+            // above a file with X buried in the middle of its name (owner
+            // report 2026-11-16: MonitorManager.exe under
+            // ..._monitormanager.exe_-_Everything.png). Only after that,
+            // alphabetical.
+            .ThenBy(t => t.Position)
             .ThenBy(t => t.Result.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(t => t.Result.Name, StringComparer.Ordinal);
         if (matchPath)
@@ -244,50 +312,179 @@ public static class SearchResultRanker
 
     /// <summary>
     /// Path-only tier for <c>matchPath</c> shaping; -1 = no path match.
-    /// Starts at 6 so every name tier (0–3, and OR partials 4–5) ranks first.
+    /// Every path tier sits below every name tier, so a row whose own name
+    /// matches can never be painted under one reached through its folder path.
     /// </summary>
     private static int PathTierOf(string path, IReadOnlyList<string> words, string phrase)
     {
         path ??= string.Empty;
         if (!NameMatcher.ContainsWildcard(phrase)
             && path.Contains(phrase, StringComparison.OrdinalIgnoreCase))
-            return 6;
+            return PathPhrase;
         if (!ContainsAll(path, words))
             return -1;
-        return InSameOrder(path, words) ? 7 : 8;
+        return InSameOrder(path, words) ? PathSameOrder : PathAnyOrder;
     }
 
-    /// <summary>Tier per the class table; -1 = filtered out.</summary>
-    private static int TierOf(string name, IReadOnlyList<string> words, string phrase, bool orMode)
+    /// <summary>
+    /// How far the matched text sits from the row's own name: the number of
+    /// folder separators after it. 0 = the match is inside the name, 1 = in the
+    /// parent folder, and so on. This is the fzf <c>pathname</c> tiebreak —
+    /// inside one path tier the row whose match is nearest its name comes first
+    /// (owner report 2026-11-15: <c>…\ShareX\Screenshots</c> must beat
+    /// <c>…\ShareX\Screenshots\2026-03</c>). Never throws.
+    /// </summary>
+    private static int PathCloseness(string path, IReadOnlyList<string> words, string phrase)
     {
-        if (!NameMatcher.ContainsWildcard(phrase)
-            && name.StartsWith(phrase, StringComparison.OrdinalIgnoreCase))
+        path ??= string.Empty;
+        int end = -1;
+        if (!NameMatcher.ContainsWildcard(phrase))
+        {
+            int at = path.LastIndexOf(phrase, StringComparison.OrdinalIgnoreCase);
+            if (at >= 0)
+                end = at + phrase.Length;
+        }
+        if (end < 0)
+        {
+            // Same left-to-right reading as the tier check, but the LAST
+            // matched word decides how close to the name the match landed.
+            int from = 0;
+            foreach (string word in words)
+            {
+                if (NameMatcher.ContainsWildcard(word))
+                    continue;
+                int i = path.IndexOf(word, from, StringComparison.OrdinalIgnoreCase);
+                if (i < 0)
+                    continue;
+                from = i + word.Length;
+                end = from;
+            }
+        }
+        if (end < 0 || end >= path.Length)
             return 0;
-        if (!NameMatcher.ContainsWildcard(phrase)
-            && name.Contains(phrase, StringComparison.OrdinalIgnoreCase))
-            return 1;
-        if (ContainsAll(name, words))
-            return InSameOrder(name, words) ? 2 : 3;
-        if (!orMode)
+        int separators = 0;
+        for (int i = end; i < path.Length; i++)
+        {
+            if (path[i] is '\\' or '/')
+                separators++;
+        }
+        return separators;
+    }
+
+    /// <summary>
+    /// The shared name-quality rank (see the class table): exact, prefix,
+    /// word boundary, contains, every word in order, every word any order.
+    /// -1 = the name does not match the words. Single owner, so the deeper
+    /// (subfolder) ranker and the whole-disk ranker can never disagree on
+    /// what a "name match" is. Never throws.
+    /// </summary>
+    internal static int NameTierOf(string? name, IReadOnlyList<string> words, string phrase)
+    {
+        name ??= string.Empty;
+        bool literal = !NameMatcher.ContainsWildcard(phrase);
+        if (literal)
+        {
+            if (name.Equals(phrase, StringComparison.OrdinalIgnoreCase))
+                return NameExact;
+            if (name.StartsWith(phrase, StringComparison.OrdinalIgnoreCase))
+                return NamePrefix;
+            int at = name.IndexOf(phrase, StringComparison.OrdinalIgnoreCase);
+            if (at >= 0)
+                return IsWordBoundary(name, at) ? NameWordBoundary : NameContains;
+        }
+        if (!ContainsAll(name, words))
             return -1;
+        return InSameOrder(name, words) ? NameAllWordsInOrder : NameAllWordsAnyOrder;
+    }
+
+    /// <summary>OR-mode partials: first word first, then any other word.</summary>
+    private static int OrTierOf(string name, IReadOnlyList<string> words)
+    {
         if (NameMatcher.Matches(name, words[0]))
-            return 4;
+            return OrFirstWord;
         for (int i = 1; i < words.Count; i++)
         {
             if (NameMatcher.Matches(name, words[i]))
-                return 5;
+                return OrOtherWord;
         }
         return -1;
     }
 
+    /// <summary>How many typed words this name contains (wildcards count as a hit).</summary>
+    private static int NameWordsMatched(string? name, IReadOnlyList<string> words)
+    {
+        int count = 0;
+        foreach (string word in words)
+        {
+            if (NameMatcher.Matches(name, word))
+                count++;
+        }
+        return count;
+    }
+
     /// <summary>
-    /// Literal queries keep prefix-first ranking; wildcard queries are
-    /// already engine-filtered, so every survivor sits in the same bucket.
+    /// Where the match sits in the matched text: the start index of the whole
+    /// phrase when it occurs, else the earliest start index of any typed word.
+    /// An earlier match ranks first inside its tier. Wildcard words are skipped
+    /// (Everything placed them); all-wildcard queries keep alphabetical among
+    /// themselves. Never throws.
     /// </summary>
-    private static int PrefixBucket(string name, string query) =>
-        NameMatcher.ContainsWildcard(query)
-            ? 0
-            : name.StartsWith(query, StringComparison.OrdinalIgnoreCase) ? 0 : 1;
+    internal static int MatchPosition(string? haystack, IReadOnlyList<string> words, string phrase)
+    {
+        haystack ??= string.Empty;
+        if (!NameMatcher.ContainsWildcard(phrase))
+        {
+            int at = haystack.IndexOf(phrase, StringComparison.OrdinalIgnoreCase);
+            if (at >= 0)
+                return at;
+        }
+        int first = int.MaxValue;
+        foreach (string word in words)
+        {
+            if (NameMatcher.ContainsWildcard(word))
+                continue;
+            int i = haystack.IndexOf(word, StringComparison.OrdinalIgnoreCase);
+            if (i >= 0 && i < first)
+                first = i;
+        }
+        return first;
+    }
+
+    /// <summary>
+    /// Usage position of a row for the one tiebreak: 0 is the most-used /
+    /// newest remembered path, <see cref="int.MaxValue"/> is "never opened
+    /// from Global Search". A negative answer or a throwing provider counts as
+    /// "never used". Never throws.
+    /// </summary>
+    private static int UsageOf(Func<string, int>? usageRank, string? path)
+    {
+        if (usageRank is null)
+            return int.MaxValue;
+        try
+        {
+            int rank = usageRank(path ?? string.Empty);
+            return rank < 0 ? int.MaxValue : rank;
+        }
+        catch
+        {
+            return int.MaxValue;
+        }
+    }
+
+    /// <summary>
+    /// True when the match at <paramref name="at"/> starts a word: the name's
+    /// first character, any position after a separator/space, or a
+    /// lower→Upper camel hump. Never throws.
+    /// </summary>
+    private static bool IsWordBoundary(string name, int at)
+    {
+        if (at <= 0 || at >= name.Length)
+            return true;
+        char previous = name[at - 1];
+        if (!char.IsLetterOrDigit(previous))
+            return true;
+        return char.IsUpper(name[at]) && char.IsLower(previous);
+    }
 
     private static bool ContainsAll(string name, IReadOnlyList<string> words)
     {

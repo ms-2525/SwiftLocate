@@ -319,7 +319,10 @@ Release is blocked by any open P0 or P1 issue.
 
 Live tests (`Everything*Live*`, `EverythingConcurrency*`) need a quiet idle
 window + a fully indexed fixture; in-suite they flake (~10%, live-indexer
-timing — ledger debt #5). Rules:
+timing — ledger debt #5). Fixtures live through `LiveIndexRoot`
+(`%LocalAppData%\SwiftLocateLiveTests`), never `%TEMP%`: a machine may exclude
+Temp from the Everything index, and then the live class reports ENVIRONMENT
+while the app is fine. Rules:
 
 - Automated tests never drive foreign windows or inject system-wide input:
   no Notepad/global `keybd_event`/`SendInput`, no foreground theft, no real

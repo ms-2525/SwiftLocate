@@ -344,6 +344,23 @@ public static class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool SetForegroundWindow(IntPtr hWnd);
 
+    /// <summary>Restores a minimised window to its previous size and place.</summary>
+    public const int SW_RESTORE = 1;
+
+    /// <summary>
+    /// Shows, restores or hides <paramref name="hWnd"/>. The one caller is
+    /// open-folder focus: a minimised Explorer window is restored before it is
+    /// brought to the front. Never throws.
+    /// </summary>
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    /// <summary>True while <paramref name="hWnd"/> is minimised. Never throws.</summary>
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsIconic(IntPtr hWnd);
+
     /// <summary>
     /// Shell activation primitive: the call the taskbar / Alt+Tab path uses
     /// to put a window in front, and it succeeds where the foreground lock

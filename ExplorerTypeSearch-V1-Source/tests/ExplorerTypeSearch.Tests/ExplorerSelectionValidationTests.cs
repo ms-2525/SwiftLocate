@@ -10,6 +10,9 @@ namespace ExplorerTypeSearch.Tests;
 /// without throwing and without side effects. Process-launching paths
 /// (<c>OpenPath</c>, <c>SelectInExplorer</c>) are deliberately NOT covered
 /// here — they would open real windows; the live activation harness owns them.
+/// The one exception is <c>OpenCommand</c>, the pure decision behind
+/// <c>OpenPath</c>: it is pinned here because getting it wrong launched a
+/// script instead of opening a folder (owner report 2026-11-15).
 /// </summary>
 public sealed class ExplorerSelectionValidationTests
 {
@@ -57,6 +60,40 @@ public sealed class ExplorerSelectionValidationTests
         Assert.Equal(
             "hwnd=0x1234;kind=dialog;ok=False",
             AppLogger.SelectionPaintedDetail(new IntPtr(0x1234), SelectionPaintKinds.Dialog, false, "typo-value"));
+    }
+
+    [Fact]
+    public void OpenCommand_OpensAFolderAsAFolder_EvenBesideASameNamedScript()
+    {
+        // Owner report 2026-11-15: clicking the History row for
+        // C:\…\Visual Studio\publish ran C:\…\Visual Studio\publish.cmd and
+        // never opened the folder. ShellExecuteEx resolves a name it cannot
+        // run by appending registered executable extensions, so a directory
+        // must never be handed to it as the file name (reproduced on this
+        // machine before the fix). Explorer is told the folder instead.
+        string root = Path.Combine(
+            Path.GetTempPath(), "ets-open-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(root, "publish");
+        string script = Path.Combine(root, "publish.cmd");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(script, "@echo ran");
+        try
+        {
+            (string FileName, string Arguments) dir =
+                ExplorerSelectionService.OpenCommand(folder);
+            Assert.Equal("explorer.exe", dir.FileName);
+            Assert.Equal("\"" + folder + "\"", dir.Arguments);
+
+            // A file still opens through its own path — the Shell picks the app.
+            (string FileName, string Arguments) file =
+                ExplorerSelectionService.OpenCommand(script);
+            Assert.Equal(script, file.FileName);
+            Assert.Equal(string.Empty, file.Arguments);
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
     }
 
     [Fact]

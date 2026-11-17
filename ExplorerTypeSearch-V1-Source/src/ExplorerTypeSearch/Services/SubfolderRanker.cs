@@ -59,7 +59,7 @@ public static class SubfolderRanker
 
         string phrase = string.Join(" ", words);
         bool orMode = mode == SearchMatchMode.Or && words.Count > 1;
-        var scored = new List<(SearchResult Result, int Tier)>();
+        var scored = new List<(SearchResult Result, int Tier, int Position)>();
         foreach (var row in candidates)
         {
             if (row is null || string.IsNullOrEmpty(row.FullPath))
@@ -75,11 +75,16 @@ public static class SubfolderRanker
             var tagged = string.IsNullOrEmpty(row.RelativeDir)
                 ? row with { RelativeDir = relative }
                 : row;
-            scored.Add((tagged, tier));
+            // Same position rule as the whole-disk ranker: name tiers (0–5)
+            // anchor in the name, relative tiers in the relative path + name.
+            // One owner: SearchResultRanker.MatchPosition.
+            string haystack = tier <= 5 ? row.Name : relative + row.Name;
+            scored.Add((tagged, tier, SearchResultRanker.MatchPosition(haystack, words, phrase)));
         }
 
         return scored
             .OrderBy(t => t.Tier)
+            .ThenBy(t => t.Position)
             .ThenBy(t => t.Result.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(t => t.Result.Name, StringComparer.Ordinal)
             .ThenBy(t => t.Result.FullPath, StringComparer.OrdinalIgnoreCase)
@@ -190,23 +195,28 @@ public static class SubfolderRanker
     private static int TierOf(
         string name, string relative, IReadOnlyList<string> words, string phrase, bool orMode)
     {
+        // Same name-quality order as every other surface (exact → prefix →
+        // word boundary → contains → all words): one owner, so a deeper row
+        // whose own name matches can never rank below one matched only
+        // through its folder path.
+        int nameTier = SearchResultRanker.NameTierOf(name, words, phrase);
+        if (nameTier >= 0)
+            return nameTier;
+
         string haystack = relative + name;
         if (!NameMatcher.ContainsWildcard(phrase)
-            && name.Contains(phrase, StringComparison.OrdinalIgnoreCase))
-            return 0;
-        if (!NameMatcher.ContainsWildcard(phrase)
             && haystack.Contains(phrase, StringComparison.OrdinalIgnoreCase))
-            return 1;
+            return 6;
         if (ContainsAll(name, relative, words))
-            return InSameOrder(haystack, words) ? 2 : 3;
+            return InSameOrder(haystack, words) ? 7 : 8;
         if (!orMode)
             return -1;
         if (WordHits(name, relative, words[0]))
-            return 4;
+            return 9;
         for (int i = 1; i < words.Count; i++)
         {
             if (WordHits(name, relative, words[i]))
-                return 5;
+                return 10;
         }
         return -1;
     }

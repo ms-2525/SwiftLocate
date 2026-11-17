@@ -231,6 +231,57 @@ public static class ExplorerSelectionService
     }
 
     /// <summary>
+    /// Brings forward the Explorer window already showing exactly
+    /// <paramref name="folder"/> instead of opening a duplicate
+    /// (docs/Open-Folder-Focus-Logic.md). True only when that window is the
+    /// foreground window afterwards; false means the caller opens a new
+    /// window, today's behaviour. A minimised window is restored first. The
+    /// window is never navigated, moved or resized. STA-preferred (Shell COM,
+    /// like <see cref="TryNavigateExistingWindow"/>); the dispatcher qualifies.
+    /// Never throws.
+    /// </summary>
+    public static bool TryFocusExistingFolder(string? folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+            return false;
+        try
+        {
+            if (!ShellWindowLocator.TryFindFolderWindow(folder, out IntPtr hwnd)
+                || hwnd == IntPtr.Zero
+                || !NativeMethods.IsWindow(hwnd))
+            {
+                return false;
+            }
+
+            if (NativeMethods.IsIconic(hwnd))
+                NativeMethods.ShowWindow(hwnd, NativeMethods.SW_RESTORE);
+
+            // Already in front: nothing to hand over.
+            if (NativeMethods.GetForegroundWindow() == hwnd)
+                return true;
+
+            // We are the foreground process when Enter is pressed, so the
+            // normal activation call is allowed. Verify it: a refused call must
+            // fall back to a new window rather than close Global Search onto
+            // nothing.
+            if (NativeMethods.SetForegroundWindow(hwnd)
+                && NativeMethods.GetForegroundWindow() == hwnd)
+            {
+                return true;
+            }
+
+            // The taskbar's own activation path — the same fallback the app
+            // already uses for its own window when the foreground lock refuses.
+            NativeMethods.SwitchToThisWindow(hwnd, true);
+            return NativeMethods.GetForegroundWindow() == hwnd;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Mirrors one result into Explorer's NATIVE selection in the SAME
     /// window (no new window, no activation): the popup and Explorer share
     /// one selection, Listary-style. Best-effort: returns false (never
@@ -301,13 +352,43 @@ public static class ExplorerSelectionService
         });
     }
 
+    /// <summary>
+    /// The Shell command that opens <paramref name="fullPath"/>: a DIRECTORY is
+    /// opened by Explorer itself, everything else through the Shell's default
+    /// action. Pure decision, so the rule can be pinned without launching
+    /// anything. Never throws.
+    /// </summary>
+    /// <remarks>
+    /// A directory is never handed to <see cref="Process.Start(ProcessStartInfo)"/>
+    /// as the file name. ShellExecuteEx resolves a name it cannot run by
+    /// appending registered executable extensions, so passing
+    /// <c>…\Visual Studio\publish</c> ran <c>…\Visual Studio\publish.cmd</c>
+    /// instead of opening the folder (owner report 2026-11-15). Explorer has no
+    /// such resolution: it opens exactly the folder it is given.
+    /// </remarks>
+    public static (string FileName, string Arguments) OpenCommand(string? fullPath)
+    {
+        string path = (fullPath ?? string.Empty).Trim();
+        if (path.Length != 0 && Directory.Exists(path))
+            return ("explorer.exe", "\"" + path + "\"");
+        return (path, string.Empty);
+    }
+
+    /// <summary>
+    /// Opens one path with the Shell: a folder in Explorer, a file with its
+    /// default app (see <see cref="OpenCommand"/>).
+    /// </summary>
     public static void OpenPath(string fullPath)
     {
-        Process.Start(new ProcessStartInfo
+        (string fileName, string arguments) = OpenCommand(fullPath);
+        var start = new ProcessStartInfo
         {
-            FileName = fullPath,
+            FileName = fileName,
             UseShellExecute = true
-        });
+        };
+        if (arguments.Length != 0)
+            start.Arguments = arguments;
+        Process.Start(start);
     }
 }
 

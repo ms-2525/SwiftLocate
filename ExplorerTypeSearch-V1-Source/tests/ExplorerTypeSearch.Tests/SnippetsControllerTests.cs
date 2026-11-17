@@ -66,12 +66,14 @@ public sealed class SnippetsControllerTests
     {
         public int Starts;
         public int Disposed;
+        public int ExternalClicks;
         public bool? Enabled;
         public IReadOnlyList<SnippetItem>? Items;
 
         public void Start() => Starts++;
         public void SetEnabled(bool enabled) => Enabled = enabled;
         public void SetSnippets(IReadOnlyList<SnippetItem>? items) => Items = items;
+        public void NotifyExternalClick() => ExternalClicks++;
         public void Dispose() => Disposed++;
     }
 
@@ -229,6 +231,33 @@ public sealed class SnippetsControllerTests
         Ctx plain = Build();
         plain.Controller.Open();
         Assert.Null(plain.View.Last.AliasOwner);
+        Assert.Null(plain.View.Last.ListOwner);
+    }
+
+    [Fact]
+    public void PageState_CarriesTheListPredicateForTheLiveHint()
+    {
+        var lists = new ListAliases();
+        Assert.Equal(ListAliases.AddListResult.Added, lists.TryAddList("myexe"));
+        var ctx = new Ctx();
+        ctx.View = new FakeView();
+        ctx.Expander = new FakeExpander();
+        ctx.Settings = new SnippetSettings();
+        ctx.Controller = new SnippetsController(
+            () => ctx.View,
+            () => new GlobalSearchPlacement(0, 0, 1920, 1080, 1.0),
+            new SnippetStore([]),
+            ctx.Settings,
+            ctx.Expander,
+            () => ctx.Writes[0]++,
+            null,
+            lists.Has);
+        ctx.Controller.Open();
+
+        Assert.NotNull(ctx.View.Last.ListOwner);
+        Assert.True(ctx.View.Last.ListOwner!("@myexe"));
+        Assert.False(ctx.View.Last.ListOwner!("@od"));
+        Assert.Null(ctx.View.Last.AliasOwner);
     }
 
     [Fact]
@@ -336,6 +365,34 @@ public sealed class SnippetsControllerTests
     }
 
     [Fact]
+    public void NotifyExternalClick_ForwardsToTheExpander()
+    {
+        // docs/Snippets-Logic.md Rule 5: a mouse click clears the typed tail.
+        Ctx ctx = Build(new SnippetItem("@gm@", "gmail.com", true));
+
+        ctx.Controller.NotifyExternalClick();
+
+        Assert.Equal(1, ctx.Expander.ExternalClicks);
+    }
+
+    [Fact]
+    public void MasterOn_WithZeroSnippets_InstallsTheListener_AndFiresNothing()
+    {
+        // docs/Snippets-Logic.md Path 2, second half: master ON with an empty
+        // list installs the listener (Enabled + empty items) and there is
+        // nothing to match, so nothing can ever fire.
+        Ctx ctx = Build();
+        ctx.Controller.Open();
+
+        ctx.View.RaiseEnabled(true);
+
+        Assert.True(ctx.Settings.Enabled);
+        Assert.True(ctx.Expander.Enabled);
+        Assert.Empty(ctx.Expander.Items!);
+        Assert.Equal(0, ctx.Controller.Count);
+    }
+
+    [Fact]
     public void Close_HidesAndClearsEditing()
     {
         Ctx ctx = Build(new SnippetItem("@gm@", "gmail.com", true));
@@ -359,6 +416,47 @@ public sealed class SnippetsControllerTests
 
         Assert.Equal("Keep the trigger to 32 characters or fewer.", ctx.View.Last.Error);
         Assert.Equal(0, ctx.Controller.Count);
+    }
+
+    [Fact]
+    public void Submit_InvalidInput_ShowsTheExactSentenceAndSavesNothing()
+    {
+        // The view renders whatever error string the controller passes
+        // (pinned by SnippetWindowRenderTests), and the store owns the
+        // sentences (pinned by SnippetStoreTests). This pins the wiring
+        // between them for every sentence, not just the too-long trigger.
+        static string SubmitError(string trigger, string text)
+        {
+            Ctx ctx = Build();
+            ctx.Controller.Open();
+            ctx.View.RaiseSubmitted(trigger, text);
+            Assert.Equal(0, ctx.Controller.Count);
+            Assert.Equal(0, ctx.Writes[0]);
+            return ctx.View.Last.Error!;
+        }
+
+        Assert.Equal("Type a trigger first.", SubmitError("   ", "x"));
+        Assert.Equal("A trigger cannot contain spaces.", SubmitError("gm ail", "x"));
+        Assert.Equal("A trigger cannot contain spaces.", SubmitError("gm\tx", "x"));
+        Assert.Equal(
+            "Keep the expansion to 4000 characters or fewer.",
+            SubmitError("ok", new string('x', SnippetStore.MaxTextLength + 1)));
+    }
+
+    [Fact]
+    public void Submit_AtTheCap_ShowsTheExactSentence()
+    {
+        var seed = Enumerable.Range(0, SnippetStore.MaxItems)
+            .Select(i => new SnippetItem("t" + i, "x", true))
+            .ToArray();
+        Ctx ctx = Build(seed);
+        ctx.Controller.Open();
+
+        ctx.View.RaiseSubmitted("overflow", "x");
+
+        Assert.Equal("200 snippets is the limit.", ctx.View.Last.Error);
+        Assert.Equal(SnippetStore.MaxItems, ctx.Controller.Count);
+        Assert.Equal(0, ctx.Writes[0]);
     }
 
     // ---- the built-in @recent word (docs/Recent-Logic.md rule 10) ----

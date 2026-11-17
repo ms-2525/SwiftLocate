@@ -30,10 +30,28 @@ public sealed class EverythingSearchService : ISearchService
     private const int FetchLimit = 100;
 
     /// <summary>
+    /// Candidate ceiling for one prepared query — the boundary's own guard,
+    /// never a visible-list size. Global Search asks for its NAME band at this
+    /// ceiling so the ranker orders the engine's whole answer for that word:
+    /// `publish` is 1,515 names and `doc` is 50,496 on this machine (measured
+    /// 2026-11-15), and the old 4×-visible window held none of the good ones.
+    /// The rows are read WITHOUT the engine's attribute load (~85 µs per row,
+    /// about 9× the rest of the read), so 50,000 rows cost ~150-250 ms; hidden
+    /// rows are filtered from the shortlist afterwards
+    /// (<see cref="DirectFolderListing.KeepVisible"/>). Above this is a single
+    /// letter — 4M+ names — where no ranking is meaningful anyway. The path
+    /// band still asks for <see cref="PreparedFetchLimit"/>.
+    /// </summary>
+    public const int MaxPreparedFetch = 50000;
+
+    /// <summary>
     /// Candidate ceiling for a prepared query. Global Search can SHOW up to
     /// <see cref="GlobalSearchSettings.MaxMaxResults"/> (100) rows, so its
     /// candidate pool has to be a multiple of that — otherwise ranking would
     /// cut the list down to its own visible count before the first row ranked.
+    /// This is the PATH-band headroom (path matches are unbounded, so they can
+    /// only ever fill the tail); the name band uses
+    /// <see cref="MaxPreparedFetch"/>.
     /// </summary>
     public const int PreparedFetchLimit = 4 * GlobalSearchSettings.MaxMaxResults;
 
@@ -78,7 +96,23 @@ public sealed class EverythingSearchService : ISearchService
             // slow disk does not block every other search. The index can
             // miss files that are already in the folder.
             DialogFileTypeFilter type = DialogFileTypeFilter.FromQueryGroup(fileTypeGroup);
-            List<SearchResult> disk = DirectFolderListing.Read(folder, parsed, type);
+            DirectFolderListing.FolderRead read = DirectFolderListing.ReadFolder(folder, parsed, type);
+            IReadOnlyList<SearchResult> disk = read.Rows;
+
+            // The folder read can BE the answer (see AnswersWholeQuery): then
+            // the engine is not asked at all. Everything's parent: scope is a
+            // full property scan (250-500 ms, measured 2026-11-16) and it can
+            // only add a row deleted since the index was written, so skipping
+            // it removes the biggest per-keystroke cost — and, because the
+            // static gate is never taken, a keystroke here also stops queueing
+            // behind Global Search's whole-disk scan.
+            if (DirectFolderListing.AnswersWholeQuery(disk, parsed, read.Complete))
+            {
+                IReadOnlyList<SearchResult> fromDisk = _exclusions is null
+                    ? disk
+                    : _exclusions.Keep(disk);
+                return SearchResultRanker.ShapeParsed(fromDisk, parsed, maxResults);
+            }
 
             await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
@@ -87,7 +121,8 @@ public sealed class EverythingSearchService : ISearchService
 
                 string search = EverythingQueryBuilder.Build(folder, text, fileTypeGroup);
                 var list = QueryNative(
-                    search, Math.Max(maxResults, FetchLimit), matchPath: false, cancellationToken);
+                    search, Math.Max(maxResults, FetchLimit), matchPath: false,
+                    loadAttributes: true, cancellationToken);
                 DirectFolderListing.Merge(list, disk);
 
                 // Exclusions run BEFORE ranking so the kept slots backfill
@@ -137,9 +172,15 @@ public sealed class EverythingSearchService : ISearchService
                 cancellationToken.ThrowIfCancellationRequested();
                 if (string.IsNullOrWhiteSpace(preparedQuery))
                     throw new ArgumentException("Prepared query must be non-empty.", nameof(preparedQuery));
-                int budget = Math.Clamp(fetchLimit, 1, PreparedFetchLimit);
+                int budget = Math.Clamp(fetchLimit, 1, MaxPreparedFetch);
+                // Attributes are NOT requested here: the engine charges ~85 µs
+                // per row for them, so a 20,000-row name window cost 1.7 s
+                // against 0.2 s without (measured 2026-11-15). Hidden rows are
+                // filtered from the shortlist AFTER ranking instead
+                // (`DirectFolderListing.KeepVisible`), which reads attributes
+                // for a few dozen rows.
                 IReadOnlyList<SearchResult> rows = QueryNative(
-                    preparedQuery, budget, matchPath, cancellationToken);
+                    preparedQuery, budget, matchPath, loadAttributes: false, cancellationToken);
                 // Prepared queries feed Global Search's whole-disk list and
                 // the subfolder deeper query; both must honour exclusions.
                 return _exclusions is null ? rows : _exclusions.Keep(rows);
@@ -154,7 +195,7 @@ public sealed class EverythingSearchService : ISearchService
     // SUBFOLDER-EXT: end — delete with the Subfolder feature
 
     private static List<SearchResult> QueryNative(
-        string search, int setMax, bool matchPath, CancellationToken cancellationToken)
+        string search, int setMax, bool matchPath, bool loadAttributes, CancellationToken cancellationToken)
     {
         Native.Everything_SetSearchW(search);
         // Name-only unless the caller is collecting deeper path candidates.
@@ -166,11 +207,9 @@ public sealed class EverythingSearchService : ISearchService
         Native.Everything_SetMax((uint)setMax);
         Native.Everything_SetOffset(0);
         Native.Everything_SetSort(EVERYTHING_SORT_NAME_ASCENDING);
-        Native.Everything_SetRequestFlags(
-            EVERYTHING_REQUEST_FILE_NAME |
-            EVERYTHING_REQUEST_PATH |
-            EVERYTHING_REQUEST_FULL_PATH_AND_FILE_NAME |
-            EVERYTHING_REQUEST_ATTRIBUTES);
+        Native.Everything_SetRequestFlags(loadAttributes
+            ? EVERYTHING_REQUEST_FULL_PATH_AND_FILE_NAME | EVERYTHING_REQUEST_ATTRIBUTES
+            : EVERYTHING_REQUEST_FULL_PATH_AND_FILE_NAME);
 
         if (!Native.Everything_QueryW(true))
             throw new EverythingQueryException((int)Native.Everything_GetLastError());
@@ -195,9 +234,14 @@ public sealed class EverythingSearchService : ISearchService
             if (string.IsNullOrWhiteSpace(path))
                 continue;
 
-            uint attributes = Native.Everything_GetResultAttributes(i);
-            if (DirectFolderListing.IsHiddenResult(attributes, path))
+            // Without the attributes request the SDK answers 0xFFFFFFFF, so the
+            // hidden question can only be asked when they were loaded.
+            if (loadAttributes
+                && DirectFolderListing.IsHiddenResult(
+                    Native.Everything_GetResultAttributes(i), path))
+            {
                 continue;
+            }
 
             bool isFolder = Native.Everything_IsFolderResult(i);
             var nameSpan = Path.GetFileName(
@@ -212,8 +256,7 @@ public sealed class EverythingSearchService : ISearchService
         return list;
     }
 
-    private static class Native
-    {
+    private static class Native    {
         private const string Dll = "Everything64.dll";
 
         [DllImport(Dll, CharSet = CharSet.Unicode)]

@@ -101,7 +101,6 @@ public sealed class RecentWalkthroughTests
                     Navigated.Add(path);
                     return true;
                 },
-                (_, _) => Task.CompletedTask,
                 Aliases,
                 null,
                 Recent);
@@ -130,7 +129,7 @@ public sealed class RecentWalkthroughTests
 
         Assert.True(h.View.AliasScoped);
         Assert.Empty(h.View.Sections);
-        Assert.Equal(GlobalSearchController.RecentNothingOpenedSentence, h.View.EmptyText);
+        Assert.Equal("Nothing has been opened from Global Search yet.", h.View.EmptyText);
         Assert.Null(h.View.Footer);
         Assert.Equal(0, h.Search.Calls);
     }
@@ -543,5 +542,62 @@ public sealed class RecentWalkthroughTests
         Assert.Equal(0, h.Recent.Count);
         Assert.Equal(4, h.SavedOnDisk.Count);
         Assert.Equal(4, new GlobalSearchRecent(h.SavedOnDisk).Count);
+    }
+
+    // ---------------- per-item × (owner request 2026-11-15) ----------------
+
+    [Fact]
+    public void RemoveOne_ForgetsOnlyThatPath_AndKeepsTheRestRanked()
+    {
+        using var h = new Harness(recent: SetupS, history: Visited);
+        h.Controller.Open();
+        h.View.Type("@recent");
+        int saves = h.PersistCalls.Count;
+
+        h.View.RemoveRecent(OneDrive);
+
+        Assert.Equal(3, h.Recent.Count);
+        Assert.DoesNotContain(OneDrive, h.Recent.Entries.Select(i => i.Path));
+        Assert.Equal([Notice, Gst, Returns], h.Recent.Entries.Select(i => i.Path).ToArray());
+        Assert.Equal([Notice, Gst, Returns], Paths(h.View));
+        Assert.Equal("Recent · 3", OnlySection(h.View).HeaderText);
+        Assert.Equal(saves + 1, h.PersistCalls.Count);
+        Assert.DoesNotContain(OneDrive, h.Root.RecentItems.Select(i => i.Path));
+        Assert.Contains(Visited, h.History.Entries);
+        Assert.True(h.View.HasRecentItems);
+    }
+
+    [Fact]
+    public void RemoveOne_IgnoresCase_AndUnknownPathsChangeNothing()
+    {
+        using var h = new Harness(recent: SetupS);
+        h.Controller.Open();
+        h.View.Type("@recent");
+        int saves = h.PersistCalls.Count;
+
+        h.View.RemoveRecent(@"c:\work\gst");
+
+        Assert.Equal(3, h.Recent.Count);
+        Assert.DoesNotContain(Gst, h.Recent.Entries.Select(i => i.Path));
+
+        h.View.RemoveRecent(@"C:\Work\Does-Not-Exist");
+
+        Assert.Equal(3, h.Recent.Count);
+        Assert.Equal(saves + 1, h.PersistCalls.Count);
+    }
+
+    [Fact]
+    public void RemoveLast_EmptiesTheList_AndShowsTheEmptySentence()
+    {
+        using var h = new Harness(recent: new[] { SetupS[3] });
+        h.Controller.Open();
+        h.View.Type("@recent");
+
+        h.View.RemoveRecent(Returns);
+
+        Assert.Equal(0, h.Recent.Count);
+        Assert.Empty(h.View.Sections);
+        Assert.Equal(GlobalSearchController.RecentNothingOpenedSentence, h.View.EmptyText);
+        Assert.False(h.View.HasRecentItems);
     }
 }

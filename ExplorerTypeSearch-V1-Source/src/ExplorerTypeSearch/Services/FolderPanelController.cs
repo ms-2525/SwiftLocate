@@ -381,6 +381,7 @@ public sealed class FolderPanelController
     private double? _panelHeightDip;
     private readonly Action<Action> _scheduleRecheck;
     private readonly Func<IntPtr> _liveForeground;
+    private readonly Func<IntPtr, IntPtr> _ownerOf;
     private readonly IDialogBesidePanel _dialogs;
     private readonly SynchronizationContext? _ui;
     private int _watchGen;
@@ -388,6 +389,10 @@ public sealed class FolderPanelController
     private IFolderPanelView? _view;
     private IntPtr _lastForeground;
     private IntPtr _lastDialog;
+    // The window that owns _lastDialog, captured while it is alive. A picker
+    // we open ourselves is owned by Global Search, so this handle names the
+    // window that comes back when that picker closes (see ObserveOwnWindow).
+    private IntPtr _lastDialogOwner;
     private List<string> _openFolders = new();
     private string? _selectedPath;
     private FolderPanelSectionKind? _selectedKind;
@@ -424,7 +429,8 @@ public sealed class FolderPanelController
         double? panelHeightDip = null,
         Action<Action>? scheduleRecheck = null,
         Func<IntPtr>? liveForeground = null,
-        IDialogBesidePanel? dialogPlacement = null)
+        IDialogBesidePanel? dialogPlacement = null,
+        Func<IntPtr, IntPtr>? ownerOf = null)
     {
         _viewFactory = viewFactory ?? throw new ArgumentNullException(nameof(viewFactory));
         _probe = probe ?? throw new ArgumentNullException(nameof(probe));
@@ -440,6 +446,7 @@ public sealed class FolderPanelController
         _ui = SynchronizationContext.Current;
         _scheduleRecheck = scheduleRecheck ?? ScheduleRecheck;
         _liveForeground = liveForeground ?? (() => NativeMethods.GetForegroundWindow());
+        _ownerOf = ownerOf ?? NativeMethods.GetOwner;
         _dialogs = dialogPlacement ?? new DialogBesidePanel();
     }
 
@@ -458,6 +465,8 @@ public sealed class FolderPanelController
                 _view.SearchBoxClicked += (_, _) => AcquireKeyboard();
                 _view.OptionsClicked += (_, _) =>
                 {
+                    // The lens menu is about to take the keyboard.
+                    ReleaseKeyboard();
                     try { OptionsClicked?.Invoke(this, EventArgs.Empty); } catch { }
                 };
                 _view.FolderRowActivated += path =>
@@ -1140,6 +1149,54 @@ public sealed class FolderPanelController
     }
 
     /// <summary>
+    /// Foreground look for a window this program owns. Our own chrome is
+    /// never a search surface and never starts a panel — except one window:
+    /// the file picker WE open (Browse on a Global Search settings or list
+    /// page) is a real Open window, and the panel follows it exactly like
+    /// any other program's, sitting above Global Search while the picker
+    /// sits above the panel. When that picker closes, its owner (Global
+    /// Search) comes back; the panel hides then instead of floating over it.
+    /// Any other own window in front — the lens menu, the tray menu, the
+    /// Features card, the Snippets page — leaves a panel that belongs to
+    /// another program's picker exactly as it was. OFF stays inert and
+    /// consults nothing. Never throws.
+    /// </summary>
+    public void ObserveOwnWindow(IntPtr foregroundHwnd)
+    {
+        try
+        {
+            if (!Enabled)
+                return;
+            // The probe answer is the picker gate itself: it resolves the
+            // window in front, or the enabled popup that window owns, with
+            // the same rule other programs' Open/Save windows use.
+            FolderPanelPlacement? placement = null;
+            try { placement = _probe.TryGetPlacement(foregroundHwnd); }
+            catch { placement = null; }
+            if (placement is not null)
+            {
+                Observe(foregroundHwnd);
+                return;
+            }
+            // Our own non-picker window (menu, Features card, Snippets page)
+            // is not the panel's keyboard surface any more.
+            if (_ownsKeyboard)
+                ReleaseKeyboard();
+            if (!_wasVisible || _lastDialog == IntPtr.Zero)
+                return;
+            IntPtr root = ExplorerContextService.GetForegroundRoot(foregroundHwnd);
+            if (root == IntPtr.Zero)
+                return;
+            // Only the picker's own owner ends the panel. A menu or another
+            // surface of ours that comes front while the picker is still up
+            // must never hide it (and so put the picker back).
+            if (_lastDialogOwner != IntPtr.Zero && root == _lastDialogOwner)
+                HidePanel();
+        }
+        catch { }
+    }
+
+    /// <summary>
     /// One look at the window actually in front. The foreground notice can
     /// name the Alt+Tab switcher after the file window is already there;
     /// judging that notice would hide the panel and show it again a moment
@@ -1168,6 +1225,12 @@ public sealed class FolderPanelController
                 return;
 
             FolderPanelPlacement? placement = _probe.TryGetPlacement(look);
+            // Folder-Panel-Spec: a foreground change to anything that is not
+            // this picker (or the program that owns it) releases the keyboard.
+            // Keeping it would append the owner's typing to the panel filter
+            // and still let Enter/Esc reach the dialog.
+            if (_ownsKeyboard && (placement is null || placement.Value.DialogHwnd != _lastDialog))
+                ReleaseKeyboard();
             if (placement is null)
             {
                 HidePanel();
@@ -1177,14 +1240,17 @@ public sealed class FolderPanelController
                 // picker is looked at again — a finished question box or any
                 // other window is never re-examined.
                 bool mayStillOpen = false;
-                try { mayStillOpen = _probe.MayStillBecomePicker(foregroundHwnd); }
+                // The live window, not the reported one: a late Alt+Tab
+                // notice can name the switcher while the picker's band is
+                // still being built. Every look uses the window in front.
+                try { mayStillOpen = _probe.MayStillBecomePicker(look); }
                 catch { mayStillOpen = false; }
                 if (mayStillOpen && _watchAttempts < PickerSettleAttempts)
                 {
                     _watchAttempts++;
                     int attemptGen = gen;
-                    IntPtr reported = foregroundHwnd;
-                    _scheduleRecheck(() => ApplyWatch(reported, attemptGen));
+                    IntPtr live = look;
+                    _scheduleRecheck(() => ApplyWatch(live, attemptGen));
                 }
                 return;
             }
@@ -1236,6 +1302,7 @@ public sealed class FolderPanelController
             }
 
             _lastDialog = dialog;
+            try { _lastDialogOwner = _ownerOf(dialog); } catch { _lastDialogOwner = IntPtr.Zero; }
             _shownLeft = left;
             _shownTop = top;
             _shownWidth = width;

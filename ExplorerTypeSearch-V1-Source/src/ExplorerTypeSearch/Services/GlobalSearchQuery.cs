@@ -4,6 +4,10 @@ namespace ExplorerTypeSearch.Services;
 /// Sole owner of Global Search's whole-disk query text. Unlike the Explorer
 /// search this is NOT scoped to a folder: it asks Everything for files and
 /// folders anywhere on the machine, one required word per typed word.
+/// <b>Path matching is the default</b> (owner decision 2026-11-15, inverting
+/// the original marker): every word may match anywhere in the row's full
+/// path. Typing <c>~</c> anywhere in the box switches the whole query to the
+/// row's own NAME only; the marker itself is never searched.
 /// The typed kind word (shared with the Explorer popup, see
 /// <see cref="SearchKindWords"/>) picks the Everything macro: no keyword means
 /// both kinds, the folder keyword means <c>folder:</c>, the file keyword means
@@ -27,15 +31,17 @@ public static class GlobalSearchQuery
     public const string FileMacro = SearchKindWords.EngineFile;
 
     /// <summary>
-    /// Whole-query path marker (docs/Global-Search-Path-Logic.md). It only
-    /// switches path matching on and is never part of a match word.
+    /// Whole-query name-only marker (docs/Global-Search-Path-Logic.md). The
+    /// disk query matches the full PATH by default; a <c>~</c> anywhere in the
+    /// box switches it to the row's own NAME only. The marker only switches
+    /// that mode and is never part of a match word.
     /// </summary>
-    public const string PathMarker = "~";
+    public const string NameOnlyMarker = "~";
 
     /// <summary>
-    /// One parsed box: whether the marker appeared anywhere (whole-query path
-    /// matching), the kind the keywords asked for, and the match words with
-    /// every marker and keyword removed.
+    /// One parsed box: whether the disk query matches the full path
+    /// (<see cref="PathSearch"/>, the default), the kind the keywords asked
+    /// for, and the match words with every marker and keyword removed.
     /// <see cref="Alias"/> is the resolved folder alias (lower-case, no
     /// <c>@</c>) when the first word named a saved alias with an existing
     /// folder; it is null for every ordinary search. <see cref="ScopedText"/>
@@ -78,6 +84,19 @@ public static class GlobalSearchQuery
         /// narrows the remembered list. Null when the mode is not active.
         /// </summary>
         public string? RecentText { get; init; }
+
+        /// <summary>
+        /// The resolved list-alias name (lower-case, no <c>@</c>), or null
+        /// when the first word did not name a saved list
+        /// (docs/List-Aliases-Logic.md). A trailing <c>~</c> is ignored.
+        /// </summary>
+        public string? ListAlias { get; init; }
+
+        /// <summary>
+        /// The box with the list-alias token removed — the text that narrows
+        /// the list. Null when the mode is not active.
+        /// </summary>
+        public string? ListText { get; init; }
     }
 
     /// <summary>
@@ -98,7 +117,16 @@ public static class GlobalSearchQuery
     /// word and is never a refusal. The alias <c>~</c> is consumed with the
     /// token, so it can never turn into the path marker. Never throws.
     /// </summary>
-    public static ParsedQuery Parse(string? text, Func<string, bool>? aliasExists)
+    public static ParsedQuery Parse(string? text, Func<string, bool>? aliasExists) =>
+        Parse(text, aliasExists, null);
+
+    /// <summary>
+    /// List-and-folder parse (docs/List-Aliases-Logic.md). A saved list alias
+    /// wins over a folder alias when a hand-edited file holds both under one
+    /// name; a trailing <c>~</c> on a list token is ignored. Never throws.
+    /// </summary>
+    public static ParsedQuery Parse(
+        string? text, Func<string, bool>? folderAliasExists, Func<string, bool>? listExists)
     {
         try
         {
@@ -117,16 +145,28 @@ public static class GlobalSearchQuery
                     RecentText = recentRemainder.Trim(),
                 };
             }
-            if (aliasExists is not null
-                && TrySplitAliasToken(raw, out string typedName, out bool directOnly))
+            if (TrySplitAliasToken(raw, out string typedName, out bool directOnly))
             {
                 // One shape owner: the store's rule, applied to the stored
                 // form of the name (lower-case, no @), so "@OD" is "@od".
                 string name = FolderAliases.NormalizeAlias(typedName);
                 if (IsAliasNameValid(name))
                 {
-                    bool saved;
-                    try { saved = aliasExists(name); }
+                    bool listed = false;
+                    try { listed = listExists?.Invoke(name) == true; }
+                    catch { listed = false; }
+                    if (listed)
+                    {
+                        string listRemainder = Remainder(raw);
+                        ParsedQuery listed2 = ParseCore(listRemainder);
+                        return listed2 with
+                        {
+                            ListAlias = name,
+                            ListText = listRemainder.Trim(),
+                        };
+                    }
+                    bool saved = false;
+                    try { saved = folderAliasExists?.Invoke(name) == true; }
                     catch { saved = false; }
                     if (saved)
                     {
@@ -184,6 +224,9 @@ public static class GlobalSearchQuery
         while (end < trimmed.Length && !char.IsWhiteSpace(trimmed[end]))
             end++;
         string token = trimmed[1..end];
+        // One @ only: a second @ is not part of a 1-16 name shape.
+        if (token.Length == 0 || token[0] == '@')
+            return false;
         if (token.EndsWith('~'))
         {
             directOnly = true;
@@ -207,27 +250,30 @@ public static class GlobalSearchQuery
     }
 
     /// <summary>
-    /// The pre-alias parse: marker detection, kind words, and marker-stripped
-    /// name words. Never throws.
+    /// The pre-alias parse: name-only marker detection, kind words, and
+    /// marker-stripped name words. Path matching is the DEFAULT; a marker
+    /// (<c>~</c>) anywhere turns it OFF for the whole query. Never throws.
     /// </summary>
     private static ParsedQuery ParseCore(string? text)
     {
         string raw = text ?? string.Empty;
-        bool pathSearch = raw.Contains(PathMarker, StringComparison.Ordinal);
-        string stripped = pathSearch
-            ? raw.Replace(PathMarker, string.Empty, StringComparison.Ordinal)
+        bool nameOnly = raw.Contains(NameOnlyMarker, StringComparison.Ordinal);
+        string stripped = nameOnly
+            ? raw.Replace(NameOnlyMarker, string.Empty, StringComparison.Ordinal)
             : raw;
         ParsedSearch parsed = SearchKindWords.Parse(stripped);
-        return new ParsedQuery(pathSearch, parsed.Kind, parsed.Words);
+        return new ParsedQuery(!nameOnly, parsed.Kind, parsed.Words);
     }
 
     /// <summary>
     /// True when the parsed box can ask Everything something: a name word, or
     /// a keyword on its own. A conflict (both keywords) never can. A bare
-    /// alias cannot either — that is the folder jump. Never throws.
+    /// alias cannot either — that is the folder jump. A list alias never can
+    /// either — that is the closed picked list. Never throws.
     /// </summary>
     public static bool CanQuery(ParsedQuery parsed) =>
         !parsed.RecentOnly
+        && parsed.ListAlias is null
         && !parsed.IsConflict
         && (parsed.Words.Count > 0 || parsed.Kind is SearchKind.Folders or SearchKind.Files);
 
@@ -274,8 +320,9 @@ public static class GlobalSearchQuery
         try
         {
             // `@recent` is a closed remembered list: it never asks Everything
-            // anything, not even for a keyword-only filter.
-            if (parsed.RecentOnly)
+            // anything, not even for a keyword-only filter. A list alias is
+            // the same kind of closed list (docs/List-Aliases-Logic.md).
+            if (parsed.RecentOnly || parsed.ListAlias is not null)
                 return string.Empty;
             // Both keywords at once: the controller shows the refusal sentence
             // and no disk query is sent, with or without name words.

@@ -9,6 +9,10 @@
 > the machine session was locked, so no live dialog could be shown and the feature is NOT finished.
 > The panel starts OFF; with it off the app is today's app.
 >
+> Shipped (panel ON by owner choice, live-proven on real Open/Save windows since — the folder-panel
+> always shows History while ON, owner decision 2026-11-14). The `.scratch/folder-panel/` work-order
+> paths above are history (folder deleted 2026-11-13).
+>
 > Audit follow-up 2026-09-27 (offline; ticket 05 still open): OFF is now fully inert — history records
 > only while the switch is ON and OFF writes nothing to settings.json; the `PanelShown` log fires on
 > the show transition; composition-root wires (toggle, foreground, scale, visit) and the previously
@@ -133,7 +137,7 @@ it off, the app is today's app.
 
 **Key decisions:**
 - Toggle: from the lens menu, immediate, persisted; **default OFF**. OFF is inert: no window created/shown, no Explorer reading, no timers, no keyboard changes, no history recording, no settings writes.
-- Show rule: panel visible while the enabled feature is on and a native Open/Save window is on screen — the file window itself is in front, or Alt+Tab has returned to the program that owns it while that file window is still its enabled popup (the picker's common-item address band is required — an unrecognized dialog without it never counts). Every look uses the window actually in front. A late Alt+Tab notice that names the task switcher does not hide the panel, and does not rebuild it, while that file window is already the one on screen. A file window that appears before its address band exists is looked at again for about a second the same way, so every application's Open and Save is caught once that window is the one on screen. There is no list of programs. A box that never grows the band stays hidden. Hides when a different program is in front, when the toggle goes off, on exit. Not for "?" confirmation boxes.
+- Show rule: panel visible while the enabled feature is on and a native Open/Save window is on screen — the file window itself is in front, or Alt+Tab has returned to the program that owns it while that file window is still its enabled popup (the picker's common-item address band is required — an unrecognized dialog without it never counts). Every look uses the window actually in front. A late Alt+Tab notice that names the task switcher does not hide the panel, and does not rebuild it, while that file window is already the one on screen. A file window that appears before its address band exists is looked at again for about a second the same way, so every application's Open and Save is caught once that window is the one on screen. There is no list of programs. A box that never grows the band stays hidden. The app's own file picker (Browse on a Global Search settings or list page) is followed the same way even though it belongs to this process: the panel draws above the Global Search window and the picker above the panel, and the panel hides when that picker closes and Global Search comes back. No other window of this app ever starts or hides a panel. Hides when a different program is in front, when the toggle goes off, on exit. Not for "?" confirmation boxes.
 - Geometry: 448×473 at 100%, search bar 34 px; scales with the existing Popup-size setting; bottom-left of the picker's monitor work area, resting on the taskbar, at that monitor's DPI; shrinks when larger than the work area. The top border drags like any window edge (SizeNS cursor, bottom edge fixed) to a custom height 240–800 DIPs; the custom height persists in `settings.json` (`folderPanel.panelHeight`, absent = 473) and survives restarts. The Open or Save window, when this panel is on, starts 5 DIP to the right of that rect the first time that window opens, and then stays where it is put until it closes. The 5 DIP gap follows monitor DPI only, not the size slider.
 - Jump: exactly the existing dialog navigation used by Quick Switch (address bar), same guards; never presses Open/Save; never launches anything; after a jump the query clears, the keyboard returns to the dialog and the panel stays.
 - Keyboard: only a mouse click into the panel's search bar gives the panel the keyboard; Esc clears text first, then releases; any click outside or foreground change releases; everything else routes exactly as today.
@@ -165,6 +169,6 @@ it off, the app is today's app.
 
 ## Further Notes
 
-- Prototype (throwaway, agreed look): `.scratch/folder-panel/folder-panel-prototype.html` — 448×315 panel, 34 px search bar, yellow/pink/grey folders, all interactions demonstrated. Keep it as the visual reference; do not ship it.
+- Prototype (throwaway, agreed look): `.scratch/folder-panel/folder-panel-prototype.html` — 448×315 panel (prototype size; the shipped panel is 448×473), 34 px search bar, yellow/pink/grey folders, all interactions demonstrated. Keep it as the visual reference; do not ship it.
 - The lens row wordings ("Folder panel", "ON"/"OFF · Click to turn it on") follow the existing subfolder-row voice.
 - The owner is non-technical (`AGENTS.md`): the implementing agent owns every build/test/diagnose loop and reports in plain language with click steps.

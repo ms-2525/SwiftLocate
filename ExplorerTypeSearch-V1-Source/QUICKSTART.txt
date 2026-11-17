@@ -12,4 +12,4 @@
 7. Follow TEST-PLAN.md.
 8. Do not claim production readiness until real Windows Explorer tests pass.
 
-The included implementation is a starter vertical slice. It is intentionally honest about areas that require Windows validation and further refinement, especially same-window Explorer result selection and exact Listary visual parity.
+The app is built and shipped (see README.md): a Listary-style type-to-search popup for Explorer and file dialogs, plus the Global Search, folder panel, and Snippets components. What still needs a live Windows check is named per change in CURRENT_STATE.md — same-window Explorer result selection and exact Listary visual parity were the original examples.

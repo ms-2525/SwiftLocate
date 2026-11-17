@@ -4,8 +4,9 @@ namespace ExplorerTypeSearch.Services;
 /// Everything the Snippets page draws. The controller owns the list, the
 /// editor state, and every message; the view renders and dispatches intents.
 /// <see cref="AliasOwner"/> answers "is this lower-case word already a folder
-/// alias?" so the page's live hint can dim Add for a reserved word exactly like
-/// the store refuses it. Null means the alias feature is not wired.
+/// alias?" and <see cref="ListOwner"/> answers the same for a list alias, so
+/// the page's live hint can dim Add for a reserved word exactly like
+/// the store refuses it. Null means that alias feature is not wired.
 /// </summary>
 public sealed record SnippetPageState(
     bool Enabled,
@@ -14,7 +15,8 @@ public sealed record SnippetPageState(
     string? Error,
     string? Warning,
     bool AddFormOpen,
-    Func<string, bool>? AliasOwner = null);
+    Func<string, bool>? AliasOwner = null,
+    Func<string, bool>? ListOwner = null);
 
 /// <summary>
 /// Snippets-page seam. Production is <c>UI.SnippetWindow</c>; tests substitute

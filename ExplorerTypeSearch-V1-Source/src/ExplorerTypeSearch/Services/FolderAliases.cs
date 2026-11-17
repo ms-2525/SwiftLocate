@@ -31,10 +31,15 @@ public static class AliasToken
                 if (char.IsWhiteSpace(c))
                     return null;
             }
-            // A trailing `~` is the direct-only marker, not part of the name.
-            // Lower-case FIRST: the shape rule only accepts a–z, so "@OD" must
-            // become "od" before it can be judged.
-            string name = FolderAliases.NormalizeAlias(raw[1..].TrimEnd('~'));
+            // One @ only, and exactly one trailing `~` (the direct-only
+            // marker). Lower-case first: the shape rule only accepts a–z, so
+            // "@OD" must become "od" before it can be judged.
+            string body = raw[1..];
+            if (body.EndsWith('~'))
+                body = body[..^1];
+            if (body.Length == 0 || body[0] == '@')
+                return null;
+            string name = body.ToLowerInvariant();
             return FolderAliases.IsAliasNameValid(name) ? name : null;
         }
         catch
@@ -82,6 +87,16 @@ public sealed class FolderAliases
         InvalidAlias,
         InvalidPath,
         /// <summary>A saved snippet already uses this word (rule 19).</summary>
+        ReservedBySnippet,
+    }
+
+    /// <summary>Rename outcome (drives the plain user message).</summary>
+    public enum RenameResult
+    {
+        Renamed,
+        NotFound,
+        Duplicate,
+        InvalidAlias,
         ReservedBySnippet,
     }
 
@@ -189,6 +204,45 @@ public sealed class FolderAliases
         catch
         {
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Renames an alias, keeping its folder and position.
+    /// <paramref name="reserved"/> answers "does another feature already own
+    /// this word?" (the built-in recent word, a list alias, a saved snippet).
+    /// Never throws.
+    /// </summary>
+    public RenameResult TryRename(string? alias, string? newRaw, Func<string, bool>? reserved = null)
+    {
+        try
+        {
+            string next = NormalizeAlias(newRaw);
+            if (!IsAliasNameValid(next))
+                return RenameResult.InvalidAlias;
+            bool claimed = false;
+            try { claimed = reserved?.Invoke(next) == true; }
+            catch { claimed = false; }
+            if (claimed)
+                return RenameResult.ReservedBySnippet;
+            lock (_entries)
+            {
+                int at = IndexOf(alias);
+                if (at < 0)
+                    return RenameResult.NotFound;
+                string current = _entries[at].Alias;
+                if (string.Equals(current, next, StringComparison.OrdinalIgnoreCase))
+                    return RenameResult.Duplicate;
+                if (Contains(next))
+                    return RenameResult.Duplicate;
+                string path = _entries[at].Path;
+                _entries[at] = new FolderAliasEntry(next, path);
+                return RenameResult.Renamed;
+            }
+        }
+        catch
+        {
+            return RenameResult.InvalidAlias;
         }
     }
 

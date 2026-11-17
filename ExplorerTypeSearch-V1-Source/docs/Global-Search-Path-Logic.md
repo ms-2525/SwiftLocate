@@ -1,16 +1,20 @@
-# Feature: Path Search in Global Search (`~`)
+# Feature: Path Matching in Global Search (default) and the `~` name-only marker
 
 **Tool Mode:** Office Workflow (folder search)
-**Status:** DRAFT — Awaiting Owner Approval
-**Captured:** 2026-11-12 from the owner request and owner answers (whole-query marker;
-pinned/recent behaviour unchanged).
+**Status:** BUILT — shipped 2026-11-15 (marker inverted by owner decision 2026-11-15)
+**Captured:** 2026-11-12 as a `~`-turns-path-on feature; **inverted 2026-11-15**:
+path matching is now the DEFAULT and `~` turns it OFF (names only). Pinned/recent
+behaviour unchanged.
 
 ## 0. Settled Domain Terms (synced to `docs/GLOSSARY.md`)
 
 - **Folder name:** the last segment of a folder path (`Clients` in `D:\Work\Clients`).
 - **Full path:** the whole folder path, including the folder name.
-- **Path search (`~`):** a `~` anywhere in the Global Search box switches the **whole**
-  typed query to also match anywhere in the full path. The `~` itself is only the marker
+- **Path matching:** the disk query matches every typed word anywhere in the row's
+  full path (its own name and every parent folder segment). This is the **default**
+  for Global Search.
+- **Name-only marker (`~`):** a `~` anywhere in the Global Search box switches the
+  **whole** typed query to the row's own NAME only. The `~` itself is only the marker
   and is never matched.
 
 ## 1. Inputs & Triggers
@@ -18,59 +22,95 @@ pinned/recent behaviour unchanged).
 - **Surface (owner decision 2026-11-12):** the Global Search window only. The Explorer
   type-to-search popup and the Open/Save folder panel are unchanged.
 - **Who / what triggers this:** the owner typing in the Global Search box.
-- **Required inputs:** none.
-- **Marker:** `~` anywhere in the box. Multiple `~` are allowed and all are ignored.
-- **Unchanged limits:** 8 words, `Max results`, 300 ms disk debounce, folders only.
+- **Required inputs:** none — path matching needs no marker.
+- **Marker:** `~` anywhere in the box turns the whole query name-only. Multiple `~` are
+  allowed and all are ignored.
+- **Unchanged limits:** 8 words, `Max results`, the disk-query settle window, files and
+  folders unless a kind word is typed.
 
 ## 2. Core Business Rules & 4-Path Data Flow
 
-1. **Whole-query marker.** A `~` anywhere in the box turns path matching on for the
+1. **Path matching is the default.** With no marker, every typed word may match
+   anywhere in the row's full path — its own name or any parent folder segment.
+2. **`~` is a whole-query name-only marker.** It turns path matching off for the
    whole query, not for the one word it touches.
-2. **The marker is never matched.** Every `~` is removed before matching; a word that
+3. **The marker is never matched.** Every `~` is removed before matching; a word that
    becomes empty is dropped. A box containing only `~` (or `~` plus spaces) behaves
    exactly like an empty box.
-3. **Words keep AND semantics.** Every typed word must be found somewhere in the
-   folder's full path. A word may land in the name or in any parent folder segment.
-4. **Name matches rank first.** Rows whose folder name matches keep today's ranking
-   tiers. Folders matched only through a parent folder sit below every name match,
-   then alphabetically (deterministic full-path tiebreak).
-5. **Pinned & recent stay as today.** They already match over the full path; they
+4. **Words keep AND semantics.** Every typed word must be found somewhere the query
+   allows. A word may land in the name or in any parent folder segment (default), or
+   in the name only (`~`).
+5. **Name matches rank first (strict AND).** Every typed word must match
+   somewhere the query allows. Rows whose **own name** holds every word rank
+   above every row reached only through a parent folder. Inside the name band
+   the order is: name equals the phrase → name starts with it → the phrase
+   starts a word (after a space, `-`, `_`, `.`, or a camel hump) → the phrase
+   is contained → every word in order → every word in any order (owner change
+   2026-11-16: no `some-words` tier — `swift .exe` no longer keeps
+   `Rebuild-SwiftLocate.cmd`). Inside one tier the **earliest match
+   wins**: the file actually called `X` sits above a file with `X` buried in
+   the middle of its name (owner report 2026-11-16: `MonitorManager.exe` was
+   painted under `…_Everything_monitormanager.exe_-_Everything.png`), and only
+   then alphabetical. Inside the path band the order is
+   phrase → same order → any order, and then the match **nearest the row's own
+   name** wins (fzf's `pathname` tiebreak: `…\ShareX\Screenshots` beats
+   `…\ShareX\Screenshots\2026-03`), then the earliest match position, then
+   alphabetical with a full-path tiebreak.
+6. **Used rows lead their band (owner decision 2026-11-15).** Inside the name
+   band: the rows whose path the owner already opened from Global Search (the
+   ranked Recent list, count → newest → path) come first, then the name matches
+   he has never opened in relevance order. Inside the path band: exactly the
+   same rule — opened the most, then most recently opened, then the normal path
+   order. The bands themselves never mix: no row that matches only through its
+   folder path can rise above a row whose own name matches (owner confirmed
+   2026-11-15). A used path is also always put in the candidate pool, because the
+   disk answer is alphabetical and truncated — a buried name would otherwise
+   never reach the ranker at all (owner report 2026-11-15: their own
+   `publish.cmd` was invisible under hundreds of `publish` folders); see
+   `docs/Recent-Logic.md` rule 16.
+7. **Pinned & History stay as today.** They already match over the full path; they
    receive the marker-stripped text, so `~` never becomes a literal character there.
-6. **Without `~`, nothing changes.** The whole-disk Search results section stays
-   folder-name-only.
-7. **No duplicate rows.** The existing favourites/recent/disk de-duplication is
-   unchanged; a path-only disk match never repeats a visible pinned or recent row.
-8. **Wildcards stay Everything-owned.** `*` and `?` pass through in both modes; the
-   client never re-implements globbing.
-9. **Discoverability (proposed copy).** The empty-box placeholder becomes
-   `Search folders… · ~ also matches the path`.
-10. **No new logging.** Query text and folder paths are still never logged.
+8. **A scoped alias keeps its own scope.** `@od gst` is recursive and the word may
+   match a folder name underneath `D:\OneDrive`; `@od ~gst` is that same scope with
+   names only. `@od~` (direct-only) is always name-only, because the scope path can
+   never satisfy a word. The scope folder's own name is never a match.
+9. **No duplicate rows.** The existing favourites/recent/disk de-duplication is
+   unchanged; a path-only disk match never repeats a visible pinned or history row.
+10. **Wildcards stay Everything-owned.** `*` and `?` pass through in both modes; the
+    client never re-implements globbing.
+11. **Discoverability.** The empty-box placeholder reads
+    `Search files and folders… · ~ matches names only`, and the Features card says
+    "every word also matches the folders in a row's path. Put ~ anywhere in the box to
+    match names only."
+12. **No new logging.** Query text and folder paths are still never logged.
 
 ### 4-Path Shadow Data Check
 
-- **Path 1 (Normal):** typing `~clients` finds `D:\Work\Clients\2025 Returns`
-  (folder name `2025 Returns`) below any name match; typing `gst` behaves exactly as
-  today.
+- **Path 1 (Normal):** typing `clients` finds `D:\Work\Clients\2025 Returns` (folder
+  name `2025 Returns`) below every name match; typing `~clients` shows only rows whose
+  own name contains `clients`.
 - **Path 2 (Blank):** empty box unchanged. `~` alone = empty box: no disk query, the
   two local lists unfiltered.
 - **Path 3 (Zero / boundary):** 8 words with repeated `~`; `~gst*` (wildcard word);
   nothing matches → the existing empty card, never an error. Caps still hold.
 - **Path 4 (Upstream error):** Everything stopped or the query fails → the local
-  lists still filter and the footer keeps today's message. `~` affects only the disk
-  section, never a local row.
+  lists still filter and the footer keeps today's message. The marker affects only the
+  disk section, never a local row.
 
 ## 3. Materiality Filter
 
 - **Bucket 1 — Hard Enforce (code + tests):**
   - `~` is never matched literally, in any of the three sections.
-  - Without `~`, the disk section stays name-only.
+  - With no marker the disk section matches the full path; with `~` it is name-only.
   - Name matches always rank above path-only matches.
+  - A scoped alias never matches the scope folder's own path.
   - No duplicate rows; the 50-row and 8-word caps hold.
   - Global Search OFF stays inert (the box never exists, no query is sent).
   - No query text or folder path in the log.
 - **Bucket 2 — Soft Warning:** none needed for this feature.
 - **Bucket 3 — Owner responsibility (guide only):**
-  - When to use `~` versus a folder-name word.
+  - When to use `~` (a name-only search) versus leaving it out (the default path
+    search).
   - Spelling of path segments (partial segments behave like every other contains-match).
   - `~` does **not** mean the Windows home folder.
 
@@ -78,27 +118,27 @@ pinned/recent behaviour unchanged).
 
 - The Explorer type-to-search popup and the Open/Save folder panel (owner decision
   2026-11-12). The folder panel already matches the full path; Explorer search stays
-  folder-scoped and name-only. `~` is a Global Search marker only.
-- Per-word path qualification (`gst ~2025` meaning only `2025` searches the path).
+  folder-scoped and is unchanged. `~` is a Global Search marker only.
+- Per-word path qualification (`gst ~2025` meaning only `2025` searches the name).
 - Home-folder expansion (`~/Documents`).
 - Regex, content search, a new settings toggle, search history, or path-match
   highlighting.
-- Changing the pinned/recent matching rule (owner confirmed: keep as today).
+- Changing the pinned/history/recent matching rule (owner confirmed: keep as today).
 
 ## 5. Workflow Diagram
 
 ```mermaid
 flowchart TD
     Start(["Owner types in Global Search"]) --> Marker{"Does the box contain ~ ?"}
-    Marker -- "No" --> Name["Disk search: folder name only (today)"]
+    Marker -- "No (default)" --> Path["Disk search: words match the full path<br/>(name or any parent folder)"]
     Marker -- "Yes" --> Strip["Remove every ~ ; drop empty words"]
     Strip --> Empty{"Any words left?"}
     Empty -- "No" --> Blank["Same as empty box: local lists only, no disk query"]
-    Empty -- "Yes" --> Local["Pinned/Recent: filter over full path with stripped text"]
-    Local --> Disk["Everything: folders only, match full path, AND across words"]
-    Disk --> Rank["Name matches first, path-only matches below, alphabetical"]
+    Empty -- "Yes" --> Name["Disk search: NAME only"]
+    Path --> Rank["Name matches first, then path-only rows<br/>nearest-name match first; used rows on top"]
     Name --> Rank
-    Rank --> Done(["Sections: Favourites, Recent, Search results (no duplicates)"])
+    Local["Pinned/History: filter over full path with stripped text"] --> Rank
+    Rank --> Done(["Sections: Favourites, History, Search results (no duplicates)"])
 ```
 
 ## 6. Concrete Walkthrough Table (hard-coded expectations — use these literals in tests)
@@ -117,27 +157,32 @@ Extra disk fixture folders:
 
 | # | Typed | Expected result |
 |---|-------|-----------------|
-| 1 | `gst` | Unchanged. Search results are name-only: `E:\Compliance\GST Reconciliation` appears; `D:\Work\GST Returns\Notices 2026` does **not**. |
-| 2 | `~gst` | Search results show name matches first (`E:\Compliance\GST Reconciliation`), then path-only `D:\Work\GST Returns\Notices 2026`. No row appears twice. |
-| 3 | `~clients` | Search results include `D:\Work\Clients\2025 Returns` even though its folder name is `2025 Returns`. The pinned `D:\Work\Clients` row still appears exactly once. |
+| 1 | `gst` | **Default path search.** Search results show the name match first (`E:\Compliance\GST Reconciliation`), then path-only `D:\Work\GST Returns\Notices 2026`. |
+| 2 | `~gst` | **Name-only.** Search results show `E:\Compliance\GST Reconciliation` only; `D:\Work\GST Returns\Notices 2026` does **not** appear. |
+| 3 | `clients` | Search results include `D:\Work\Clients\2025 Returns` even though its folder name is `2025 Returns`. The pinned `D:\Work\Clients` row still appears exactly once. |
 | 4 | `~` | Same screen as an empty box: `Favourites · 3`, `History · 5`; 0 disk queries sent. |
-| 5 | `~work 2025` | Only folders whose full path contains both `work` and `2025` (e.g. `D:\Work\Clients\2025 Returns`). A path containing only one of the words does not appear. |
-| 6 | `~GST` | Same rows as `~gst` (case-insensitive). |
-| 7 | `~gst*` | The wildcard word is passed to Everything and is not re-globbed client-side, exactly as today. |
-| 8 | `gst~2025` | The marker is stripped inside the word → the literal word `gst2025` is searched in paths (documented boundary). |
+| 5 | `work 2025` | Only rows whose full path contains both `work` and `2025` (e.g. `D:\Work\Clients\2025 Returns`). A path containing only one of the words does not appear. |
+| 6 | `GST` | Same rows as `gst` (case-insensitive). |
+| 7 | `~gst*` | The wildcard word is passed to Everything and is not re-globbed client-side, exactly as today, and the query is name-only. |
+| 8 | `gst~2025` | The marker is stripped inside the word → the literal word `gst2025` is searched in names only (documented boundary). |
+| 9 | `@od gst` | Recursive scope, path matching: a row under `D:\OneDrive\GST Folder` is a hit even when its own name has no `gst`. |
+| 10 | `@od ~gst` | Same scope, names only: that `GST Folder` row disappears. `@od~` stays name-only either way. |
 
 ## 7. Internal AI Handoff Contract (owner can ignore)
 
-- **Pre-agreed test seams:**
-  - `Services/GlobalSearchQuery.cs` — single marker owner: `Parse` → path mode + words;
-    `Build` emits the Everything text from the stripped words.
-  - `Services/SearchResultRanker.cs` — path-aware tiers: name tiers unchanged; path-only
-    rows after them.
-  - `Services/GlobalSearchFilter.cs` — local lists receive the marker-stripped text.
-  - `Services/EverythingGlobalSearchSource.cs` — passes `matchPath` from the parsed
-    query.
-- **Planned vertical slices (≤ 3 production files each):**
-  1. `GlobalSearchQuery` marker owner + tests.
-  2. `SearchResultRanker` path tiers + tests.
-  3. Disk source `matchPath` + controller/filter stripped text + tests.
-  4. Docs (`Global-Search-Spec.md`, `AI_LEDGER.md`, `CURRENT_STATE.md`) + full gate.
+- **One owner per rule:**
+  - `Services/GlobalSearchQuery.cs` — single marker owner: `Parse` → `PathSearch`
+    (`true` unless a `~` was typed) + words; `Build` emits the Everything text.
+  - `Services/SearchResultRanker.cs` — tiers, path proximity, and the shared
+    `NameTierOf`.
+  - `Services/EverythingGlobalSearchSource.cs` — two flags: `engineMatchPath` (what
+    Everything is told; always false for a scoped alias) and `rankMatchPath` (what the
+    ranker may keep), plus the two-band fetch: the name band first (`matchPath: false`)
+    and path-only rows second, only to fill the tail.
+  - `Services/SubfolderQueryBuilder.cs` — recursive scope, `pathSearch` true = the word
+    may match a folder name, false = name-only (`path:"<root>*"` scope + plain words).
+  - `Services/GlobalSearchFilter.cs` — local lists receive the marker-stripped text;
+    `usage` puts already-opened paths first.
+- **Tests:** `GlobalSearchQueryTests`, `EverythingGlobalSearchSourceTests`,
+  `FolderAliasWalkthroughTests`, `SearchResultRankerTests`, `SubfolderRankerTests`,
+  `GlobalSearchFilterTests`, `GlobalSearchControllerTests`.

@@ -12,12 +12,12 @@ namespace ExplorerTypeSearch.Tests;
 [Collection("EverythingLive")]
 public sealed class EverythingQueryBuilderLiveTests : IDisposable
 {
-    private readonly string _root = Path.Combine(
-        Path.GetTempPath(), "ets-qblive-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = LiveIndexRoot.Create("ets-qblive");
 
     public void Dispose()
     {
         try { Directory.Delete(_root, recursive: true); } catch { }
+        LiveIndexRoot.TryRemoveSharedRoot();
     }
 
     [Fact]
@@ -106,17 +106,29 @@ public sealed class EverythingQueryBuilderLiveTests : IDisposable
         var results = await service.SearchAsync(_root, "etsScope", 10, cts.Token);
         Assert.Contains(results, r => r.FullPath.EndsWith("etsScopeTop.txt", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(results, r => r.FullPath.EndsWith("etsScopeSub.txt", StringComparison.OrdinalIgnoreCase));
+
+        // A plain word is answered from the folder itself now, so the ENGINE's
+        // own parent: semantics are pinned through a prepared query: the guard
+        // must still fail if the builder ever goes back to a recursive scope.
+        var engine = await service.QueryCandidatesAsync(
+            EverythingQueryBuilder.Build(_root, "etsScope"), 100, matchPath: false, cts.Token);
+        Assert.Contains(engine, r => r.FullPath.EndsWith("etsScopeTop.txt", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(engine, r => r.FullPath.EndsWith("etsScopeSub.txt", StringComparison.OrdinalIgnoreCase));
     }
 
     private async Task<bool> WaitForScopeIndexAsync(EverythingSearchService service, CancellationToken token)
     {
+        // Engine-only on purpose: a plain word is answered by the folder walk,
+        // so SearchAsync would report "indexed" before Everything caught up.
+        string prepared = EverythingQueryBuilder.Build(_root, "etsScopeTop");
         var deadline = DateTime.UtcNow.AddSeconds(60);
         while (DateTime.UtcNow < deadline)
         {
             token.ThrowIfCancellationRequested();
             try
             {
-                var results = await service.SearchAsync(_root, "etsScopeTop", 5, token);
+                var results = await service.QueryCandidatesAsync(
+                    prepared, 5, matchPath: false, token);
                 if (results.Any(r => r.FullPath.EndsWith("etsScopeTop.txt", StringComparison.OrdinalIgnoreCase)))
                     return true;
             }
@@ -154,13 +166,18 @@ public sealed class EverythingQueryBuilderLiveTests : IDisposable
 
     private async Task<bool> WaitForIndexAsync(EverythingSearchService service, CancellationToken token)
     {
+        // Engine-only on purpose: a plain word is answered by the folder walk
+        // (DirectFolderListing.AnswersWholeQuery), so SearchAsync would report
+        // "indexed" before Everything caught up.
+        string prepared = EverythingQueryBuilder.Build(_root, "etsqb annual report");
         var deadline = DateTime.UtcNow.AddSeconds(60);
         while (DateTime.UtcNow < deadline)
         {
             token.ThrowIfCancellationRequested();
             try
             {
-                var results = await service.SearchAsync(_root, "etsqb annual report", 5, token);
+                var results = await service.QueryCandidatesAsync(
+                    prepared, 5, matchPath: false, token);
                 if (results.Any(r => r.FullPath.EndsWith("etsqb annual report.txt", StringComparison.OrdinalIgnoreCase)))
                     return true;
             }

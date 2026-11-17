@@ -442,12 +442,19 @@ Everything query. `SearchOrchestrator.CompleteFromFolderAsync` reads the
 open folder (`DirectFolderListing`) and that read is the whole list.
 A stopped or missing Everything leaves that list up.
 
-When Everything is asked — a wildcard name, or the direct half of an
-Include-subfolders search — the expression is direct children only:
+When Everything is asked — a wildcard name, or a folder whose walk was not
+complete — the expression is direct children only:
 
 ```text
 parent:"<folder>\" <userQuery>
 ```
+
+A wildcard-free name never reaches the engine through this path: the folder
+read IS the answer (every match is a direct child by definition), so
+`DirectFolderListing.AnswersWholeQuery` lets `SearchCore` skip the query —
+and the static gate with it. Measured 2026-11-16 on Everything 1.4.1
+(6.4M items): `parent:` is a 250-500 ms full property scan, so a keystroke
+in an Open/Save dialog or in Include-subfolders mode no longer pays it.
 
 Example:
 

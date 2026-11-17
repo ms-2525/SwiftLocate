@@ -126,6 +126,31 @@ public sealed class GlobalSearchRecent
         }
     }
 
+    /// <summary>
+    /// How many times one remembered path was opened from Global Search; 0
+    /// when the path is not remembered (or the text is blank). The lookup is
+    /// case-insensitive, the same identity <see cref="Record"/> uses, so the
+    /// badge reads exactly the number that orders the list. Never throws.
+    /// </summary>
+    public int OpensOf(string? path)
+    {
+        try
+        {
+            string normalized = FolderPathNormalizer.Normalize(path);
+            if (normalized.Length == 0)
+                return 0;
+            lock (_entries)
+            {
+                int at = IndexOf(normalized);
+                return at < 0 ? 0 : _entries[at].Opens;
+            }
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
     /// <summary>Forgets every entry and its count. Never throws.</summary>
     public void Clear()
     {
@@ -134,6 +159,34 @@ public sealed class GlobalSearchRecent
             lock (_entries) { _entries.Clear(); }
         }
         catch { }
+    }
+
+    /// <summary>
+    /// Forgets one remembered path (the row's × in <c>@recent</c> mode):
+    /// one entry per full path ignoring case, first spelling stored. True
+    /// when an entry was removed. Blank or unknown paths change nothing.
+    /// Never throws.
+    /// </summary>
+    public bool Remove(string? path)
+    {
+        try
+        {
+            string normalized = FolderPathNormalizer.Normalize(path);
+            if (normalized.Length == 0)
+                return false;
+            lock (_entries)
+            {
+                int at = IndexOf(normalized);
+                if (at < 0)
+                    return false;
+                _entries.RemoveAt(at);
+                return true;
+            }
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     /// <summary>Snapshot for <see cref="SearchSettings"/>, ranked. Never throws.</summary>

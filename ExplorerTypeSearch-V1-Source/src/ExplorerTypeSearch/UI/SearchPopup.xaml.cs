@@ -239,53 +239,15 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     private const string RestartStatus = "Restarting Everything…";
     private const string PopupAutomationId = "ExplorerTypeSearch.Popup";
 
-    /// <summary>
-    /// Trailing icon-reveal pause (hang guard 2026-09-12): result TEXT renders
-    /// instantly per keystroke, but shell icon extraction (<see
-    /// cref="Services.SystemFileIcons"/>) waits until typing pauses this long
-    /// and then resolves once for the current rows — rapid typing pays zero
-    /// shell calls. ONE owner: every schedule site reads this, never a
-    /// literal delay elsewhere. Change this one line to retune the pause.
-    /// Short (125ms): half the previous 250ms pause. Placeholder glyphs stay
-    /// in every row, so icons still chase the text and never block it.
-    /// Rapid typing still restarts this timer and pays zero shell calls.
-    /// The shorter wait does not add threads, cache entries, or a larger
-    /// shell burst — only the idle pauses are halved.
-    /// </summary>
-    public const int IconRevealDelayMs = 125;
-
-    // Trailing icon reveal (see IconRevealDelayMs): restarted on every render;
-    // the tick paints only its own generation while a session is visible, so
-    // a superseded render or a session end can never paint stale icons.
-    // Same trailing-merge shape as ShellSelectionSync's mirror timer.
-    // Perf: icons resolve in small batches (IconBatchSize) with a yield
-    // between them, so one 50-row render never blocks the dispatcher behind
-    // Esc — Esc interleaves after at most one batch.
-    private readonly DispatcherTimer _iconTimer;
+    // Trailing icon reveal (hang guard 2026-09-12): result TEXT renders
+    // instantly per keystroke, but shell icon extraction waits until typing
+    // pauses, then resolves in small batches — rapid typing pays zero shell
+    // calls, and Esc interleaves after at most one batch. The pause, the batch
+    // size and the gap live in ONE owner, UI/IconReveal, shared with Global
+    // Search so both surfaces behave identically (owner request 2026-11-15).
+    private readonly IconReveal _iconReveal;
     private IReadOnlyList<SearchResultViewModel> _iconRows =
         Array.Empty<SearchResultViewModel>();
-    private int _iconGeneration;
-    private int _iconScheduledGeneration;
-    private int _iconIndex;
-
-    /// <summary>
-    /// Rows resolved per icon tick. Bounds each UI-thread block so Esc can
-    /// interleave between batches instead of waiting behind 50 shell calls.
-    /// Small (4): each EnsureIcon is a shell round trip, and a tick already
-    /// running when Esc arrives cannot be preempted — smaller batches shrink
-    /// that worst-case wait. Icons still fill progressively via the gap below.
-    /// Stays 4 when the pauses are shortened: a faster list must not enlarge
-    /// the shell burst or the Esc stall.
-    /// </summary>
-    public const int IconBatchSize = 4;
-
-    /// <summary>
-    /// Gap between icon batches, in milliseconds. Half the previous 30ms,
-    /// so a full list fills about twice as fast after the first wait
-    /// (<see cref="IconRevealDelayMs"/>). One owner, same as that pause.
-    /// Same number of shell calls; the ticks are just closer together.
-    /// </summary>
-    public const int IconBatchGapMs = 15;
 
     public SearchPopup()
     {
@@ -371,11 +333,8 @@ public partial class SearchPopup : Window, ISearchPopupChrome
             QueryCaret.Visibility = Visibility.Collapsed;
         }
         catch { }
-        _iconTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
-        {
-            Interval = TimeSpan.FromMilliseconds(IconRevealDelayMs),
-        };
-        _iconTimer.Tick += OnIconTimerTick;
+        // Icons are resolved only while a session is on screen (see IconReveal).
+        _iconReveal = new IconReveal(Dispatcher, () => _sessionVisible);
     }
 
     /// <summary>Reflects the persisted/active mode in the toggle row.</summary>
@@ -1109,30 +1068,9 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         // report 2026-11-15: the list sat behind the file window). Assert
         // the band on every show: the list belongs above the file window,
         // the file window above the panel.
-        RaiseToTopBand();
+        WindowPlacementPin.RaiseToTopBand(this);
         // Do not activate/focus this window. Explorer remains the owner.
         PlayOpenAnimation();
-    }
-
-    /// <summary>
-    /// Puts this window at the top of the topmost band without moving,
-    /// resizing, or activating it. The window is already topmost
-    /// (<c>Topmost="True"</c>); this only re-orders it, so a NOACTIVATE move
-    /// or another topmost window raised later cannot leave the list covered
-    /// by the Open/Save window it belongs beside. Never throws.
-    /// </summary>
-    private void RaiseToTopBand()
-    {
-        try
-        {
-            IntPtr hwnd = new WindowInteropHelper(this).Handle;
-            if (hwnd == IntPtr.Zero)
-                return;
-            NativeMethods.SetWindowPos(
-                hwnd, NativeMethods.HWND_TOPMOST, 0, 0, 0, 0,
-                NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
-        }
-        catch { }
     }
 
     /// <summary>
@@ -1665,75 +1603,39 @@ public partial class SearchPopup : Window, ISearchPopupChrome
 
     /// <summary>
     /// (Re)starts the trailing icon reveal for <paramref name="rows"/>: text
-    /// is already painted, icons land <see cref="IconRevealDelayMs"/> after
-    /// the last render. Empty rows stop the timer (nothing to reveal).
+    /// is already painted, icons land <see cref="IconReveal.DelayMs"/> after
+    /// the last render. Empty rows stop the run (nothing to reveal).
     /// Runs on the UI thread like every caller. Never throws.
     /// </summary>
     private void ArmIconReveal(IReadOnlyList<SearchResultViewModel> rows)
     {
         try
         {
-            _iconGeneration++;
             _iconRows = rows;
-            _iconIndex = 0;
-            _iconScheduledGeneration = _iconGeneration;
-            _iconTimer.Stop();
-            if (rows.Count != 0)
-            {
-                _iconTimer.Interval = TimeSpan.FromMilliseconds(IconRevealDelayMs);
-                _iconTimer.Start();
-            }
+            _iconReveal.Arm(rows.Count, FillIconRow);
         }
         catch { }
     }
 
+    /// <summary>Resolves one row's icon (the shared reveal's fill step). Never throws.</summary>
+    private void FillIconRow(int index)
+    {
+        if (index < 0 || index >= _iconRows.Count)
+            return;
+        _iconRows[index].EnsureIcon();
+    }
+
     /// <summary>
     /// Cancels any pending icon reveal (empty states, session end, teardown):
-    /// a tick that can no longer match its generation paints nothing.
+    /// a run that can no longer match its generation paints nothing.
     /// Runs on the UI thread like every caller. Never throws.
     /// </summary>
     private void InvalidateIconReveal()
     {
         try
         {
-            _iconGeneration++;
             _iconRows = Array.Empty<SearchResultViewModel>();
-            _iconIndex = 0;
-            _iconTimer.Stop();
-        }
-        catch { }
-    }
-
-    /// <summary>
-    /// Trailing icon tick: bulk-fills the CURRENT rows' icons in batches,
-    /// after the typing pause. Stale ticks (superseded render, hidden
-    /// session) no-op — the same stale-guard idiom as the search pipeline.
-    /// Fail-soft like the lookup itself: icons must never break search.
-    /// Never throws.
-    /// </summary>
-    private void OnIconTimerTick(object? sender, EventArgs e)
-    {
-        try
-        {
-            _iconTimer.Stop();
-            if (!_sessionVisible)
-                return;
-            if (_iconScheduledGeneration != _iconGeneration)
-                return;
-            int i = _iconIndex;
-            int end = Math.Min(i + IconBatchSize, _iconRows.Count);
-            for (; i < end; i++)
-            {
-                try { _iconRows[i].EnsureIcon(); } catch { }
-            }
-            _iconIndex = i;
-            if (_iconIndex < _iconRows.Count)
-            {
-                if (_iconScheduledGeneration != _iconGeneration || !_sessionVisible)
-                    return;
-                _iconTimer.Interval = TimeSpan.FromMilliseconds(IconBatchGapMs);
-                _iconTimer.Start();
-            }
+            _iconReveal.Cancel();
         }
         catch { }
     }

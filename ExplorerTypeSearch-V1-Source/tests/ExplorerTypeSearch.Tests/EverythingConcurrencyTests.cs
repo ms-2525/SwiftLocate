@@ -18,12 +18,12 @@ public sealed class EverythingLiveCollection;
 [Collection("EverythingLive")]
 public sealed class EverythingConcurrencyTests : IDisposable
 {
-    private readonly string _root = Path.Combine(
-        Path.GetTempPath(), "ets-conc-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = LiveIndexRoot.Create("ets-conc");
 
     public void Dispose()
     {
         try { Directory.Delete(_root, recursive: true); } catch { }
+        LiveIndexRoot.TryRemoveSharedRoot();
     }
 
     [Fact]

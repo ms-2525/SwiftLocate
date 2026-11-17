@@ -73,24 +73,32 @@ public sealed class FolderAliasWalkthroughTests
             new ParsedSearch(parsed.Kind, parsed.Words).Keep(disk);
         if (kept.Count == 0)
             return Array.Empty<string>();
+        // Same two flags as EverythingGlobalSearchSource: the engine is never
+        // told to match a scoped query's own path (the builders own the
+        // scope), and a direct-only scope is name-only by construction.
+        bool rankMatchPath = parsed.Alias is null
+            ? parsed.PathSearch
+            : !parsed.AliasDirectOnly && parsed.PathSearch;
         IReadOnlyList<SearchResult> shaped = parsed.Words.Count == 0
             ? SearchResultRanker.ShapeAll(kept, 20)
             : SearchResultRanker.Shape(
-                kept, parsed.Words, SearchMatchMode.And, 20, matchPath: parsed.PathSearch);
+                kept, parsed.Words, SearchMatchMode.And, 20, matchPath: rankMatchPath);
         return shaped.Select(r => r.FullPath).ToList();
     }
 
     // ---- rows 1-2: the two scopes ----
 
     [Fact]
-    public void Row1_RecursiveScope_ShowsOnlyOneDriveNameMatches()
+    public void Row1_RecursiveScope_ShowsOneDriveNameAndPathMatches()
     {
         Assert.Equal("od", GlobalSearchQuery.Parse("@od gst", Aliases.Exists).Alias);
 
         IReadOnlyList<string> rows = Screen("@od gst", Recursive);
 
-        // Every OneDrive row whose own name carries gst, alphabetically. The
-        // sheet prints "· 4" and lists only its four FILES (rows 4 and 11
+        // Every OneDrive row whose own name carries gst, alphabetically, plus
+        // `summary.docx` — whose folder name carries it and which now counts
+        // because path matching is the default (owner decision 2026-11-15).
+        // The sheet prints "· 4" and lists only its four FILES (rows 4 and 11
         // count the same four); its own row 4 says the folder is "absent"
         // only because `file:` drops it, so the two folders belong here.
         Assert.Equal(
@@ -101,14 +109,15 @@ public sealed class FolderAliasWalkthroughTests
                 @"D:\OneDrive\Reports\GST Return 2026-27.xlsx",
                 @"D:\OneDrive\GST Returns",
                 @"D:\OneDrive\Personal\gst-todo.md",
+                @"D:\OneDrive\GST Folder\summary.docx",
             ],
             rows);
         // Never another folder's hit, never the local lists.
         Assert.DoesNotContain(@"D:\Work\GST\return.txt", rows);
         Assert.DoesNotContain(@"E:\Compliance\GST Notices", rows);
         // `summary.docx` matches only through its folder name, and no marker
-        // was typed, so path matching stays off.
-        Assert.DoesNotContain(@"D:\OneDrive\GST Folder\summary.docx", rows);
+        // was typed, so path matching is ON.
+        Assert.Contains(@"D:\OneDrive\GST Folder\summary.docx", rows);
     }
 
     [Fact]
@@ -117,8 +126,10 @@ public sealed class FolderAliasWalkthroughTests
         GlobalSearchQuery.ParsedQuery parsed =
             GlobalSearchQuery.Parse("@od~ gst", Aliases.Exists);
         Assert.True(parsed.AliasDirectOnly);
-        // The alias ~ is consumed with the token: it is never the path marker.
-        Assert.False(parsed.PathSearch);
+        // The alias ~ is consumed with the token: it is never the name-only
+        // marker, so path matching keeps its default (on) — a direct-child
+        // scope is name-only by construction either way.
+        Assert.True(parsed.PathSearch);
 
         IReadOnlyList<string> rows = Screen("@od~ gst", Direct);
 
@@ -155,6 +166,8 @@ public sealed class FolderAliasWalkthroughTests
                 @"D:\OneDrive\Reports\Old\2024\GST Old.pdf",
                 @"D:\OneDrive\Reports\GST Return 2026-27.xlsx",
                 @"D:\OneDrive\Personal\gst-todo.md",
+                // Path matching is the default: its folder name carries gst.
+                @"D:\OneDrive\GST Folder\summary.docx",
             ],
             rows);
         Assert.DoesNotContain(@"D:\OneDrive\GST Returns", rows);
@@ -223,15 +236,15 @@ public sealed class FolderAliasWalkthroughTests
     // ---- rows 11-14: the marker, the word position, the email shape ----
 
     [Fact]
-    public void Row11_RecursiveScopeWithTheMarker_AlsoMatchesTheFolderName()
+    public void Row11_TheNameOnlyMarker_DropsTheFolderNameMatches()
     {
-        Assert.True(GlobalSearchQuery.Parse("@od ~gst", Aliases.Exists).PathSearch);
+        Assert.False(GlobalSearchQuery.Parse("@od ~gst", Aliases.Exists).PathSearch);
 
         IReadOnlyList<string> rows = Screen("@od ~gst", Recursive);
 
-        // The four files plus summary.docx (its folder name carries gst) and
-        // the two matching folder names. Name matches come first, then the
-        // path-only row, exactly as the ranker's own rule states.
+        // The four files plus the two folder names whose own name carries gst.
+        // `summary.docx` matched only through its folder name, so the marker
+        // leaves it out (owner decision 2026-11-15: `~` means names only).
         Assert.Equal(
             [
                 @"D:\OneDrive\GST Folder",
@@ -240,10 +253,9 @@ public sealed class FolderAliasWalkthroughTests
                 @"D:\OneDrive\Reports\GST Return 2026-27.xlsx",
                 @"D:\OneDrive\GST Returns",
                 @"D:\OneDrive\Personal\gst-todo.md",
-                @"D:\OneDrive\GST Folder\summary.docx",
             ],
             rows);
-        Assert.Contains(@"D:\OneDrive\GST Folder\summary.docx", rows);
+        Assert.DoesNotContain(@"D:\OneDrive\GST Folder\summary.docx", rows);
     }
 
     [Fact]
@@ -252,7 +264,7 @@ public sealed class FolderAliasWalkthroughTests
         GlobalSearchQuery.ParsedQuery parsed =
             GlobalSearchQuery.Parse("@od~ ~gst", Aliases.Exists);
         Assert.True(parsed.AliasDirectOnly);
-        Assert.True(parsed.PathSearch);
+        Assert.False(parsed.PathSearch);
 
         IReadOnlyList<string> rows = Screen("@od~ ~gst", Direct);
 

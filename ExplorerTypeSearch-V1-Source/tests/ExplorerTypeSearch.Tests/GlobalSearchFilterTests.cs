@@ -471,7 +471,7 @@ public sealed class GlobalSearchFilterTests
     }
 
     [Fact]
-    public void Scoped_KeepsThePathMarkerRulesIntact()
+    public void Scoped_KeepsTheNameOnlyMarkerRulesIntact()
     {
         SearchResult[] disk = [Folder(@"D:\OneDrive\Reports\GST Return 2026-27.xlsx")];
 
@@ -619,5 +619,197 @@ public sealed class GlobalSearchFilterTests
             Array.Empty<RecentItem>(), "");
 
         Assert.Empty(result.Sections);
+    }
+
+    // ---- ordering belongs to the source, never to this filter ----
+
+    [Fact]
+    public void SearchResults_KeepTheRankedSourceOrder()
+    {
+        // The ranker (and its usage tiebreak) owns the order; the filter must
+        // never re-sort a list it was handed.
+        SearchResult[] disk =
+        [
+            Folder(@"D:\Work\GST Returns"),
+            Folder(@"E:\Compliance\GST Reconciliation"),
+            Folder(@"C:\Work\GST"),
+        ];
+
+        GlobalSearchResult result = GlobalSearchFilter.Apply(
+            Array.Empty<string>(), Array.Empty<string>(), disk, "gst");
+
+        Assert.Equal(
+            [@"D:\Work\GST Returns", @"E:\Compliance\GST Reconciliation", @"C:\Work\GST"],
+            result.Sections[^1].Rows.Select(row => row.Path).ToArray());
+    }
+
+    // ---- run count carried for the badge (docs/Run-Count-Badge-Logic.md) ----
+
+    [Fact]
+    public void Apply_CarriesTheRunCount_ForFavouritesHistoryAndDiskRows()
+    {
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+        {
+            [@"D:\Work\GST Returns"] = 2,
+            [@"E:\Compliance\GST Notices"] = 5,
+            [@"D:\Work\GST\GST Return 2026-27.xlsx"] = 3,
+        };
+
+        GlobalSearchResult result = GlobalSearchFilter.Apply(
+            Pins, HistoryEntries, [File(@"D:\Work\GST\GST Return 2026-27.xlsx")],
+            "gst", runCount: path => counts.TryGetValue(path, out int opens) ? opens : 0);
+
+        Assert.Equal(2, result.FlatRows.Single(row => row.Path == @"D:\Work\GST Returns").Opens);
+        Assert.Equal(
+            5,
+            result.FlatRows.Single(row => row.Path == @"E:\Compliance\GST Notices").Opens);
+        Assert.Equal(
+            3,
+            result.FlatRows.Single(
+                row => row.Path == @"D:\Work\GST\GST Return 2026-27.xlsx").Opens);
+        // A matching row the owner never opened stays at zero (no badge).
+        Assert.Equal(
+            0,
+            result.FlatRows.Single(row => row.Path == @"D:\Work\GST Audit 2025-26").Opens);
+    }
+
+    [Fact]
+    public void Apply_NoRunCountLookup_LeavesEveryRowAtZero()
+    {
+        GlobalSearchResult result = Apply("gst");
+
+        Assert.All(result.FlatRows, row => Assert.Equal(0, row.Opens));
+    }
+
+    [Fact]
+    public void Apply_ThrowingRunCountLookup_LeavesTheRowAtZero()
+    {
+        GlobalSearchResult result = GlobalSearchFilter.Apply(
+            Pins, HistoryEntries, null, "gst",
+            runCount: _ => throw new InvalidOperationException("unreadable"));
+
+        Assert.All(result.FlatRows, row => Assert.Equal(0, row.Opens));
+    }
+
+    [Fact]
+    public void Apply_DeadPinKeepsItsSavedCount_SoTheBadgeRuleCanHideIt()
+    {
+        GlobalSearchResult result = GlobalSearchFilter.Apply(
+            [@"D:\Gone"], Array.Empty<string>(), null, string.Empty,
+            exists: _ => false, runCount: _ => 2);
+
+        GlobalSearchRow row = Assert.Single(result.FlatRows);
+        Assert.False(row.Exists);
+        Assert.Equal(2, row.Opens);
+        Assert.False(RunCountBadge.Shows(row.Opens, row.Exists));
+    }
+
+    [Fact]
+    public void ApplyRecent_CarriesEachSavedCount()
+    {
+        GlobalSearchResult result = GlobalSearchFilter.ApplyRecent(RecentSetup, string.Empty);
+
+        Assert.Equal([3, 3, 2, 1], result.FlatRows.Select(row => row.Opens).ToArray());
+    }
+
+    [Fact]
+    public void ApplyList_CarriesTheRunCount()
+    {
+        GlobalSearchResult result = GlobalSearchFilter.ApplyList(
+            [new ListAliasItem(@"C:\Tools\MonitorManager.exe", IsFolder: false)],
+            "myexe",
+            string.Empty,
+            runCount: path => path == @"C:\Tools\MonitorManager.exe" ? 4 : 0);
+
+        Assert.Equal(4, Assert.Single(result.FlatRows).Opens);
+    }
+
+    // ---- folder-alias picker (owner decision 2026-11-17) ----
+
+    private static readonly FolderAliasEntry[] AliasFixture =
+    [
+        new("od", @"D:\OneDrive"),
+        new("one", @"D:\OneDrive Work"),
+        new("wk", @"D:\Work"),
+    ];
+
+    [Fact]
+    public void EmptyBox_ShowsFolderAliasesAfterHistory_WithTheAliasName()
+    {
+        GlobalSearchResult result = GlobalSearchFilter.Apply(
+            Pins, HistoryEntries, null, "", aliases: AliasFixture);
+
+        Assert.Equal(3, result.Sections.Count);
+        Assert.Equal(GlobalSearchSectionKind.Favourites, result.Sections[0].Kind);
+        Assert.Equal(GlobalSearchSectionKind.History, result.Sections[1].Kind);
+        Assert.Equal(GlobalSearchSectionKind.FolderAlias, result.Sections[2].Kind);
+        Assert.Equal("Folder aliases · 3", result.Sections[2].HeaderText);
+        Assert.Equal(["@od", "@one", "@wk"],
+            result.Sections[2].Rows.Select(r => r.Name ?? string.Empty).ToArray());
+        Assert.Equal([@"D:\OneDrive", @"D:\OneDrive Work", @"D:\Work"],
+            result.Sections[2].Rows.Select(r => r.Path).ToArray());
+    }
+
+    [Fact]
+    public void AliasPrefix_ShowsOnlyTheMatchingAliases_AndCountsNofM()
+    {
+        GlobalSearchResult result = GlobalSearchFilter.Apply(
+            Pins, HistoryEntries, null, "@o", aliases: AliasFixture);
+
+        GlobalSearchSection picker = Assert.Single(result.Sections);
+        Assert.Equal(GlobalSearchSectionKind.FolderAlias, picker.Kind);
+        Assert.Equal("Folder aliases · 2 of 3", picker.HeaderText);
+        Assert.Equal(["@od", "@one"],
+            picker.Rows.Select(r => r.Name ?? string.Empty).ToArray());
+    }
+
+    [Fact]
+    public void ExactAlias_IsAScope_SoThePickerIsNotPainted()
+    {
+        GlobalSearchResult result = GlobalSearchFilter.Apply(
+            Pins, HistoryEntries, null, "@od", scoped: true, aliases: AliasFixture);
+
+        Assert.Empty(result.Sections);
+        Assert.Empty(result.FlatRows);
+    }
+
+    [Fact]
+    public void FileKeyword_HidesTheAliasPicker_LikeEveryFolderList()
+    {
+        GlobalSearchResult result = GlobalSearchFilter.Apply(
+            Pins, HistoryEntries, null, "file:", kind: SearchKind.Files, aliases: AliasFixture);
+
+        Assert.DoesNotContain(result.Sections, s => s.Kind == GlobalSearchSectionKind.FolderAlias);
+    }
+
+    [Fact]
+    public void DeadAlias_StaysInThePicker_FlaggedForItsRow()
+    {
+        GlobalSearchResult result = GlobalSearchFilter.Apply(
+            Array.Empty<string>(), Array.Empty<string>(), null, "",
+            exists: path => path != @"D:\OneDrive", aliases: AliasFixture);
+
+        GlobalSearchRow dead = result.FlatRows.Single(row => row.Name == "@od");
+        Assert.False(dead.Exists);
+        Assert.True(result.FlatRows.Single(row => row.Name == "@wk").Exists);
+    }
+
+    [Fact]
+    public void IsAliasPicker_OnlyForEmptyBoxOrASavedAliasPrefix()
+    {
+        Assert.True(GlobalSearchFilter.IsAliasPicker(AliasFixture, ""));
+        Assert.True(GlobalSearchFilter.IsAliasPicker(AliasFixture, "@"));
+        Assert.True(GlobalSearchFilter.IsAliasPicker(AliasFixture, "@o"));
+        Assert.True(GlobalSearchFilter.IsAliasPicker(AliasFixture, "@O"));
+        Assert.True(GlobalSearchFilter.IsAliasPicker(AliasFixture, "@o~"));
+        // An exact alias is the scope, never the picker.
+        Assert.False(GlobalSearchFilter.IsAliasPicker(AliasFixture, "@od"));
+        Assert.False(GlobalSearchFilter.IsAliasPicker(AliasFixture, "@od~"));
+        // A word after the prefix is an ordinary search again.
+        Assert.False(GlobalSearchFilter.IsAliasPicker(AliasFixture, "@o gst"));
+        // No saved prefix = the original ordinary-search contract.
+        Assert.False(GlobalSearchFilter.IsAliasPicker(AliasFixture, "@zz"));
+        Assert.False(GlobalSearchFilter.IsAliasPicker(AliasFixture, "gst"));
+        Assert.False(GlobalSearchFilter.IsAliasPicker(Array.Empty<FolderAliasEntry>(), ""));
     }
 }

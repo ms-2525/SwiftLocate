@@ -56,6 +56,19 @@ public sealed class SnippetInjectorTests
     }
 
     [Fact]
+    public void FullLengthExpansion_IsTypedInFull()
+    {
+        // docs/Snippets-Logic.md Section 2 Path 3: a 4000-character expansion
+        // is typed in full — one Backspace per trigger character, then two
+        // events per expansion character.
+        string text = new string('x', SnippetStore.MaxTextLength);
+        IReadOnlyList<SnippetInjector.InjectionKey> plan =
+            SnippetInjector.BuildPlan("@", text);
+
+        Assert.Equal(2 + (SnippetStore.MaxTextLength * 2), plan.Count);
+    }
+
+    [Fact]
     public void Emoji_IsOneBackspace_AndTwoUnicodeCodeUnits()
     {
         IReadOnlyList<SnippetInjector.InjectionKey> plan =

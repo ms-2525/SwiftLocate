@@ -120,25 +120,26 @@ public sealed class GlobalSearchQueryTests
         Assert.False(GlobalSearchQuery.ContainsWildcard(null));
     }
 
-    // ---- path marker (docs/Global-Search-Path-Logic.md) ----
+    // ---- name-only marker (docs/Global-Search-Path-Logic.md) ----
 
     [Fact]
-    public void Marker_TurnsPathSearchOn_AndIsNeverSearched()
+    public void Marker_TurnsPathSearchOff_AndIsNeverSearched()
     {
+        // Owner decision 2026-11-15: the marker INVERTS what it used to mean.
         GlobalSearchQuery.ParsedQuery parsed = GlobalSearchQuery.Parse("~gst");
 
-        Assert.True(parsed.PathSearch);
+        Assert.False(parsed.PathSearch);
         Assert.Equal(SearchKind.Any, parsed.Kind);
         Assert.Equal(new[] { "gst" }, parsed.Words);
         Assert.Equal("\"gst\"", GlobalSearchQuery.Build("~gst"));
     }
 
     [Fact]
-    public void WithoutMarker_PathSearchStaysOff()
+    public void WithoutMarker_PathSearchIsOn()
     {
         GlobalSearchQuery.ParsedQuery parsed = GlobalSearchQuery.Parse("gst");
 
-        Assert.False(parsed.PathSearch);
+        Assert.True(parsed.PathSearch);
         Assert.Equal(new[] { "gst" }, parsed.Words);
     }
 
@@ -158,14 +159,14 @@ public sealed class GlobalSearchQueryTests
         Assert.Equal(string.Empty, GlobalSearchQuery.Build(" ~ "));
         Assert.Equal(string.Empty, GlobalSearchQuery.Build("~~~"));
         Assert.Empty(GlobalSearchQuery.Parse("~").Words);
-        Assert.True(GlobalSearchQuery.Parse("~").PathSearch);
+        Assert.False(GlobalSearchQuery.Parse("~").PathSearch);
     }
 
     [Fact]
     public void Marker_CombinesWithAKeyword()
     {
         Assert.Equal("\"gst\" file:", GlobalSearchQuery.Build("~file:gst"));
-        Assert.True(GlobalSearchQuery.Parse("~file:gst").PathSearch);
+        Assert.False(GlobalSearchQuery.Parse("~file:gst").PathSearch);
         Assert.Equal(SearchKind.Files, GlobalSearchQuery.Parse("~file:gst").Kind);
     }
 
@@ -208,15 +209,16 @@ public sealed class GlobalSearchQueryTests
     }
 
     [Fact]
-    public void Alias_AttachedTilde_MakesItDirectOnly_AndIsNeverThePathMarker()
+    public void Alias_AttachedTilde_MakesItDirectOnly_AndIsNeverTheNameOnlyMarker()
     {
         GlobalSearchQuery.ParsedQuery parsed = ParseAlias("@od~ gst");
 
         Assert.Equal("od", parsed.Alias);
         Assert.True(parsed.AliasDirectOnly);
         Assert.Equal("gst", parsed.ScopedText?.Trim());
-        // The alias ~ was consumed with the token: path matching stays off.
-        Assert.False(parsed.PathSearch);
+        // The alias ~ was consumed with the token: it never switches the
+        // query to name-only, so path matching keeps its DEFAULT (on).
+        Assert.True(parsed.PathSearch);
     }
 
     [Fact]
@@ -226,6 +228,17 @@ public sealed class GlobalSearchQueryTests
 
         Assert.Equal("od", parsed.Alias);
         Assert.Equal(new[] { "GST" }, parsed.Words);
+    }
+
+    [Fact]
+    public void DoubleAt_IsNotAnAlias()
+    {
+        // Rule 1: an alias token is @ plus 1-16 name characters. A second @
+        // is an ordinary search word, not a scope.
+        GlobalSearchQuery.ParsedQuery parsed = ParseAlias("@@od gst");
+
+        Assert.Null(parsed.Alias);
+        Assert.Null(parsed.ListAlias);
     }
 
     [Fact]
@@ -239,7 +252,7 @@ public sealed class GlobalSearchQueryTests
     }
 
     [Fact]
-    public void Alias_KeepsTheKeywordsAndThePathMarker()
+    public void Alias_KeepsTheKeywordsAndTheNameOnlyMarker()
     {
         GlobalSearchQuery.ParsedQuery files = ParseAlias("@od file:gst");
         Assert.Equal("od", files.Alias);
@@ -249,12 +262,12 @@ public sealed class GlobalSearchQueryTests
 
         GlobalSearchQuery.ParsedQuery path = ParseAlias("@od ~gst");
         Assert.Equal("od", path.Alias);
-        Assert.True(path.PathSearch);
+        Assert.False(path.PathSearch);
         Assert.Equal(new[] { "gst" }, path.Words);
 
         GlobalSearchQuery.ParsedQuery directPath = ParseAlias("@od~ ~gst");
         Assert.True(directPath.AliasDirectOnly);
-        Assert.True(directPath.PathSearch);
+        Assert.False(directPath.PathSearch);
     }
 
     [Fact]
@@ -457,7 +470,7 @@ public sealed class GlobalSearchQueryTests
     }
 
     [Fact]
-    public void Recent_KeepsTheKeywordsAndStripsThePathMarker()
+    public void Recent_KeepsTheKeywordsAndStripsTheNameOnlyMarker()
     {
         GlobalSearchQuery.ParsedQuery files = GlobalSearchQuery.Parse("@recent file:gst");
         Assert.True(files.RecentOnly);
@@ -466,7 +479,7 @@ public sealed class GlobalSearchQueryTests
 
         GlobalSearchQuery.ParsedQuery path = GlobalSearchQuery.Parse("@recent ~gst");
         Assert.True(path.RecentOnly);
-        Assert.True(path.PathSearch);
+        Assert.False(path.PathSearch);
         Assert.Equal(new[] { "gst" }, path.Words);
         Assert.Equal(string.Empty, GlobalSearchQuery.Build(path));
     }

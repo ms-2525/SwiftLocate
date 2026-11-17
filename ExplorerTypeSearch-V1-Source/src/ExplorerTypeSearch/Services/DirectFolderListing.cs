@@ -15,10 +15,40 @@ namespace ExplorerTypeSearch.Services;
 /// </summary>
 public static class DirectFolderListing
 {
+    /// <summary>
+    /// One folder read: the matching direct children, and whether the WHOLE
+    /// folder could be walked. <see cref="Complete"/> is the input to
+    /// <see cref="AnswersWholeQuery"/> — a folder read that finished is the
+    /// whole answer for a wildcard-free query, so the engine need not be asked.
+    /// </summary>
+    public readonly record struct FolderRead(IReadOnlyList<SearchResult> Rows, bool Complete);
+
     public static List<SearchResult> Read(
+        string folder, ParsedSearch parsed, DialogFileTypeFilter type,
+        SearchMatchMode mode = SearchMatchMode.And) =>
+        ReadCore(folder, parsed, type, mode, out _);
+
+    /// <summary>
+    /// The read, plus whether the WHOLE folder could be walked. False means
+    /// the answer is incomplete — the folder is missing, unreadable, or the
+    /// walk threw part-way — so a caller that has another source must still
+    /// use it. A wildcard word is reported false as well: the read adds
+    /// nothing for it by design (Everything owns glob), so it is not an
+    /// answer to the query at all.
+    /// </summary>
+    public static FolderRead ReadFolder(
         string folder, ParsedSearch parsed, DialogFileTypeFilter type,
         SearchMatchMode mode = SearchMatchMode.And)
     {
+        List<SearchResult> rows = ReadCore(folder, parsed, type, mode, out bool complete);
+        return new FolderRead(rows, complete);
+    }
+
+    private static List<SearchResult> ReadCore(
+        string folder, ParsedSearch parsed, DialogFileTypeFilter type,
+        SearchMatchMode mode, out bool complete)
+    {
+        complete = false;
         var rows = new List<SearchResult>();
         if (!parsed.CanSearch || string.IsNullOrWhiteSpace(folder))
             return rows;
@@ -49,10 +79,13 @@ public static class DirectFolderListing
                 if (row is not null)
                     rows.Add(row);
             }
+            complete = true;
         }
         catch (Exception ex) when (IsSkip(ex))
         {
-            // A partial list is still the files we could read.
+            // A partial list is still the files we could read — but it is not
+            // the whole folder, so Complete stays false and the caller keeps
+            // its second source.
         }
 
         return rows;
@@ -83,6 +116,41 @@ public static class DirectFolderListing
             if (seen.Add(row.FullPath))
                 into.Add(row);
         }
+    }
+
+    /// <summary>
+    /// True when this folder read is the WHOLE answer to the query, so asking
+    /// the engine as well can only add a phantom (a direct child deleted after
+    /// the index was written) or a duplicate. Every row a direct search can
+    /// match IS a direct child, which is exactly what <see cref="Read"/> just
+    /// returned — so a readable folder that matched nothing is a real "no
+    /// match", not a reason to ask again.
+    /// <para>
+    /// Never the whole answer: a word with <c>*</c>/<c>?</c> (Everything owns
+    /// glob; the read adds nothing for it) and an UNREADABLE folder (the walk
+    /// is incomplete or never happened, so the engine stays the fail-soft
+    /// second source).
+    /// </para>
+    /// <para>
+    /// Why this rule exists (measured 2026-11-16, Everything 1.4.1, 6.4M
+    /// items): <c>parent:"&lt;folder&gt;\"</c> is a 250-500 ms full property
+    /// scan on this engine, while the equivalent <c>path:</c> prefix answers
+    /// in 46-90 ms. It was the most expensive thing a keystroke could trigger,
+    /// paid for rows the folder read already had — including every keystroke
+    /// of a name that does not exist yet.
+    /// </para>
+    /// </summary>
+    public static bool AnswersWholeQuery(
+        IReadOnlyList<SearchResult>? disk, ParsedSearch parsed, bool readable)
+    {
+        if (!readable || disk is null || !parsed.CanSearch || parsed.IsConflict)
+            return false;
+        foreach (string word in parsed.Words)
+        {
+            if (NameMatcher.ContainsWildcard(word))
+                return false;
+        }
+        return true;
     }
 
     private static SearchResult? TryRow(
@@ -172,6 +240,52 @@ public static class DirectFolderListing
 
     public static bool IsHidden(FileAttributes attributes) =>
         (attributes & FileAttributes.Hidden) != 0;
+
+    /// <summary>
+    /// The first <paramref name="cap"/> rows of an already-ranked list that are
+    /// not hidden, read from disk for that shortlist only. This is how a wide
+    /// engine window stays affordable: the SDK charges ~85 µs per row for the
+    /// attributes request, so the whole answer is fetched without it and only
+    /// the few dozen rows that could be painted are asked about here. An
+    /// unreadable path is kept (fail-open, exactly like
+    /// <see cref="IsHiddenResult"/>). Never throws.
+    /// </summary>
+    public static IReadOnlyList<SearchResult> KeepVisible(
+        IReadOnlyList<SearchResult>? ranked, int cap)
+    {
+        if (ranked is null || ranked.Count == 0 || cap <= 0)
+            return Array.Empty<SearchResult>();
+        if (ranked.Count <= cap && !AnyHidden(ranked, cap))
+            return ranked;
+        var kept = new List<SearchResult>(Math.Min(cap, ranked.Count));
+        foreach (SearchResult row in ranked)
+        {
+            if (row is null)
+                continue;
+            if (IsHiddenResult(0, row.FullPath))
+                continue;
+            kept.Add(row);
+            if (kept.Count >= cap)
+                break;
+        }
+        return kept;
+    }
+
+    /// <summary>
+    /// True when any of the first <paramref name="cap"/> rows is hidden — the
+    /// cheap check <see cref="KeepVisible"/> uses to return the caller's own
+    /// list instance when nothing has to be dropped. Never throws.
+    /// </summary>
+    private static bool AnyHidden(IReadOnlyList<SearchResult> ranked, int cap)
+    {
+        for (int i = 0; i < ranked.Count && i < cap; i++)
+        {
+            SearchResult? row = ranked[i];
+            if (row is not null && IsHiddenResult(0, row.FullPath))
+                return true;
+        }
+        return false;
+    }
 
     private static bool IsSkip(Exception ex) =>
         ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException;

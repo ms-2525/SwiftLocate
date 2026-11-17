@@ -184,6 +184,34 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
         Array.Empty<FolderAliasPageEntry>();
     public string? AliasesPageError { get; private set; }
 
+    public void ShowListsPage(
+        bool open, IReadOnlyList<ListAliasPageEntry> entries, string? error)
+    {
+        ListsPageOpen = open;
+        ListEntries = entries ?? Array.Empty<ListAliasPageEntry>();
+        ListsPageError = error;
+    }
+
+    public bool ListsPageOpen { get; private set; }
+    public IReadOnlyList<ListAliasPageEntry> ListEntries { get; private set; } =
+        Array.Empty<ListAliasPageEntry>();
+    public string? ListsPageError { get; private set; }
+
+    public void ShowListItemsPage(
+        bool open, string alias, IReadOnlyList<ListAliasItemEntry> entries, string? error)
+    {
+        ListItemsPageOpen = open;
+        ListItemsAlias = alias ?? string.Empty;
+        ListItemEntries = entries ?? Array.Empty<ListAliasItemEntry>();
+        ListItemsPageError = error;
+    }
+
+    public bool ListItemsPageOpen { get; private set; }
+    public string ListItemsAlias { get; private set; } = string.Empty;
+    public IReadOnlyList<ListAliasItemEntry> ListItemEntries { get; private set; } =
+        Array.Empty<ListAliasItemEntry>();
+    public string? ListItemsPageError { get; private set; }
+
     public bool GlobalSearchHistory { get; private set; }
     public bool FavouritesPageOpen { get; private set; }
     public IReadOnlyList<FavouriteEntry> FavouriteEntries { get; private set; } =
@@ -223,10 +251,23 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
     public event EventHandler? AliasesPageClosed;
     public event Action<string, string>? AliasSubmitted;
     public event Action<string>? AliasRemoveRequested;
+    public event Action<string, string>? AliasRenameRequested;
+    public event EventHandler? ListsManageRequested;
+    public event EventHandler? ListsPageClosed;
+    public event Action<string>? ListSubmitted;
+    public event Action<string, string>? ListRenameRequested;
+    public event Action<string>? ListRemoveRequested;
+    public event Action<string>? ListOpenRequested;
+    public event EventHandler? ListItemsPageClosed;
+    public event Action<string, string>? ListItemSubmitted;
+    public event Action<string, string>? ListItemRemoveRequested;
+    public event Action<string, string, int>? ListItemMoveRequested;
+    public event Action<string>? ListSortRequested;
     public event EventHandler? EmptyEnterPressed;
     public event EventHandler? SettingsRequested;
     public event EventHandler? SettingsClosed;
     public event EventHandler? ClearRecentRequested;
+    public event Action<string>? RecentRemoveRequested;
     public event Action<bool>? EnabledChanged;
     public event EventHandler? ShortcutRecordingRequested;
     public event Action<string>? ShortcutRecorded;
@@ -251,6 +292,8 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
     }
     public void Activate(string path, bool isFolder = true) => RowActivated?.Invoke(path, isFolder);
     public void ActivateFile(string path) => RowActivated?.Invoke(path, false);
+
+    public void ActivateFolder(string path) => RowActivated?.Invoke(path, true);
     public void RequestMenu(string path, bool isFolder = true) =>
         RowMenuRequested?.Invoke(path, isFolder);
     public void RequestFileMenu(string path) => RowMenuRequested?.Invoke(path, false);
@@ -276,10 +319,28 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
     public void SubmitAlias(string alias, string path) =>
         AliasSubmitted?.Invoke(alias, path);
     public void RemoveAlias(string alias) => AliasRemoveRequested?.Invoke(alias);
+    public void RenameAlias(string oldAlias, string newAlias) =>
+        AliasRenameRequested?.Invoke(oldAlias, newAlias);
+    public void OpenLists() => ListsManageRequested?.Invoke(this, EventArgs.Empty);
+    public void CloseLists() => ListsPageClosed?.Invoke(this, EventArgs.Empty);
+    public void SubmitList(string alias) => ListSubmitted?.Invoke(alias);
+    public void RenameList(string oldAlias, string newAlias) =>
+        ListRenameRequested?.Invoke(oldAlias, newAlias);
+    public void RemoveList(string alias) => ListRemoveRequested?.Invoke(alias);
+    public void OpenListItems(string alias) => ListOpenRequested?.Invoke(alias);
+    public void CloseListItems() => ListItemsPageClosed?.Invoke(this, EventArgs.Empty);
+    public void SubmitListItem(string alias, string path) =>
+        ListItemSubmitted?.Invoke(alias, path);
+    public void RemoveListItem(string alias, string path) =>
+        ListItemRemoveRequested?.Invoke(alias, path);
+    public void MoveListItem(string alias, string path, int delta) =>
+        ListItemMoveRequested?.Invoke(alias, path, delta);
+    public void SortList(string alias) => ListSortRequested?.Invoke(alias);
     public void PressEnterWithNoRow() => EmptyEnterPressed?.Invoke(this, EventArgs.Empty);
     public void OpenSettings() => SettingsRequested?.Invoke(this, EventArgs.Empty);
     public void CloseSettings() => SettingsClosed?.Invoke(this, EventArgs.Empty);
     public void RequestClearRecent() => ClearRecentRequested?.Invoke(this, EventArgs.Empty);
+    public void RemoveRecent(string path) => RecentRemoveRequested?.Invoke(path);
     public void SetEnabled(bool on) => EnabledChanged?.Invoke(on);
     public void StartRecording() => ShortcutRecordingRequested?.Invoke(this, EventArgs.Empty);
     public void CancelRecording() => ShortcutRecordingCancelled?.Invoke(this, EventArgs.Empty);
@@ -289,6 +350,45 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
 
     /// <summary>Moves the settings page's Max results control (owner pick).</summary>
     public void PickMaxResults(int value) => MaxResultsChanged?.Invoke(value);
+}
+
+/// <summary>
+/// Scripted streaming whole-disk search: the test decides when the early
+/// name-band rows are reported and when the final answer lands, so the
+/// controller's partial-paint and late-partial guard are deterministic.
+/// </summary>
+internal sealed class FakePartialGlobalSearchSource : IPartialGlobalSearchSource
+{
+    private readonly TaskCompletionSource<IReadOnlyList<SearchResult>> _final =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public int Calls { get; private set; }
+    public string? LastText { get; private set; }
+    public Action<IReadOnlyList<SearchResult>>? Partial { get; private set; }
+
+    public Task<IReadOnlyList<SearchResult>> SearchAsync(
+        string text, int maxResults, CancellationToken cancellationToken) =>
+        SearchAsync(text, maxResults, cancellationToken, _ => { });
+
+    public Task<IReadOnlyList<SearchResult>> SearchAsync(
+        string text, int maxResults, CancellationToken cancellationToken,
+        Action<IReadOnlyList<SearchResult>> onPartial)
+    {
+        Calls++;
+        LastText = text;
+        Partial = onPartial;
+        cancellationToken.Register(() => _final.TrySetCanceled(cancellationToken));
+        return _final.Task;
+    }
+
+    /// <summary>Reports the early name-band rows, as the real source does.</summary>
+    public void ReportPartial(IReadOnlyList<SearchResult> rows) => Partial?.Invoke(rows);
+
+    /// <summary>Completes the query with the final answer.</summary>
+    public void Complete(IReadOnlyList<SearchResult> rows) => _final.TrySetResult(rows);
+
+    /// <summary>Fails the query (shadow path).</summary>
+    public void Fail(Exception error) => _final.TrySetException(error);
 }
 
 /// <summary>

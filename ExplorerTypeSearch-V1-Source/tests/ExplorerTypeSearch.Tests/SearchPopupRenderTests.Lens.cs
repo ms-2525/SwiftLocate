@@ -414,7 +414,8 @@ public sealed partial class SearchPopupRenderTests
                     || !body6.Text.Contains("last character", StringComparison.Ordinal)
                     || !body6.Text.Contains("case-sensitive", StringComparison.Ordinal)
                     || !body6.Text.Contains("passwords", StringComparison.Ordinal)
-                    || !body6.Text.Contains("elevated", StringComparison.Ordinal))
+                    || !body6.Text.Contains("elevated", StringComparison.Ordinal)
+                    || !body6.Text.Contains("IME", StringComparison.Ordinal))
                     throw new InvalidOperationException($"body6=[{body6.Text}]");
                 if (scrollerState is null)
                     throw new InvalidOperationException("missing FeaturesScroller");

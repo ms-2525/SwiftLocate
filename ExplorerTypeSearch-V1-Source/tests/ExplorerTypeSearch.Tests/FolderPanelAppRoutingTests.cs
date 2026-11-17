@@ -731,6 +731,52 @@ public sealed class FolderPanelAppRoutingTests : IDisposable
     }
 
     [Fact]
+    public void Foreground_OwnProcessWindow_FollowsTheOwnWindowRule()
+    {
+        // Browse on a Global Search page opens OUR Open window. The panel
+        // must still follow it, so an own-process foreground has to reach
+        // ObserveOwnWindow instead of being skipped (owner report 2026-11-16).
+        // The second look tells the two rules apart: a plain Observe would
+        // HIDE the panel on a non-picker look, while the own-window rule
+        // leaves a panel it did not start alone (the lens menu case).
+        bool shown = false;
+        bool kept = false;
+        int created = 0;
+        RunOnSta(() =>
+        {
+            var scope = new Scope();
+            var sessionPopup = new SessionPopup();
+            using var orch = new SearchOrchestrator(
+                new InstantSearch(@"C:\PanelRoute", "alpha.txt"), sessionPopup, new InlineInvoker());
+            var settings = new SearchSettings();
+            settings.FolderPanel.Enabled = true;
+            using var controller = BuildController(orch, new SearchPopup(), scope.Panel, settings);
+            var own = new Window();
+            try
+            {
+                IntPtr ownHwnd = new System.Windows.Interop.WindowInteropHelper(own).EnsureHandle();
+
+                Foreground(controller, ownHwnd);
+                created = scope.Created;
+                shown = scope.View.Shown.Count == 1;
+
+                scope.Probe.OnProbe = _ => null;
+                Foreground(controller, ownHwnd);
+                kept = ((IFolderPanelView)scope.View).IsVisible;
+            }
+            finally
+            {
+                own.Close();
+            }
+        }, out var error);
+
+        Assert.True(error is null, $"error=[{error}]");
+        Assert.Equal(1, created);
+        Assert.True(shown, "Our own picker's foreground did not reach the panel.");
+        Assert.True(kept, "A second own-window look hid the panel (plain Observe was used).");
+    }
+
+    [Fact]
     public void PopupScale_Change_ReanchorsPanel_AndPersists()
     {
         bool scaled = false;

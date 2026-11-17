@@ -279,8 +279,13 @@ try {
     Check 'App running' (-not $app.HasExited)
     $sh = New-Object -ComObject WScript.Shell
 
-    # Log window: slice the log file from here so case L only sees this run.
-    $logPath = Join-Path (Join-Path $env:LOCALAPPDATA 'SwiftLocate') 'log.md'
+    # Log window: slice the live log file from here so case L only sees this
+    # run. Rotation moves the live file to log-N.md once log.md fills (5 MB):
+    # read the newest log*.md by last-write time, not always log.md.
+    $logDir = Join-Path $env:LOCALAPPDATA 'SwiftLocate'
+    $logPath = Get-ChildItem -LiteralPath $logDir -Filter 'log*.md' -File -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
+    if (-not $logPath) { $logPath = Join-Path $logDir 'log.md' }
     Start-Sleep -Seconds 1
     $logBase = 0
     if (Test-Path $logPath) { $logBase = @(Get-Content $logPath).Count }

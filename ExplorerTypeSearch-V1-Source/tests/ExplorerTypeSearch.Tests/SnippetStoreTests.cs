@@ -93,6 +93,48 @@ public sealed class SnippetStoreTests
     }
 
     [Fact]
+    public void Add_BoundaryLengths_AreAccepted()
+    {
+        // docs/Snippets-Logic.md Section 2 Path 3: one character is a trigger,
+        // 32 characters still fit, and a 4000-character expansion is typed in
+        // full. The refusal tests above pin Max+1; these pin Max itself.
+        var store = new SnippetStore();
+
+        Assert.Equal(SnippetStore.SaveResult.Added, store.TryAdd("@", "at"));
+        Assert.Equal(
+            SnippetStore.SaveResult.Added,
+            store.TryAdd(new string('a', SnippetStore.MaxTriggerLength), "x"));
+        Assert.Equal(
+            SnippetStore.SaveResult.Added,
+            store.TryAdd("big", new string('x', SnippetStore.MaxTextLength)));
+    }
+
+    [Fact]
+    public void FrozenLimits_AreTheLiterals32_4000_200()
+    {
+        // The owner-approved numbers, written as literals: a regression to
+        // 31/3999/199 (or one more) must fail even if the production constant
+        // moves with it.
+        var store = new SnippetStore();
+
+        Assert.Equal(
+            SnippetStore.SaveResult.Added,
+            store.TryAdd(new string('a', 32), new string('x', 4000)));
+        Assert.Equal(
+            SnippetStore.SaveResult.TriggerTooLong,
+            store.TryAdd(new string('b', 33), "x"));
+        Assert.Equal(
+            SnippetStore.SaveResult.TextTooLong,
+            store.TryAdd("c", new string('x', 4001)));
+
+        var capped = new SnippetStore();
+        for (int i = 0; i < 200; i++)
+            Assert.Equal(SnippetStore.SaveResult.Added, capped.TryAdd("t" + i, "x"));
+        Assert.Equal(200, capped.Count);
+        Assert.Equal(SnippetStore.SaveResult.LimitReached, capped.TryAdd("overflow", "x"));
+    }
+
+    [Fact]
     public void Update_KeepsOrderAndPauseState_AndAllowsItsOwnTrigger()
     {
         var store = new SnippetStore();

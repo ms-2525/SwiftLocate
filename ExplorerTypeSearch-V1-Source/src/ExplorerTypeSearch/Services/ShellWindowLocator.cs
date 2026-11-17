@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -142,6 +144,104 @@ public static class ShellWindowLocator
         catch { }
 
         return noMatch;
+    }
+
+    /// <summary>
+    /// Finds the Explorer window that an "open folder" request may reuse: a
+    /// visible, normal (CabinetWClass), single-tab folder window currently
+    /// showing exactly <paramref name="folder"/>. The choice is the pure
+    /// <see cref="FolderWindowFocus.Choose"/> rule; this method only reads the
+    /// live facts (Shell rows, frame class, tab children, title, window state).
+    /// False with <see cref="IntPtr.Zero"/> means "nothing is provably showing
+    /// it" — the caller opens a new window, today's behaviour. A Windows 11
+    /// frame whose tabs cannot be proven (two Shell rows, two tab children, or
+    /// an "and N more tabs" title) is never returned. STA-only like all Shell
+    /// COM; fail-closed, never throws.
+    /// </summary>
+    public static bool TryFindFolderWindow(string? folder, out IntPtr hwnd)
+    {
+        hwnd = IntPtr.Zero;
+        if (string.IsNullOrWhiteSpace(folder))
+            return false;
+        try
+        {
+            var shellType = Type.GetTypeFromProgID(ShellProgId);
+            if (shellType is null)
+                return false;
+
+            var rows = new List<(IntPtr Hwnd, string Path)>();
+            dynamic shell = Activator.CreateInstance(shellType)!;
+            try
+            {
+                dynamic windows = shell.Windows();
+                try
+                {
+                    int count = windows.Count;
+                    for (int i = 0; i < count; i++)
+                    {
+                        dynamic window = windows.Item(i);
+                        try
+                        {
+                            IntPtr rowHwnd = (IntPtr)Convert.ToInt64(window.HWND);
+                            string path = ExplorerContextService.FileUrlToPath(
+                                Convert.ToString(window.LocationURL) ?? string.Empty);
+                            rows.Add((rowHwnd, path));
+                        }
+                        catch
+                        {
+                            // One unreadable row adds nothing and must never
+                            // fail the whole lookup.
+                        }
+                        finally
+                        {
+                            try { Marshal.FinalReleaseComObject(window); } catch { }
+                        }
+                    }
+                }
+                finally
+                {
+                    try { Marshal.FinalReleaseComObject(windows); } catch { }
+                }
+            }
+            finally
+            {
+                try { Marshal.FinalReleaseComObject(shell); } catch { }
+            }
+
+            if (rows.Count == 0)
+                return false;
+
+            // How many Shell rows share one frame: two means Windows 11 tabs
+            // that COM cannot tell apart, so that frame is never reused.
+            var rowCounts = new Dictionary<IntPtr, int>();
+            foreach ((IntPtr rowHwnd, _) in rows)
+                rowCounts[rowHwnd] = rowCounts.TryGetValue(rowHwnd, out int seen) ? seen + 1 : 1;
+
+            var candidates = new List<FolderWindowFocus.Candidate>(rows.Count);
+            foreach ((IntPtr rowHwnd, string path) in rows)
+            {
+                candidates.Add(new FolderWindowFocus.Candidate(
+                    rowHwnd,
+                    path ?? string.Empty,
+                    string.Equals(ClassNameOf(rowHwnd), ExplorerFrameClass, StringComparison.Ordinal),
+                    TabChildCount(rowHwnd),
+                    rowCounts[rowHwnd],
+                    TitleHasMoreTabs(ReadWindowTitle(rowHwnd)),
+                    NativeMethods.IsWindowVisible(rowHwnd),
+                    NativeMethods.IsIconic(rowHwnd)));
+            }
+
+            hwnd = FolderWindowFocus.Choose(folder, candidates, NativeMethods.GetForegroundWindow());
+            if (hwnd != IntPtr.Zero && NativeMethods.IsWindow(hwnd))
+                return true;
+            hwnd = IntPtr.Zero;
+            return false;
+        }
+        catch
+        {
+            hwnd = IntPtr.Zero;
+            return false;
+        }
     }
 
     /// <summary>
@@ -354,11 +454,31 @@ public static class ShellWindowLocator
         return MoreTabsClause.IsMatch(windowTitle.AsSpan(n + 1));
     }
 
-    // Remainder after "{LocationName} ". Optional " - File Explorer" so a
-    // title that stops at "more tab" still matches; "tabs?" covers plural.
+    // The "and N more tabs" clause, shared by the visible-tab pick and the
+    // open-folder veto so the two readings can never drift. An optional
+    // " - File Explorer" keeps a title that stops at "more tab" working;
+    // "tabs?" covers the plural.
+    private const string MoreTabsCore =
+        @"and\s+\d+\s+more\s+tabs?(?:\s*[-\u2013\u2014]\s*File Explorer)?\s*$";
+
+    // Remainder after "{LocationName} ".
     private static readonly Regex MoreTabsClause = new(
-        @"^and\s+\d+\s+more\s+tabs?(?:\s*[-\u2013\u2014]\s*File Explorer)?\s*$",
+        "^" + MoreTabsCore,
         RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    // The same clause anywhere in the frame title: the open-folder veto.
+    private static readonly Regex MoreTabsTitle = new(
+        @"\s" + MoreTabsCore,
+        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// True when the frame title carries Explorer's "and N more tab(s)"
+    /// clause, so the frame holds more than one tab whether or not every tab
+    /// has its own Shell row. Used only as a veto — never to pick a tab
+    /// (TDD §8.3). Never throws.
+    /// </summary>
+    public static bool TitleHasMoreTabs(string? windowTitle) =>
+        !string.IsNullOrEmpty(windowTitle) && MoreTabsTitle.IsMatch(windowTitle);
 
     private static string ReadWindowTitle(IntPtr hwnd)
     {
@@ -373,6 +493,54 @@ public static class ShellWindowLocator
         {
             return string.Empty;
         }
+    }
+
+    /// <summary>Explorer's normal folder frame. Anything else (an IE frame,
+    /// a dialog host) is never a reuse target.</summary>
+    private const string ExplorerFrameClass = "CabinetWClass";
+
+    /// <summary>One child window per Windows 11 tab inside an Explorer frame.</summary>
+    private const string ShellTabClass = "ShellTabWindowClass";
+
+    /// <summary>Window class name, or empty on any failure. Never throws.</summary>
+    private static string ClassNameOf(IntPtr hwnd)
+    {
+        try
+        {
+            var buffer = new StringBuilder(64);
+            return NativeMethods.GetClassName(hwnd, buffer, buffer.Capacity) > 0
+                ? buffer.ToString()
+                : string.Empty;
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    /// <summary>
+    /// How many Windows 11 tab children the frame has. One (or zero on a
+    /// build without tab windows) is a single-tab frame; two or more can never
+    /// prove which tab is visible. Never throws.
+    /// </summary>
+    private static int TabChildCount(IntPtr frame)
+    {
+        int count = 0;
+        try
+        {
+            NativeMethods.EnumChildWindows(frame, (child, _) =>
+            {
+                try
+                {
+                    if (string.Equals(ClassNameOf(child), ShellTabClass, StringComparison.Ordinal))
+                        count++;
+                }
+                catch { }
+                return true;
+            }, IntPtr.Zero);
+        }
+        catch { }
+        return count;
     }
 
     // IShellBrowser vtable (IUnknown-based): slot 15 is QueryActiveShellView.

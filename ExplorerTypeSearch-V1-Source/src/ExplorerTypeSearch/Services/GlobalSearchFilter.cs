@@ -2,26 +2,35 @@ namespace ExplorerTypeSearch.Services;
 
 /// <summary>
 /// Global Search section identity. Fixed ordinary order: Favourites, History,
-/// Results. The <c>@recent</c> mode paints only <see cref="Recent"/>.
+/// Folder aliases, Results. The <c>@recent</c> mode paints only
+/// <see cref="Recent"/>, and a list-alias scope paints only
+/// <see cref="List"/>.
 /// </summary>
 public enum GlobalSearchSectionKind
 {
     Favourites,
     History,
     Recent,
+    List,
+    FolderAlias,
     Results,
 }
 
 /// <summary>
 /// One visible Global Search row (name + full path, plus where it came from).
-/// <see cref="IsFolder"/> is always true for the two folder lists; only disk
-/// rows can be files. <see cref="Exists"/> is false only for a pinned folder
-/// that is gone: the row stays visible (so it can be removed) but paints
-/// <c>Folder not found</c>, exactly like the folder panel's own favourites
-/// list (docs/Favourites-Logic.md rule 5).
+/// <see cref="IsFolder"/> is always true for the folder lists; only disk rows
+/// and list rows can be files. <see cref="Exists"/> is false only for a saved
+/// path that is gone: the row stays visible (so it can be removed) but paints
+/// <c>Folder not found</c> / <c>File not found</c>, exactly like the folder
+/// panel's own favourites list (docs/Favourites-Logic.md rule 5).
+/// <see cref="Opens"/> is the saved Global Search run count (0 = no badge,
+/// docs/Run-Count-Badge-Logic.md). <see cref="Name"/> overrides the displayed
+/// last path segment — the folder-alias picker shows <c>@od</c> above the
+/// folder path (null keeps <c>NameOfPath</c>).
 /// </summary>
 public sealed record GlobalSearchRow(
-    string Path, GlobalSearchSectionKind Kind, bool IsFolder = true, bool Exists = true);
+    string Path, GlobalSearchSectionKind Kind, bool IsFolder = true, bool Exists = true,
+    int Opens = 0, string? Name = null);
 
 /// <summary>One visible section: header text plus its rows (empty sections are omitted).</summary>
 public sealed record GlobalSearchSection(
@@ -66,6 +75,7 @@ public static class GlobalSearchFilter
     public const string FavouritesTitle = "Favourites";
     public const string HistoryTitle = "History";
     public const string RecentTitle = "Recent";
+    public const string FolderAliasesTitle = "Folder aliases";
     public const string ResultsTitle = "Search results";
 
     /// <summary>
@@ -77,7 +87,14 @@ public static class GlobalSearchFilter
     /// folder lists, Conflict lists nothing. <paramref name="scoped"/> is an
     /// <c>@alias</c> scope being live: both folder lists are skipped entirely
     /// (including the Favourites manage header), because the box itself is the
-    /// scope indicator (docs/Folder-Aliases-Logic.md §2 rule 3). Never throws.
+    /// scope indicator (docs/Folder-Aliases-Logic.md §2 rule 3).
+    /// <paramref name="aliases"/> is the saved folder-alias list for the
+    /// picker: an empty box shows every saved alias under <c>Folder aliases</c>,
+    /// and a box that is only an <c>@</c> prefix shows the matching ones
+    /// (see <see cref="IsAliasPicker"/>). Disk rows keep
+    /// the order the source ranked them in — the usage tiebreak lives in
+    /// <see cref="SearchResultRanker"/> (docs/Recent-Logic.md rule 16), so this
+    /// type never re-orders them. Never throws.
     /// </summary>
     public static GlobalSearchResult Apply(
         IReadOnlyList<string>? favourites,
@@ -87,7 +104,9 @@ public static class GlobalSearchFilter
         bool showHistory = true,
         SearchKind kind = SearchKind.Any,
         Func<string, bool>? exists = null,
-        bool scoped = false)
+        bool scoped = false,
+        Func<string, int>? runCount = null,
+        IReadOnlyList<FolderAliasEntry>? aliases = null)
     {
         try
         {
@@ -128,7 +147,8 @@ public static class GlobalSearchFilter
                         try { ok = exists(path); } catch { ok = false; }
                     }
                     pinRows.Add(new GlobalSearchRow(
-                        path, GlobalSearchSectionKind.Favourites, IsFolder: true, Exists: ok));
+                        path, GlobalSearchSectionKind.Favourites, IsFolder: true, Exists: ok,
+                        Opens: RunCountOf(runCount, path)));
                     shown.Add(path);
                 }
                 if (pinRows.Any(row => !row.Exists))
@@ -164,7 +184,9 @@ public static class GlobalSearchFilter
                     liveTotal++;
                     if (filtering && !NameMatcher.Matches(path, word))
                         continue;
-                    rows.Add(new GlobalSearchRow(path, GlobalSearchSectionKind.History));
+                    rows.Add(new GlobalSearchRow(
+                        path, GlobalSearchSectionKind.History,
+                        Opens: RunCountOf(runCount, path)));
                     shown.Add(path);
                 }
                 if (rows.Count != 0)
@@ -175,6 +197,46 @@ public static class GlobalSearchFilter
                         Header(HistoryTitle, rows.Count, liveTotal, filtering),
                         rows));
                     flat.AddRange(rows);
+                }
+            }
+
+            // The folder-alias picker (owner decision 2026-11-17): an empty box
+            // lists every saved alias, and a one-word `@prefix` box lists the
+            // ones it can become. An exact alias is a live scope, never the
+            // picker, so `IsAliasPicker` is false for it. `file:` hides it with
+            // the other folder lists; an alias scope hides it with them too.
+            if (showFolders && IsAliasPicker(aliases, query))
+            {
+                string prefix = AliasPickerPrefix(query);
+                int total = 0;
+                var aliasRows = new List<GlobalSearchRow>();
+                foreach (FolderAliasEntry entry in aliases!)
+                {
+                    if (entry is null || string.IsNullOrWhiteSpace(entry.Alias))
+                        continue;
+                    total++;
+                    if (prefix.Length != 0
+                        && !entry.Alias.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    bool ok = true;
+                    if (exists is not null)
+                    {
+                        try { ok = exists(entry.Path); } catch { ok = false; }
+                    }
+                    aliasRows.Add(new GlobalSearchRow(
+                        entry.Path, GlobalSearchSectionKind.FolderAlias,
+                        IsFolder: true, Exists: ok, Name: "@" + entry.Alias));
+                }
+                if (aliasRows.Count != 0)
+                {
+                    sections.Add(new GlobalSearchSection(
+                        GlobalSearchSectionKind.FolderAlias,
+                        FolderAliasesTitle,
+                        Header(FolderAliasesTitle, aliasRows.Count, total, prefix.Length != 0),
+                        aliasRows));
+                    flat.AddRange(aliasRows);
                 }
             }
 
@@ -196,7 +258,8 @@ public static class GlobalSearchFilter
                     if (!shown.Add(hit.FullPath))
                         continue;
                     rows.Add(new GlobalSearchRow(
-                        hit.FullPath, GlobalSearchSectionKind.Results, hit.IsFolder));
+                        hit.FullPath, GlobalSearchSectionKind.Results, hit.IsFolder,
+                        Opens: RunCountOf(runCount, hit.FullPath)));
                 }
                 sections.Add(new GlobalSearchSection(
                     GlobalSearchSectionKind.Results,
@@ -270,7 +333,8 @@ public static class GlobalSearchFilter
                 if (!matches)
                     continue;
                 rows.Add(new GlobalSearchRow(
-                    path, GlobalSearchSectionKind.Recent, entry.IsFolder));
+                    path, GlobalSearchSectionKind.Recent, entry.IsFolder,
+                    Opens: entry.Opens));
             }
             if (rows.Count == 0)
                 return EmptyResult();
@@ -291,9 +355,188 @@ public static class GlobalSearchFilter
     /// <summary>Display name of a row (last segment; roots keep the full path).</summary>
     public static string NameOfPath(string? path) => FolderPanelFilter.NameOfPath(path);
 
+    /// <summary>
+    /// Applies a list-alias scope (docs/List-Aliases-Logic.md): one section
+    /// headed <c>@alias</c> with the picked files and folders in their saved
+    /// order. Every typed word must appear in the full path; the parsed
+    /// keyword keeps one kind; a tilde changes nothing (the words already
+    /// ignore it). Missing paths stay as greyed rows (fail-open on an
+    /// existence-check exception) so the owner can remove them. Exclusions
+    /// never filter these rows: they are curated, not search hits. Never throws.
+    /// </summary>
+    public static GlobalSearchResult ApplyList(
+        IReadOnlyList<ListAliasItem>? entries,
+        string alias,
+        string? query,
+        SearchKind kind = SearchKind.Any,
+        Func<string, bool, bool>? exists = null,
+        Func<string, int>? runCount = null)
+    {
+        try
+        {
+            if (kind == SearchKind.Conflict)
+                return EmptyResult();
+            string name = FolderAliases.NormalizeAlias(alias);
+            if (!FolderAliases.IsAliasNameValid(name))
+                return EmptyResult();
+            // The box still carries the "@alias" token; narrow text is what
+            // follows it. Strip one leading @word when present so the alias
+            // itself is never a match word.
+            string narrow = (query ?? string.Empty).TrimStart();
+            if (narrow.StartsWith('@'))
+            {
+                int end = 0;
+                while (end < narrow.Length && !char.IsWhiteSpace(narrow[end]))
+                    end++;
+                narrow = end >= narrow.Length ? string.Empty : narrow[end..];
+            }
+            IReadOnlyList<string> words = GlobalSearchQuery.Parse(narrow).Words;
+            bool narrowing = words.Count > 0 || kind is SearchKind.Folders or SearchKind.Files;
+            string title = "@" + name;
+            int total = 0;
+            var rows = new List<GlobalSearchRow>();
+            foreach (ListAliasItem? entry in entries ?? Array.Empty<ListAliasItem>())
+            {
+                if (entry is null || string.IsNullOrWhiteSpace(entry.Path))
+                    continue;
+                string path = entry.Path.Trim();
+                total++;
+                if (kind == SearchKind.Folders && !entry.IsFolder)
+                    continue;
+                if (kind == SearchKind.Files && entry.IsFolder)
+                    continue;
+                bool matches = true;
+                foreach (string word in words)
+                {
+                    if (word.Length != 0 && !NameMatcher.Matches(path, word))
+                    {
+                        matches = false;
+                        break;
+                    }
+                }
+                if (!matches)
+                    continue;
+                bool live = true;
+                if (exists is not null)
+                {
+                    try { live = exists(path, entry.IsFolder); }
+                    catch { live = true; }
+                }
+                rows.Add(new GlobalSearchRow(path, GlobalSearchSectionKind.List, entry.IsFolder, live,
+                    Opens: RunCountOf(runCount, path)));
+            }
+            if (rows.Count == 0)
+                return EmptyResult();
+            var section = new GlobalSearchSection(
+                GlobalSearchSectionKind.List,
+                title,
+                Header(title, rows.Count, total, narrowing),
+                rows);
+            return new GlobalSearchResult(
+                new[] { section }, rows, rows.Count, null);
+        }
+        catch
+        {
+            return EmptyResult();
+        }
+    }
+
     /// <summary>No rows, no sections, no notice. Never throws.</summary>
     private static GlobalSearchResult EmptyResult() =>
         new(Array.Empty<GlobalSearchSection>(), Array.Empty<GlobalSearchRow>(), 0, null);
+
+    /// <summary>
+    /// The row's saved run count for the badge; 0 when no lookup was supplied
+    /// or it throws. Fail-soft on purpose: the badge is information only and
+    /// must never break a painted row. Never throws.
+    /// </summary>
+    private static int RunCountOf(Func<string, int>? runCount, string path)
+    {
+        if (runCount is null)
+            return 0;
+        try
+        {
+            int opens = runCount(path);
+            return opens > 0 ? opens : 0;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    /// <summary>
+    /// True while the box is the folder-alias picker rather than an ordinary
+    /// search (docs/Folder-Aliases-Logic.md §2 rule 20): the box is empty, or
+    /// its ONLY word is an <c>@</c> prefix of a saved alias. An exact saved
+    /// alias is the live scope, not the picker; an unknown <c>@word</c> with no
+    /// saved prefix is still an ordinary search word exactly as before.
+    /// The controller uses the same predicate to skip the whole-disk query, so
+    /// the picker and the empty card can never disagree. Never throws.
+    /// </summary>
+    public static bool IsAliasPicker(IReadOnlyList<FolderAliasEntry>? aliases, string? query)
+    {
+        try
+        {
+            if (aliases is null || aliases.Count == 0)
+                return false;
+            string raw = (query ?? string.Empty).Trim();
+            if (raw.Length == 0)
+                return true;
+            // One word only: once the owner types a search word after the
+            // prefix, this is an ordinary search again.
+            foreach (char c in raw)
+            {
+                if (char.IsWhiteSpace(c))
+                    return false;
+            }
+            if (raw[0] != '@')
+                return false;
+            string name = raw[1..].TrimEnd('~');
+            if (name.Length == 0)
+                return true;
+            // An exact alias — live or dead — is the scope, never a picker.
+            foreach (FolderAliasEntry entry in aliases)
+            {
+                if (entry is not null
+                    && string.Equals(entry.Alias, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+            }
+            foreach (FolderAliasEntry entry in aliases)
+            {
+                if (entry is not null
+                    && entry.Alias.StartsWith(name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The typed alias prefix without <c>@</c> or a trailing <c>~</c>; empty
+    /// while the box is empty or holds a lone <c>@</c> (both mean "all saved
+    /// aliases"). Never throws.
+    /// </summary>
+    private static string AliasPickerPrefix(string? query)
+    {
+        try
+        {
+            string raw = (query ?? string.Empty).Trim();
+            return raw.Length <= 1 ? string.Empty : raw[1..].TrimEnd('~');
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
 
     /// <summary><c>Title · N</c>, or <c>Title · N of M</c> while filtering.</summary>
     private static string Header(string title, int shown, int total, bool filtering) =>

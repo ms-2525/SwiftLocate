@@ -45,6 +45,7 @@ public sealed class GlobalSearchControllerTests
         public GlobalSearchRecent RecentStore { get; } = new();
         public ExcludedPaths Exclusions { get; } = new();
         public FolderAliases Aliases { get; }
+        public ListAliases Lists { get; } = new();
         public GlobalSearchController Controller { get; }
         public GlobalSearchPlacement? Spot { get; set; } =
             new(0, 0, 2560, 1440, 1.0);
@@ -52,7 +53,9 @@ public sealed class GlobalSearchControllerTests
         public Harness(
             bool enabled = true,
             string shortcut = ShortcutGesture.DefaultText,
-            Func<string, bool>? aliasReserved = null)
+            Func<string, bool>? aliasReserved = null,
+            IGlobalSearchSource? source = null,
+            Func<IGlobalSearchView>? viewFactory = null)
         {
             Settings = new GlobalSearchSettings { Enabled = enabled, Shortcut = shortcut };
             History = new FolderPanelHistory([Recent]);
@@ -68,9 +71,9 @@ public sealed class GlobalSearchControllerTests
             Existing.Add(@"D:\OneDrive");
             Existing.Add(@"D:\Work");
             Controller = new GlobalSearchController(
-                () => View,
+                viewFactory ?? (() => View),
                 () => Spot,
-                Search,
+                source ?? Search,
                 History,
                 Favourites,
                 Exclusions,
@@ -122,11 +125,10 @@ public sealed class GlobalSearchControllerTests
                     OpenedNew.Add(path);
                     return true;
                 },
-                // Deterministic debounce: no wall clock, the test opens the gate.
-                (_, _) => Task.CompletedTask,
                 Aliases,
                 aliasReserved,
-                RecentStore);
+                RecentStore,
+                Lists);
         }
 
         public void Dispose() => Controller.Dispose();
@@ -201,6 +203,101 @@ public sealed class GlobalSearchControllerTests
         Assert.Equal(100, h.Search.LastMaxResults);
     }
 
+    [Fact]
+    public void WhileTheDiskAnswerIsPending_TheCardSaysSearching_NotNoMatch()
+    {
+        using var h = new Harness();
+        h.Controller.Open();
+
+        // Nothing local matches "papa office" and the disk answer has not
+        // landed yet. That is "still looking", never a verdict — the owner saw
+        // a false "no result" card and then the rows arrive (2026-11-15).
+        h.View.Type("papa office");
+
+        Assert.Empty(h.View.Paths);
+        Assert.Equal("Searching the whole disk…", h.View.EmptyText);
+    }
+
+    [Fact]
+    public async Task WhenTheDiskAnswerLands_TheSearchingCardIsGone()
+    {
+        using var h = new Harness();
+        h.Controller.Open();
+        h.View.Type("papa office");
+        Assert.Equal("Searching the whole disk…", h.View.EmptyText);
+
+        h.Search.Complete(
+            0, [new SearchResult("Papa Office", @"C:\Users\mayan\Documents\Papa Office", true)]);
+        await WaitFor(() => h.View.EmptyText is null);
+
+        Assert.Contains(@"C:\Users\mayan\Documents\Papa Office", h.View.Paths);
+    }
+
+    [Fact]
+    public async Task PartialNameRows_PaintBeforeThePathTailLands()
+    {
+        var source = new FakePartialGlobalSearchSource();
+        using var h = new Harness(source: source);
+        h.Controller.Open();
+        h.View.Type("publish");
+
+        // The whole-disk query is still running: the card says so.
+        Assert.Equal(GlobalSearchController.SearchingSentence, h.View.EmptyText);
+
+        // The name band lands first: its rows paint now, without the path tail.
+        source.ReportPartial([new SearchResult("publish", @"C:\Tools\publish", true)]);
+        await WaitFor(() => h.View.Paths.Contains(@"C:\Tools\publish"));
+        Assert.Null(h.View.EmptyText);
+        Assert.DoesNotContain(@"C:\Tools\publish\old", h.View.Paths);
+
+        // The final answer replaces the early list with both bands.
+        source.Complete(
+        [
+            new SearchResult("publish", @"C:\Tools\publish", true),
+            new SearchResult("publish", @"C:\Tools\publish\old", true),
+        ]);
+        await WaitFor(() => h.View.Paths.Count == 2);
+
+        Assert.Contains(@"C:\Tools\publish\old", h.View.Paths);
+    }
+
+    [Fact]
+    public async Task ALatePartial_NeverOverwritesTheFinalAnswer()
+    {
+        var source = new FakePartialGlobalSearchSource();
+        using var h = new Harness(source: source);
+        h.Controller.Open();
+        h.View.Type("publish");
+
+        source.Complete(
+        [
+            new SearchResult("publish", @"C:\Tools\publish", true),
+            new SearchResult("publish", @"C:\Tools\publish\old", true),
+        ]);
+        await WaitFor(() => h.View.Paths.Count == 2);
+
+        // A post that was queued before the final answer must be dropped.
+        source.ReportPartial([new SearchResult("publish", @"C:\Tools\publish", true)]);
+
+        Assert.Equal(2, h.View.Paths.Count);
+        Assert.Contains(@"C:\Tools\publish\old", h.View.Paths);
+    }
+
+    [Fact]
+    public async Task AnEmptyDiskAnswer_StopsTheSearchingCard()
+    {
+        using var h = new Harness();
+        h.Controller.Open();
+        h.View.Type("papa office");
+
+        // Zero rows is a real answer: the card falls back to the view's own
+        // "No files or folders match" sentence instead of claiming to search.
+        h.Search.Complete(0, Array.Empty<SearchResult>());
+        await WaitFor(() => h.View.EmptyText is null);
+
+        Assert.Empty(h.View.Paths);
+    }
+
     // ---------------- off mode ----------------
 
     [Fact]
@@ -212,6 +309,38 @@ public sealed class GlobalSearchControllerTests
         Assert.Equal(0, h.View.ShowCount);
         Assert.False(h.Controller.IsVisible);
         Assert.Equal(0, h.Search.Calls);
+    }
+
+    [Fact]
+    public void Warm_BuildsTheViewOnce_AndDoesNotShowIt()
+    {
+        var view = new FakeGlobalSearchView();
+        int created = 0;
+        using var h = new Harness(viewFactory: () => { created++; return view; });
+
+        h.Controller.Warm();
+
+        Assert.Equal(1, created);
+        Assert.Equal(0, view.ShowCount);
+        Assert.False(h.Controller.IsVisible);
+
+        // The first shortcut reuses the warmed window, never builds a second.
+        h.Controller.Open();
+        Assert.Equal(1, created);
+        Assert.Equal(1, view.ShowCount);
+    }
+
+    [Fact]
+    public void Warm_WhileOff_CreatesNoWindow()
+    {
+        int created = 0;
+        using var h = new Harness(
+            enabled: false,
+            viewFactory: () => { created++; return new FakeGlobalSearchView(); });
+
+        h.Controller.Warm();
+
+        Assert.Equal(0, created);
     }
 
     [Fact]
@@ -252,26 +381,46 @@ public sealed class GlobalSearchControllerTests
         Assert.Contains("save", h.PersistCalls);
     }
 
+    [Fact]
+    public void TurningOnFromSettings_RepaintsThePageWithTheOnPill()
+    {
+        // The settings page is the only place the master switch lives while
+        // the feature is off. Turning it on must repaint that page; a bare
+        // list render left the OFF pill (and the shortcut note) stale, and a
+        // second click early-returned as already-on.
+        using var h = new Harness(enabled: false);
+        h.Controller.OpenSettings();
+        Assert.False(h.View.EnabledPainted);
+
+        h.View.SetEnabled(true);
+
+        Assert.True(h.Settings.Enabled);
+        Assert.True(h.View.SettingsOpen);
+        Assert.True(h.View.EnabledPainted);
+    }
+
     // ---------------- opening ----------------
 
     [Fact]
-    public void Open_ShowsCentredAndPaintsTheTwoLists()
+    public void Open_ShowsCentredAndPaintsTheLists()
     {
         using var h = new Harness();
         h.Controller.Open();
 
         Assert.Equal(1, h.View.ShowCount);
-        // Owner decision 2026-11-12: the prototype's 640 plus 25%, then +30% on 2026-11-13.
-        Assert.Equal(1040, h.View.Width);
-        Assert.Equal(780, h.View.Height);
+        // Owner decisions: the prototype's 640 plus 25% (2026-11-12), then +30%
+        // (2026-11-13), then +30% width / +10% height (2026-11-16).
+        Assert.Equal(1352, h.View.Width);
+        Assert.Equal(858, h.View.Height);
         // Centred horizontally on a 2560-wide work area.
-        Assert.Equal(760, h.View.Left);
-        // One third down a 1440-tall work area with a 780-tall box.
-        Assert.Equal(220, Math.Round(h.View.Top));
+        Assert.Equal(604, h.View.Left);
+        // One third down a 1440-tall work area with an 858-tall box.
+        Assert.Equal(194, Math.Round(h.View.Top));
 
-        Assert.Equal(2, h.View.Sections.Count);
+        Assert.Equal(3, h.View.Sections.Count);
         Assert.Equal("Favourites · 1", h.View.Sections[0].HeaderText);
         Assert.Equal("History · 1", h.View.Sections[1].HeaderText);
+        Assert.Equal("Folder aliases · 2", h.View.Sections[2].HeaderText);
         Assert.Equal(0, h.View.SelectedIndex);
         Assert.Equal(1, h.View.FocusSearchCount);
         Assert.Equal("Ctrl Ctrl", h.View.ShortcutLabel);
@@ -565,8 +714,7 @@ public sealed class GlobalSearchControllerTests
             text => { h.Copied.Add(text); return true; },
             path => { h.PropertiesShown.Add(path); return true; },
             _ => false,               // no existing window could be navigated
-            path => { h.OpenedNew.Add(path); return true; },
-            (_, _) => Task.CompletedTask);
+            path => { h.OpenedNew.Add(path); return true; });
 
         controller.Open();
         h.View.Activate(@"E:\Compliance\GST Notices");
@@ -603,8 +751,7 @@ public sealed class GlobalSearchControllerTests
             text => { h.Copied.Add(text); return true; },
             path => { h.PropertiesShown.Add(path); return true; },
             _ => false,
-            _ => false,
-            (_, _) => Task.CompletedTask);
+            _ => false);
 
         controller.Open();
         h.View.Activate(@"E:\Compliance\GST Notices");
@@ -626,6 +773,45 @@ public sealed class GlobalSearchControllerTests
         Assert.Empty(h.Navigated);
         Assert.Equal("That folder was not found.", h.View.Footer);
         Assert.True(h.View.IsVisible);
+    }
+
+    [Fact]
+    public void FolderRow_ReusedWindow_RecordsOneOpenAndOneHistoryVisit()
+    {
+        using var h = new Harness();
+        h.Existing.Add(@"D:\Work\GST");
+        h.Controller.Open();
+
+        h.View.ActivateFolder(@"D:\Work\GST");
+
+        // docs/Open-Folder-Focus-Logic.md rule 4: the reused window is a
+        // successful open, so exactly one run count and one History visit.
+        Assert.Equal([@"D:\Work\GST"], h.Navigated);
+        Assert.Empty(h.OpenedNew);
+        Assert.Equal(@"D:\Work\GST", h.History.Entries[0]);
+        RecentItem item = Assert.Single(h.RecentStore.Entries);
+        Assert.True(item.IsFolder);
+        Assert.Equal(1, item.Opens);
+        Assert.False(h.View.IsVisible);
+    }
+
+    [Fact]
+    public void FolderRow_ReusedWindowRefused_OpensANewWindow_AndStillCountsOne()
+    {
+        using var h = new Harness();
+        h.Existing.Add(@"D:\Work\GST");
+        h.NavigateFails = true;   // nothing provably showing that folder
+        h.Controller.Open();
+
+        h.View.ActivateFolder(@"D:\Work\GST");
+
+        // Rule 4: the fallback is a new window, still exactly one count.
+        Assert.Empty(h.Navigated);
+        Assert.Equal([@"D:\Work\GST"], h.OpenedNew);
+        Assert.Equal(@"D:\Work\GST", h.History.Entries[0]);
+        RecentItem item = Assert.Single(h.RecentStore.Entries);
+        Assert.Equal(1, item.Opens);
+        Assert.False(h.View.IsVisible);
     }
 
     [Fact]
@@ -877,11 +1063,12 @@ public sealed class GlobalSearchControllerTests
     [Fact]
     public void CopyPath_AfterAMoveWithNoDiskRows_StaysOnTheMovedRow()
     {
-        // Same rule on the two local lists: the bug was reported on a favourite
-        // row reached with Up/Down, and any repaint must hold that row.
+        // Same rule on the local lists: the bug was reported on a favourite
+        // row reached with Up/Down, and any repaint must hold that row. The
+        // fixture paints Favourites, History, then the two alias-picker rows.
         using var h = new Harness();
         h.Controller.Open();
-        Assert.Equal(2, h.View.Paths.Count);
+        Assert.Equal(4, h.View.Paths.Count);
 
         h.View.MoveSelection(1);
         string copied = h.View.Paths[1];
@@ -1118,11 +1305,12 @@ public sealed class GlobalSearchControllerTests
         h.Controller.Close();
         h.Controller.Open();
 
-        // Both lists still paint; only History is hidden in Global Search.
-        // The folder panel always shows History, so its settings carry no
-        // switch at all (owner decision 2026-11-14).
-        Assert.Single(h.View.Sections);
+        // History is hidden in Global Search; the Favourites and the alias
+        // picker still paint. The folder panel always shows History, so its
+        // settings carry no switch at all (owner decision 2026-11-14).
+        Assert.Equal(2, h.View.Sections.Count);
         Assert.Equal(GlobalSearchSectionKind.Favourites, h.View.Sections[0].Kind);
+        Assert.Equal(GlobalSearchSectionKind.FolderAlias, h.View.Sections[1].Kind);
     }
 
     [Fact]
@@ -1396,7 +1584,7 @@ public sealed class GlobalSearchControllerTests
     // ---------------- folder aliases (docs/Folder-Aliases-Logic.md §6) ----------------
 
     [Fact]
-    public void AliasScope_TurnsTheQueryGreen_AndHidesTheLocalLists()
+    public async Task AliasScope_TurnsTheQueryGreen_AndHidesTheLocalLists()
     {
         using var h = new Harness();
         h.Controller.Open();
@@ -1410,7 +1598,10 @@ public sealed class GlobalSearchControllerTests
         Assert.DoesNotContain(
             h.View.Sections, s => s.Kind == GlobalSearchSectionKind.History);
         Assert.Equal("@od gst", Assert.Single(h.Search.Texts));
-        Assert.Null(h.View.EmptyText);
+        // No scope sentence: the scope is live. The card only says "searching"
+        // until the answer lands (the pending state, owner report 2026-11-15).
+        h.Search.CompleteAll();
+        await WaitFor(() => h.View.EmptyText is null);
     }
 
     [Fact]
@@ -1616,7 +1807,7 @@ public sealed class GlobalSearchControllerTests
     }
 
     [Fact]
-    public void UnknownAlias_IsAnOrdinarySearch_WithTheLocalLists()
+    public async Task UnknownAlias_IsAnOrdinarySearch_WithTheLocalLists()
     {
         using var h = new Harness();
         h.Controller.Open();
@@ -1625,14 +1816,15 @@ public sealed class GlobalSearchControllerTests
 
         // Row 9: normal colour, no scope, no alias card, the whole box searched.
         Assert.False(h.View.AliasScoped);
-        Assert.Null(h.View.EmptyText);
         Assert.Equal("@nope gst", Assert.Single(h.Search.Texts));
         // The Favourites footer sentence is absent: this is a plain search.
         Assert.Null(h.View.Footer);
+        h.Search.CompleteAll();
+        await WaitFor(() => h.View.EmptyText is null);
     }
 
     [Fact]
-    public void InvalidAliasShape_IsAnOrdinarySearch()
+    public async Task InvalidAliasShape_IsAnOrdinarySearch()
     {
         using var h = new Harness();
         h.Controller.Open();
@@ -1640,12 +1832,13 @@ public sealed class GlobalSearchControllerTests
         h.View.Type("@o!x gst");
 
         Assert.False(h.View.AliasScoped);
-        Assert.Null(h.View.EmptyText);
         Assert.Equal("@o!x gst", Assert.Single(h.Search.Texts));
+        h.Search.CompleteAll();
+        await WaitFor(() => h.View.EmptyText is null);
     }
 
     [Fact]
-    public void AliasNotFirstWord_IsAnOrdinarySearch()
+    public async Task AliasNotFirstWord_IsAnOrdinarySearch()
     {
         using var h = new Harness();
         h.Controller.Open();
@@ -1653,12 +1846,13 @@ public sealed class GlobalSearchControllerTests
         h.View.Type("gst @od");
 
         Assert.False(h.View.AliasScoped);
-        Assert.Null(h.View.EmptyText);
         Assert.Equal("gst @od", Assert.Single(h.Search.Texts));
+        h.Search.CompleteAll();
+        await WaitFor(() => h.View.EmptyText is null);
     }
 
     [Fact]
-    public void BackspaceToAnUnknownPrefix_DropsTheScope()
+    public void BackspaceToAnAliasPrefix_ShowsThePicker_AndSendsNoQuery()
     {
         using var h = new Harness();
         h.Controller.Open();
@@ -1667,15 +1861,34 @@ public sealed class GlobalSearchControllerTests
 
         h.View.Type("@o");
 
+        // "@o" is not a saved alias, but it is a prefix of one: the picker
+        // lists the aliases it can become and the whole-disk query is skipped
+        // (docs/Folder-Aliases-Logic.md rule 20).
         Assert.False(h.View.AliasScoped);
-        Assert.Null(h.View.EmptyText);
-        // The colour returns to normal as soon as "@o" is not a saved alias
-        // (row 15); the box is an ordinary search for the word.
-        Assert.Equal("@o", Assert.Single(h.Search.Texts));
+        Assert.Empty(h.Search.Texts);
+        GlobalSearchSection picker = Assert.Single(h.View.Sections);
+        Assert.Equal(GlobalSearchSectionKind.FolderAlias, picker.Kind);
+        Assert.Equal("@od", Assert.Single(picker.Rows).Name);
     }
 
     [Fact]
-    public void AliasKeywordAlone_IsStillARealSearch()
+    public async Task PrefixWithNoSavedAlias_IsStillAnOrdinarySearch()
+    {
+        using var h = new Harness();
+        h.Controller.Open();
+
+        h.View.Type("@zz");
+
+        // An unknown @word with no saved prefix keeps the original contract:
+        // ordinary search word, normal colour, disk query sent.
+        Assert.False(h.View.AliasScoped);
+        Assert.Equal("@zz", Assert.Single(h.Search.Texts));
+        h.Search.CompleteAll();
+        await WaitFor(() => h.View.EmptyText is null);
+    }
+
+    [Fact]
+    public async Task AliasKeywordAlone_IsStillARealSearch()
     {
         using var h = new Harness();
         h.Controller.Open();
@@ -1683,8 +1896,9 @@ public sealed class GlobalSearchControllerTests
         h.View.Type("@od file:");
 
         Assert.True(h.View.AliasScoped);
-        Assert.Null(h.View.EmptyText);
         Assert.Equal("@od file:", Assert.Single(h.Search.Texts));
+        h.Search.CompleteAll();
+        await WaitFor(() => h.View.EmptyText is null);
     }
 
     [Fact]
@@ -1842,12 +2056,14 @@ public sealed class GlobalSearchControllerTests
     }
 
     [Fact]
-    public void RemoveAlias_MakesTheBoxAnOrdinarySearchAgain()
+    public async Task RemoveAlias_MakesTheBoxAnOrdinarySearchAgain()
     {
         using var h = new Harness();
         h.Controller.Open();
         h.View.Type("@od gst");
         Assert.True(h.View.AliasScoped);
+        h.Search.CompleteAll();
+        await WaitFor(() => h.View.EmptyText is null);
 
         // The page is reached from settings; the box survives the trip.
         h.View.OpenSettings();
@@ -1855,9 +2071,12 @@ public sealed class GlobalSearchControllerTests
         h.View.RemoveAlias("od");
 
         Assert.False(h.View.AliasScoped);
-        Assert.Null(h.View.EmptyText);
-        // The same text is now an ordinary whole-disk search (rule 26).
+        // The same text is now an ordinary whole-disk search (rule 26): its
+        // card is the pending one until that new answer lands, never a scope
+        // sentence.
         Assert.Contains("@od gst", h.Search.Texts);
+        h.Search.CompleteAll();
+        await WaitFor(() => h.View.EmptyText is null);
     }
 
     [Fact]
@@ -1928,6 +2147,280 @@ public sealed class GlobalSearchControllerTests
 
         Assert.Null(h.View.AliasesPageError);
         Assert.Equal(@"E:\My Documents", h.Aliases.Find("docs")!.Path);
+    }
+
+    // ---------------- list aliases (docs/List-Aliases-Logic.md §6) ----------------
+
+    private static void SeedMyExe(Harness h)
+    {
+        Assert.Equal(ListAliases.AddListResult.Added, h.Lists.TryAddList("myexe"));
+        h.Files.Add(@"C:\Tools\ShareX\ShareX.exe");
+        h.Files.Add(@"C:\Tools\Notepad++\notepad++.exe");
+        h.Existing.Add(@"D:\Work\GST");
+        Assert.Equal(
+            ListAliases.AddItemResult.Added,
+            h.Lists.TryAddItem("myexe", @"C:\Tools\ShareX\ShareX.exe", h.Files.Contains, h.Existing.Contains));
+        Assert.Equal(
+            ListAliases.AddItemResult.Added,
+            h.Lists.TryAddItem("myexe", @"C:\Tools\Notepad++\notepad++.exe", h.Files.Contains, h.Existing.Contains));
+        Assert.Equal(
+            ListAliases.AddItemResult.Added,
+            h.Lists.TryAddItem("myexe", @"D:\Work\GST", h.Files.Contains, h.Existing.Contains));
+    }
+
+    [Fact]
+    public void ListScope_TurnsTheQueryGreen_HidesLocalLists_AndSendsNoDiskQuery()
+    {
+        using var h = new Harness();
+        SeedMyExe(h);
+        h.Controller.Open();
+
+        h.View.Type("@myexe sharex");
+
+        Assert.True(h.View.AliasScoped);
+        Assert.DoesNotContain(
+            h.View.Sections, s => s.Kind == GlobalSearchSectionKind.Favourites);
+        Assert.DoesNotContain(
+            h.View.Sections, s => s.Kind == GlobalSearchSectionKind.History);
+        Assert.Empty(h.Search.Texts);
+        var section = Assert.Single(h.View.Sections);
+        Assert.Equal(GlobalSearchSectionKind.List, section.Kind);
+        Assert.Equal("@myexe · 1 of 3", section.HeaderText);
+        Assert.Equal(@"C:\Tools\ShareX\ShareX.exe", Assert.Single(h.View.Paths));
+        Assert.Null(h.View.EmptyText);
+    }
+
+    [Fact]
+    public void BareList_ShowsAllRows_WithTheHintInTheFooter()
+    {
+        using var h = new Harness();
+        SeedMyExe(h);
+        h.Controller.Open();
+
+        h.View.Type("@myexe");
+
+        Assert.True(h.View.AliasScoped);
+        Assert.Equal(3, h.View.Paths.Count);
+        Assert.Equal(
+            @"C:\Tools\ShareX\ShareX.exe",
+            h.View.Paths[0]);
+        Assert.Contains("Type to narrow @myexe", h.View.Footer ?? string.Empty);
+        Assert.Null(h.View.EmptyText);
+    }
+
+    [Fact]
+    public void ListScope_NoMatch_ShowsTheExactSentence()
+    {
+        using var h = new Harness();
+        SeedMyExe(h);
+        h.Controller.Open();
+
+        h.View.Type("@myexe xyz");
+
+        Assert.True(h.View.AliasScoped);
+        Assert.Empty(h.View.Paths);
+        Assert.Equal("No items in @myexe match “xyz”.", h.View.EmptyText);
+    }
+
+    [Fact]
+    public void ListScope_EmptyList_ShowsTheEmptySentence()
+    {
+        using var h = new Harness();
+        Assert.Equal(ListAliases.AddListResult.Added, h.Lists.TryAddList("empty"));
+        h.Controller.Open();
+
+        h.View.Type("@empty");
+
+        Assert.True(h.View.AliasScoped);
+        Assert.Empty(h.View.Paths);
+        Assert.Equal(GlobalSearchController.ListEmptySentence, h.View.EmptyText);
+    }
+
+    [Fact]
+    public void OpenFromList_RecordsOneRecentCount()
+    {
+        using var h = new Harness();
+        SeedMyExe(h);
+        h.Controller.Open();
+        h.View.Type("@myexe sharex");
+
+        h.View.ActivateFile(@"C:\Tools\ShareX\ShareX.exe");
+
+        Assert.Equal(1, h.RecentStore.Count);
+        Assert.False(h.View.IsVisible);
+    }
+
+    [Fact]
+    public void FolderAliasPage_RefusesAWordOwnedByAList()
+    {
+        using var h = new Harness();
+        Assert.Equal(ListAliases.AddListResult.Added, h.Lists.TryAddList("myexe"));
+        h.Existing.Add(@"D:\Work");
+        h.Controller.Open();
+        h.View.OpenAliases();
+
+        h.View.SubmitAlias("myexe", @"D:\Work");
+
+        Assert.Equal(GlobalSearchController.ListAliasReservedSentence, h.View.AliasesPageError);
+        Assert.Null(h.Aliases.Find("myexe"));
+    }
+
+    // ---------------- list-alias pages (docs/List-Aliases-Logic.md §6) ----------------
+
+    [Fact]
+    public void ListsPage_Add_Rename_Remove_PersistAndRepaint()
+    {
+        using var h = new Harness();
+        h.Controller.Open();
+        h.View.OpenLists();
+
+        Assert.True(h.View.ListsPageOpen);
+
+        h.View.SubmitList("myexe");
+
+        Assert.Null(h.View.ListsPageError);
+        Assert.Equal("myexe", Assert.Single(h.View.ListEntries).Alias);
+        Assert.Contains("save", h.PersistCalls);
+
+        h.View.RenameList("myexe", "apps");
+
+        Assert.Null(h.View.ListsPageError);
+        Assert.Equal("apps", Assert.Single(h.View.ListEntries).Alias);
+
+        h.View.RemoveList("apps");
+
+        Assert.Empty(h.View.ListEntries);
+        Assert.Contains("save", h.PersistCalls);
+    }
+
+    [Fact]
+    public void ListsPage_ErrorsAreTheExactSentences()
+    {
+        using var h = new Harness(aliasReserved: _ => true);
+        h.Controller.Open();
+        h.View.OpenLists();
+
+        h.View.SubmitList("");
+        Assert.Equal("Type an alias name to start a list.", h.View.ListsPageError);
+
+        h.View.SubmitList("my exe");
+        Assert.Equal("An alias is 1–16 letters, numbers, - or _.", h.View.ListsPageError);
+
+        h.View.SubmitList("recent");
+        Assert.Equal(RecentScope.AliasReservedSentence, h.View.ListsPageError);
+
+        h.View.SubmitList("od");
+        Assert.Equal(GlobalSearchController.FolderAliasReservedSentence, h.View.ListsPageError);
+
+        h.View.SubmitList("apps");
+        Assert.Equal(GlobalSearchController.AliasReservedSentence, h.View.ListsPageError);
+
+        h.View.CloseLists();
+        Assert.False(h.View.ListsPageOpen);
+    }
+
+    [Fact]
+    public void ListsPage_Duplicate_IsRefused()
+    {
+        using var h = new Harness();
+        h.Controller.Open();
+        h.View.OpenLists();
+        h.View.SubmitList("myexe");
+
+        h.View.SubmitList("MYEXE");
+
+        Assert.Equal("That alias is already used.", h.View.ListsPageError);
+        Assert.Equal("myexe", Assert.Single(h.View.ListEntries).Alias);
+    }
+
+    [Fact]
+    public void FolderAlias_Rename_KeepsFolder_AndRefusesClashes()
+    {
+        using var h = new Harness();
+        h.Existing.Add(@"D:\Work");
+        h.Controller.Open();
+        h.View.OpenAliases();
+
+        h.View.RenameAlias("od", "docs");
+
+        Assert.Null(h.View.AliasesPageError);
+        Assert.Equal(@"D:\OneDrive", h.Aliases.Find("docs")!.Path);
+        Assert.Null(h.Aliases.Find("od"));
+
+        h.View.RenameAlias("docs", "");
+        Assert.Equal("Type a new name first.", h.View.AliasesPageError);
+
+        h.View.SubmitList("apps");
+        h.View.RenameAlias("docs", "apps");
+        Assert.Equal(GlobalSearchController.ListAliasReservedSentence, h.View.AliasesPageError);
+        Assert.Equal(@"D:\OneDrive", h.Aliases.Find("docs")!.Path);
+    }
+
+    [Fact]
+    public void ListItems_Add_Remove_Move_Sort_Persist()
+    {
+        using var h = new Harness();
+        SeedListForPages(h);
+        h.Controller.Open();
+        h.View.OpenLists();
+        h.View.OpenListItems("myexe");
+
+        Assert.True(h.View.ListItemsPageOpen);
+        Assert.Equal("@myexe", "@" + h.View.ListItemsAlias);
+        Assert.Equal(2, h.View.ListItemEntries.Count);
+
+        h.Files.Add(@"C:\Tools\C.exe");
+        h.View.SubmitListItem("myexe", @"C:\Tools\C.exe");
+
+        Assert.Null(h.View.ListItemsPageError);
+        Assert.Equal(3, h.View.ListItemEntries.Count);
+
+        h.View.SubmitListItem("myexe", @"c:\tools\c.exe");
+        Assert.Equal("That file or folder is already in this list.", h.View.ListItemsPageError);
+
+        h.View.MoveListItem("myexe", @"C:\Tools\C.exe", -1);
+        Assert.Equal(@"C:\Tools\C.exe", h.View.ListItemEntries[1].Path);
+
+        h.View.SortList("myexe");
+        Assert.Equal(@"C:\Tools\A.exe", h.View.ListItemEntries[0].Path);
+
+        h.View.RemoveListItem("myexe", @"C:\Tools\A.exe");
+        Assert.Equal(2, h.View.ListItemEntries.Count);
+        Assert.Contains("save", h.PersistCalls);
+
+        h.View.CloseListItems();
+        Assert.False(h.View.ListItemsPageOpen);
+        Assert.True(h.View.ListsPageOpen);
+    }
+
+    [Fact]
+    public void ListItems_ErrorsAreTheExactSentences()
+    {
+        using var h = new Harness();
+        SeedListForPages(h);
+        h.Controller.Open();
+        h.View.OpenLists();
+        h.View.OpenListItems("myexe");
+
+        h.View.SubmitListItem("myexe", "  ");
+        Assert.Equal("Type a file or folder path to add.", h.View.ListItemsPageError);
+
+        h.View.SubmitListItem("myexe", @"D:\Nope\app.exe");
+        Assert.Equal("That file or folder was not found.", h.View.ListItemsPageError);
+        Assert.Equal(2, h.View.ListItemEntries.Count);
+    }
+
+    private static void SeedListForPages(Harness h)
+    {
+        Assert.Equal(ListAliases.AddListResult.Added, h.Lists.TryAddList("myexe"));
+        h.Files.Add(@"C:\Tools\B.exe");
+        h.Files.Add(@"C:\Tools\A.exe");
+        Assert.Equal(
+            ListAliases.AddItemResult.Added,
+            h.Lists.TryAddItem("myexe", @"C:\Tools\B.exe", h.Files.Contains, h.Existing.Contains));
+        Assert.Equal(
+            ListAliases.AddItemResult.Added,
+            h.Lists.TryAddItem("myexe", @"C:\Tools\A.exe", h.Files.Contains, h.Existing.Contains));
     }
 
     // ---------------- helpers ----------------

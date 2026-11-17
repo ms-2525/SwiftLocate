@@ -79,10 +79,6 @@ public sealed class GlobalSearchSettings
     /// <summary>The gesture this object represents (never null).</summary>
     public ShortcutGesture Gesture() => ShortcutGesture.Parse(Shortcut);
 
-    /// <summary>True when a save must not add the nested key.</summary>
-    public static bool IsFactoryDefault(GlobalSearchSettings? options) =>
-        options is null || (options.Enabled && options.MaxResults == DefaultMaxResults);
-
     /// <summary>
     /// Reads <c>globalSearch</c> from a settings object. Missing, null, or
     /// the wrong shape is the factory default. Each bad field falls back on

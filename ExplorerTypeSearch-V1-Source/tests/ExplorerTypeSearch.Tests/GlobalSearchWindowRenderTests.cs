@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -14,7 +15,8 @@ namespace ExplorerTypeSearch.Tests;
 /// <summary>
 /// Render contract for the file rows and the keyword settings group
 /// (docs/Global-Search-Files-Logic.md): the curated lists keep their defined
-/// folder colours (Favourites pink, History/Recent grey) while whole-disk result rows
+/// folder colours (Favourites pink, History grey, Recent amber, My lists
+/// purple, Folder aliases green) while whole-disk result rows
 /// draw the real Explorer icon from the shared SystemFileIcons owner (folder
 /// icon or registered type icon), and the two keyword boxes carry the saved
 /// words plus stable AutomationIds. Same STA pattern as the other window
@@ -67,6 +69,16 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
                         GlobalSearchSectionKind.History, "History", "History · 1",
                         [new GlobalSearchRow(@"D:\Work\GST", GlobalSearchSectionKind.History)]),
                     new GlobalSearchSection(
+                        GlobalSearchSectionKind.Recent, "Recent", "Recent · 1",
+                        [new GlobalSearchRow(@"D:\Work\Notices", GlobalSearchSectionKind.Recent)]),
+                    new GlobalSearchSection(
+                        GlobalSearchSectionKind.List, "@myexe", "@MYEXE · 1",
+                        [new GlobalSearchRow(@"C:\Tools", GlobalSearchSectionKind.List)]),
+                    new GlobalSearchSection(
+                        GlobalSearchSectionKind.FolderAlias, "Folder aliases", "Folder aliases · 1",
+                        [new GlobalSearchRow(
+                            @"D:\OneDrive", GlobalSearchSectionKind.FolderAlias, Name: "@od")]),
+                    new GlobalSearchSection(
                         GlobalSearchSectionKind.Results, "Search results", "Search results · 2",
                         [
                             new GlobalSearchRow(
@@ -83,21 +95,47 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
                 null);
 
             List<Border> rows = RowBorders(window);
-            Assert.Equal(4, rows.Count);
+            Assert.Equal(7, rows.Count);
+            // Icons land after the text (the shared trailing reveal), so the
+            // shell work is never part of this paint.
+            window.FlushIconRevealForTests();
 
-            // Curated lists: the defined folder colour, no shell image.
+            // Curated lists: one defined colour per kind, no shell image.
+            Assert.Same(AppTheme.Brush("FolderFavouriteForeground"), IconFill(rows[0]));
+            Assert.Empty(Descendants<Image>(rows[0]));
+            Assert.Same(AppTheme.Brush("FolderHistoryForeground"), IconFill(rows[1]));
+            Assert.Empty(Descendants<Image>(rows[1]));
+            Assert.Same(AppTheme.Brush("FolderRecentForeground"), IconFill(rows[2]));
+            Assert.Empty(Descendants<Image>(rows[2]));
+            Assert.Same(AppTheme.Brush("FolderListForeground"), IconFill(rows[3]));
+            Assert.Empty(Descendants<Image>(rows[3]));
+            Assert.Same(AppTheme.Brush("FolderAliasForeground"), IconFill(rows[4]));
+            Assert.Empty(Descendants<Image>(rows[4]));
+
+            // The header carries the same colour as its rows; whole-disk
+            // results keep the neutral hint colour.
             Assert.Same(
                 AppTheme.Brush("FolderFavouriteForeground"),
-                IconFill(rows[0]));
-            Assert.Empty(Descendants<Image>(rows[0]));
+                HeaderLabel(window, "FAVOURITES").Foreground);
             Assert.Same(
                 AppTheme.Brush("FolderHistoryForeground"),
-                IconFill(rows[1]));
-            Assert.Empty(Descendants<Image>(rows[1]));
+                HeaderLabel(window, "HISTORY").Foreground);
+            Assert.Same(
+                AppTheme.Brush("FolderRecentForeground"),
+                HeaderLabel(window, "RECENT").Foreground);
+            Assert.Same(
+                AppTheme.Brush("FolderListForeground"),
+                HeaderLabel(window, "@MYEXE").Foreground);
+            Assert.Same(
+                AppTheme.Brush("FolderAliasForeground"),
+                HeaderLabel(window, "FOLDER ALIASES").Foreground);
+            Assert.Same(
+                AppTheme.Brush("HintText"),
+                HeaderLabel(window, "SEARCH RESULTS").Foreground);
 
             // Whole-disk results: real shell icons, folder and file types.
-            Image? folderIcon = Descendants<Image>(rows[2]).FirstOrDefault();
-            Image? fileIcon = Descendants<Image>(rows[3]).FirstOrDefault();
+            Image? folderIcon = Descendants<Image>(rows[5]).FirstOrDefault();
+            Image? fileIcon = Descendants<Image>(rows[6]).FirstOrDefault();
             Assert.NotNull(folderIcon);
             Assert.NotNull(fileIcon);
             Assert.Same(
@@ -111,7 +149,41 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
     }
 
     [Fact]
-    public void RecentSection_FileUsesTheRealTypeIcon_FolderKeepsTheGreyGlyph()
+    public void FolderAliasRow_ShowsTheAliasName_AndClickingItFillsTheBox()
+    {
+        RunOnSta(window =>
+        {
+            var view = (IGlobalSearchView)window;
+            view.Render(
+                [
+                    new GlobalSearchSection(
+                        GlobalSearchSectionKind.FolderAlias, "Folder aliases", "Folder aliases · 1",
+                        [new GlobalSearchRow(
+                            @"D:\OneDrive", GlobalSearchSectionKind.FolderAlias, Name: "@od")]),
+                ],
+                0,
+                "",
+                null,
+                "Ctrl Ctrl",
+                true,
+                null);
+
+            Border row = Assert.Single(RowBorders(window));
+            List<string> texts = Descendants<TextBlock>(row)
+                .Select(t => t.Text.Replace("\u200B", string.Empty, StringComparison.Ordinal))
+                .ToList();
+            Assert.Contains("@od", texts);
+            Assert.Contains(@"D:\OneDrive", texts);
+
+            ClickLeft(row);
+
+            // A picker row types its alias into the box; it does not open.
+            Assert.Equal("@od ", window.QueryTextForTests);
+        });
+    }
+
+    [Fact]
+    public void RecentSection_FileUsesTheRealTypeIcon_FolderKeepsTheAmberGlyph()
     {
         RunOnSta(window =>
         {
@@ -137,9 +209,11 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
 
             List<Border> rows = RowBorders(window);
             Assert.Equal(2, rows.Count);
+            // Same trailing reveal as the Explorer popup: fill, then assert.
+            window.FlushIconRevealForTests();
 
-            // The folder keeps the curated grey glyph.
-            Assert.Same(AppTheme.Brush("FolderHistoryForeground"), IconFill(rows[0]));
+            // The folder keeps the curated amber glyph.
+            Assert.Same(AppTheme.Brush("FolderRecentForeground"), IconFill(rows[0]));
             Assert.Empty(Descendants<Image>(rows[0]));
 
             // The file draws the real registered type icon, like a result row.
@@ -148,6 +222,106 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
             Assert.Same(
                 SystemFileIcons.Lookup("Notice.pdf", null, isFolder: false),
                 icon!.Source);
+        });
+    }
+
+    [Fact]
+    public void RecentSection_EveryRowCarriesARemoveButton_ThatForgetsOnlyThatPath()
+    {
+        RunOnSta(window =>
+        {
+            var view = (IGlobalSearchView)window;
+            var removed = new List<string>();
+            int activated = 0;
+            view.RecentRemoveRequested += removed.Add;
+            view.RowActivated += (_, _) => activated++;
+            view.Render(
+                [
+                    new GlobalSearchSection(
+                        GlobalSearchSectionKind.Recent, "Recent", "Recent · 2",
+                        [
+                            new GlobalSearchRow(
+                                @"C:\Work\GST", GlobalSearchSectionKind.Recent, IsFolder: true),
+                            new GlobalSearchRow(
+                                @"C:\Work\GST\Notice.pdf", GlobalSearchSectionKind.Recent,
+                                IsFolder: false),
+                        ]),
+                    new GlobalSearchSection(
+                        GlobalSearchSectionKind.Results, "Search results", "Search results · 1",
+                        [
+                            new GlobalSearchRow(
+                                @"D:\Work\GST Returns", GlobalSearchSectionKind.Results),
+                        ]),
+                ],
+                0,
+                "@recent",
+                null,
+                "Ctrl Ctrl",
+                true,
+                null);
+
+            List<Border> rows = RowBorders(window);
+            Assert.Equal(3, rows.Count);
+
+            // Both Recent rows carry their own ×; the disk row does not.
+            Border firstRemove = Descendants<Border>(rows[0])
+                .Single(b => Equals(b.ToolTip, "Remove from recent"));
+            Border secondRemove = Descendants<Border>(rows[1])
+                .Single(b => Equals(b.ToolTip, "Remove from recent"));
+            Assert.DoesNotContain(
+                Descendants<Border>(rows[2]),
+                b => Equals(b.ToolTip, "Remove from recent"));
+
+            ClickLeft(firstRemove);
+
+            Assert.Equal([@"C:\Work\GST"], removed);
+            Assert.Equal(0, activated);
+
+            ClickLeft(secondRemove);
+
+            Assert.Equal([@"C:\Work\GST", @"C:\Work\GST\Notice.pdf"], removed);
+            Assert.Equal(0, activated);
+        });
+    }
+
+    [Fact]
+    public void ResultRows_PaintTextFirst_ThenIconsLandFromTheSharedReveal()
+    {
+        RunOnSta(window =>
+        {
+            var view = (IGlobalSearchView)window;
+            view.Render(
+                [
+                    new GlobalSearchSection(
+                        GlobalSearchSectionKind.Results, "Search results", "Search results · 1",
+                        [
+                            new GlobalSearchRow(
+                                @"C:\Work\gst-notes.txt", GlobalSearchSectionKind.Results,
+                                IsFolder: false),
+                        ]),
+                ],
+                0,
+                "gst",
+                null,
+                "Ctrl Ctrl",
+                true,
+                null);
+
+            List<Border> rows = RowBorders(window);
+            Assert.Single(rows);
+            // The text is already painted, and no shell lookup ran for it:
+            // the slot is reserved and stays blank until the reveal fills it —
+            // exactly the Explorer popup's behaviour (owner request 2026-11-15).
+            Assert.Empty(Descendants<Image>(rows[0]));
+
+            window.FlushIconRevealForTests();
+
+            Image? icon = Descendants<Image>(rows[0]).FirstOrDefault();
+            ImageSource? expected = SystemFileIcons.Lookup(
+                "gst-notes.txt", @"C:\Work\gst-notes.txt", isFolder: false);
+            Assert.NotNull(expected);
+            Assert.NotNull(icon);
+            Assert.Same(expected, icon!.Source);
         });
     }
 
@@ -180,6 +354,69 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
             Assert.Contains(
                 Descendants<TextBlock>(host),
                 t => t.Text == "Nothing is remembered by @recent. History stays.");
+        });
+    }
+
+    [Fact]
+    public void SettingsGroups_AndManagementPages_UseTheListColours()
+    {
+        RunOnSta(window =>
+        {
+            var view = (IGlobalSearchView)window;
+            view.ShowSettings(true, true, "Ctrl Ctrl", true, "folder:", "file:", null, 20, true);
+            var settings = (StackPanel)window.FindName("SettingsHost")!;
+
+            Assert.Same(
+                AppTheme.Brush("FolderHistoryForeground"),
+                GroupLabel(settings, "SHOW HISTORY IN GLOBAL SEARCH").Foreground);
+            Assert.Same(
+                AppTheme.Brush("FolderRecentForeground"),
+                GroupLabel(settings, "RECENT").Foreground);
+            Assert.Same(
+                AppTheme.Brush("CloseGlyph"),
+                GroupLabel(settings, "EXCLUDED FOLDERS").Foreground);
+            Assert.Same(
+                AppTheme.Brush("FolderAliasForeground"),
+                GroupLabel(settings, "FOLDER ALIASES").Foreground);
+            Assert.Same(
+                AppTheme.Brush("FolderListForeground"),
+                GroupLabel(settings, "MY LISTS").Foreground);
+            Assert.Same(
+                AppTheme.Brush("HintText"),
+                GroupLabel(settings, "SEARCH RESULTS").Foreground);
+
+            view.ShowAliasesPage(
+                true, [new FolderAliasPageEntry("od", @"D:\OneDrive", true)], null);
+            var aliases = (Grid)window.FindName("AliasesPage")!;
+            Assert.Same(
+                AppTheme.Brush("FolderAliasForeground"),
+                PageTitle(aliases, "Folder aliases").Foreground);
+
+            view.ShowListsPage(true, [new ListAliasPageEntry("myexe", 2)], null);
+            var lists = (Grid)window.FindName("ListsPage")!;
+            Assert.Same(
+                AppTheme.Brush("FolderListForeground"),
+                PageTitle(lists, "My lists").Foreground);
+
+            view.ShowListItemsPage(true, "myexe", [], null);
+            Assert.Same(
+                AppTheme.Brush("FolderListForeground"),
+                ((TextBlock)window.FindName("ListItemsTitle")!).Foreground);
+
+            view.ShowFavouritesPage(
+                true,
+                [new FavouriteEntry(@"D:\Pinned", ShowInPanel: true, ShowInGlobalSearch: true)],
+                null);
+            var favourites = (Grid)window.FindName("FavouritesPage")!;
+            Assert.Same(
+                AppTheme.Brush("FolderFavouriteForeground"),
+                PageTitle(favourites, "Favourites").Foreground);
+
+            view.ShowExclusionsPage(true, [new ExcludedPathEntry(@"D:\No", true)], null);
+            var exclusions = (Grid)window.FindName("ExclusionsPage")!;
+            Assert.Same(
+                AppTheme.Brush("CloseGlyph"),
+                PageTitle(exclusions, "Excluded folders").Foreground);
         });
     }
 
@@ -430,6 +667,282 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
     }
 
     [Fact]
+    public void SettingsPage_HasMyListsGroup_WithManageButton()
+    {
+        RunOnSta(window =>
+        {
+            var view = (IGlobalSearchView)window;
+            view.ShowSettings(true, true, "Ctrl Ctrl", true, "folder:", "file:", null, 20, true);
+
+            var host = (StackPanel)window.FindName("SettingsHost")!;
+            List<string> texts = Descendants<TextBlock>(host)
+                .Select(t => t.Text)
+                .ToList();
+
+            Assert.Contains("MY LISTS", texts);
+            Assert.Contains("My lists", texts);
+            Assert.Contains(
+                Descendants<Border>(host),
+                b => AutomationProperties.GetAutomationId(b) ==
+                    "ExplorerTypeSearch.GlobalSearchListsSettingsManage");
+        });
+    }
+
+    [Fact]
+    public void ListsPage_ListsEveryList_WithCountAndError()
+    {
+        RunOnSta(window =>
+        {
+            var view = (IGlobalSearchView)window;
+            view.ShowListsPage(
+                true,
+                [
+                    new ListAliasPageEntry("myexe", 3),
+                    new ListAliasPageEntry("work", 1),
+                ],
+                null);
+
+            var page = (Grid)window.FindName("ListsPage")!;
+            Assert.Equal(Visibility.Visible, page.Visibility);
+            var count = (TextBlock)window.FindName("ListsPageCount")!;
+            Assert.Equal("2 lists", count.Text);
+            var list = (StackPanel)window.FindName("ListsListHost")!;
+            Assert.Equal(2, list.Children.Count);
+            List<string> texts = Descendants<TextBlock>(list).Select(t => t.Text).ToList();
+            Assert.Contains("@myexe", texts);
+            Assert.Contains("3 items", texts);
+            Assert.Contains("1 item", texts);
+
+            view.ShowListsPage(true, [], "That alias is already used.");
+
+            Assert.Equal("0 lists", count.Text);
+            var empty = (TextBlock)window.FindName("ListsEmpty")!;
+            Assert.Equal(Visibility.Visible, empty.Visibility);
+            var error = (TextBlock)window.FindName("ListsPageError")!;
+            Assert.Equal("That alias is already used.", error.Text);
+
+            view.ShowListsPage(false, [], null);
+
+            Assert.Equal(Visibility.Collapsed, page.Visibility);
+        });
+    }
+
+    [Fact]
+    public void ListsPage_HasNameBox_Add_Back_AndItemsPageHasItsChrome()
+    {
+        RunOnSta(window =>
+        {
+            var view = (IGlobalSearchView)window;
+            view.ShowListsPage(true, [], null);
+
+            var page = (Grid)window.FindName("ListsPage")!;
+            Dictionary<string, TextBox> boxes = Descendants<TextBox>(page)
+                .Where(b => !string.IsNullOrEmpty(AutomationProperties.GetAutomationId(b)))
+                .ToDictionary(b => AutomationProperties.GetAutomationId(b)!);
+
+            Assert.Contains("ExplorerTypeSearch.GlobalSearchListName", boxes.Keys);
+            Assert.Contains(
+                Descendants<Border>(page),
+                b => AutomationProperties.GetAutomationId(b) ==
+                    "ExplorerTypeSearch.GlobalSearchListsAdd");
+            Assert.Contains(
+                Descendants<Border>(page),
+                b => AutomationProperties.GetAutomationId(b) ==
+                    "ExplorerTypeSearch.GlobalSearchListsBack");
+
+            view.ShowListItemsPage(
+                true,
+                "myexe",
+                [
+                    new ListAliasItemEntry(@"C:\Tools\ShareX.exe", false, true),
+                    new ListAliasItemEntry(@"D:\Work\GST", true, true),
+                    new ListAliasItemEntry(@"C:\Tools\Old.exe", false, false),
+                ],
+                null);
+
+            var items = (Grid)window.FindName("ListItemsPage")!;
+            Assert.Equal(Visibility.Visible, items.Visibility);
+            var title = (TextBlock)window.FindName("ListItemsTitle")!;
+            Assert.Equal("@myexe", title.Text);
+            var itemCount = (TextBlock)window.FindName("ListItemsPageCount")!;
+            Assert.Equal("3 items", itemCount.Text);
+            var host = (StackPanel)window.FindName("ListItemsListHost")!;
+            Assert.Equal(3, host.Children.Count);
+            List<string> texts = Descendants<TextBlock>(host).Select(t => t.Text).ToList();
+            Assert.Contains("ShareX.exe", texts);
+            Assert.Contains("File not found", texts);
+            Assert.DoesNotContain("Folder not found", texts);
+            Dictionary<string, TextBox> itemBoxes = Descendants<TextBox>(items)
+                .Where(b => !string.IsNullOrEmpty(AutomationProperties.GetAutomationId(b)))
+                .ToDictionary(b => AutomationProperties.GetAutomationId(b)!);
+            Assert.Contains("ExplorerTypeSearch.GlobalSearchListItemPath", itemBoxes.Keys);
+            List<string> buttons = Descendants<Border>(items)
+                .Select(b => AutomationProperties.GetAutomationId(b) ?? string.Empty)
+                .ToList();
+            Assert.Contains("ExplorerTypeSearch.GlobalSearchListItemsBrowse", buttons);
+            Assert.Contains("ExplorerTypeSearch.GlobalSearchListItemsAdd", buttons);
+            Assert.Contains("ExplorerTypeSearch.GlobalSearchListItemsSort", buttons);
+            Assert.Contains("ExplorerTypeSearch.GlobalSearchListItemsBack", buttons);
+
+            view.ShowListItemsPage(false, "myexe", [], null);
+
+            Assert.Equal(Visibility.Collapsed, items.Visibility);
+        });
+    }
+
+    [Fact]
+    public void ListScope_PaintsGreenQuery_AndFileNotFoundOnDeadFiles()
+    {
+        RunOnSta(window =>
+        {
+            var view = (IGlobalSearchView)window;
+            var rows = new[]
+            {
+                new GlobalSearchRow(@"C:\Tools\ShareX.exe", GlobalSearchSectionKind.List, false, true),
+                new GlobalSearchRow(@"C:\Tools\Old.exe", GlobalSearchSectionKind.List, false, false),
+            };
+            var section = new GlobalSearchSection(
+                GlobalSearchSectionKind.List, "@myexe", "@myexe · 2", rows);
+
+            view.Render([section], 0, "@myexe", null, "Ctrl Ctrl", true, null, null, true);
+
+            var box = (TextBox)window.FindName("QueryBox")!;
+            Assert.Equal(AppTheme.Brush("EngineStatusRunning"), box.Foreground);
+            var host = (StackPanel)window.FindName("SectionsHost")!;
+            List<string> texts = Descendants<TextBlock>(host)
+                .Select(t => t.Text)
+                .ToList();
+            Assert.Contains("File not found", texts);
+        });
+    }
+
+    [Fact]
+    public void RunCountBadge_ShowsTheSavedCount_OnEveryLiveRowWithOne_AndNoColumnForZero()
+    {
+        RunOnSta(window =>
+        {
+            var view = (IGlobalSearchView)window;
+            view.Render(
+                [
+                    new GlobalSearchSection(
+                        GlobalSearchSectionKind.Results, "Search results", "Search results · 3",
+                        [
+                            new GlobalSearchRow(
+                                @"C:\Tools\MonitorManager.exe", GlobalSearchSectionKind.Results,
+                                IsFolder: false, Opens: 3),
+                            new GlobalSearchRow(
+                                @"C:\Docs\monitor-manager-exe-preference.md",
+                                GlobalSearchSectionKind.Results, IsFolder: false),
+                            new GlobalSearchRow(
+                                @"C:\Tools\TrafficMonitor.exe", GlobalSearchSectionKind.Results,
+                                IsFolder: false, Opens: 250),
+                        ]),
+                ],
+                0, "monitor exe", null, "Ctrl Ctrl", true, null);
+
+            List<Border> rows = RowBorders(window);
+            Assert.Equal(3, rows.Count);
+
+            Border three = Descendants<Border>(rows[0]).Single(b =>
+                BadgeName(b) == "Opened 3 times from Global Search");
+            Assert.Equal("3", Descendants<TextBlock>(three).Single().Text);
+            Assert.Equal(22, three.Width);
+            Assert.Equal(22, three.Height);
+            Assert.Equal(new CornerRadius(11), three.CornerRadius);
+
+            // A row with no saved count keeps today's two columns: icon + text.
+            var zeroRow = (Grid)rows[1].Child;
+            Assert.Equal(2, zeroRow.ColumnDefinitions.Count);
+            Assert.DoesNotContain(
+                Descendants<Border>(rows[1]),
+                b => BadgeName(b).StartsWith("Opened ", StringComparison.Ordinal));
+
+            Border many = Descendants<Border>(rows[2]).Single(b =>
+                BadgeName(b) == "Opened 250 times from Global Search");
+            Assert.Equal("99+", Descendants<TextBlock>(many).Single().Text);
+        });
+    }
+
+    [Fact]
+    public void RunCountBadge_ShowsFolderCounts_AndKeepsTheRecentRemoveButtonLast()
+    {
+        RunOnSta(window =>
+        {
+            var view = (IGlobalSearchView)window;
+            var removed = new List<string>();
+            view.RecentRemoveRequested += removed.Add;
+            view.Render(
+                [
+                    new GlobalSearchSection(
+                        GlobalSearchSectionKind.Favourites, "Favourites", "Favourites · 1",
+                        [new GlobalSearchRow(
+                            @"D:\Work\GST", GlobalSearchSectionKind.Favourites, Opens: 2)]),
+                    new GlobalSearchSection(
+                        GlobalSearchSectionKind.Recent, "Recent", "Recent · 1",
+                        [new GlobalSearchRow(
+                            @"C:\Work\GST\Notice.pdf", GlobalSearchSectionKind.Recent,
+                            IsFolder: false, Opens: 3)]),
+                ],
+                0, "@recent", null, "Ctrl Ctrl", true, null);
+
+            List<Border> rows = RowBorders(window);
+            Assert.Equal(2, rows.Count);
+
+            Border folderBadge = Descendants<Border>(rows[0]).Single(b =>
+                BadgeName(b) == "Opened 2 times from Global Search");
+            Assert.Equal("2", Descendants<TextBlock>(folderBadge).Single().Text);
+
+            Border badge = Descendants<Border>(rows[1]).Single(b =>
+                BadgeName(b) == "Opened 3 times from Global Search");
+            Border remove = Descendants<Border>(rows[1]).Single(b =>
+                Equals(b.ToolTip, "Remove from recent"));
+            var grid = (Grid)rows[1].Child;
+            Assert.Equal(4, grid.ColumnDefinitions.Count);
+            Assert.Equal(2, Grid.GetColumn(badge));
+            Assert.Equal(3, Grid.GetColumn(remove));
+
+            ClickLeft(remove);
+            Assert.Equal([@"C:\Work\GST\Notice.pdf"], removed);
+        });
+    }
+
+    [Fact]
+    public void RunCountBadge_AOneRunReadsAsOneTime_AndADeadRowNeverShowsOne()
+    {
+        RunOnSta(window =>
+        {
+            var view = (IGlobalSearchView)window;
+            view.Render(
+                [
+                    new GlobalSearchSection(
+                        GlobalSearchSectionKind.Favourites, "Favourites", "Favourites · 1",
+                        [new GlobalSearchRow(
+                            @"D:\Gone", GlobalSearchSectionKind.Favourites,
+                            Exists: false, Opens: 2)]),
+                    new GlobalSearchSection(
+                        GlobalSearchSectionKind.Results, "Search results", "Search results · 1",
+                        [new GlobalSearchRow(
+                            @"C:\Tools\once.exe", GlobalSearchSectionKind.Results,
+                            IsFolder: false, Opens: 1)]),
+                ],
+                0, "gst", null, "Ctrl Ctrl", true, null);
+
+            List<Border> rows = RowBorders(window);
+            Assert.Equal(2, rows.Count);
+            Assert.DoesNotContain(
+                Descendants<Border>(rows[0]),
+                b => BadgeName(b).StartsWith("Opened ", StringComparison.Ordinal));
+            Assert.Contains(
+                "Folder not found",
+                Descendants<TextBlock>(rows[0]).Select(t => t.Text));
+
+            Border one = Descendants<Border>(rows[1]).Single(b =>
+                BadgeName(b) == "Opened 1 time from Global Search");
+            Assert.Equal("1", Descendants<TextBlock>(one).Single().Text);
+        });
+    }
+
+    [Fact]
     public void AliasScope_DrawsTheQueryGreen_AndThePlainScopeDoesNot()
     {
         RunOnSta(window =>
@@ -448,6 +961,29 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
             Assert.Equal(
                 AppTheme.Brush("QueryTextForeground").ToString(),
                 box.Foreground.ToString());
+        });
+    }
+
+    [Fact]
+    public void Keyboard_TabReachesTheQueryBox_AndNeverTrapsInTheList()
+    {
+        // The window takes focus (unlike the NOACTIVATE Explorer popup), so
+        // Tab must reach the query box and wrap inside the window (Cycle),
+        // never escaping to the app behind and never getting stuck in the
+        // scroll region: contrast the folder-panel query box, which is
+        // deliberately NOT a tab stop because the panel owns keyboard by
+        // click, not by focus.
+        RunOnSta(window =>
+        {
+            var box = (TextBox)window.FindName("QueryBox")!;
+            var scroller = (ScrollViewer)window.FindName("Scroller")!;
+
+            Assert.True(box.Focusable);
+            Assert.True(box.IsTabStop);
+            Assert.False(scroller.Focusable);
+            Assert.Equal(
+                KeyboardNavigationMode.Cycle,
+                KeyboardNavigation.GetTabNavigation(window));
         });
     }
 
@@ -793,6 +1329,26 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
         var host = (StackPanel)window.FindName("SectionsHost")!;
         return host.Children.OfType<Border>().Where(b => b.Tag is bool).ToList();
     }
+
+    /// <summary>The section header label carrying this uppercased text.</summary>
+    private static TextBlock HeaderLabel(GlobalSearchWindow window, string text)
+    {
+        var host = (StackPanel)window.FindName("SectionsHost")!;
+        return Descendants<TextBlock>(host)
+            .First(t => t.Text.StartsWith(text, StringComparison.Ordinal));
+    }
+
+    /// <summary>The settings group heading with this uppercased text.</summary>
+    private static TextBlock GroupLabel(StackPanel host, string text) =>
+        Descendants<TextBlock>(host).First(t => t.Text == text);
+
+    /// <summary>A page's title label (the header comes first in the visual tree).</summary>
+    private static TextBlock PageTitle(Grid page, string text) =>
+        Descendants<TextBlock>(page).First(t => t.Text == text);
+
+    /// <summary>The row badge's accessible name (empty when it has none).</summary>
+    private static string BadgeName(Border border) =>
+        AutomationProperties.GetName(border) ?? string.Empty;
 
     /// <summary>The row icon's fill when it is the flat coloured glyph.</summary>
     private static Brush? IconFill(Border row) =>

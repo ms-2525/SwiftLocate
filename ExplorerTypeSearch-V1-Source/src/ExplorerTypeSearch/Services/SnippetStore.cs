@@ -86,6 +86,8 @@ public sealed class SnippetStore
         NotFound,
         /// <summary>A saved folder alias already uses this word (rule 19).</summary>
         ReservedByAlias,
+        /// <summary>A saved list alias already uses this word (rule 19).</summary>
+        ReservedByListAlias,
     }
 
     /// <summary>
@@ -102,16 +104,19 @@ public sealed class SnippetStore
         SaveResult.LimitReached => "200 snippets is the limit.",
         SaveResult.NotFound => "That snippet is no longer in the list.",
         SaveResult.ReservedByAlias => "That word is a folder alias — pick a different trigger.",
+        SaveResult.ReservedByListAlias => "That word is a list alias — pick a different trigger.",
         _ => null,
     };
 
     /// <summary>
     /// Appends at the end. A new snippet starts unpaused.
     /// <paramref name="reserved"/> answers "does another feature already own
-    /// this word?" (a saved folder alias, rule 19). Never throws.
+    /// this word?" (a saved folder alias, rule 19); <paramref name="listReserved"/>
+    /// answers the same for a saved list alias. Never throws.
     /// </summary>
     public SaveResult TryAdd(
-        string? trigger, string? text, Func<string, bool>? reserved = null)
+        string? trigger, string? text, Func<string, bool>? reserved = null,
+        Func<string, bool>? listReserved = null)
     {
         try
         {
@@ -122,6 +127,8 @@ public sealed class SnippetStore
                 return shape;
             if (IsReservedByAlias(trimmed, reserved))
                 return SaveResult.ReservedByAlias;
+            if (IsReservedByListAlias(trimmed, listReserved))
+                return SaveResult.ReservedByListAlias;
             lock (_items)
             {
                 if (_items.Count >= MaxItems)
@@ -146,7 +153,8 @@ public sealed class SnippetStore
     /// </summary>
     public SaveResult TryUpdate(
         string? originalTrigger, string? trigger, string? text,
-        Func<string, bool>? reserved = null)
+        Func<string, bool>? reserved = null,
+        Func<string, bool>? listReserved = null)
     {
         try
         {
@@ -159,6 +167,8 @@ public sealed class SnippetStore
                 string.Equals(trimmed, (originalTrigger ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase);
             if (!sameAsBefore && IsReservedByAlias(trimmed, reserved))
                 return SaveResult.ReservedByAlias;
+            if (!sameAsBefore && IsReservedByListAlias(trimmed, listReserved))
+                return SaveResult.ReservedByListAlias;
             lock (_items)
             {
                 int at = IndexOf(originalTrigger);
@@ -307,6 +317,21 @@ public sealed class SnippetStore
         if (name is null || aliasOwner is null)
             return false;
         try { return aliasOwner(name); }
+        catch { return false; }
+    }
+
+    /// <summary>
+    /// True when <paramref name="trigger"/> is alias-shaped and the list
+    /// store already owns that word. The one shared check for the store's
+    /// refusal and the page's live hint, so they can never disagree.
+    /// Never throws.
+    /// </summary>
+    public static bool IsReservedByListAlias(string? trigger, Func<string, bool>? listOwner)
+    {
+        string? name = AliasToken.NameOf(trigger);
+        if (name is null || listOwner is null)
+            return false;
+        try { return listOwner(name); }
         catch { return false; }
     }
 

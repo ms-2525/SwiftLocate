@@ -72,6 +72,29 @@ public sealed class WindowPlacementPin
         catch { }
     }
 
+    /// <summary>
+    /// Puts a NOACTIVATE topmost window at the top of the topmost band
+    /// without moving, resizing, or activating it. The window is already
+    /// topmost (<c>Topmost="True"</c>); this only re-orders it, so a
+    /// NOZORDER move or another topmost window raised later cannot leave it
+    /// covered. Used by the search list and the folder panel, which share
+    /// the band with Global Search and the Open/Save window beside them.
+    /// Never throws.
+    /// </summary>
+    public static void RaiseToTopBand(Window window)
+    {
+        try
+        {
+            IntPtr hwnd = new WindowInteropHelper(window).Handle;
+            if (hwnd == IntPtr.Zero)
+                return;
+            NativeMethods.SetWindowPos(
+                hwnd, NativeMethods.HWND_TOPMOST, 0, 0, 0, 0,
+                NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
+        }
+        catch { }
+    }
+
     private IntPtr OnWindowPosChanging(
         IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {

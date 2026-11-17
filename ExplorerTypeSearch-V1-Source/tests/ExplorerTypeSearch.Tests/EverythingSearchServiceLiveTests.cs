@@ -14,12 +14,12 @@ namespace ExplorerTypeSearch.Tests;
 [Collection("EverythingLive")]
 public sealed class EverythingSearchServiceLiveTests : IDisposable
 {
-    private readonly string _root = Path.Combine(
-        Path.GetTempPath(), "ets-deep-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = LiveIndexRoot.Create("ets-deep");
 
     public void Dispose()
     {
         try { Directory.Delete(_root, recursive: true); } catch { }
+        LiveIndexRoot.TryRemoveSharedRoot();
     }
 
     [Fact]
@@ -52,6 +52,15 @@ public sealed class EverythingSearchServiceLiveTests : IDisposable
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         bool indexed = await WaitForIndexAsync(service, deep, "ets-deep-target", cts.Token);
         Assert.True(indexed, "ENVIRONMENT: Everything did not index the deep fixture within 60s.");
+
+        // The service answers a plain word from the folder itself
+        // (DirectFolderListing.AnswersWholeQuery), so the native row reader is
+        // exercised through a prepared query on purpose: the >1023-char
+        // regrow-and-reread path lives in QueryNative, not in the walk.
+        var prepared = await service.QueryCandidatesAsync(
+            EverythingQueryBuilder.Build(deep, "ets-deep-target"), 10, matchPath: false, cts.Token);
+        var native = Assert.Single(prepared, r => r.Name.Equals(file, StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(Path.Combine(deep, file), native.FullPath);
 
         var results = await service.SearchAsync(deep, "ets-deep-target", 10, cts.Token);
         var hit = Assert.Single(results, r => r.Name.Equals(file, StringComparison.OrdinalIgnoreCase));
@@ -119,13 +128,19 @@ public sealed class EverythingSearchServiceLiveTests : IDisposable
     private static async Task<bool> WaitForIndexAsync(
         EverythingSearchService service, string folder, string sentinel, CancellationToken token)
     {
+        // The wait must prove the INDEX has the fixture, so it goes through a
+        // prepared query (the native row reader) — a plain word is answered by
+        // the folder walk (DirectFolderListing.AnswersWholeQuery) and would
+        // report "indexed" before Everything caught up.
+        string prepared = EverythingQueryBuilder.Build(folder, sentinel);
         var deadline = DateTime.UtcNow.AddSeconds(60);
         while (DateTime.UtcNow < deadline)
         {
             token.ThrowIfCancellationRequested();
             try
             {
-                var results = await service.SearchAsync(folder, sentinel, 5, token);
+                var results = await service.QueryCandidatesAsync(
+                    prepared, 5, matchPath: false, token);
                 if (results.Any(r => r.FullPath.EndsWith(sentinel + ".txt",
                     StringComparison.OrdinalIgnoreCase)))
                     return true;

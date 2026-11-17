@@ -76,7 +76,13 @@
 - **ON:** the same folder read is painted first. Then one deeper Everything
   query, serialized through the existing STATIC SDK gate, same
   `CancellationToken`:
-  - Direct names: the folder read, not a second owner.
+  - Direct names: the folder read, not a second owner, and no `parent:`
+    query at all — `DirectFolderListing.AnswersWholeQuery` says the read is
+    the whole answer for a wildcard-free word (the engine only adds a row
+    deleted since its index was written), so the keystroke does not pay
+    Everything's 250-500 ms `parent:` scan (measured 2026-11-16). A `*`/`?`
+    word, and a folder walk that was not complete (missing/unreadable folder,
+    or an enumeration that threw), still ask the engine.
   - Deeper: `SubfolderQueryBuilder` — each name word is the file name or
     `path:"<folder>\*word*"` under that folder. No `parent:`. Match-path
     stays off. No raw concatenation.
@@ -138,7 +144,7 @@ No other file references `Subfolder*` after step 2 (enforced by grep in tests).
   (never `Search error` when direct hits exist).
 - Perf budget (the §0 gate, binding): ON adds at most one extra bounded
   indexed query (`SetMax` 100 each); merge/rank is O(≤200) string scans;
-  icon deferral (`IconRevealDelayMs`), optimistic paint, and `VisibleCap`
+  icon deferral (`UI/IconReveal`), optimistic paint, and `VisibleCap`
   50 unchanged. Measured ON-vs-OFF delta on EVERY timed path
   (query dispatch, fetch, render, end-to-end keystroke→paint) must be
   **≤ 50 ms** (p50 AND p95, same machine + fixture) — else no ship.

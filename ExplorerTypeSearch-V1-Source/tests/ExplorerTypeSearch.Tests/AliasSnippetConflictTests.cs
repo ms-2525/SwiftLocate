@@ -262,6 +262,76 @@ public sealed class AliasSnippetConflictTests
         Assert.False(SnippetStore.IsReservedByAlias("@od", null));
     }
 
+    // ---- the third kind: list aliases (docs/List-Aliases-Logic.md rule 19) ----
+
+    [Fact]
+    public void List_RefusedWhenAFolderAliasOwnsThatWord()
+    {
+        var aliases = new FolderAliases([new FolderAliasEntry("od", @"D:\OneDrive")]);
+        var lists = new ListAliases();
+
+        Assert.Equal(ListAliases.AddListResult.Reserved, lists.TryAddList("od", aliases.Exists));
+        Assert.Equal(ListAliases.AddListResult.Reserved, lists.TryAddList("@OD", aliases.Exists));
+        Assert.Equal(0, lists.Count);
+    }
+
+    [Fact]
+    public void List_AllowedWhenNoFolderAliasOwnsThatWord()
+    {
+        var aliases = new FolderAliases([new FolderAliasEntry("od", @"D:\OneDrive")]);
+        var lists = new ListAliases();
+
+        Assert.Equal(ListAliases.AddListResult.Added, lists.TryAddList("myexe", aliases.Exists));
+        Assert.Equal(ListAliases.AddListResult.Duplicate, lists.TryAddList("myexe", aliases.Exists));
+    }
+
+    [Fact]
+    public void Snippet_RefusedWhenAListOwnsThatWord()
+    {
+        var lists = new ListAliases();
+        Assert.Equal(ListAliases.AddListResult.Added, lists.TryAddList("myexe"));
+
+        var snippets = new SnippetStore();
+        Assert.Equal(
+            SnippetStore.SaveResult.ReservedByListAlias,
+            snippets.TryAdd("@myexe", "x", null, lists.Has));
+        Assert.Equal(
+            SnippetStore.SaveResult.ReservedByListAlias,
+            snippets.TryAdd("@MYEXE~", "x", null, lists.Has));
+        Assert.Equal(0, snippets.Count);
+        Assert.Equal(
+            "That word is a list alias — pick a different trigger.",
+            SnippetStore.Message(SnippetStore.SaveResult.ReservedByListAlias));
+    }
+
+    [Fact]
+    public void Snippet_AllowedWhenNoListOwnsThatWord()
+    {
+        var lists = new ListAliases();
+        Assert.Equal(ListAliases.AddListResult.Added, lists.TryAddList("myexe"));
+
+        var snippets = new SnippetStore();
+        Assert.Equal(
+            SnippetStore.SaveResult.Added,
+            snippets.TryAdd("@od", "x", null, lists.Has));
+        Assert.Equal(
+            SnippetStore.SaveResult.Added,
+            snippets.TryAdd("@myexe@", "x", null, lists.Has));
+    }
+
+    [Fact]
+    public void TheSharedListCheck_MatchesWhatTheStoresRefuse()
+    {
+        var lists = new ListAliases();
+        Assert.Equal(ListAliases.AddListResult.Added, lists.TryAddList("myexe"));
+
+        Assert.True(SnippetStore.IsReservedByListAlias("@myexe", lists.Has));
+        Assert.True(SnippetStore.IsReservedByListAlias("@MYEXE~", lists.Has));
+        Assert.False(SnippetStore.IsReservedByListAlias("@gm@", lists.Has));
+        Assert.False(SnippetStore.IsReservedByListAlias("gmail", lists.Has));
+        Assert.False(SnippetStore.IsReservedByListAlias("@myexe", null));
+    }
+
     // ---- the built-in @recent word (docs/Recent-Logic.md rule 10) ----
 
     [Theory]

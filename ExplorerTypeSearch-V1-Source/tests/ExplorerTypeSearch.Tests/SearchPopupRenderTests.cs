@@ -1815,20 +1815,21 @@ public sealed partial class SearchPopupRenderTests
     /// Icon schedule is half the previous pause (250ms, then 30ms between
     /// batches of 4) so icons finish about twice as soon. The batch stays 4:
     /// shortening the waits must not pull more shell work onto one tick.
+    /// One owner for both surfaces: UI/IconReveal.
     /// </summary>
     [Fact]
     public void IconSchedule_IsHalfThePreviousPause_BatchStaysSmall()
     {
-        Assert.Equal(125, SearchPopup.IconRevealDelayMs);
-        Assert.Equal(15, SearchPopup.IconBatchGapMs);
-        Assert.Equal(4, SearchPopup.IconBatchSize);
+        Assert.Equal(125, IconReveal.DelayMs);
+        Assert.Equal(15, IconReveal.GapMs);
+        Assert.Equal(4, IconReveal.BatchSize);
     }
 
     /// <summary>
     /// The pause is real and it is the short one. Right after the names
     /// paint, and still after one dispatcher slice, the icon slot is empty.
     /// The icon then lands before the old quarter-second pause would have
-    /// allowed. A timer that ignores <see cref="SearchPopup.IconRevealDelayMs"/>
+    /// allowed. A timer that ignores <see cref="IconReveal.DelayMs"/>
     /// and keeps waiting 250ms fails this. Cache is warmed first so the
     /// Windows lookup is not what the clock is measuring.
     /// </summary>
@@ -1863,10 +1864,14 @@ public sealed partial class SearchPopupRenderTests
     }
 
     /// <summary>
-    /// A full group is 4. All four icons land on the first tick, inside the
-    /// same 200ms budget as a single row. The fifth row is the one past that
-    /// group: it must land too, and still before the old schedule
-    /// (250ms plus a 30ms gap) would have painted it.
+    /// A full group is 4. All four icons land on the first tick, and the
+    /// fifth row — the one past that group — lands too, from the next tick.
+    /// This test proves end-to-end landing through the shared reveal only:
+    /// the speed (125ms pause, 4 per batch, 15ms gap) is pinned clock-free by
+    /// <see cref="IconRevealTests"/> and the constants test above, because a
+    /// wall-clock budget here flaked on a loaded machine (260ms exceeded
+    /// once with all five icons rendered — the behaviour was right and the
+    /// clock was wrong). Generous timeout; failure means icons never land.
     /// </summary>
     [Fact]
     public void Icons_FourRowsLandTogether_FifthRowFollowsBeforeTheOldSchedule()
@@ -1877,19 +1882,17 @@ public sealed partial class SearchPopupRenderTests
                 WarmIconCache();
                 string[] names = ["a.txt", "b.pdf", "c.docx", "d.xlsx", "e.png"];
                 var list = PrepareIconList(popup);
-                var sw = Stopwatch.StartNew();
                 BindFileRows(popup, list, "a", names);
-                // 260ms is still under the old schedule for five rows
-                // (250ms pause plus one 30ms gap). The clock starts when
-                // the rows are set, after the window is already open.
-                const int budgetMs = 260;
-                bool all = sw.ElapsedMilliseconds <= budgetMs && PumpUntil(
+                // Generous: a hung reveal (or a superseded generation that
+                // fills nothing) fails here instead of hanging the suite —
+                // RunIconPopup joins the render thread with its own ceiling.
+                bool all = PumpUntil(
                     () => RevealedIconCount(list) == names.Length,
-                    TimeSpan.FromMilliseconds(Math.Max(0, budgetMs - sw.ElapsedMilliseconds)));
+                    TimeSpan.FromSeconds(10));
                 int shown = RevealedIconCount(list);
-                if (!all || sw.ElapsedMilliseconds > budgetMs || shown != names.Length)
+                if (!all || shown != names.Length)
                     throw new InvalidOperationException(
-                        $"shown={shown}/{names.Length} at {sw.ElapsedMilliseconds}ms items={list.Items.Count}");
+                        $"shown={shown}/{names.Length} items={list.Items.Count}");
             });
     }
 

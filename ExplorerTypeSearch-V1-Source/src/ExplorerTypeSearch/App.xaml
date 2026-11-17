@@ -1,7 +1,18 @@
 <Application x:Class="ExplorerTypeSearch.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:sys="clr-namespace:System;assembly=mscorlib">
+             xmlns:sys="clr-namespace:System;assembly=mscorlib"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:po="http://schemas.microsoft.com/winfx/2006/xaml/presentation/options"
+             mc:Ignorable="po">
+    <!-- Theme brushes carry po:Freeze="True". A frozen Freezable registers no
+         change-notification handler, so assigning a theme brush to a row no
+         longer subscribes that element to the brush's Changed event (and the
+         row is not kept alive by it). Nothing in this app mutates a theme
+         brush at runtime — every hover/selection/status change assigns a
+         different token — and there are zero {DynamicResource} references, so
+         freezing is safe and costs no behaviour. A frozen brush is also
+         shareable across threads, which background icon extraction relies on. -->
     <Application.Resources>
         <!-- Preview.html dark theme (owner-confirmed 2026-09-11): popup
              gradient #282828→#1B1B1B, selected #333, hover #2B2B2B,
@@ -11,38 +22,48 @@
              Opacity MUST stay #FF: both windows are layered (transparent),
              and ClearType renders only over a fully opaque backdrop —
              #FA silently forced grayscale text (probe-proven 2026-09-13). -->
-        <LinearGradientBrush x:Key="PopupBackground" StartPoint="0,0" EndPoint="1,1">
+        <LinearGradientBrush x:Key="PopupBackground" StartPoint="0,0" EndPoint="1,1" po:Freeze="True">
             <GradientStop Color="#FF282828" Offset="0"/>
             <GradientStop Color="#FF1B1B1B" Offset="1"/>
         </LinearGradientBrush>
-        <SolidColorBrush x:Key="PopupBorder" Color="#24FFFFFF"/>
-        <SolidColorBrush x:Key="PrimaryText" Color="#F5F5F5"/>
-        <SolidColorBrush x:Key="QueryTextForeground" Color="#FFFFFF"/>
-        <SolidColorBrush x:Key="SecondaryText" Color="#B9B9B9"/>
-        <SolidColorBrush x:Key="MutedText" Color="#858585"/>
-        <SolidColorBrush x:Key="HintText" Color="#777777"/>
-        <SolidColorBrush x:Key="SelectedBackground" Color="#333333"/>
-        <SolidColorBrush x:Key="HoverBackground" Color="#2B2B2B"/>
-        <SolidColorBrush x:Key="MatchHighlight" Color="#72B4FF"/>
+        <SolidColorBrush x:Key="PopupBorder" Color="#24FFFFFF" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PrimaryText" Color="#F5F5F5" po:Freeze="True"/>
+        <SolidColorBrush x:Key="QueryTextForeground" Color="#FFFFFF" po:Freeze="True"/>
+        <SolidColorBrush x:Key="SecondaryText" Color="#B9B9B9" po:Freeze="True"/>
+        <SolidColorBrush x:Key="MutedText" Color="#858585" po:Freeze="True"/>
+        <SolidColorBrush x:Key="HintText" Color="#777777" po:Freeze="True"/>
+        <SolidColorBrush x:Key="SelectedBackground" Color="#333333" po:Freeze="True"/>
+        <SolidColorBrush x:Key="HoverBackground" Color="#2B2B2B" po:Freeze="True"/>
+        <SolidColorBrush x:Key="MatchHighlight" Color="#72B4FF" po:Freeze="True"/>
         <!-- SUBFOLDER-EXT: start — delete with the Subfolder feature -->
-        <SolidColorBrush x:Key="SubPathForeground" Color="#8DA2B8"/>
+        <SolidColorBrush x:Key="SubPathForeground" Color="#8DA2B8" po:Freeze="True"/>
         <sys:Double x:Key="SubPathFontSize">12</sys:Double>
         <!-- SUBFOLDER-EXT: end — delete with the Subfolder feature -->
         <!-- Folder panel (Open/Save folder switcher): 448x473 at 100% with a
              34px search bar, bottom-left of the picker's monitor work area.
              Yellow/pink reuse the existing Folder/Text pill foregrounds so
-             Global Search stays one family; grey is new for History. -->
+             Global Search stays one family; grey is new for History.
+             Global Search list identity (owner decision 2026-11-17): one
+             colour per list kind, drawn on the section header AND the curated
+             folder glyph — Favourites pink, History grey, Recent amber,
+             My lists purple, Folder aliases green. Green is already the live
+             alias-scope query colour, so the alias list and its scope agree.
+             Whole-disk Search results stay neutral with the real Explorer
+             icons; missing rows stay red (EngineStatusStopped). -->
         <sys:Double x:Key="FolderPanelWidth">448</sys:Double>
         <sys:Double x:Key="FolderPanelHeight">473</sys:Double>
         <sys:Double x:Key="FolderPanelSearchHeight">34</sys:Double>
-        <SolidColorBrush x:Key="FolderOpenForeground" Color="#F6D35A"/>
-        <SolidColorBrush x:Key="FolderFavouriteForeground" Color="#F579B4"/>
-        <SolidColorBrush x:Key="FolderHistoryForeground" Color="#9AA0A6"/>
-        <SolidColorBrush x:Key="QueryBarBackground" Color="#292929"/>
-        <SolidColorBrush x:Key="QueryBarBorder" Color="#24FFFFFF"/>
-        <SolidColorBrush x:Key="ScrollThumb" Color="#454545"/>
-        <SolidColorBrush x:Key="ScrollThumbHover" Color="#555555"/>
-        <SolidColorBrush x:Key="ScrollThumbPressed" Color="#666666"/>
+        <SolidColorBrush x:Key="FolderOpenForeground" Color="#F6D35A" po:Freeze="True"/>
+        <SolidColorBrush x:Key="FolderFavouriteForeground" Color="#F579B4" po:Freeze="True"/>
+        <SolidColorBrush x:Key="FolderHistoryForeground" Color="#9AA0A6" po:Freeze="True"/>
+        <SolidColorBrush x:Key="FolderRecentForeground" Color="#FBBF24" po:Freeze="True"/>
+        <SolidColorBrush x:Key="FolderListForeground" Color="#C084FC" po:Freeze="True"/>
+        <SolidColorBrush x:Key="FolderAliasForeground" Color="#5EE58B" po:Freeze="True"/>
+        <SolidColorBrush x:Key="QueryBarBackground" Color="#292929" po:Freeze="True"/>
+        <SolidColorBrush x:Key="QueryBarBorder" Color="#24FFFFFF" po:Freeze="True"/>
+        <SolidColorBrush x:Key="ScrollThumb" Color="#454545" po:Freeze="True"/>
+        <SolidColorBrush x:Key="ScrollThumbHover" Color="#555555" po:Freeze="True"/>
+        <SolidColorBrush x:Key="ScrollThumbPressed" Color="#666666" po:Freeze="True"/>
         <!-- Popup chrome geometry: middle size between the old 520x360 and
              the preview 770x535 (owner Q5: "middle size") — 640x450. -->
         <sys:Double x:Key="PopupWidth">640</sys:Double>
@@ -109,10 +130,10 @@
         <sys:Double x:Key="QueryBarHeight">48</sys:Double>
         <sys:Double x:Key="PillMinWidth">48</sys:Double>
         <sys:Double x:Key="PillHeight">20</sys:Double>
-        <SolidColorBrush x:Key="PillBorder" Color="#14FFFFFF"/>
-        <SolidColorBrush x:Key="KeyCapBackground" Color="#292929"/>
-        <SolidColorBrush x:Key="KeyCapBorder" Color="#454545"/>
-        <SolidColorBrush x:Key="KeyCapText" Color="#999999"/>
+        <SolidColorBrush x:Key="PillBorder" Color="#14FFFFFF" po:Freeze="True"/>
+        <SolidColorBrush x:Key="KeyCapBackground" Color="#292929" po:Freeze="True"/>
+        <SolidColorBrush x:Key="KeyCapBorder" Color="#454545" po:Freeze="True"/>
+        <SolidColorBrush x:Key="KeyCapText" Color="#999999" po:Freeze="True"/>
         <sys:Double x:Key="KeyCapMinWidth">22</sys:Double>
         <sys:Double x:Key="KeyCapHeight">16</sys:Double>
         <sys:Double x:Key="KeyCapIconSize">8</sys:Double>
@@ -166,26 +187,26 @@
             <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
         <sys:String x:Key="ProductDisplayName">SwiftLocate</sys:String>
-        <SolidColorBrush x:Key="BrandPillBackground" Color="#2972B4FF"/>
+        <SolidColorBrush x:Key="BrandPillBackground" Color="#2972B4FF" po:Freeze="True"/>
         <!-- Everything host status (lens stroke + menu dot). Same greens/reds
              as the file-type pills so Global Search stays one family; named
              tokens so the popup never uses local hex. -->
-        <SolidColorBrush x:Key="EngineStatusRunning" Color="#5EE58B"/>
-        <SolidColorBrush x:Key="EngineStatusStopped" Color="#FF7777"/>
+        <SolidColorBrush x:Key="EngineStatusRunning" Color="#5EE58B" po:Freeze="True"/>
+        <SolidColorBrush x:Key="EngineStatusStopped" Color="#FF7777" po:Freeze="True"/>
         <sys:Double x:Key="EngineStatusDotSize">8</sys:Double>
         <!-- Features readme Close button (owner request 2026-09-13): the way
              out is solid danger red with a white label, docked right at its
              natural width — an intentional exception to the shared dark
              button chrome, not a fork. Hover/pressed stay in the existing
              red family (#EF4444/#DC2626 already used by the pill Global Search). -->
-        <SolidColorBrush x:Key="DangerButtonBackground" Color="#DC2626"/>
-        <SolidColorBrush x:Key="DangerButtonHover" Color="#EF4444"/>
-        <SolidColorBrush x:Key="DangerButtonPressed" Color="#B91C1C"/>
-        <SolidColorBrush x:Key="DangerButtonForeground" Color="#FFFFFF"/>
+        <SolidColorBrush x:Key="DangerButtonBackground" Color="#DC2626" po:Freeze="True"/>
+        <SolidColorBrush x:Key="DangerButtonHover" Color="#EF4444" po:Freeze="True"/>
+        <SolidColorBrush x:Key="DangerButtonPressed" Color="#B91C1C" po:Freeze="True"/>
+        <SolidColorBrush x:Key="DangerButtonForeground" Color="#FFFFFF" po:Freeze="True"/>
         <!-- Every × in the app (window close, row delete/remove) uses this red
              so the dismiss/destructive glyph reads the same everywhere. -->
-        <SolidColorBrush x:Key="CloseGlyph" Color="#F87171"/>
-        <SolidColorBrush x:Key="CloseGlyphHover" Color="#FCA5A5"/>
+        <SolidColorBrush x:Key="CloseGlyph" Color="#F87171" po:Freeze="True"/>
+        <SolidColorBrush x:Key="CloseGlyphHover" Color="#FCA5A5" po:Freeze="True"/>
         <!-- GridLength, NOT Double: ColumnDefinition.Width only accepts
              GridLength (a Double token crashes row-template instantiation
              with "'34' is not a valid value for property 'Width'"). -->
@@ -194,40 +215,40 @@
         <!-- Extension pill brushes (owner table 2026-09-11: Background +
              Text per category; Web reuses the Shortcut sky-blue pair).
              Border stays the shared translucent PillBorder above. -->
-        <SolidColorBrush x:Key="PillExcelBackground" Color="#2922C55E"/>
-        <SolidColorBrush x:Key="PillExcelForeground" Color="#5EE58B"/>
-        <SolidColorBrush x:Key="PillWordBackground" Color="#2B3B82F6"/>
-        <SolidColorBrush x:Key="PillWordForeground" Color="#75B4FF"/>
-        <SolidColorBrush x:Key="PillPowerPointBackground" Color="#2BF97316"/>
-        <SolidColorBrush x:Key="PillPowerPointForeground" Color="#FF9B5C"/>
-        <SolidColorBrush x:Key="PillPdfBackground" Color="#2BEF4444"/>
-        <SolidColorBrush x:Key="PillPdfForeground" Color="#FF7777"/>
-        <SolidColorBrush x:Key="PillFolderBackground" Color="#2BEAB308"/>
-        <SolidColorBrush x:Key="PillFolderForeground" Color="#F6D35A"/>
-        <SolidColorBrush x:Key="PillTextBackground" Color="#2BEC4899"/>
-        <SolidColorBrush x:Key="PillTextForeground" Color="#F579B4"/>
-        <SolidColorBrush x:Key="PillCodeBackground" Color="#2BA855F7"/>
-        <SolidColorBrush x:Key="PillCodeForeground" Color="#C084FC"/>
-        <SolidColorBrush x:Key="PillImageBackground" Color="#2906B6D4"/>
-        <SolidColorBrush x:Key="PillImageForeground" Color="#67E8F9"/>
-        <SolidColorBrush x:Key="PillAudioBackground" Color="#2914B8A6"/>
-        <SolidColorBrush x:Key="PillAudioForeground" Color="#5EEAD4"/>
-        <SolidColorBrush x:Key="PillVideoBackground" Color="#29F43F5E"/>
-        <SolidColorBrush x:Key="PillVideoForeground" Color="#FB7185"/>
-        <SolidColorBrush x:Key="PillArchiveBackground" Color="#29F59E0B"/>
-        <SolidColorBrush x:Key="PillArchiveForeground" Color="#FBBF24"/>
-        <SolidColorBrush x:Key="PillExecutableBackground" Color="#29DC2626"/>
-        <SolidColorBrush x:Key="PillExecutableForeground" Color="#F87171"/>
-        <SolidColorBrush x:Key="PillShortcutBackground" Color="#290EA5E9"/>
-        <SolidColorBrush x:Key="PillShortcutForeground" Color="#7DD3FC"/>
-        <SolidColorBrush x:Key="PillDatabaseBackground" Color="#298B5CF6"/>
-        <SolidColorBrush x:Key="PillDatabaseForeground" Color="#A78BFA"/>
-        <SolidColorBrush x:Key="PillSystemBackground" Color="#2964748B"/>
-        <SolidColorBrush x:Key="PillSystemForeground" Color="#CBD5E1"/>
-        <SolidColorBrush x:Key="PillFontBackground" Color="#249CA3AF"/>
-        <SolidColorBrush x:Key="PillFontForeground" Color="#C4C9D1"/>
-        <SolidColorBrush x:Key="PillOtherBackground" Color="#249CA3AF"/>
-        <SolidColorBrush x:Key="PillOtherForeground" Color="#B9BEC7"/>
+        <SolidColorBrush x:Key="PillExcelBackground" Color="#2922C55E" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillExcelForeground" Color="#5EE58B" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillWordBackground" Color="#2B3B82F6" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillWordForeground" Color="#75B4FF" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillPowerPointBackground" Color="#2BF97316" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillPowerPointForeground" Color="#FF9B5C" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillPdfBackground" Color="#2BEF4444" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillPdfForeground" Color="#FF7777" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillFolderBackground" Color="#2BEAB308" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillFolderForeground" Color="#F6D35A" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillTextBackground" Color="#2BEC4899" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillTextForeground" Color="#F579B4" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillCodeBackground" Color="#2BA855F7" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillCodeForeground" Color="#C084FC" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillImageBackground" Color="#2906B6D4" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillImageForeground" Color="#67E8F9" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillAudioBackground" Color="#2914B8A6" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillAudioForeground" Color="#5EEAD4" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillVideoBackground" Color="#29F43F5E" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillVideoForeground" Color="#FB7185" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillArchiveBackground" Color="#29F59E0B" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillArchiveForeground" Color="#FBBF24" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillExecutableBackground" Color="#29DC2626" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillExecutableForeground" Color="#F87171" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillShortcutBackground" Color="#290EA5E9" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillShortcutForeground" Color="#7DD3FC" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillDatabaseBackground" Color="#298B5CF6" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillDatabaseForeground" Color="#A78BFA" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillSystemBackground" Color="#2964748B" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillSystemForeground" Color="#CBD5E1" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillFontBackground" Color="#249CA3AF" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillFontForeground" Color="#C4C9D1" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillOtherBackground" Color="#249CA3AF" po:Freeze="True"/>
+        <SolidColorBrush x:Key="PillOtherForeground" Color="#B9BEC7" po:Freeze="True"/>
         <!-- Hover popups (ToolTips on lens-menu rows/buttons): same dark
              chrome as the lens menu itself (QueryBarBackground/Border +
              SmallCornerRadius + PrimaryText at StatusFontSize), never the

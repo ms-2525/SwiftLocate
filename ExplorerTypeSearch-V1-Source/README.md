@@ -28,7 +28,7 @@ Run `scripts/Get-EverythingSdk.ps1` on Windows to download the official SDK and 
 
 ```powershell
 dotnet build -p:Platform=x64 -warnaserror
-dotnet test -p:Platform=x64 -warnaserror --filter Category!=Live
+dotnet test -p:Platform=x64 --filter Category!=Live
 ```
 
 The program to run is the Release publish `src\ExplorerTypeSearch\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\SwiftLocate_Release.exe`, produced by `scripts\Build-Release.ps1`. Do not use `PublishSingleFile`.
@@ -40,7 +40,7 @@ Two publishes of the same program (owner split 2026-10-11):
 - **Release** — the exe you run, self-contained **folder**, Information-only logging: `scripts/Build-Release.ps1`.
 - **Dev** — the diagnostics copy, a Debug build that logs Debug: `scripts/Build-Dev.ps1`.
 
-`scripts/Rebuild-SwiftLocate.ps1` publishes both, keeps exactly those two publish folders, deletes every other exe under the project folder (stale `SwiftLocate*.exe` copies, plus the build-only `apphost.exe` / `createdump.exe` / `testhost.exe`), writes the repo-root `SwiftLocate-Release-win-x64.zip` from the Release folder, and starts nothing.
+`scripts/Rebuild-SwiftLocate.ps1` runs the non-live test gate, publishes both, keeps exactly those two publish folders, deletes every other exe under the project folder (stale `SwiftLocate*.exe` copies, plus the build-only `apphost.exe` / `createdump.exe` / `testhost.exe`), writes both repo-root zips (`SwiftLocate-Release-v<version>-win-x64.zip` and `SwiftLocate-Dev-v<version>-win-x64.zip`, version read from the csproj, `*.pdb` and any `log.md` / `settings.json` left out), and starts nothing.
 
 Single-file publish is banned: Release crashes at startup inside WPF HwndSubclass (`DllNotFoundException` in `SetWindowLongPtrWndProc`, proven 2026-09-10). `PublishSingleFile` is `false` in the csproj; do not pass `-p:PublishSingleFile=true`.
 

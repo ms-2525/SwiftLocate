@@ -108,29 +108,13 @@ public static class SystemFileIcons
             // A real file with its own icon wins (custom exe glyph,
             // shortcut arrow, …) — exactly what Explorer shows. The
             // path cache is bounded: searches churn folders forever.
-            if (path.Length > 0 && PerFileIconExtensions.Contains(ext) && File.Exists(path))
+            if (path.Length > 0 && PerFileIconExtensions.Contains(ext))
             {
-                lock (Gate)
-                {
-                    if (PathCache.TryGetValue(path, out var pathHit) && pathHit is not null)
-                        return pathHit;
-                }
-                var byPath = Extract(path, FILE_ATTRIBUTE_NORMAL, useFileAttributes: false);
+                ImageSource? byPath = LookupPerFileIcon(path);
                 if (byPath is not null)
-                {
-                    lock (Gate)
-                    {
-                        if (PathCache.Count >= MaxPathCacheEntries)
-                            PathCache.Clear();
-                        // A racing lookup may have inserted first: keep the
-                        // first winner so all rows share one frozen source.
-                        if (PathCache.TryGetValue(path, out var raced) && raced is not null)
-                            return raced;
-                        PathCache[path] = byPath;
-                    }
                     return byPath;
-                }
-                // Fell through: file vanished mid-lookup — type icon below.
+                // Fell through: the file is gone, or the shell refused it —
+                // the registered type icon below is the right answer.
             }
 
             // Registered type icon: needs no disk access, so it also
@@ -154,6 +138,66 @@ public static class SystemFileIcons
         catch
         {
             return null;
+        }
+    }
+
+    /// <summary>
+    /// The icon that lives INSIDE one real file (exe glyph, shortcut arrow,
+    /// …). Returns null when the file is gone or the shell refuses it, so the
+    /// caller can fall back to the registered type icon. Never throws.
+    /// <para>
+    /// Order matters: the cache is probed BEFORE the existence check, because a
+    /// cache hit is proof the file existed when its icon was extracted. Asking
+    /// the disk again would put a syscall (tens of microseconds warm, much
+    /// worse on a disconnected share) on every repaint of a row whose icon is
+    /// already known. A stale cached icon is harmless — that path is what the
+    /// row is showing — and a vanished file still falls back to its type icon
+    /// the first time it is looked up.
+    /// </para>
+    /// </summary>
+    private static ImageSource? LookupPerFileIcon(string path)
+    {
+        lock (Gate)
+        {
+            if (PathCache.TryGetValue(path, out var hit) && hit is not null)
+                return hit;
+        }
+
+        if (!File.Exists(path))
+            return null;
+
+        var extracted = Extract(path, FILE_ATTRIBUTE_NORMAL, useFileAttributes: false);
+        if (extracted is null)
+            return null;
+
+        lock (Gate)
+        {
+            // A racing lookup may have inserted first: keep the first winner
+            // so every row shares one frozen source.
+            if (PathCache.TryGetValue(path, out var raced) && raced is not null)
+                return raced;
+            EvictOneIfFull(PathCache);
+            PathCache[path] = extracted;
+        }
+        return extracted;
+    }
+
+    /// <summary>
+    /// Makes room in a bounded cache by dropping ONE arbitrary entry, not the
+    /// whole dictionary. The old whole-cache flush threw away every known icon
+    /// the moment the cap was reached, so a long scroll re-extracted hundreds
+    /// of shell icons in the middle of a keystroke. One eviction keeps the
+    /// cache warm and costs a single re-extraction for the entry that lost.
+    /// Caller holds <see cref="Gate"/>.
+    /// </summary>
+    private static void EvictOneIfFull(Dictionary<string, ImageSource> cache)
+    {
+        if (cache.Count < MaxPathCacheEntries)
+            return;
+        foreach (string victim in cache.Keys)
+        {
+            cache.Remove(victim);
+            return;
         }
     }
 

@@ -52,11 +52,36 @@ public static class HighlightPartsBehavior
     {
         if (d is not TextBlock text)
             return;
-        text.Inlines.Clear();
         if (GetParts(text) is not IReadOnlyList<MatchHighlighter.NamePart> parts)
+        {
+            text.Inlines.Clear();
             return;
+        }
+
+        // Most rows in a result list match nothing (they are reachable through
+        // their folder path, or they are curated entries). For those the whole
+        // name is one colour, so setting Text is enough and no Inline is
+        // allocated per part. (Microsoft's guidance: "using a Run within a
+        // TextBlock is more performance intensive than not using an explicit
+        // Run object at all".)
         var normal = GetGapBrush(text)
             ?? AppTheme.Brush("PrimaryText", System.Windows.SystemColors.ControlTextBrush);
+        bool anyMatch = false;
+        foreach (var part in parts)
+        {
+            if (part.Text.Length != 0 && part.IsMatch)
+            {
+                anyMatch = true;
+                break;
+            }
+        }
+        if (!anyMatch)
+        {
+            text.Text = ConcatPlain(parts);
+            return;
+        }
+
+        text.Inlines.Clear();
         var match = AppTheme.Brush("MatchHighlight", System.Windows.SystemColors.HighlightBrush);
         foreach (var part in parts)
         {
@@ -64,5 +89,22 @@ public static class HighlightPartsBehavior
                 continue;
             text.Inlines.Add(new Run(part.Text) { Foreground = part.IsMatch ? match : normal });
         }
+    }
+
+    /// <summary>
+    /// The unhighlighted text of a row: every non-empty part joined back
+    /// together. None of them is a match, so one colour covers the whole line
+    /// and no <see cref="Run"/> is needed.
+    /// </summary>
+    private static string ConcatPlain(IReadOnlyList<MatchHighlighter.NamePart> parts)
+    {
+        if (parts.Count == 0)
+            return string.Empty;
+        if (parts.Count == 1)
+            return parts[0].Text;
+        var sb = new System.Text.StringBuilder();
+        foreach (var part in parts)
+            sb.Append(part.Text);
+        return sb.ToString();
     }
 }

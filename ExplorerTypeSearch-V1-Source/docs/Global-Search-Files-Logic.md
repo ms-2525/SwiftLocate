@@ -24,8 +24,9 @@
 - **Optional inputs & defaults:**
   - Folder keyword (default: `folder:`).
   - File keyword (default: `file:`).
-  - Path marker `~` (unchanged: turns path matching on for the whole disk query).
-  - Visible result limit (existing setting, default 20, range 5–50).
+  - Name-only marker `~` (owner decision 2026-11-15, inverted: path matching is the
+    default; a `~` turns it off for the whole disk query).
+  - Visible result limit (existing setting, default 20, range 5–100).
 
 ## 2. Core business rules & 4-path data flow
 
@@ -170,7 +171,7 @@ Disk fixture: folders `E:\Compliance\GST Reconciliation`, `D:\Work\GST Returns`
 | 4 | Type `gst file:` | Same screen as row 2 (keyword works at any word start). |
 | 5 | Type `file: folder: gst` | No sections, no rows, footer `Use folder: or file:, not both.`, 0 disk queries. |
 | 6 | Type `file:` alone | Favourites/History hidden; `Search results · 3` = the fixture files alphabetically (`GST Audit 2025-26.docx`, `GST Return 2026-27.xlsx`, `gst-notes.txt`); a real disk fills to 20. |
-| 7 | Type `~gst` | Same rows as row 1 plus path-only matches (a file inside a `gst` folder whose name does not contain `gst`); name matches still rank above path-only. |
+| 7 | Type `~gst` | **Name-only:** the same rows as row 1 without any path-only match (a file inside a `gst` folder whose own name has no `gst` disappears). Row 7b: typing `gst` without the marker keeps that path-only row, painted below the name matches. |
 | 8 | Enter on `GST Return 2026-27.xlsx` | The file opens in its default app; Global Search closes; History still starts with `D:\Work\Audit FY25-26` (no file added); Recent now contains that file with count 1. |
 | 9 | Enter on `GST Reconciliation` | Existing Explorer window navigates there; Global Search closes; that folder becomes first in History. |
 | 10 | Delete `gst-notes.txt` while the list is painted, then Enter on it | Footer `That file was not found.`; nothing launches; Global Search stays open. |
@@ -253,17 +254,25 @@ Disk fixture: folders `E:\Compliance\GST Reconciliation`, `D:\Work\GST Returns`
   `CopyPath_AfterAMoveWithNoDiskRows_StaysOnTheMovedRow`,
   `PinningFromTheMenu_KeepsTheHighlightOnTheRowThatWasPinned` +
   `GlobalSearchWindowRenderTests.MovingTheHighlight_ReportsTheNewIndexToTheController`.
-- **View:** `UI/GlobalSearchWindow.xaml(.cs)` — the curated lists keep their defined folder colour
-  (Favourites pink, History and Recent folders grey; a Recent file gets the real type icon); **Search results** rows get the real Explorer icon from the
+- **View:** `UI/GlobalSearchWindow.xaml(.cs)` — one colour per curated list kind, drawn on the
+  section header and the folder glyph from the same `App.xaml` token (Favourites pink, History
+  grey, Recent amber, My lists purple, Folder aliases green; a Recent file gets the real type
+  icon); **Search results** rows get the real Explorer icon from the
   shared `UI/FileIconView` presenter (folder icon for folders, registered type icon for files;
   the same size and column as the popup and the folder panel; a null lookup degrades to the flat
-  glyph); placeholder becomes `Search files and folders… · ~ also matches the path`;
+  glyph) and keep the neutral header; placeholder becomes `Search files and folders… · ~ matches names only`;
   action menu built as a themed WPF `ContextMenu` anchored at the row, with one AutomationId per
   item; settings page gains a **Search keywords** group (two text boxes, Save button, Enter saves,
-  hint "The : is added automatically", error line). Render tests assert the pink/grey curated
-  glyphs, the real shell icon on both a result folder row and a result file row (one shared
+  hint "The : is added automatically", error line). The folder-alias picker paints `@alias` over
+  the folder path and a click fills the box with `@alias ` (docs/Folder-Aliases-Logic.md rule 20).
+  Render tests assert the per-kind glyph and header colours, the real shell icon on both a result
+  folder row and a result file row (one shared
   SystemFileIcons instance, like the popup), the menu rows for a file and a folder, and the
-  keyword rows.
+  keyword rows. Every row that still exists and has a saved Global Search run count of at least
+  one carries the run-count circle at its right end — files and folders, `99+` from 100, no circle
+  for zero or a missing row, and a Recent row's circle just left of its ×
+  (`docs/Run-Count-Badge-Logic.md`); `RunCountBadgeTests` pins the display rule and the render
+  tests pin the painted circle.
 - **Test seams (non-tautological literals from Section 6):**
   `SearchKindWordsTests` (normalise/validate/read/merge/apply, serial collection),
   `GlobalSearchQueryTests` (no keyword → no macro; `file:` → `file:`; both → empty),

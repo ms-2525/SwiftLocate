@@ -4,10 +4,10 @@ using Xunit;
 namespace ExplorerTypeSearch.Tests;
 
 /// <summary>
-/// Pins the whole-disk boundary for files, keywords, and the <c>~</c> path
-/// marker (docs/Global-Search-Files-Logic.md §6):
-/// no keyword returns both kinds, each keyword keeps only its kind, both
-/// keywords send nothing, and the marker never reaches Everything.
+/// Pins the whole-disk boundary for files, keywords, and the <c>~</c>
+/// name-only marker (docs/Global-Search-Files-Logic.md §6): no keyword returns
+/// both kinds, each keyword keeps only its kind, both keywords send nothing,
+/// the marker never reaches Everything, and path matching is the default.
 /// </summary>
 public sealed class EverythingGlobalSearchSourceTests
 {
@@ -15,6 +15,13 @@ public sealed class EverythingGlobalSearchSourceTests
     {
         public List<(string Query, int Limit, bool MatchPath)> Calls { get; } = new();
         public IReadOnlyList<SearchResult> Rows { get; set; } = Array.Empty<SearchResult>();
+
+        /// <summary>
+        /// Per-call answer (query, matchPath). Every real search now asks for
+        /// the NAME band first and the path band second, so a fake that can
+        /// only answer one way cannot prove which band a row came from.
+        /// </summary>
+        public Func<string, bool, IReadOnlyList<SearchResult>>? Responder { get; set; }
 
         public Task<IReadOnlyList<SearchResult>> SearchAsync(
             string folder, string text, int maxResults, CancellationToken cancellationToken) =>
@@ -24,13 +31,47 @@ public sealed class EverythingGlobalSearchSourceTests
             string preparedQuery, int fetchLimit, bool matchPath, CancellationToken cancellationToken)
         {
             Calls.Add((preparedQuery, fetchLimit, matchPath));
-            return Task.FromResult(Rows);
+            return Task.FromResult(Responder is null ? Rows : Responder(preparedQuery, matchPath));
         }
     }
 
+    /// <summary>
+    /// Name band answers at once; the path band waits on a task the test owns,
+    /// so "the early rows painted while the tail was still running" is
+    /// deterministic instead of a race with the wall clock.
+    /// </summary>
+    private sealed class GatedSearch : ISearchService
+    {
+        public IReadOnlyList<SearchResult> NameRows { get; set; } = Array.Empty<SearchResult>();
+        public Task<IReadOnlyList<SearchResult>> PathRows { get; set; } =
+            Task.FromResult<IReadOnlyList<SearchResult>>(Array.Empty<SearchResult>());
+        public int NameCalls { get; private set; }
+        public int PathCalls { get; private set; }
+
+        public Task<IReadOnlyList<SearchResult>> SearchAsync(
+            string folder, string text, int maxResults, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<SearchResult>> QueryCandidatesAsync(
+            string preparedQuery, int fetchLimit, bool matchPath, CancellationToken cancellationToken)
+        {
+            if (matchPath)
+            {
+                PathCalls++;
+                return PathRows;
+            }
+            NameCalls++;
+            return Task.FromResult(NameRows);
+        }
+    }
+
+    /// <summary>No wall clock: the settle window is a production concern.</summary>
+    private static Task NoSettle(CancellationToken _) => Task.CompletedTask;
+
     private static async Task<IReadOnlyList<string>> RunAsync(RecordingSearch search, string text)
     {
-        IReadOnlyList<SearchResult> rows = await new EverythingGlobalSearchSource(search)
+        IReadOnlyList<SearchResult> rows = await new EverythingGlobalSearchSource(
+                search, pathBandSettle: NoSettle)
             .SearchAsync(text, 20, CancellationToken.None);
         return rows.Select(r => r.FullPath).ToList();
     }
@@ -38,8 +79,20 @@ public sealed class EverythingGlobalSearchSourceTests
     private static async Task<IReadOnlyList<string>> RunScopedAsync(
         RecordingSearch search, FolderAliases aliases, string text)
     {
-        IReadOnlyList<SearchResult> rows = await new EverythingGlobalSearchSource(search, aliases)
+        IReadOnlyList<SearchResult> rows = await new EverythingGlobalSearchSource(
+                search, aliases, pathBandSettle: NoSettle)
             .SearchAsync(text, 20, CancellationToken.None);
+        return rows.Select(r => r.FullPath).ToList();
+    }
+
+    /// <summary>Same source with the owner's Recent store wired (usage tiebreak).</summary>
+    private static async Task<IReadOnlyList<string>> RunWithUsageAsync(
+        RecordingSearch search, GlobalSearchRecent usage, string text)
+    {
+        IReadOnlyList<SearchResult> rows =
+            await new EverythingGlobalSearchSource(
+                    search, aliases: null, usage: usage, pathBandSettle: NoSettle)
+                .SearchAsync(text, 20, CancellationToken.None);
         return rows.Select(r => r.FullPath).ToList();
     }
 
@@ -50,12 +103,177 @@ public sealed class EverythingGlobalSearchSourceTests
         new FolderAliasEntry("wk", @"D:\Work"),
     ]);
 
+    /// <summary>
+    /// The source as the program wires it: the Recent store plus the "is it
+    /// still on disk?" check. <paramref name="alive"/> decides that answer, so
+    /// a test never needs a real file.
+    /// </summary>
+    private static async Task<IReadOnlyList<string>> RunWithKnownPathsAsync(
+        RecordingSearch search, GlobalSearchRecent usage, string text,
+        Func<string, bool, bool>? alive = null)
+    {
+        IReadOnlyList<SearchResult> rows =
+            await new EverythingGlobalSearchSource(
+                    search, aliases: null, usage: usage, exists: alive ?? ((_, _) => true),
+                    pathBandSettle: NoSettle)
+                .SearchAsync(text, 20, CancellationToken.None);
+        return rows.Select(r => r.FullPath).ToList();
+    }
+
     private static SearchResult Folder(string name, string path) => new(name, path, true);
 
     private static SearchResult File(string name, string path) => new(name, path, false);
 
     [Fact]
-    public async Task WithoutMarker_QueriesNamesOnly_BothKinds()
+    public async Task Usage_DoesNotLiftAPathOnlyRowAboveANameMatch()
+    {
+        // Strict AND: the name row holds both words in its name, so it stays
+        // in the name band. A used path-only row leads its own band but never
+        // rises above it.
+        var usage = new GlobalSearchRecent();
+        usage.Record(@"D:\ShareX\Screenshots\2026-03", true, 3000);
+        var search = new RecordingSearch
+        {
+            Rows =
+            [
+                Folder("2026-03", @"D:\ShareX\Screenshots\2026-03"),
+                Folder("ShareX Screenshots", @"D:\ShareX\ShareX Screenshots"),
+            ],
+        };
+
+        IReadOnlyList<string> paths = await RunWithUsageAsync(search, usage, "screenshot sharex");
+
+        Assert.Equal(
+            [@"D:\ShareX\ShareX Screenshots", @"D:\ShareX\Screenshots\2026-03"],
+            paths);
+    }
+
+    [Fact]
+    public async Task Usage_BeatsAnUnusedNameMatchInTheSameTier()
+    {
+        var usage = new GlobalSearchRecent();
+        usage.Record(@"D:\Work\GST Returns", true, 3000);
+        var search = new RecordingSearch
+        {
+            Rows =
+            [
+                Folder("GST Reconciliation", @"E:\Compliance\GST Reconciliation"),
+                Folder("GST Returns", @"D:\Work\GST Returns"),
+            ],
+        };
+
+        IReadOnlyList<string> paths = await RunWithUsageAsync(search, usage, "gst");
+
+        Assert.Equal(
+            [@"D:\Work\GST Returns", @"E:\Compliance\GST Reconciliation"],
+            paths);
+    }
+
+    [Fact]
+    public async Task PathBand_MostOpenedFirst_ThenNewestOpen_ThenTheRest()
+    {
+        // Owner rule 2026-11-15: "after the names end, show the path matches
+        // that are opened the most, then recently opened, then the other
+        // sorting." The Recent list already ranks by count -> newest -> path,
+        // and it is the FIRST key inside the band, so an opened path row beats
+        // an unopened one even when the unopened row matches the phrase better
+        // (tier 9 here against tier 11). That is the pin: swap the two keys and
+        // this order flips.
+        var usage = new GlobalSearchRecent();
+        usage.Record(@"D:\Work\2025\GST\hot.txt", false, 1000);   // opened twice
+        usage.Record(@"D:\Work\2025\GST\hot.txt", false, 2000);
+        usage.Record(@"D:\Work\2025\GST\new.txt", false, 5000);   // once, newest
+        var search = new RecordingSearch
+        {
+            Rows =
+            [
+                // Out of order: matches both words, worst path tier (11).
+                File("hot.txt", @"D:\Work\2025\GST\hot.txt"),
+                File("new.txt", @"D:\Work\2025\GST\new.txt"),
+                File("plain.txt", @"D:\Work\2025\GST\plain.txt"),
+                // The whole phrase in the path: best path tier (9), never opened.
+                File("old.txt", @"D:\Work\GST 2025\old.txt"),
+            ],
+        };
+
+        IReadOnlyList<string> paths = await RunWithUsageAsync(search, usage, "gst 2025");
+
+        Assert.Equal(
+            [
+                @"D:\Work\2025\GST\hot.txt",
+                @"D:\Work\2025\GST\new.txt",
+                @"D:\Work\GST 2025\old.txt",
+                @"D:\Work\2025\GST\plain.txt",
+            ],
+            paths);
+    }
+
+    [Fact]
+    public async Task NameBand_EqualOpenCounts_ShowTheMostRecentlyOpenedFirst()
+    {
+        // Owner rule 2026-11-15: "if I have 3 files which I opened 3 times
+        // each, the one I opened most recently should show first". The count
+        // tie is broken by last-open, and only then by path A->Z — the Recent
+        // list's own order, so both bands behave identically.
+        var usage = new GlobalSearchRecent();
+        RecordTimes(usage, @"D:\Work\GST\gst-old.xlsx", 1000, 1001, 1002);
+        RecordTimes(usage, @"D:\Work\GST\gst-mid.xlsx", 2000, 2001, 2002);
+        RecordTimes(usage, @"D:\Work\GST\gst-new.xlsx", 3000, 3001, 3002);
+        RecordTimes(usage, @"D:\Work\GST\gst-z.xlsx", 500);
+        RecordTimes(usage, @"D:\Work\GST\gst-a.xlsx", 500);
+        var search = new RecordingSearch
+        {
+            Rows =
+            [
+                File("gst-old.xlsx", @"D:\Work\GST\gst-old.xlsx"),
+                File("gst-mid.xlsx", @"D:\Work\GST\gst-mid.xlsx"),
+                File("gst-new.xlsx", @"D:\Work\GST\gst-new.xlsx"),
+                File("gst-z.xlsx", @"D:\Work\GST\gst-z.xlsx"),
+                File("gst-a.xlsx", @"D:\Work\GST\gst-a.xlsx"),
+            ],
+        };
+
+        IReadOnlyList<string> paths = await RunWithUsageAsync(search, usage, "gst");
+
+        Assert.Equal(
+            [
+                @"D:\Work\GST\gst-new.xlsx",
+                @"D:\Work\GST\gst-mid.xlsx",
+                @"D:\Work\GST\gst-old.xlsx",
+                @"D:\Work\GST\gst-a.xlsx",
+                @"D:\Work\GST\gst-z.xlsx",
+            ],
+            paths);
+    }
+
+    /// <summary>Records one path once per timestamp, so the count is the number of times.</summary>
+    private static void RecordTimes(GlobalSearchRecent usage, string path, params long[] times)
+    {
+        foreach (long at in times)
+            usage.Record(path, false, at);
+    }
+
+    [Fact]
+    public async Task NoUsageStore_KeepsThePureRankerOrder()
+    {
+        var search = new RecordingSearch
+        {
+            Rows =
+            [
+                Folder("GST Reconciliation", @"E:\Compliance\GST Reconciliation"),
+                Folder("GST Returns", @"D:\Work\GST Returns"),
+            ],
+        };
+
+        IReadOnlyList<string> paths = await RunAsync(search, "gst");
+
+        Assert.Equal(
+            [@"E:\Compliance\GST Reconciliation", @"D:\Work\GST Returns"],
+            paths);
+    }
+
+    [Fact]
+    public async Task WithoutMarker_MatchesPaths_AndAsksBothKinds()
     {
         var search = new RecordingSearch
         {
@@ -68,21 +286,27 @@ public sealed class EverythingGlobalSearchSourceTests
 
         IReadOnlyList<string> paths = await RunAsync(search, "gst");
 
-        var call = Assert.Single(search.Calls);
-        Assert.Equal("\"gst\"", call.Query);
-        Assert.False(call.MatchPath);
+        // The two bands, in this order: NAMES first (a name match can never be
+        // crowded out by the engine's alphabetical cut of path-only rows),
+        // then path-only rows, and only to fill the tail.
+        Assert.Equal(2, search.Calls.Count);
+        Assert.Equal("\"gst\"", search.Calls[0].Query);
+        Assert.False(search.Calls[0].MatchPath);
+        Assert.Equal(EverythingSearchService.MaxPreparedFetch, search.Calls[0].Limit);
+        Assert.Equal("\"gst\"", search.Calls[1].Query);
+        Assert.True(search.Calls[1].MatchPath);
         Assert.Equal([@"D:\Work\GST Returns", @"D:\Work\GST\gst-notes.txt"], paths);
     }
 
     [Fact]
-    public async Task Marker_TurnsMatchPathOn_AndIsNotSentToEverything()
+    public async Task Marker_TurnsMatchPathOff_AndIsNotSentToEverything()
     {
         var search = new RecordingSearch();
         await RunAsync(search, "~gst");
 
         var call = Assert.Single(search.Calls);
         Assert.Equal("\"gst\"", call.Query);
-        Assert.True(call.MatchPath);
+        Assert.False(call.MatchPath);
     }
 
     [Fact]
@@ -103,11 +327,11 @@ public sealed class EverythingGlobalSearchSourceTests
 
         var call = Assert.Single(search.Calls);
         Assert.Equal("\"gst2025\"", call.Query);
-        Assert.True(call.MatchPath);
+        Assert.False(call.MatchPath);
     }
 
     [Fact]
-    public async Task PathMode_KeepsPathOnlyRows_NameMatchesFirst()
+    public async Task PathMatching_KeepsPathOnlyRows_NameMatchesFirst()
     {
         var search = new RecordingSearch
         {
@@ -120,7 +344,7 @@ public sealed class EverythingGlobalSearchSourceTests
             ],
         };
 
-        IReadOnlyList<string> paths = await RunAsync(search, "~gst");
+        IReadOnlyList<string> paths = await RunAsync(search, "gst");
 
         Assert.Equal(
             [
@@ -132,7 +356,7 @@ public sealed class EverythingGlobalSearchSourceTests
     }
 
     [Fact]
-    public async Task WithoutMarker_PathOnlyRowStaysOut()
+    public async Task Marker_KeepsTheDiskQueryNameOnly()
     {
         var search = new RecordingSearch
         {
@@ -143,9 +367,269 @@ public sealed class EverythingGlobalSearchSourceTests
             ],
         };
 
-        IReadOnlyList<string> paths = await RunAsync(search, "gst");
+        IReadOnlyList<string> paths = await RunAsync(search, "~gst");
 
         Assert.Equal([@"E:\Compliance\GST Reconciliation"], paths);
+    }
+
+    [Fact]
+    public async Task PathMatching_FolderNamedAfterAWord_BeatsItsOwnSubfolders()
+    {
+        // Owner screenshot 2026-11-15: "screenshot folder: sharex" listed the
+        // folder called "Screenshots" LAST, under every month subfolder that
+        // only matched through the path.
+        var search = new RecordingSearch
+        {
+            Rows =
+            [
+                Folder("2026-03", @"C:\Users\mayan\Documents\ShareX\Screenshots\2026-03"),
+                Folder("2026-11", @"C:\Users\mayan\Documents\ShareX\Screenshots\2026-11"),
+                Folder("Screenshots", @"C:\Users\mayan\Documents\ShareX\Screenshots"),
+            ],
+        };
+
+        IReadOnlyList<string> paths = await RunAsync(search, "screenshot folder: sharex");
+
+        Assert.Equal(
+            [
+                @"C:\Users\mayan\Documents\ShareX\Screenshots",
+                @"C:\Users\mayan\Documents\ShareX\Screenshots\2026-03",
+                @"C:\Users\mayan\Documents\ShareX\Screenshots\2026-11",
+            ],
+            paths);
+    }
+
+    [Fact]
+    public async Task PathFlood_CannotHideANameMatch_ThatTheAlphabeticalCutWouldSkip()
+    {
+        // Owner report 2026-11-15: typing "publish" listed folders only, and
+        // the owner's own publish.cmd was missing entirely. Measured against
+        // the live engine: 240 path rows for "publish" held NOT ONE row whose
+        // own name matched — Everything sorts by name and stops at the limit,
+        // so files inside every "…\publish\…" folder crowded the name matches
+        // out. The name band is therefore asked for on its own, first.
+        var search = new RecordingSearch
+        {
+            Responder = (_, matchPath) => matchPath
+                ?
+                [
+                    File("-abstract-publish-to-maven", @"C:\gradle\docs\-abstract-publish-to-maven"),
+                    File("electron-publish", @"C:\app\node_modules\electron-publish"),
+                ]
+                :
+                [
+                    File("publish.cmd", @"C:\Work\Visual Studio\publish.cmd"),
+                    Folder("Publishing", @"C:\Program Files\Publishing"),
+                ],
+        };
+
+        IReadOnlyList<string> paths = await RunAsync(search, "publish");
+
+        Assert.False(search.Calls[0].MatchPath);
+        Assert.True(search.Calls[1].MatchPath);
+        Assert.Equal(@"C:\Work\Visual Studio\publish.cmd", paths[0]);
+    }
+
+    [Fact]
+    public async Task AFullNameBand_NeverAsksForPathRows()
+    {
+        // Path-only rows rank below every name row, so once the name band can
+        // fill the visible list a second query buys nothing. This is what
+        // keeps a common word at one engine call.
+        var rows = Enumerable.Range(1, 20)
+            .Select(i => File($"gst-{i}.txt", $@"D:\Work\gst-{i}.txt"))
+            .ToArray();
+        var search = new RecordingSearch { Rows = rows };
+
+        await RunAsync(search, "gst");
+
+        var call = Assert.Single(search.Calls);
+        Assert.False(call.MatchPath);
+    }
+
+    [Fact]
+    public async Task TheNameBandWindow_IsTheBoundaryCeiling_NotAMultipleOfTheVisibleList()
+    {
+        // Owner question 2026-11-15: "why is it limited to 240 rows?!" — the
+        // ranking must see the engine's whole name answer, not 4x the visible
+        // rows. The ceiling is the boundary's guard, and it must stay above
+        // the path-band headroom (a clamp below the request would silently
+        // shrink it back — `QueryCandidatesAsync` clamps to MaxPreparedFetch).
+        var search = new RecordingSearch();
+
+        await RunAsync(search, "gst");
+
+        Assert.Equal(EverythingSearchService.MaxPreparedFetch, search.Calls[0].Limit);
+        Assert.True(
+            EverythingSearchService.MaxPreparedFetch > EverythingSearchService.PreparedFetchLimit,
+            "The name band must be able to ask for more rows than the path band.");
+    }
+
+    [Fact]
+    public async Task OneCharacter_AsksForASmallNameWindow()
+    {
+        // A single letter matches millions of names; ranking the full 50,000
+        // window is not meaningful and the owner is still typing.
+        var search = new RecordingSearch();
+
+        await RunAsync(search, "e");
+
+        Assert.Equal(5000, search.Calls[0].Limit);
+    }
+
+    [Fact]
+    public async Task TwoCharacters_AskForTheMiddleWindow()
+    {
+        var search = new RecordingSearch();
+
+        await RunAsync(search, "gs");
+
+        Assert.Equal(20000, search.Calls[0].Limit);
+    }
+
+    [Fact]
+    public async Task MultiWordPhrases_AlwaysAskForTheWholeNameAnswer()
+    {
+        // The phrase itself is the narrowing; never shrink a multi-word query.
+        var search = new RecordingSearch();
+
+        await RunAsync(search, "gst return");
+
+        Assert.Equal(EverythingSearchService.MaxPreparedFetch, search.Calls[0].Limit);
+    }
+
+    [Fact]
+    public async Task AHiddenMatch_NeverTakesAVisibleSlot()
+    {
+        // The wide window is fetched without the engine's attribute load, so
+        // the hidden rule is applied to the ranked shortlist. A hidden row must
+        // be dropped there — not painted, and not counted against the limit.
+        string root = Path.Combine(
+            Path.GetTempPath(), "ets-hidden-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        string hidden = Path.Combine(root, "gst-hidden.txt");
+        string visible = Path.Combine(root, "gst-visible.txt");
+        System.IO.File.WriteAllText(hidden, "h");
+        System.IO.File.WriteAllText(visible, "v");
+        System.IO.File.SetAttributes(hidden, System.IO.FileAttributes.Hidden | System.IO.FileAttributes.Archive);
+        try
+        {
+            var search = new RecordingSearch
+            {
+                Rows =
+                [
+                    File("gst-hidden.txt", hidden),
+                    File("gst-visible.txt", visible),
+                ],
+            };
+
+            IReadOnlyList<string> paths = await RunAsync(search, "gst");
+
+            Assert.Equal([visible], paths);
+        }
+        finally
+        {
+            try
+            {
+                System.IO.File.SetAttributes(hidden, System.IO.FileAttributes.Normal);
+                Directory.Delete(root, recursive: true);
+            }
+            catch { }
+        }
+    }
+
+    [Fact]
+    public async Task AFileTheOwnerOpened_IsACandidate_EvenWhenTheEngineNeverReturnsIt()
+    {
+        // The engine's alphabetical window is finite: the live engine needed
+        // 1,000 name rows before the owner's publish.cmd appeared at all. The
+        // paths they already opened from Global Search are merged into the
+        // pool, so the thing they use always comes back — and their own opens
+        // lead the name band.
+        var usage = new GlobalSearchRecent();
+        usage.Record(@"C:\Work\Visual Studio\publish.cmd", false, 3000);
+        usage.Record(@"C:\gradle\docs\publish", true, 2000);
+        var search = new RecordingSearch
+        {
+            Rows =
+            [
+                Folder("publish", @"C:\gradle\docs\publish"),
+                File("-abstract-publish-to-maven", @"C:\gradle\docs\-abstract-publish-to-maven"),
+            ],
+        };
+
+        IReadOnlyList<string> paths = await RunWithKnownPathsAsync(search, usage, "publish");
+
+        Assert.Equal(
+            [
+                @"C:\Work\Visual Studio\publish.cmd",
+                @"C:\gradle\docs\publish",
+                @"C:\gradle\docs\-abstract-publish-to-maven",
+            ],
+            paths);
+    }
+
+    [Fact]
+    public async Task AliasScope_NeverPushesARecentPathFromOutsideTheFolder()
+    {
+        // @od is a closed scope: every hit must live under D:\OneDrive. The
+        // Recent working set is cross-folder, so it must not leak in - and
+        // because usage ranks before tier it would otherwise lead the list.
+        var usage = new GlobalSearchRecent();
+        usage.Record(@"C:\Elsewhere\gst-notes.txt", false, 3000);
+        var search = new RecordingSearch
+        {
+            Rows = [File("gst-notes.txt", @"D:\OneDrive\Reports\gst-notes.txt")],
+        };
+
+        IReadOnlyList<SearchResult> rows = await new EverythingGlobalSearchSource(
+                search, Section6Aliases(), usage: usage, exists: (_, _) => true,
+                pathBandSettle: NoSettle)
+            .SearchAsync("@od gst", 20, CancellationToken.None);
+
+        Assert.Equal(
+            [@"D:\OneDrive\Reports\gst-notes.txt"],
+            rows.Select(r => r.FullPath));
+    }
+
+    [Fact]
+    public async Task DirectOnlyAliasScope_NeverPushesARecentPathFromOutsideTheFolder()
+    {
+        // @od~ is the folder's own children, read from disk - the same
+        // closed-scope rule applies to that branch.
+        var usage = new GlobalSearchRecent();
+        usage.Record(@"C:\Elsewhere\gst-notes.txt", false, 3000);
+        var read = new DirectFolderListing.FolderRead(
+            [File("gst-notes.txt", @"D:\OneDrive\Reports\gst-notes.txt")], true);
+        var search = new RecordingSearch();
+
+        IReadOnlyList<SearchResult> rows = await new EverythingGlobalSearchSource(
+                search, Section6Aliases(), usage: usage, exists: (_, _) => true,
+                folderRead: (_, _) => read, pathBandSettle: NoSettle)
+            .SearchAsync("@od~ gst", 20, CancellationToken.None);
+
+        Assert.Equal(
+            [@"D:\OneDrive\Reports\gst-notes.txt"],
+            rows.Select(r => r.FullPath));
+        Assert.Empty(search.Calls);
+    }
+
+    [Fact]
+    public async Task ADeadRememberedPath_IsNotPushedIntoTheResults()
+    {
+        // Same rule the Recent list paints by: a path that is gone is dropped,
+        // and a check that cannot answer keeps the row.
+        var usage = new GlobalSearchRecent();
+        usage.Record(@"C:\Gone\publish.cmd", false, 3000);
+        var search = new RecordingSearch
+        {
+            Rows = [Folder("publish", @"C:\gradle\docs\publish")],
+        };
+
+        IReadOnlyList<string> paths = await RunWithKnownPathsAsync(
+            search, usage, "publish", (_, _) => false);
+
+        Assert.Equal([@"C:\gradle\docs\publish"], paths);
     }
 
     [Fact]
@@ -162,8 +646,11 @@ public sealed class EverythingGlobalSearchSourceTests
 
         IReadOnlyList<string> paths = await RunAsync(search, "file:gst");
 
-        var call = Assert.Single(search.Calls);
-        Assert.Equal("\"gst\" file:", call.Query);
+        Assert.Equal(2, search.Calls.Count);
+        Assert.Equal("\"gst\" file:", search.Calls[0].Query);
+        Assert.False(search.Calls[0].MatchPath);
+        Assert.Equal("\"gst\" file:", search.Calls[1].Query);
+        Assert.True(search.Calls[1].MatchPath);
         Assert.Equal([@"D:\Work\GST\gst-notes.txt"], paths);
     }
 
@@ -181,8 +668,11 @@ public sealed class EverythingGlobalSearchSourceTests
 
         IReadOnlyList<string> paths = await RunAsync(search, "folder:gst");
 
-        var call = Assert.Single(search.Calls);
-        Assert.Equal("\"gst\" folder:", call.Query);
+        Assert.Equal(2, search.Calls.Count);
+        Assert.Equal("\"gst\" folder:", search.Calls[0].Query);
+        Assert.False(search.Calls[0].MatchPath);
+        Assert.Equal("\"gst\" folder:", search.Calls[1].Query);
+        Assert.True(search.Calls[1].MatchPath);
         Assert.Equal([@"E:\Compliance\GST Reconciliation"], paths);
     }
 
@@ -315,12 +805,15 @@ public sealed class EverythingGlobalSearchSourceTests
     {
         var search = new RecordingSearch();
 
-        await RunScopedAsync(search, Section6Aliases(), "@nope gst");
+        IReadOnlyList<string> paths = await RunScopedAsync(search, Section6Aliases(), "@nope gst");
 
-        var call = Assert.Single(search.Calls);
-        Assert.Equal("\"@nope\" \"gst\"", call.Query);
-        Assert.DoesNotContain("parent:", call.Query);
-        Assert.DoesNotContain("path:", call.Query);
+        // An unknown @word is an ordinary search word, so this is a normal
+        // whole-disk query: the name band first, then path-only rows.
+        Assert.Equal(2, search.Calls.Count);
+        Assert.Equal("\"@nope\" \"gst\"", search.Calls[0].Query);
+        Assert.False(search.Calls[0].MatchPath);
+        Assert.DoesNotContain("parent:", search.Calls[0].Query);
+        Assert.DoesNotContain("path:", search.Calls[0].Query);
     }
 
     [Fact]
@@ -351,15 +844,16 @@ public sealed class EverythingGlobalSearchSourceTests
     }
 
     [Fact]
-    public async Task AliasWithThePathMarker_TurnsMatchPathOn_AndStillScopes()
+    public async Task AliasWithTheNameOnlyMarker_StillScopes_AndAsksNamesOnly()
     {
         var search = new RecordingSearch();
 
         await RunScopedAsync(search, Section6Aliases(), "@od ~gst");
 
         var call = Assert.Single(search.Calls);
-        Assert.Equal(SubfolderQueryBuilder.Build(@"D:\OneDrive", "~gst"), call.Query);
-        Assert.True(call.MatchPath);
+        Assert.Equal(SubfolderQueryBuilder.Build(@"D:\OneDrive", "~gst", pathSearch: false), call.Query);
+        // The builder owns the recursive scope, so the engine stays name-only.
+        Assert.False(call.MatchPath);
     }
 
     [Fact]
@@ -377,11 +871,34 @@ public sealed class EverythingGlobalSearchSourceTests
 
         IReadOnlyList<string> paths = await RunScopedAsync(search, Section6Aliases(), "@od gst");
 
+        // Path matching is the default, and inside a recursive alias scope a
+        // folder-name match is a real hit (name matches first).
         Assert.Equal(
             [
                 @"D:\OneDrive\GST Notes.txt",
                 @"D:\OneDrive\Personal\gst-todo.md",
+                @"D:\OneDrive\GST Folder\summary.docx",
             ],
+            paths);
+    }
+
+    [Fact]
+    public async Task ScopedNameOnlyMarker_DropsThePathOnlyRow()
+    {
+        var search = new RecordingSearch
+        {
+            Rows =
+            [
+                Folder("summary.docx", @"D:\OneDrive\GST Folder\summary.docx"),
+                File("gst-todo.md", @"D:\OneDrive\Personal\gst-todo.md"),
+                File("GST Notes.txt", @"D:\OneDrive\GST Notes.txt"),
+            ],
+        };
+
+        IReadOnlyList<string> paths = await RunScopedAsync(search, Section6Aliases(), "@od ~gst");
+
+        Assert.Equal(
+            [@"D:\OneDrive\GST Notes.txt", @"D:\OneDrive\Personal\gst-todo.md"],
             paths);
     }
 
@@ -408,6 +925,235 @@ public sealed class EverythingGlobalSearchSourceTests
 
         await RunAsync(search, "@od gst");
 
-        Assert.Equal("\"@od\" \"gst\"", Assert.Single(search.Calls).Query);
+        // `@od` is just a word without a store: the same two-band whole-disk
+        // query any other text gets.
+        Assert.Equal(2, search.Calls.Count);
+        Assert.Equal("\"@od\" \"gst\"", search.Calls[0].Query);
+        Assert.False(search.Calls[0].MatchPath);
+    }
+
+    [Fact]
+    public async Task Partial_ReportsTheNameBandBeforeThePathBandAnswers()
+    {
+        var pathGate = new TaskCompletionSource<IReadOnlyList<SearchResult>>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var search = new GatedSearch
+        {
+            NameRows = [Folder("publish", @"C:\Tools\publish")],
+            PathRows = pathGate.Task,
+        };
+        var source = new EverythingGlobalSearchSource(search, pathBandSettle: NoSettle);
+        var partial = new TaskCompletionSource<IReadOnlyList<string>>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+
+        Task<IReadOnlyList<SearchResult>> finalTask = source.SearchAsync(
+            "publish", 20, CancellationToken.None,
+            rows => partial.TrySetResult(rows.Select(r => r.FullPath).ToList()));
+
+        IReadOnlyList<string> early = await partial.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal([@"C:\Tools\publish"], early);
+        Assert.False(finalTask.IsCompleted);
+        Assert.Equal(1, search.PathCalls);
+
+        pathGate.SetResult([Folder("publish", @"C:\Tools\publish\old")]);
+        IReadOnlyList<SearchResult> final = await finalTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(2, final.Count);
+        Assert.Contains(final, row => row.FullPath == @"C:\Tools\publish\old");
+    }
+
+    [Fact]
+    public async Task PathBandFailure_KeepsTheNameRows()
+    {
+        // The name band already answers the query; a failed path tail must not
+        // wipe the rows the owner can already use.
+        var search = new GatedSearch
+        {
+            NameRows = [Folder("publish", @"C:\Tools\publish")],
+            PathRows = Task.FromException<IReadOnlyList<SearchResult>>(
+                new EverythingQueryException(8)),
+        };
+        var source = new EverythingGlobalSearchSource(search, pathBandSettle: NoSettle);
+
+        IReadOnlyList<SearchResult> final = await source.SearchAsync(
+            "publish", 20, CancellationToken.None);
+
+        SearchResult row = Assert.Single(final);
+        Assert.Equal(@"C:\Tools\publish", row.FullPath);
+    }
+
+    [Fact]
+    public async Task PathBandFailure_Propagates_WhenTheNameBandIsEmpty()
+    {
+        // Nothing to keep: the caller must see the engine failure, so it can
+        // paint the "needs Everything" sentence instead of a false no-match.
+        var search = new GatedSearch
+        {
+            NameRows = Array.Empty<SearchResult>(),
+            PathRows = Task.FromException<IReadOnlyList<SearchResult>>(
+                new EverythingQueryException(8)),
+        };
+        var source = new EverythingGlobalSearchSource(search, pathBandSettle: NoSettle);
+
+        await Assert.ThrowsAsync<EverythingQueryException>(() =>
+            source.SearchAsync("publish", 20, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task PartialCallbackFailure_DoesNotBreakTheFinalAnswer()
+    {
+        var search = new GatedSearch
+        {
+            NameRows = [Folder("publish", @"C:\Tools\publish")],
+        };
+        var source = new EverythingGlobalSearchSource(search, pathBandSettle: NoSettle);
+
+        IReadOnlyList<SearchResult> final = await source.SearchAsync(
+            "publish", 20, CancellationToken.None,
+            _ => throw new InvalidOperationException("caller callback failed"));
+
+        SearchResult row = Assert.Single(final);
+        Assert.Equal(@"C:\Tools\publish", row.FullPath);
+    }
+
+    // ---- 2026-11-16: no parent: scan for `@od~`, no scan mid-burst, one stat per path ----
+
+    [Fact]
+    public async Task DirectAlias_IsAnsweredFromTheFolder_WithoutAskingTheEngine()
+    {
+        // `@od~ gst` is that folder's own children: the folder read IS the
+        // answer, so the 250-500 ms parent: scan must never be sent.
+        var search = new RecordingSearch
+        {
+            Rows = [Folder("elsewhere", @"D:\Elsewhere\gst-elsewhere")],
+        };
+        var read = new DirectFolderListing.FolderRead(
+            [Folder("gst returns", @"D:\OneDrive\gst returns")], Complete: true);
+        var source = new EverythingGlobalSearchSource(
+            search, Section6Aliases(),
+            folderRead: (_, _) => read,
+            pathBandSettle: NoSettle);
+
+        IReadOnlyList<SearchResult> rows = await source.SearchAsync(
+            "@od~ gst", 20, CancellationToken.None);
+
+        SearchResult row = Assert.Single(rows);
+        Assert.Equal(@"D:\OneDrive\gst returns", row.FullPath);
+        Assert.Empty(search.Calls);
+    }
+
+    [Fact]
+    public async Task DirectAlias_FallsBackToTheEngine_WhenTheFolderReadIsNotTheWholeAnswer()
+    {
+        // An unreadable folder (Complete = false) must keep the engine as the
+        // fail-soft second source, exactly as before the folder answer existed.
+        var search = new RecordingSearch
+        {
+            Rows = [Folder("gst", @"D:\OneDrive\gst")],
+        };
+        var source = new EverythingGlobalSearchSource(
+            search, Section6Aliases(),
+            folderRead: (_, _) => new DirectFolderListing.FolderRead(
+                Array.Empty<SearchResult>(), Complete: false),
+            pathBandSettle: NoSettle);
+
+        IReadOnlyList<SearchResult> rows = await source.SearchAsync(
+            "@od~ gst", 20, CancellationToken.None);
+
+        Assert.Single(rows);
+        (string Query, int _, bool _) = Assert.Single(search.Calls);
+        Assert.Equal(@"parent:""D:\OneDrive\"" gst", Query);
+    }
+
+    [Fact]
+    public async Task DirectAlias_WildcardWord_StillAsksTheEngine()
+    {
+        // Everything owns glob; the folder read adds nothing for `gst*`.
+        var search = new RecordingSearch
+        {
+            Rows = [Folder("gst", @"D:\OneDrive\gst")],
+        };
+        var source = new EverythingGlobalSearchSource(
+            search, Section6Aliases(),
+            folderRead: (_, _) => new DirectFolderListing.FolderRead(
+                [Folder("gst", @"D:\OneDrive\gst")], Complete: true),
+            pathBandSettle: NoSettle);
+
+        await source.SearchAsync("@od~ gst*", 20, CancellationToken.None);
+
+        Assert.Single(search.Calls);
+    }
+
+    [Fact]
+    public async Task PathBand_IsNotSent_WhenTheKeystrokeArrivesDuringTheSettle()
+    {
+        // The scan cannot be aborted once Everything has it, so a keystroke
+        // inside the settle window must cancel it BEFORE it is sent.
+        var search = new GatedSearch
+        {
+            NameRows = [Folder("publish", @"C:\Tools\publish")],
+        };
+        using var cts = new CancellationTokenSource();
+        var source = new EverythingGlobalSearchSource(
+            search,
+            pathBandSettle: async token =>
+            {
+                await cts.CancelAsync().ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+            });
+
+        // A cancelled request is thrown, never painted: the controller's
+        // OperationCanceledException path owns it.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            source.SearchAsync("publish", 20, cts.Token));
+
+        Assert.Equal(1, search.NameCalls);
+        Assert.Equal(0, search.PathCalls);
+    }
+
+    [Fact]
+    public async Task KnownPaths_AskTheDiskOncePerPathPerBurst()
+    {
+        var usage = new GlobalSearchRecent();
+        usage.Record(@"D:\Work\gst", true, 3000);
+        usage.Record(@"D:\Work\gst-2025", true, 2000);
+        int asked = 0;
+        var search = new RecordingSearch();
+        var source = new EverythingGlobalSearchSource(
+            search, aliases: null, usage: usage,
+            exists: (_, _) => { asked++; return true; },
+            pathBandSettle: NoSettle);
+
+        await source.SearchAsync("gst", 20, CancellationToken.None);
+        await source.SearchAsync("gst", 20, CancellationToken.None);
+        await source.SearchAsync("gst", 20, CancellationToken.None);
+
+        // Two remembered paths, one answer each: the memo serves the rest.
+        Assert.Equal(2, asked);
+    }
+
+    [Fact]
+    public async Task KnownPaths_DeadAnswer_IsRemembered_ForTheBurstOnly()
+    {
+        var usage = new GlobalSearchRecent();
+        usage.Record(@"D:\Work\gst", true, 3000);
+        int asked = 0;
+        var search = new RecordingSearch
+        {
+            // The engine never returns it — so a row could only come from the
+            // Recent store, which is exactly what the dead answer must stop.
+            Responder = (_, _) => [],
+        };
+        var source = new EverythingGlobalSearchSource(
+            search, aliases: null, usage: usage,
+            exists: (_, _) => { asked++; return false; },
+            pathBandSettle: NoSettle);
+
+        IReadOnlyList<SearchResult> rows = await source.SearchAsync(
+            "gst", 20, CancellationToken.None);
+
+        // The dead path is dropped, and the memo stops a second stat.
+        Assert.DoesNotContain(rows, r => r.FullPath == @"D:\Work\gst");
+        Assert.Equal(1, asked);
     }
 }

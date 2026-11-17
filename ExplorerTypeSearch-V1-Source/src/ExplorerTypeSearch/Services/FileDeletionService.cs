@@ -50,6 +50,10 @@ public sealed class FileDeletionService : IFileDeleter
     private const uint FO_DELETE = 0x0003;
     private const ushort FOF_ALLOWUNDO = 0x0040;
     private const ushort FOF_NOCONFIRMMKDIR = 0x0200;
+    // Native Explorer warns when a recycle cannot hold the file and it would
+    // be permanently deleted instead. Without this flag the same dialog
+    // promises the Recycle Bin and then deletes the file for good.
+    private const ushort FOF_WANTNUKEWARNING = 0x4000;
     // NOTE: FOF_NOCONFIRMATION (0x10) and FOF_SILENT (0x4) are deliberately
     // the user must see the same confirm dialog native Explorer shows. Error
     // UI stays enabled for the same reason (locked file, access denied).
@@ -74,6 +78,15 @@ public sealed class FileDeletionService : IFileDeleter
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern int SHFileOperation(ref SHFILEOPSTRUCT lpFileOp);
 
+    /// <summary>
+    /// The exact SHFileOperation flag set (pinned by a literal test): the
+    /// native confirm/progress UI stays on, a recycle tries the Recycle Bin
+    /// first, and a file too large for it warns before a permanent delete.
+    /// Never throws.
+    /// </summary>
+    internal static ushort FlagsFor(bool permanent) =>
+        (ushort)(FOF_NOCONFIRMMKDIR | FOF_WANTNUKEWARNING | (permanent ? 0 : FOF_ALLOWUNDO));
+
     public FileDeletionOutcome Delete(IntPtr ownerHwnd, string fullPath, bool permanent)
     {
         try
@@ -85,9 +98,7 @@ public sealed class FileDeletionService : IFileDeleter
             if (!Path.Exists(fullPath))
                 return FileDeletionOutcome.Cancelled;
 
-            ushort flags = FOF_NOCONFIRMMKDIR;
-            if (!permanent)
-                flags |= FOF_ALLOWUNDO;
+            ushort flags = FlagsFor(permanent);
 
             // Double-null-terminated list (single entry + empty terminator).
             var op = new SHFILEOPSTRUCT

@@ -91,6 +91,47 @@ public sealed class SubfolderRankerTests
         Assert.Equal(new[] { "a.pdf", "b.pdf" }, rows.Select(r => r.Name).ToArray());
     }
 
+    [Fact]
+    public void WordBoundaryInTheName_BeatsAMidWordContains()
+    {
+        // Same name-quality order the whole-disk ranker uses: "grapple"
+        // sorts first alphabetically, but the match starts mid-word, so the
+        // boundary match must win.
+        var boundary = new SearchResult("z-app.pdf", Folder + @"\one\z-app.pdf", false);
+        var midWord = new SearchResult("grapple.pdf", Folder + @"\two\grapple.pdf", false);
+
+        var rows = Rank("app", SearchMatchMode.And, midWord, boundary);
+
+        Assert.Equal("z-app.pdf", rows[0].Name);
+    }
+
+    [Fact]
+    public void NameMatch_BeatsAPathOnlyRow_EvenWhenThePathRowSortsFirst()
+    {
+        var named = new SearchResult("gst.pdf", Folder + @"\old\gst.pdf", false);
+        var pathOnly = new SearchResult("aaa.pdf", Folder + @"\gst\aaa.pdf", false);
+
+        var rows = Rank("gst", SearchMatchMode.And, pathOnly, named);
+
+        Assert.Equal("gst.pdf", rows[0].Name);
+    }
+
+    [Fact]
+    public void EarlierMatch_BeatsLaterMatchInTheSameTier()
+    {
+        // Same rule as the whole-disk ranker: both deeper rows match the
+        // phrase through their folder path (same tier, same closeness), but
+        // "zmonitormanager" matches at index 1 while "a-monitormanager"
+        // matches at index 2 — and alphabetical alone would put the "a-"
+        // folder first.
+        var later = new SearchResult("notes.txt", Folder + @"\a-monitormanager\notes.txt", false);
+        var earlier = new SearchResult("notes.txt", Folder + @"\zmonitormanager\notes.txt", false);
+
+        var rows = Rank("monitormanager", SearchMatchMode.And, later, earlier);
+
+        Assert.Equal(Folder + @"\zmonitormanager\notes.txt", rows[0].FullPath);
+    }
+
     [Theory]
     [InlineData(20, 0.5, 0, 20, 20)]
     [InlineData(20, 0.5, 4, 20, 20)]

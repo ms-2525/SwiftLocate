@@ -43,6 +43,21 @@ public sealed class GlobalSearchRecentTests
     }
 
     [Fact]
+    public void OpensOf_ReturnsTheSavedCount_IgnoringCase_AndZeroWhenUnknown()
+    {
+        var store = new GlobalSearchRecent();
+        store.Record(@"C:\Tools\MonitorManager.exe", isFolder: false, BaseMs);
+        store.Record(@"C:\Tools\MonitorManager.exe", isFolder: false, BaseMs + 1000);
+        store.Record(@"D:\Work\GST", isFolder: true, BaseMs);
+
+        Assert.Equal(2, store.OpensOf(@"c:\tools\monitormanager.exe"));
+        Assert.Equal(1, store.OpensOf(@"d:\work\gst"));
+        Assert.Equal(0, store.OpensOf(@"C:\Never\Opened.txt"));
+        Assert.Equal(0, store.OpensOf(""));
+        Assert.Equal(0, store.OpensOf(null));
+    }
+
+    [Fact]
     public void Record_OnePathIgnoringCase_AddsOne_AndKeepsTheFirstSpelling()
     {
         var store = new GlobalSearchRecent();
@@ -228,6 +243,36 @@ public sealed class GlobalSearchRecentTests
         Assert.Equal(0, store.Count);
         Assert.Empty(store.Entries);
         Assert.Empty(store.ToSaved());
+    }
+
+    [Fact]
+    public void Remove_ForgetsOnlyThatPath_IgnoringCase()
+    {
+        var store = new GlobalSearchRecent(
+        [
+            Item(@"C:\Work\GST", isFolder: true, 3, BaseMs),
+            Item(@"D:\OneDrive\GST", isFolder: true, 3, BaseMs + 1),
+        ]);
+
+        Assert.True(store.Remove(@"c:\work\gst"));
+
+        Assert.Equal(1, store.Count);
+        Assert.Equal(@"D:\OneDrive\GST", Assert.Single(store.Entries).Path);
+    }
+
+    [Fact]
+    public void Remove_UnknownOrBlankPath_ChangesNothing()
+    {
+        var store = new GlobalSearchRecent(
+        [
+            Item(@"C:\Work\GST", isFolder: true, 3, BaseMs),
+        ]);
+
+        Assert.False(store.Remove(@"C:\Work\Other"));
+        Assert.False(store.Remove(null));
+        Assert.False(store.Remove("   "));
+
+        Assert.Equal(1, store.Count);
     }
 
     // ---- saved shape ----

@@ -98,10 +98,14 @@ public sealed class SubfolderSearchDecorator : ISearchService
             // A multi-word call is AND. OR fan-out calls this once per word.
             // A kind word alone keeps every deeper row of that kind.
             var limited = parsed.Keep(raw);
+            // Rank WITHOUT the cap, then drop hidden rows and take the cap, so
+            // a hidden deeper row can never take a visible row's place (the
+            // candidate query no longer asks the engine for attributes).
             var deeper = words.Count == 0
-                ? SubfolderRanker.ShapeAll(limited, folder, final.SubCap)
+                ? SubfolderRanker.ShapeAll(limited, folder, int.MaxValue)
                 : SubfolderRanker.Shape(
-                    limited, folder, words, SearchMatchMode.And, final.SubCap);
+                    limited, folder, words, SearchMatchMode.And, int.MaxValue);
+            deeper = DirectFolderListing.KeepVisible(deeper, final.SubCap);
             cancellationToken.ThrowIfCancellationRequested();
             return Combine(direct, deeper);
         }
@@ -112,6 +116,11 @@ public sealed class SubfolderSearchDecorator : ISearchService
         catch (Exception ex)
         {
             AppLogger.EverythingQueryFailed(AppLogger.ErrorCategory(ex));
+            // TDD §15: direct hits stay when there are any. With none, the
+            // orchestrator must present the named engine sentence, not
+            // "No match found" for a subfolder half that never ran.
+            if (direct.Count == 0)
+                throw;
             return direct;
         }
     }

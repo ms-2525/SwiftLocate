@@ -130,7 +130,16 @@ public sealed class KeyboardHookService : GlobalHook
     }
 }
 
-public sealed record KeyboardEvent(
+/// <summary>
+/// One key-down as the hook saw it. A <c>readonly record struct</c> on purpose:
+/// this is built inside the low-level hook callback, where the documented
+/// failure mode of being slow is that Windows removes the hook silently and
+/// permanently (there is no way for the app to detect it). A reference type
+/// would allocate per keystroke and could trigger a GC while the callback is
+/// holding up the system-wide input chain; a struct never allocates. It is
+/// ~32 bytes, so copying it is far cheaper than a heap allocation.
+/// </summary>
+public readonly record struct KeyboardEvent(
     int VirtualKey,
     bool IsEscape,
     bool IsBackspace,

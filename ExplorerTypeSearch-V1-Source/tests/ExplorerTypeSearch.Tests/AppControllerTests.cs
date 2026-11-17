@@ -429,6 +429,22 @@ public sealed class AppControllerTests : IDisposable
         Assert.True(menuClosed, "dismissal must close the orphan lens menu");
     }
 
+    [Theory]
+    [InlineData(true, true, false)]   // own chrome is never attention loss
+    [InlineData(true, false, true)]   // a foreign dialog ends the session
+    [InlineData(false, true, false)]  // not a dialog
+    [InlineData(false, false, false)]
+    public void IsAttentionLoss_OwnChromeIsNeverAttentionLoss(
+        bool isDialog, bool ownProcess, bool expected)
+    {
+        // The branch that ends a live session on a key when the foreground is
+        // not a picker. Own chrome (lens menu, Features card, Snippets page,
+        // own Browse picker) must leave the session alone; a foreign dialog
+        // still ends it. The real foreground-window case is owner E2E, like
+        // every hook/foreground behaviour.
+        Assert.Equal(expected, AppController.IsAttentionLoss(isDialog, ownProcess));
+    }
+
     [Fact]
     public void Click_OnTheFileTypeBox_KeepsTheSearch_OtherClicksCloseIt()
     {

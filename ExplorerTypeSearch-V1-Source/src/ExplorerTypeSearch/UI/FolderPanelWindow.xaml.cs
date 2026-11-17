@@ -1029,6 +1029,14 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
                 this,
                 (int)Math.Round(left), (int)Math.Round(top),
                 Math.Max(1, (int)Math.Round(width)), Math.Max(1, (int)Math.Round(height)));
+            // Global Search is topmost too. The move above is NOZORDER, so
+            // this panel keeps whatever depth it had and could sit BEHIND
+            // Global Search when that window was raised after it (owner
+            // report 2026-11-16: the panel appeared behind the Global Search
+            // window while the Browse picker was open). Assert the top band
+            // on every show: the panel is above our own settings window, and
+            // the picker is then raised above the panel by DialogBesidePanel.
+            WindowPlacementPin.RaiseToTopBand(this);
         }
         catch { }
     }

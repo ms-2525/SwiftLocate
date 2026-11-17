@@ -24,7 +24,7 @@ public sealed class SearchResultRankerTests
         var shaped = SearchResultRanker.Shape(
             [File("sapphire.txt"), File("a-app.txt"), File("apple.txt"), File("pineapple.txt")],
             "app", 12);
-        Assert.Equal(["apple.txt", "a-app.txt", "pineapple.txt", "sapphire.txt"],
+        Assert.Equal(["apple.txt", "a-app.txt", "sapphire.txt", "pineapple.txt"],
             shaped.Select(r => r.Name));
     }
 
@@ -56,6 +56,78 @@ public sealed class SearchResultRankerTests
             "app", 12);
         Assert.Single(shaped);
         Assert.Equal("apple.txt", shaped[0].Name);
+    }
+
+    // ---- name quality: exact → prefix → word boundary → contains ----
+
+    [Fact]
+    public void ExactName_BeatsEveryPrefixAndContainsMatch()
+    {
+        // Owner report 2026-11-15: the item actually named after the typed
+        // word must be first, not lost among names that merely contain it.
+        var shaped = SearchResultRanker.Shape(
+            [File("my sharex notes.txt"), File("sharex-backup.txt"), File("sharex")],
+            "sharex", 12);
+
+        Assert.Equal(
+            ["sharex", "sharex-backup.txt", "my sharex notes.txt"],
+            shaped.Select(r => r.Name));
+    }
+
+    [Fact]
+    public void WordBoundary_BeatsAMidWordContains()
+    {
+        // "grapple" sorts first alphabetically and contains "app" mid-word;
+        // the boundary match must still win (fzf's boundary bonus).
+        var shaped = SearchResultRanker.Shape(
+            [File("grapple.txt"), File("z-app.txt")], "app", 12);
+
+        Assert.Equal(["z-app.txt", "grapple.txt"], shaped.Select(r => r.Name));
+    }
+
+    [Fact]
+    public void EarlierNameMatch_BeatsLaterNameMatchInTheSameTier()
+    {
+        // Owner report 2026-11-16: typing "monitormanager exe" painted two
+        // screenshots (..._Everything_monitormanager.exe_-_Everything.png)
+        // ABOVE MonitorManager.exe itself. All three match both words in
+        // order (same tier, same word count), so the tie used to fall to
+        // alphabetical — and "2026…" sorts before "Monitor…". The earliest
+        // match position now decides first.
+        var shot = new SearchResult(
+            "2026-09-20_20-23-38-376_Everything_monitormanager.exe_-_Everything.png",
+            @"C:\Users\mayan\Documents\ShareX\Screenshots\2026-09\2026-09-20_20-23-38-376_Everything_monitormanager.exe_-_Everything.png",
+            false);
+        var exe = new SearchResult(
+            "MonitorManager.exe",
+            @"C:\Users\mayan\CascadeProjects\Multi Monitor\Visual Studio\bin\MonitorManager.exe",
+            false);
+
+        var shaped = SearchResultRanker.Shape(
+            [shot, exe], ["monitormanager", "exe"], SearchMatchMode.And, 12);
+
+        Assert.Equal(["MonitorManager.exe", shot.Name], shaped.Select(r => r.Name));
+    }
+
+    [Fact]
+    public void EarlierSingleWordMatch_BeatsLaterOneInTheSameTier()
+    {
+        // Both are mid-word contains matches, so the tier is identical — but
+        // "bapp" matches at index 1 while "axapp" matches at index 2, and
+        // alphabetical alone would put "axapp" first ('a' < 'b').
+        var shaped = SearchResultRanker.Shape(
+            [File("axapp.txt"), File("bapp.txt")], "app", 12);
+
+        Assert.Equal(["bapp.txt", "axapp.txt"], shaped.Select(r => r.Name));
+    }
+
+    [Fact]
+    public void CamelHump_CountsAsAWordBoundary()
+    {
+        var shaped = SearchResultRanker.Shape(
+            [File("preimage.txt"), File("coverInvoice.pdf")], "invoice", 12);
+
+        Assert.Equal(["coverInvoice.pdf"], shaped.Select(r => r.Name));
     }
 
     // ---- ~ path mode (docs/Global-Search-Path-Logic.md) ----
@@ -113,6 +185,161 @@ public sealed class SearchResultRankerTests
     }
 
     [Fact]
+    public void PathMode_NearerPathMatch_BeatsDeeperPathMatches()
+    {
+        // Strict AND (owner request 2026-11-16): every word must match
+        // somewhere. All three rows match both words through the full path;
+        // the folder whose match ends nearest its own name wins (fzf pathname
+        // tiebreak + more name words), so it still leads its month subfolders.
+        SearchResult folder = new("Screenshots", @"C:\Users\mayan\Documents\ShareX\Screenshots", true);
+        SearchResult march = new("2026-03", @"C:\Users\mayan\Documents\ShareX\Screenshots\2026-03", true);
+        SearchResult november = new("2026-11", @"C:\Users\mayan\Documents\ShareX\Screenshots\2026-11", true);
+
+        var shaped = SearchResultRanker.Shape(
+            [march, november, folder], ["screenshot", "sharex"], SearchMatchMode.And, 12,
+            matchPath: true);
+
+        Assert.Equal(["Screenshots", "2026-03", "2026-11"], shaped.Select(r => r.Name));
+    }
+
+    [Fact]
+    public void PathMode_DropsNamePartial_WhenPathMissesAWord()
+    {
+        // Strict AND: `swift .exe` must not keep Rebuild-SwiftLocate.cmd —
+        // its name matches `swift` but neither its name nor its full path
+        // contains `.exe`.
+        SearchResult partial = new(
+            "Rebuild-SwiftLocate.cmd",
+            @"C:\Work\scripts\Rebuild-SwiftLocate.cmd", false);
+        SearchResult full = new(
+            "SwiftLocate_Dev.exe",
+            @"C:\Work\bin\SwiftLocate_Dev.exe", false);
+
+        var shaped = SearchResultRanker.Shape(
+            [partial, full], ["swift", ".exe"], SearchMatchMode.And, 12,
+            matchPath: true);
+
+        Assert.Equal(["SwiftLocate_Dev.exe"], shaped.Select(r => r.Name));
+    }
+
+    [Fact]
+    public void PathMode_MoreMatchedNameWords_RankHigherInsideTheNameTier()
+    {
+        SearchResult one = new("Screenshots", @"D:\ShareX\Screenshots", true);
+        SearchResult two = new("ShareX Screenshots", @"D:\ShareX Screenshots", true);
+
+        var shaped = SearchResultRanker.Shape(
+            [one, two], ["screenshot", "sharex"], SearchMatchMode.And, 12, matchPath: true);
+
+        Assert.Equal(["ShareX Screenshots", "Screenshots"], shaped.Select(r => r.Name));
+    }
+
+    [Fact]
+    public void PathMode_ClosestMatchToTheName_WinsInsideOnePathTier()
+    {
+        // Both match through "ShareX"; "Zeta" sits directly inside it while
+        // "Alpha" is one level deeper, so alphabetical order would be wrong.
+        // This is fzf's `pathname` tiebreak: prefer the match nearest the name.
+        SearchResult near = new("Zeta", @"C:\Documents\ShareX\Zeta", true);
+        SearchResult far = new("Alpha", @"C:\Documents\ShareX\Screenshots\Alpha", true);
+
+        var shaped = SearchResultRanker.Shape(
+            [far, near], ["sharex"], SearchMatchMode.And, 12, matchPath: true);
+
+        Assert.Equal(["Zeta", "Alpha"], shaped.Select(r => r.Name));
+    }
+
+    // ---- usage tiebreak (docs/Recent-Logic.md rule 16) ----
+
+    /// <summary>0-based position in the given list, -1 when absent.</summary>
+    private static Func<string, int> Usage(params string[] paths) =>
+        path => Array.FindIndex(
+            paths, p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+
+    [Fact]
+    public void Usage_WinsInsideTheNameBand()
+    {
+        var shaped = SearchResultRanker.Shape(
+            [File("apple.txt"), File("apricot.txt")], "ap", 12,
+            usageRank: Usage(@"C:\Top\apricot.txt"));
+
+        Assert.Equal(["apricot.txt", "apple.txt"], shaped.Select(r => r.Name));
+    }
+
+    [Fact]
+    public void Usage_LiftsAPrefixNameMatchAboveAnUnusedExactName()
+    {
+        // Owner report 2026-11-15: typing "publish" listed every folder named
+        // publish on the whole disk and their own publish.cmd was nowhere to
+        // be seen. A name match the owner has opened before leads the name
+        // band — the 19 identical unopened "publish" folders stay below it.
+        SearchResult exactUnused = new("publish", @"C:\gradle\docs\publish", true);
+        SearchResult exactUnused2 = new("publish", @"C:\Android\src\publish", true);
+        SearchResult usedFile = new("publish.cmd", @"C:\Work\Visual Studio\publish.cmd", false);
+
+        var shaped = SearchResultRanker.Shape(
+            [exactUnused, exactUnused2, usedFile], ["publish"], SearchMatchMode.And, 12,
+            matchPath: true, usageRank: Usage(@"C:\Work\Visual Studio\publish.cmd"));
+
+        Assert.Equal(
+            ["publish.cmd", "publish", "publish"], shaped.Select(r => r.Name));
+    }
+
+    [Fact]
+    public void Usage_NeverLiftsAPathOnlyRowAboveANameMatch()
+    {
+        // Strict AND: a true name match (both words in the name) stays in
+        // the name band — first inside that band, but below every name match
+        // a used path row can never rise.
+        SearchResult name = new("ShareX Screenshots", @"D:\ShareX Screenshots", true);
+        SearchResult usedPath = new("2026-03", @"D:\ShareX\Screenshots\2026-03", true);
+        SearchResult plainPath = new("2026-11", @"D:\ShareX\Screenshots\2026-11", true);
+        SearchResult usedDeep = new("Alpha", @"D:\ShareX\Screenshots\Archive\Alpha", true);
+
+        var shaped = SearchResultRanker.Shape(
+            [plainPath, usedDeep, name, usedPath],
+            ["screenshot", "sharex"], SearchMatchMode.And, 12, matchPath: true,
+            usageRank: Usage(
+                @"D:\ShareX\Screenshots\2026-03",
+                @"D:\ShareX\Screenshots\Archive\Alpha"));
+
+        Assert.Equal(["ShareX Screenshots", "2026-03", "Alpha", "2026-11"],
+            shaped.Select(r => r.Name));
+    }
+
+    [Fact]
+    public void Usage_UnknownPathOrNoProvider_KeepsTheOldOrder()
+    {
+        var candidates = new[] { File("apple.txt"), File("application.txt"), File("apricot.txt") };
+        var plain = SearchResultRanker.Shape(candidates, "ap", 12).Select(r => r.Name).ToList();
+        var unknown = SearchResultRanker.Shape(
+                candidates, "ap", 12, usageRank: Usage(@"C:\Top\something-else.txt"))
+            .Select(r => r.Name).ToList();
+
+        Assert.Equal(["apple.txt", "application.txt", "apricot.txt"], plain);
+        Assert.Equal(plain, unknown);
+    }
+
+    [Fact]
+    public void Usage_ThrowingProvider_CountsAsNeverUsed()
+    {
+        var shaped = SearchResultRanker.Shape(
+            [File("apple.txt"), File("apricot.txt")], "ap", 12,
+            usageRank: _ => throw new InvalidOperationException("store"));
+
+        Assert.Equal(["apple.txt", "apricot.txt"], shaped.Select(r => r.Name));
+    }
+
+    [Fact]
+    public void Usage_KindOnlyList_PutsUsedRowsFirst()
+    {
+        var shaped = SearchResultRanker.ShapeAll(
+            [File("zeta.txt"), File("alpha.txt")], 12, Usage(@"C:\Top\zeta.txt"));
+
+        Assert.Equal(["zeta.txt", "alpha.txt"], shaped.Select(r => r.Name));
+    }
+
+    [Fact]
     public void SingleWord_MatchesLegacyOverloadInBothModes()
     {
         // Contract lock: one word behaves exactly like the legacy query
@@ -125,7 +352,9 @@ public sealed class SearchResultRankerTests
         var legacy = SearchResultRanker.Shape(candidates, "app", 12).Select(r => r.Name).ToList();
         var and = SearchResultRanker.Shape(candidates, ["app"], SearchMatchMode.And, 12).Select(r => r.Name).ToList();
         var or = SearchResultRanker.Shape(candidates, ["app"], SearchMatchMode.Or, 12).Select(r => r.Name).ToList();
-        Assert.Equal(["apple.txt", "a-app.txt", "pineapple.txt", "sapphire.txt"], legacy);
+        // "sapphire" matches at index 1, "pineapple" at index 4: same tier,
+        // so the earlier position wins (owner rule 2026-11-16).
+        Assert.Equal(["apple.txt", "a-app.txt", "sapphire.txt", "pineapple.txt"], legacy);
         Assert.Equal(legacy, and);
         Assert.Equal(legacy, or);
     }

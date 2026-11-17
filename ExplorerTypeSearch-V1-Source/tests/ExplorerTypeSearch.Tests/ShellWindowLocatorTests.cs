@@ -74,6 +74,22 @@ public sealed class ShellWindowLocatorTests
         Assert.Equal(expected, ShellWindowLocator.TitleMatchesVisibleTab(title, locationName, folderPath));
     }
 
+    [Theory]
+    [InlineData("Downloads and 1 more tab - File Explorer", true)]
+    [InlineData("Downloads and 2 more tabs - File Explorer", true)]
+    [InlineData("This PC and 10 more tabs - File Explorer", true)]
+    [InlineData("Downloads and 1 more tab", true)]
+    [InlineData("Pictures \u2013 and 1 more tab \u2013 File Explorer", true)]
+    [InlineData("Downloads - File Explorer", false)]
+    [InlineData("This PC", false)]
+    [InlineData("Q3 - final - File Explorer", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void TitleHasMoreTabs_DetectsTheExplorerClause(string? title, bool expected)
+    {
+        Assert.Equal(expected, ShellWindowLocator.TitleHasMoreTabs(title));
+    }
+
     [Fact]
     public void TryFolderFromActiveView_Null_ReturnsEmpty_NeverThrows()
     {

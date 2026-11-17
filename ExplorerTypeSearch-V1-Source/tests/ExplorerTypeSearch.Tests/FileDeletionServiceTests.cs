@@ -27,6 +27,15 @@ public sealed class FileDeletionServiceTests
     }
 
     [Fact]
+    public void FlagsFor_PinsNativeConfirmAndTheTooLargeWarning()
+    {
+        // FOF_NOCONFIRMMKDIR | FOF_WANTNUKEWARNING | FOF_ALLOWUNDO
+        Assert.Equal(0x4240, FileDeletionService.FlagsFor(permanent: false));
+        // A permanent delete keeps the warning but asks for no undo.
+        Assert.Equal(0x4200, FileDeletionService.FlagsFor(permanent: true));
+    }
+
+    [Fact]
     public void Delete_MissingPath_Cancelled_NeverThrows()
     {
         var svc = new FileDeletionService();

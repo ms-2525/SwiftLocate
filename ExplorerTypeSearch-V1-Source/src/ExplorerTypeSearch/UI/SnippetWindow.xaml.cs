@@ -36,6 +36,11 @@ public partial class SnippetWindow : Window, ISnippetView
         SnippetStore.Message(SnippetStore.SaveResult.ReservedByAlias)
             ?? "That word is a folder alias — pick a different trigger.";
 
+    /// <summary>The exact refusal for a word a list alias already owns.</summary>
+    private static readonly string ListReservedMessage =
+        SnippetStore.Message(SnippetStore.SaveResult.ReservedByListAlias)
+            ?? "That word is a list alias — pick a different trigger.";
+
     /// <summary>The exact refusal for the built-in <c>@recent</c> trigger.</summary>
     private static readonly string BuiltInReservedMessage =
         RecentScope.TriggerReservedSentence;
@@ -43,6 +48,7 @@ public partial class SnippetWindow : Window, ISnippetView
     private readonly WindowPlacementPin _pin = new();
     private IReadOnlyList<SnippetItem> _items = Array.Empty<SnippetItem>();
     private Func<string, bool>? _aliasOwner;
+    private Func<string, bool>? _listOwner;
     private string? _editingTrigger;
     private bool _duplicateHint;
     // The mid-word note the form derives from the live trigger box (null when
@@ -124,6 +130,7 @@ public partial class SnippetWindow : Window, ISnippetView
             _items = state.Items ?? Array.Empty<SnippetItem>();
             _editingTrigger = state.EditingTrigger;
             _aliasOwner = state.AliasOwner;
+            _listOwner = state.ListOwner;
             _duplicateHint = false;
             PaintEnabledPill();
             HeaderCount.Text = _items.Count == 1
@@ -477,7 +484,9 @@ public partial class SnippetWindow : Window, ISnippetView
             bool builtIn = !duplicate && !sameAsBefore && RecentScope.IsReservedTrigger(typed);
             bool reserved = !duplicate && !builtIn && !sameAsBefore
                 && SnippetStore.IsReservedByAlias(typed, _aliasOwner);
-            bool blocked = duplicate || reserved || builtIn;
+            bool listReserved = !duplicate && !builtIn && !reserved && !sameAsBefore
+                && SnippetStore.IsReservedByListAlias(typed, _listOwner);
+            bool blocked = duplicate || reserved || listReserved || builtIn;
             SubmitButton.IsHitTestVisible = !blocked;
             SubmitButton.Opacity = blocked ? 0.5 : 1.0;
             if (blocked)
@@ -487,7 +496,9 @@ public partial class SnippetWindow : Window, ISnippetView
                     ? DuplicateMessage
                     : builtIn
                         ? BuiltInReservedMessage
-                        : AliasReservedMessage;
+                        : reserved
+                            ? AliasReservedMessage
+                            : ListReservedMessage;
                 ErrorText.Visibility = Visibility.Visible;
             }
             else if (_duplicateHint)

@@ -65,6 +65,47 @@ public sealed class FolderPanelKeyboardTests
     }
 
     [Fact]
+    public void ForegroundChangeOutsideThePanel_ReleasesKeyboard()
+    {
+        // Folder-Panel-Spec: any foreground change releases the keyboard. A
+        // panel that kept it would append the owner's typing to its filter and
+        // still let Enter/Esc reach the dialog.
+        var scope = new Scope();
+        var controller = scope.EnabledWithKeyboard();
+        Assert.True(controller.OwnsKeyboard);
+        // The foreground is no longer this picker (or the program owning it).
+        scope.Probe.OnProbe = _ => null;
+
+        controller.Observe(Foreground);
+
+        Assert.False(controller.OwnsKeyboard);
+    }
+
+    [Fact]
+    public void ForegroundOnTheDialogsOwnWindow_KeepsKeyboard()
+    {
+        var scope = new Scope();
+        var controller = scope.EnabledWithKeyboard();
+        Assert.True(controller.OwnsKeyboard);
+
+        controller.Observe(Dialog);
+
+        Assert.True(controller.OwnsKeyboard);
+    }
+
+    [Fact]
+    public void OptionsClicked_ReleasesKeyboard_BeforeTheMenuOpens()
+    {
+        var scope = new Scope();
+        var controller = scope.EnabledWithKeyboard();
+        Assert.True(controller.OwnsKeyboard);
+
+        scope.View.RaiseOptionsClicked();
+
+        Assert.False(controller.OwnsKeyboard);
+    }
+
+    [Fact]
     public void SearchBoxClicked_Disabled_DoesNothing()
     {
         // Shown (event wired), then switched off: a stale search-bar click

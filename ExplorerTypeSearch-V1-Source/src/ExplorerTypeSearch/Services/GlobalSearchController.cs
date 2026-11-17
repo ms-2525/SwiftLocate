@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 
 namespace ExplorerTypeSearch.Services;
@@ -15,8 +16,13 @@ namespace ExplorerTypeSearch.Services;
 /// </summary>
 public sealed class GlobalSearchController : IDisposable
 {
-    /// <summary>Typing pause before the whole-disk query is sent.</summary>
-    public const int DebounceMs = 300;
+    /// <summary>
+    /// Card sentence while the whole-disk answer is still on its way. It
+    /// replaces the "No files or folders match …" sentence, because a box
+    /// waiting for Everything is not a verdict: the owner saw "no result" and
+    /// then the rows arrive (owner report 2026-11-15).
+    /// </summary>
+    public const string SearchingSentence = "Searching the whole disk…";
 
     /// <summary>
     /// How long one close suppresses the next trigger. This exists only for
@@ -36,10 +42,27 @@ public sealed class GlobalSearchController : IDisposable
     public const string AliasReservedSentence =
         "That word is a snippet trigger — pick a different alias.";
 
+    /// <summary>
+    /// Refusal when the typed folder-alias name is already a saved list
+    /// alias (one name is either kind, never both).
+    /// </summary>
+    public const string ListAliasReservedSentence =
+        "That word is a list alias — pick a different name.";
+
+    /// <summary>
+    /// Refusal when the typed list name is already a saved folder alias
+    /// (one name is either kind, never both).
+    /// </summary>
+    public const string FolderAliasReservedSentence =
+        "That word is a folder alias — pick a different name.";
+
+    /// <summary>Exact empty sentence for a list alias with no rows.</summary>
+    public const string ListEmptySentence =
+        "This list is empty — add files or folders from Manage.";
+
     /// <summary>Exact empty sentence when nothing has been opened yet.</summary>
     public const string RecentNothingOpenedSentence =
         "Nothing has been opened from Global Search yet.";
-
     /// <summary>Exact empty sentence when every remembered path is missing.</summary>
     public const string RecentNoneAvailableSentence =
         "No recent items are available.";
@@ -62,6 +85,7 @@ public sealed class GlobalSearchController : IDisposable
     private readonly GlobalSearchRecent _recent;
     private readonly ExcludedPaths _exclusions;
     private readonly FolderAliases _aliases;
+    private readonly ListAliases _lists;
     private readonly GlobalSearchSettings _settings;
     private readonly FolderPanelSettings _panelSettings;
     private readonly SearchSettings _rootSettings;
@@ -78,6 +102,7 @@ public sealed class GlobalSearchController : IDisposable
 
     private IGlobalSearchView? _view;
     private CancellationTokenSource? _diskCts;
+    private long _diskStartedAt;
     private int _diskRequest;
     private IReadOnlyList<SearchResult>? _disk;
     private string _query = string.Empty;
@@ -100,6 +125,10 @@ public sealed class GlobalSearchController : IDisposable
     private string? _exclusionsPageError;
     private bool _aliasesPageOpen;
     private string? _aliasesPageError;
+    private bool _listsPageOpen;
+    private string? _listsPageError;
+    private string? _listItemsAlias;
+    private string? _listItemsError;
     // The alias that currently scopes the box (null = ordinary search). Holds
     // the live entry only while a bare alias is on screen, so the view's
     // empty-Enter can open that folder.
@@ -116,9 +145,7 @@ public sealed class GlobalSearchController : IDisposable
     private long _lastCloseMs;
 
     /// <summary>
-    /// Creates the controller. <paramref name="debounce"/> lets tests run
-    /// without a dispatcher timer; production passes the dispatcher-backed
-    /// timer factory. Never throws.
+    /// Creates the controller. Never throws.
     /// </summary>
     public GlobalSearchController(
         Func<IGlobalSearchView> viewFactory,
@@ -139,10 +166,10 @@ public sealed class GlobalSearchController : IDisposable
         Func<string, bool> showProperties,
         Func<string, bool> navigateExisting,
         Func<string, bool> openNewWindow,
-        Func<Action, CancellationToken, Task>? delay = null,
         FolderAliases? aliases = null,
         Func<string, bool>? aliasReserved = null,
-        GlobalSearchRecent? recent = null)
+        GlobalSearchRecent? recent = null,
+        ListAliases? lists = null)
     {
         _viewFactory = viewFactory;
         _placement = placement;
@@ -152,6 +179,7 @@ public sealed class GlobalSearchController : IDisposable
         _recent = recent ?? new GlobalSearchRecent();
         _exclusions = exclusions;
         _aliases = aliases ?? new FolderAliases();
+        _lists = lists ?? new ListAliases();
         _settings = settings;
         _panelSettings = panelSettings;
         _rootSettings = rootSettings;
@@ -165,10 +193,7 @@ public sealed class GlobalSearchController : IDisposable
         _navigateExisting = navigateExisting;
         _openNewWindow = openNewWindow;
         _aliasReserved = aliasReserved;
-        Delay = delay ?? DefaultDelay;
     }
-
-    private Func<Action, CancellationToken, Task> Delay { get; }
 
     /// <summary>True while Global Search window is on screen.</summary>
     public bool IsVisible => _view?.IsVisible == true;
@@ -187,6 +212,26 @@ public sealed class GlobalSearchController : IDisposable
     /// (docs/Global-Search-Spec.md rule 9). Never thrown by listeners.
     /// </summary>
     public event Func<ShortcutGesture, bool, string?>? ShortcutNeedsApply;
+
+    /// <summary>
+    /// Builds the window at idle so the owner's first shortcut does not pay
+    /// the XAML/JIT bill (measured 2026-11-16: 276 ms in a cold process).
+    /// Off stays inert: no window is created while the component is switched
+    /// off. Never throws.
+    /// </summary>
+    public void Warm()
+    {
+        try
+        {
+            if (_disposed || !_settings.Enabled)
+                return;
+            EnsureView();
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("globalsearch", AppLogger.ErrorCategory(ex));
+        }
+    }
 
     /// <summary>
     /// Opens Global Search (shortcut). No-op while the component is off —
@@ -212,6 +257,10 @@ public sealed class GlobalSearchController : IDisposable
             _exclusionsPageError = null;
             _aliasesPageOpen = false;
             _aliasesPageError = null;
+            _listsPageOpen = false;
+            _listsPageError = null;
+            _listItemsAlias = null;
+            _listItemsError = null;
             _scopeEntry = null;
             _emptyText = null;
             _keywordError = null;
@@ -272,6 +321,10 @@ public sealed class GlobalSearchController : IDisposable
             _exclusionsPageError = null;
             _aliasesPageOpen = false;
             _aliasesPageError = null;
+            _listsPageOpen = false;
+            _listsPageError = null;
+            _listItemsAlias = null;
+            _listItemsError = null;
             _scopeEntry = null;
             _emptyText = null;
             _keywordError = null;
@@ -340,6 +393,10 @@ public sealed class GlobalSearchController : IDisposable
             _exclusionsPageError = null;
             _aliasesPageOpen = false;
             _aliasesPageError = null;
+            _listsPageOpen = false;
+            _listsPageError = null;
+            _listItemsAlias = null;
+            _listItemsError = null;
             _scopeEntry = null;
             _emptyText = null;
             _recentOnly = false;
@@ -425,8 +482,10 @@ public sealed class GlobalSearchController : IDisposable
             if (!enabled)
                 Close();
             else
-                _view?.Render(Array.Empty<GlobalSearchSection>(), -1, string.Empty,
-                    null, Gesture.ToDisplay(), true, null);
+                // Full paint, not a bare list render: the settings page must
+                // show the new ON state (the OFF pill and the shortcut note
+                // otherwise stay stale and a second click early-returns).
+                Paint(_view);
             AppLogger.GlobalSearchChanged(enabled ? "on" : "off");
         }
         catch (Exception ex)
@@ -486,6 +545,13 @@ public sealed class GlobalSearchController : IDisposable
                 CancelDisk();
                 _footer = parsed.IsConflict ? ConflictFooter() : null;
             }
+            else if (parsed.ListAlias is not null)
+            {
+                // A list alias is the same kind of closed list: local and
+                // instant, no disk query, in-flight answers cancelled.
+                CancelDisk();
+                _footer = parsed.IsConflict ? ConflictFooter() : null;
+            }
             else if (parsed.Alias is not null)
             {
                 ResolveAliasState(parsed);
@@ -495,7 +561,7 @@ public sealed class GlobalSearchController : IDisposable
                 _footer = ConflictFooter();
             }
             Paint(view);
-            if (!_recentOnly)
+            if (!_recentOnly && parsed.ListAlias is null)
                 StartDiskQuery(view);
         }
         catch (Exception ex)
@@ -505,12 +571,12 @@ public sealed class GlobalSearchController : IDisposable
     }
 
     /// <summary>
-    /// Parses the box with the live alias store, so the same rules apply to
+    /// Parses the box with the live alias stores, so the same rules apply to
     /// the controller's state and to the source's scoped query.
     /// Never throws.
     /// </summary>
     private GlobalSearchQuery.ParsedQuery ParseQuery() =>
-        GlobalSearchQuery.Parse(_query, _aliases.Exists);
+        GlobalSearchQuery.Parse(_query, _aliases.Exists, _lists.Exists);
 
     /// <summary>
     /// Sets the screen state for a resolved alias (docs/Folder-Aliases-Logic.md
@@ -680,12 +746,38 @@ public sealed class GlobalSearchController : IDisposable
     }
 
     /// <summary>
+    /// The exact empty sentence for a list-alias scope (docs/List-Aliases-Logic.md
+    /// rule 2), or null while rows are visible. Never throws.
+    /// </summary>
+    private string? ListEmptyText(
+        GlobalSearchQuery.ParsedQuery parsed, GlobalSearchResult result, string alias)
+    {
+        try
+        {
+            if (result.FlatRows.Count != 0)
+                return null;
+            // Both keywords keep the existing refusal footer and the generic
+            // empty card, exactly like an ordinary search.
+            if (parsed.IsConflict)
+                return null;
+            if (_lists.ItemCount(alias) == 0)
+                return ListEmptySentence;
+            if (parsed.Words.Count != 0)
+                return $"No items in @{alias} match “{string.Join(" ", parsed.Words)}”.";
+            return $"No items in @{alias} match this filter.";
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Records one successful open in the Recent list and saves through the
     /// one funnel. The count and time are never shown and never logged.
     /// Never throws.
     /// </summary>
-    private void RecordRecent(string path, bool isFolder)
-    {
+    private void RecordRecent(string path, bool isFolder)    {
         try
         {
             if (!_recent.Record(path, isFolder, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()))
@@ -703,8 +795,7 @@ public sealed class GlobalSearchController : IDisposable
     /// Copies the live Recent list into the root settings object before the
     /// one save funnel runs. Never throws.
     /// </summary>
-    private void SyncRecentSettings()
-    {
+    private void SyncRecentSettings()    {
         try { _rootSettings.RecentItems = _recent.ToSaved().ToList(); }
         catch { }
     }
@@ -730,6 +821,28 @@ public sealed class GlobalSearchController : IDisposable
         }
     }
 
+    /// <summary>
+    /// A Recent row's ×: forgets only that path and saves at once. History,
+    /// Favourites, aliases, exclusions, and disk files stay untouched. An
+    /// unknown or blank path changes nothing. Never throws.
+    /// </summary>
+    private void OnRecentRemoveRequested(IGlobalSearchView view, string path)
+    {
+        try
+        {
+            if (!_recent.Remove(path))
+                return;
+            _footer = null;
+            SyncRecentSettings();
+            Persist();
+            Paint(view);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("globalsearch", AppLogger.ErrorCategory(ex));
+        }
+    }
+
     private void StartDiskQuery(IGlobalSearchView view)
     {
         CancelDisk();
@@ -737,48 +850,95 @@ public sealed class GlobalSearchController : IDisposable
         if (text.Length == 0)
             return;
         GlobalSearchQuery.ParsedQuery parsed = ParseQuery();
-        // `@recent` is a closed remembered list: it never reaches Everything.
-        if (parsed.RecentOnly)
+        // The one rule for both the send and the pending card: `@recent` never
+        // reaches Everything, a dead alias folder sends nothing (rule 7), a
+        // bare alias is a jump (rule 8), and a conflict builds no query.
+        if (!ShouldQueryDisk(parsed))
             return;
-        // A dead alias folder must never reach Everything (rule 7); a bare
-        // alias is a jump (rule 8). Both send nothing.
-        if (parsed.Alias is not null)
-        {
-            if (!IsAliasFolderLive(parsed) || !GlobalSearchQuery.CanQuery(parsed))
-                return;
-        }
-        else if (GlobalSearchQuery.Build(parsed).Length == 0)
-        {
-            return;
-        }
         var cts = new CancellationTokenSource();
         _diskCts = cts;
         int request = ++_diskRequest;
         int limit = Math.Clamp(_settings.MaxResults, 1, DiskResultCap);
-        _ = RunDiskQueryAsync(view, text, limit, request, cts.Token);
+        // The view must be painted on the thread that created it. The partial
+        // callback arrives on a worker thread, so the UI context is captured
+        // here, at the view's own query event.
+        SynchronizationContext? ui = SynchronizationContext.Current;
+        long startedAt = Stopwatch.GetTimestamp();
+        _diskStartedAt = startedAt;
+        _ = RunDiskQueryAsync(
+            view, text, limit, request, cts.Token, ui, startedAt,
+            parsed.Words.Count, text.Length);
+    }
+
+    /// <summary>
+    /// True when this box must ask Everything something. The one rule behind
+    /// both the send (<see cref="StartDiskQuery"/>) and the pending card, so
+    /// the two can never disagree. Never throws.
+    /// </summary>
+    private bool ShouldQueryDisk(GlobalSearchQuery.ParsedQuery parsed)
+    {
+        if (parsed.RecentOnly)
+            return false;
+        // The folder-alias picker is a local list: an empty box or a lone
+        // `@prefix` never asks Everything (docs/Folder-Aliases-Logic.md rule
+        // 20). The same predicate draws the picker, so they cannot disagree.
+        if (GlobalSearchFilter.IsAliasPicker(_aliases.Entries, _query))
+            return false;
+        if (parsed.Alias is not null)
+            return IsAliasFolderLive(parsed) && GlobalSearchQuery.CanQuery(parsed);
+        return GlobalSearchQuery.Build(parsed).Length != 0;
     }
 
     private async Task RunDiskQueryAsync(
-        IGlobalSearchView view, string text, int limit, int request, CancellationToken token)
+        IGlobalSearchView view, string text, int limit, int request, CancellationToken token,
+        SynchronizationContext? ui, long startedAt, int words, int chars)
     {
+        var state = new PartialState();
         try
         {
-            await Delay(() => { }, token).ConfigureAwait(true);
+            // No debounce: the name band paints within ~60-130 ms of the key
+            // (measured 2026-11-16) and the only expensive band — the whole
+            // disk path scan — carries its own settle window inside the source
+            // (EverythingGlobalSearchSource.PathBandSettleMs), where it can be
+            // dropped without waiting. A keystroke therefore costs a render
+            // (~19 ms for 43 rows, measured) plus the name band, never a
+            // 150 ms pause before anything is asked.
             token.ThrowIfCancellationRequested();
-            IReadOnlyList<SearchResult> rows = await _search.SearchAsync(text, limit, token)
-                .ConfigureAwait(true);
+            IReadOnlyList<SearchResult> rows;
+            if (_search is IPartialGlobalSearchSource streaming)
+            {
+                // Name matches paint while the slower path tail is still being
+                // fetched (docs/Global-Search-Files-Logic.md §6).
+                rows = await streaming.SearchAsync(
+                        text, limit, token,
+                        early => OnPartialRows(
+                            view, early, request, token, ui, state, startedAt, words, chars))
+                    .ConfigureAwait(true);
+            }
+            else
+            {
+                rows = await _search.SearchAsync(text, limit, token)
+                    .ConfigureAwait(true);
+            }
+            // The final answer owns the list from here: a partial that was
+            // posted but not yet run must never overwrite it.
+            Interlocked.Exchange(ref state.Final, 1);
             token.ThrowIfCancellationRequested();
             if (request != _diskRequest || _disposed)
                 return;
-            _disk = rows ?? Array.Empty<SearchResult>();
+            IReadOnlyList<SearchResult> finalRows = rows ?? Array.Empty<SearchResult>();
+            _disk = finalRows;
+            AppLogger.GlobalSearchQuery("final", ElapsedMs(startedAt), finalRows.Count, words, chars);
             Refresh(view);
         }
         catch (OperationCanceledException)
         {
             // Superseded by a newer keystroke or a close: nothing to paint.
+            Interlocked.Exchange(ref state.Final, 1);
         }
         catch (Exception ex)
         {
+            Interlocked.Exchange(ref state.Final, 1);
             if (request != _diskRequest)
                 return;
             // Fail-soft (spec shadow path 4): local lists stay usable.
@@ -795,8 +955,78 @@ public sealed class GlobalSearchController : IDisposable
         }
     }
 
+    /// <summary>
+    /// Hands the early name-band rows to the UI thread. The source calls this
+    /// on a worker thread; <see cref="ApplyPartial"/> re-checks the request so
+    /// a late post for a superseded query paints nothing. Never throws.
+    /// </summary>
+    private void OnPartialRows(
+        IGlobalSearchView view, IReadOnlyList<SearchResult> rows, int request,
+        CancellationToken token, SynchronizationContext? ui, PartialState state,
+        long startedAt, int words, int chars)
+    {
+        try
+        {
+            if (rows is null || rows.Count == 0)
+                return;
+            if (ui is null)
+            {
+                ApplyPartial(view, rows, request, token, state, startedAt, words, chars);
+                return;
+            }
+            ui.Post(
+                _ => ApplyPartial(view, rows, request, token, state, startedAt, words, chars),
+                null);
+        }
+        catch
+        {
+            // A shut-down UI context is not a search failure.
+        }
+    }
+
+    /// <summary>
+    /// Paints the early name-band answer. It is the same screen state the
+    /// final answer paints, only sooner; the final answer replaces it when
+    /// the path tail lands. Never throws.
+    /// </summary>
+    private void ApplyPartial(
+        IGlobalSearchView view, IReadOnlyList<SearchResult> rows, int request,
+        CancellationToken token, PartialState state, long startedAt, int words, int chars)
+    {
+        try
+        {
+            if (Volatile.Read(ref state.Final) != 0
+                || _disposed
+                || request != _diskRequest
+                || token.IsCancellationRequested)
+                return;
+            _disk = rows;
+            AppLogger.GlobalSearchQuery("partial", ElapsedMs(startedAt), rows.Count, words, chars);
+            Refresh(view);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("globalsearch", AppLogger.ErrorCategory(ex));
+        }
+    }
+
+    /// <summary>Milliseconds since the keystroke that started this query.</summary>
+    private static long ElapsedMs(long startedAt) =>
+        (long)Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds;
+
+    /// <summary>
+    /// Per-query phase flag: 0 while the name band may still paint, 1 once the
+    /// final answer (or a failure/cancel) owns the list.
+    /// </summary>
+    private sealed class PartialState
+    {
+        public int Final;
+    }
+
     private void CancelDisk()
     {
+        if (_diskCts is not null)
+            AppLogger.GlobalSearchQueryCancelled(ElapsedMs(_diskStartedAt));
         try
         {
             _diskCts?.Cancel();
@@ -811,12 +1041,15 @@ public sealed class GlobalSearchController : IDisposable
     {
         if (view is null)
             return;
+        long paintStartedAt = Stopwatch.GetTimestamp();
         GlobalSearchQuery.ParsedQuery parsed = ParseQuery();
         _recentOnly = parsed.RecentOnly;
         // The scope holds whenever the first word names a saved alias, even if
-        // its folder is gone (rule 7): Favourites and History stay hidden.
-        bool scoped = parsed.Alias is not null;
-        bool live = scoped && IsAliasFolderLive(parsed);
+        // its folder is gone (rule 7): Favourites and History stay hidden. A
+        // list scope is always live: its rows are picked by hand.
+        bool listScoped = parsed.ListAlias is not null;
+        bool scoped = parsed.Alias is not null || listScoped;
+        bool live = (parsed.Alias is not null && IsAliasFolderLive(parsed)) || listScoped;
         GlobalSearchResult result;
         if (parsed.RecentOnly)
         {
@@ -826,6 +1059,18 @@ public sealed class GlobalSearchController : IDisposable
                 parsed.Kind,
                 (path, isFolder) => isFolder ? _folderExists(path) : _fileExists(path));
             _emptyText = RecentEmptyText(parsed, result);
+        }
+        else if (listScoped)
+        {
+            string listName = parsed.ListAlias ?? string.Empty;
+            result = GlobalSearchFilter.ApplyList(
+                _lists.Items(listName),
+                listName,
+                _query,
+                parsed.Kind,
+                (path, isFolder) => isFolder ? _folderExists(path) : _fileExists(path),
+                _recent.OpensOf);
+            _emptyText = ListEmptyText(parsed, result, listName);
         }
         else
         {
@@ -837,7 +1082,9 @@ public sealed class GlobalSearchController : IDisposable
                 _settings.ShowHistory,
                 parsed.Kind,
                 _folderExists,
-                scoped);
+                scoped,
+                _recent.OpensOf,
+                _aliases.Entries);
         }
         int selected = IndexOfSelected(result);
         _selected = selected;
@@ -853,6 +1100,22 @@ public sealed class GlobalSearchController : IDisposable
             _selectedKind = null;
         }
         string? footer = _footer ?? result.Notice;
+        // A bare list with rows keeps its hint in the footer: the empty card
+        // only ever shows when there are no rows to narrow.
+        if (footer is null && listScoped && result.FlatRows.Count != 0
+            && parsed.Words.Count == 0 && parsed.Kind == SearchKind.Any)
+            footer = $"Type to narrow @{parsed.ListAlias}, or press Enter to open the highlighted item.";
+        // No disk answer yet (the debounce has not even fired) with nothing
+        // local to show: that is "still looking", not "nothing matches". The
+        // false no-match card was the visible half of the slow-feeling search.
+        string? emptyText = _emptyText;
+        if (emptyText is null
+            && result.FlatRows.Count == 0
+            && _disk is null
+            && ShouldQueryDisk(parsed))
+        {
+            emptyText = SearchingSentence;
+        }
         view.Render(
             result.Sections,
             selected,
@@ -861,7 +1124,7 @@ public sealed class GlobalSearchController : IDisposable
             Gesture.ToDisplay(),
             _settings.Enabled,
             null,
-            _emptyText,
+            emptyText,
             live || parsed.RecentOnly);
         view.ShowSettings(
             _settingsOpen,
@@ -912,6 +1175,50 @@ public sealed class GlobalSearchController : IDisposable
             catch { }
         }
         view.ShowAliasesPage(_aliasesPageOpen, aliasRows, _aliasesPageError);
+        IReadOnlyList<ListAliasPageEntry> listRows =
+            Array.Empty<ListAliasPageEntry>();
+        if (_listsPageOpen && _listItemsAlias is null)
+        {
+            try
+            {
+                var rows = new List<ListAliasPageEntry>(_lists.Count);
+                foreach (string name in _lists.Names)
+                    rows.Add(new ListAliasPageEntry(name, _lists.ItemCount(name)));
+                listRows = rows;
+            }
+            catch { }
+        }
+        view.ShowListsPage(_listsPageOpen && _listItemsAlias is null, listRows, _listsPageError);
+        IReadOnlyList<ListAliasItemEntry> itemRows =
+            Array.Empty<ListAliasItemEntry>();
+        if (_listItemsAlias is not null)
+        {
+            try
+            {
+                var rows = new List<ListAliasItemEntry>();
+                foreach (ListAliasItem item in _lists.Items(_listItemsAlias))
+                {
+                    bool exists = true;
+                    try
+                    {
+                        exists = item.IsFolder
+                            ? _folderExists(item.Path)
+                            : _fileExists(item.Path);
+                    }
+                    catch { exists = true; }
+                    rows.Add(new ListAliasItemEntry(item.Path, item.IsFolder, exists));
+                }
+                itemRows = rows;
+            }
+            catch { }
+        }
+        view.ShowListItemsPage(
+            _listItemsAlias is not null,
+            _listItemsAlias ?? string.Empty,
+            itemRows,
+            _listItemsError);
+        AppLogger.GlobalSearchPaint(
+            ElapsedMs(paintStartedAt), result.FlatRows.Count, result.Sections.Count);
     }
 
     /// <summary>
@@ -1416,6 +1723,10 @@ public sealed class GlobalSearchController : IDisposable
         {
             _settingsOpen = false;
             _favouritesPageOpen = false;
+            _listsPageOpen = false;
+            _listsPageError = null;
+            _listItemsAlias = null;
+            _listItemsError = null;
             _exclusionsPageOpen = true;
             _exclusionsPageError = null;
             view.SetRecorder(false, null, null);
@@ -1515,6 +1826,10 @@ public sealed class GlobalSearchController : IDisposable
             _settingsOpen = false;
             _favouritesPageOpen = false;
             _exclusionsPageOpen = false;
+            _listsPageOpen = false;
+            _listsPageError = null;
+            _listItemsAlias = null;
+            _listItemsError = null;
             _aliasesPageOpen = true;
             _aliasesPageError = null;
             view.SetRecorder(false, null, null);
@@ -1560,6 +1875,13 @@ public sealed class GlobalSearchController : IDisposable
             if (RecentScope.IsReservedAlias(alias))
             {
                 _aliasesPageError = RecentScope.AliasReservedSentence;
+                Paint(view);
+                return;
+            }
+            // One name is either a folder alias or a list alias, never both.
+            if (_lists.Exists(alias))
+            {
+                _aliasesPageError = ListAliasReservedSentence;
                 Paint(view);
                 return;
             }
@@ -1609,6 +1931,381 @@ public sealed class GlobalSearchController : IDisposable
         {
             AppLogger.Unexpected("globalsearch", AppLogger.ErrorCategory(ex));
         }
+    }
+
+    /// <summary>Never throws.</summary>
+    private void OnAliasRenameRequested(IGlobalSearchView view, string? oldAlias, string? newRaw)
+    {
+        try
+        {
+            string next = (newRaw ?? string.Empty).Trim();
+            if (next.Length == 0)
+            {
+                _aliasesPageError = "Type a new name first.";
+                Paint(view);
+                return;
+            }
+            if (RecentScope.IsReservedAlias(next))
+            {
+                _aliasesPageError = RecentScope.AliasReservedSentence;
+                Paint(view);
+                return;
+            }
+            if (_lists.Exists(next))
+            {
+                _aliasesPageError = ListAliasReservedSentence;
+                Paint(view);
+                return;
+            }
+            switch (_aliases.TryRename(oldAlias, next, _aliasReserved))
+            {
+                case FolderAliases.RenameResult.Renamed:
+                    _aliasesPageError = null;
+                    Persist();
+                    RefreshAfterAliasChange(view);
+                    break;
+                case FolderAliases.RenameResult.NotFound:
+                    break;
+                case FolderAliases.RenameResult.Duplicate:
+                    _aliasesPageError = "That alias is already used.";
+                    Paint(view);
+                    break;
+                case FolderAliases.RenameResult.InvalidAlias:
+                    _aliasesPageError = "An alias is 1–16 letters, numbers, - or _.";
+                    Paint(view);
+                    break;
+                default:
+                    _aliasesPageError = AliasReservedSentence;
+                    Paint(view);
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("globalsearch", AppLogger.ErrorCategory(ex));
+        }
+    }
+
+    private void OpenListsPage(IGlobalSearchView view)
+    {
+        try
+        {
+            _settingsOpen = false;
+            _favouritesPageOpen = false;
+            _exclusionsPageOpen = false;
+            _aliasesPageOpen = false;
+            _listsPageOpen = true;
+            _listsPageError = null;
+            _listItemsAlias = null;
+            _listItemsError = null;
+            view.SetRecorder(false, null, null);
+            Paint(view);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("globalsearch", AppLogger.ErrorCategory(ex));
+        }
+    }
+
+    /// <summary>Back from the My lists page returns to the settings page that opened it.</summary>
+    private void CloseListsPage(IGlobalSearchView view)
+    {
+        try
+        {
+            _listsPageOpen = false;
+            _listsPageError = null;
+            _listItemsAlias = null;
+            _listItemsError = null;
+            _settingsOpen = true;
+            Paint(view);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("globalsearch", AppLogger.ErrorCategory(ex));
+        }
+    }
+
+    private void OnListSubmitted(IGlobalSearchView view, string? aliasRaw)
+    {
+        try
+        {
+            string alias = (aliasRaw ?? string.Empty).Trim();
+            if (alias.Length == 0)
+            {
+                _listsPageError = "Type an alias name to start a list.";
+                Paint(view);
+                return;
+            }
+            if (RecentScope.IsReservedAlias(alias))
+            {
+                _listsPageError = RecentScope.AliasReservedSentence;
+                Paint(view);
+                return;
+            }
+            if (_aliases.Exists(alias))
+            {
+                _listsPageError = FolderAliasReservedSentence;
+                Paint(view);
+                return;
+            }
+            switch (_lists.TryAddList(alias, _aliasReserved))
+            {
+                case ListAliases.AddListResult.Added:
+                    _listsPageError = null;
+                    SyncListSettings();
+                    Persist();
+                    RefreshAfterListChange(view);
+                    break;
+                case ListAliases.AddListResult.Duplicate:
+                    _listsPageError = "That alias is already used.";
+                    Paint(view);
+                    break;
+                case ListAliases.AddListResult.InvalidAlias:
+                    _listsPageError = "An alias is 1–16 letters, numbers, - or _.";
+                    Paint(view);
+                    break;
+                default:
+                    _listsPageError = AliasReservedSentence;
+                    Paint(view);
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("globalsearch", AppLogger.ErrorCategory(ex));
+        }
+    }
+
+    private void OnListRenameRequested(IGlobalSearchView view, string? oldAlias, string? newRaw)
+    {
+        try
+        {
+            string next = (newRaw ?? string.Empty).Trim();
+            if (next.Length == 0)
+            {
+                _listsPageError = "Type a new name first.";
+                Paint(view);
+                return;
+            }
+            if (RecentScope.IsReservedAlias(next))
+            {
+                _listsPageError = RecentScope.AliasReservedSentence;
+                Paint(view);
+                return;
+            }
+            if (_aliases.Exists(next))
+            {
+                _listsPageError = FolderAliasReservedSentence;
+                Paint(view);
+                return;
+            }
+            switch (_lists.TryRename(oldAlias, next, _aliasReserved))
+            {
+                case ListAliases.RenameResult.Renamed:
+                    _listsPageError = null;
+                    if (string.Equals(_listItemsAlias, (oldAlias ?? string.Empty).Trim(),
+                        StringComparison.OrdinalIgnoreCase))
+                        _listItemsAlias = FolderAliases.NormalizeAlias(next);
+                    SyncListSettings();
+                    Persist();
+                    RefreshAfterListChange(view);
+                    break;
+                case ListAliases.RenameResult.NotFound:
+                    break;
+                case ListAliases.RenameResult.Duplicate:
+                    _listsPageError = "That alias is already used.";
+                    Paint(view);
+                    break;
+                case ListAliases.RenameResult.InvalidName:
+                    _listsPageError = "An alias is 1–16 letters, numbers, - or _.";
+                    Paint(view);
+                    break;
+                default:
+                    _listsPageError = AliasReservedSentence;
+                    Paint(view);
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("globalsearch", AppLogger.ErrorCategory(ex));
+        }
+    }
+
+    private void OnListRemoved(IGlobalSearchView view, string? alias)
+    {
+        try
+        {
+            if (!_lists.RemoveList(alias))
+                return;
+            if (string.Equals(_listItemsAlias, (alias ?? string.Empty).Trim(),
+                StringComparison.OrdinalIgnoreCase))
+                _listItemsAlias = null;
+            _listsPageError = null;
+            _listItemsError = null;
+            SyncListSettings();
+            Persist();
+            RefreshAfterListChange(view);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("globalsearch", AppLogger.ErrorCategory(ex));
+        }
+    }
+
+    private void OnListOpenRequested(IGlobalSearchView view, string? alias)
+    {
+        try
+        {
+            if (!_lists.Exists(alias))
+                return;
+            _listItemsAlias = FolderAliases.NormalizeAlias(alias);
+            _listItemsError = null;
+            Paint(view);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("globalsearch", AppLogger.ErrorCategory(ex));
+        }
+    }
+
+    /// <summary>Back from a list's Items page returns to the My lists page.</summary>
+    private void CloseListItems(IGlobalSearchView view)
+    {
+        try
+        {
+            _listItemsAlias = null;
+            _listItemsError = null;
+            Paint(view);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("globalsearch", AppLogger.ErrorCategory(ex));
+        }
+    }
+
+    private void OnListItemSubmitted(IGlobalSearchView view, string? alias, string? pathRaw)
+    {
+        try
+        {
+            string name = FolderAliases.NormalizeAlias(alias);
+            if (!_lists.Exists(name))
+                return;
+            string path = (pathRaw ?? string.Empty).Trim();
+            if (path.Length == 0)
+            {
+                _listItemsError = "Type a file or folder path to add.";
+                Paint(view);
+                return;
+            }
+            switch (_lists.TryAddItem(name, path, _fileExists, _folderExists))
+            {
+                case ListAliases.AddItemResult.Added:
+                    _listItemsError = null;
+                    SyncListSettings();
+                    Persist();
+                    RefreshAfterListChange(view);
+                    break;
+                case ListAliases.AddItemResult.NoSuchList:
+                    break;
+                case ListAliases.AddItemResult.Duplicate:
+                    _listItemsError = "That file or folder is already in this list.";
+                    Paint(view);
+                    break;
+                case ListAliases.AddItemResult.InvalidPath:
+                    _listItemsError = "Type a file or folder path to add.";
+                    Paint(view);
+                    break;
+                case ListAliases.AddItemResult.NotFoundOnDisk:
+                    _listItemsError = "That file or folder was not found.";
+                    Paint(view);
+                    break;
+                default:
+                    _listItemsError = "This list holds 200 items — remove one to add another.";
+                    Paint(view);
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("globalsearch", AppLogger.ErrorCategory(ex));
+        }
+    }
+
+    private void OnListItemRemoved(IGlobalSearchView view, string? alias, string? path)
+    {
+        try
+        {
+            if (!_lists.RemoveItem(alias, path))
+                return;
+            _listItemsError = null;
+            SyncListSettings();
+            Persist();
+            RefreshAfterListChange(view);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("globalsearch", AppLogger.ErrorCategory(ex));
+        }
+    }
+
+    private void OnListItemMoved(IGlobalSearchView view, string? alias, string? path, int delta)
+    {
+        try
+        {
+            if (!_lists.MoveItem(alias, path, delta))
+                return;
+            _listItemsError = null;
+            SyncListSettings();
+            Persist();
+            RefreshAfterListChange(view);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("globalsearch", AppLogger.ErrorCategory(ex));
+        }
+    }
+
+    private void OnListSorted(IGlobalSearchView view, string? alias)
+    {
+        try
+        {
+            if (!_lists.Sort(alias))
+                return;
+            _listItemsError = null;
+            SyncListSettings();
+            Persist();
+            RefreshAfterListChange(view);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("globalsearch", AppLogger.ErrorCategory(ex));
+        }
+    }
+
+    /// <summary>
+    /// Copies the live list aliases into the root settings object before the
+    /// one save funnel runs. Never throws.
+    /// </summary>
+    private void SyncListSettings()
+    {
+        try { _rootSettings.ListAliases = _lists.ToSaved().ToList(); }
+        catch { }
+    }
+
+    /// <summary>
+    /// Drops any painted disk answer and asks again, so a list change applies
+    /// to the next query at once. The box itself keeps its text. Never throws.
+    /// </summary>
+    private void RefreshAfterListChange(IGlobalSearchView view)
+    {
+        _disk = null;
+        _emptyText = null;
+        GlobalSearchQuery.ParsedQuery parsed = ParseQuery();
+        if (parsed.IsConflict)
+            _footer = ConflictFooter();
+        Paint(view);
+        StartDiskQuery(view);
     }
 
     /// <summary>
@@ -1783,6 +2480,7 @@ public sealed class GlobalSearchController : IDisposable
             Paint(view);
         };
         view.ClearRecentRequested += (_, _) => OnClearRecentRequested(view);
+        view.RecentRemoveRequested += path => OnRecentRemoveRequested(view, path);
         view.EnabledChanged += enabled => SetEnabled(enabled);
         view.FavouritesManageRequested += (_, _) => OpenFavouritesPage(view);
         view.FavouritesPageClosed += (_, _) => CloseFavouritesPage(view);
@@ -1800,6 +2498,18 @@ public sealed class GlobalSearchController : IDisposable
         view.AliasesPageClosed += (_, _) => CloseAliasesPage(view);
         view.AliasSubmitted += (alias, path) => OnAliasSubmitted(view, alias, path);
         view.AliasRemoveRequested += alias => OnAliasRemoved(view, alias);
+        view.AliasRenameRequested += (oldAlias, newAlias) => OnAliasRenameRequested(view, oldAlias, newAlias);
+        view.ListsManageRequested += (_, _) => OpenListsPage(view);
+        view.ListsPageClosed += (_, _) => CloseListsPage(view);
+        view.ListSubmitted += alias => OnListSubmitted(view, alias);
+        view.ListRenameRequested += (oldAlias, newAlias) => OnListRenameRequested(view, oldAlias, newAlias);
+        view.ListRemoveRequested += alias => OnListRemoved(view, alias);
+        view.ListOpenRequested += alias => OnListOpenRequested(view, alias);
+        view.ListItemsPageClosed += (_, _) => CloseListItems(view);
+        view.ListItemSubmitted += (alias, path) => OnListItemSubmitted(view, alias, path);
+        view.ListItemRemoveRequested += (alias, path) => OnListItemRemoved(view, alias, path);
+        view.ListItemMoveRequested += (alias, path, delta) => OnListItemMoved(view, alias, path, delta);
+        view.ListSortRequested += alias => OnListSorted(view, alias);
         view.EmptyEnterPressed += (_, _) => OpenScope(view);
         view.ShortcutRecordingRequested += (_, _) => view.SetRecorder(true, null, null);
         view.ShortcutRecordingCancelled += (_, _) => view.SetRecorder(false, null, null);
@@ -1812,13 +2522,14 @@ public sealed class GlobalSearchController : IDisposable
     }
 
     /// <summary>
-    /// Base Global Search width in DIPs at 100% — 1040, the prototype's 640 plus
-    /// the owner's +25% (2026-11-12) and a further +30% (2026-11-13).
+    /// Base Global Search width in DIPs at 100% — 1352, the prototype's 640 plus
+    /// the owner's +25% (2026-11-12), a further +30% (2026-11-13), and +30%
+    /// again (2026-11-16).
     /// </summary>
-    public const double BaseWidth = 1040;
+    public const double BaseWidth = 1352;
 
-    /// <summary>Base Global Search height in DIPs at 100% — 520 plus the owner's +50% (2026-11-12).</summary>
-    public const double BaseHeight = 780;
+    /// <summary>Base Global Search height in DIPs at 100% — 520 plus the owner's +50% (2026-11-12) and +10% (2026-11-16).</summary>
+    public const double BaseHeight = 858;
 
     /// <summary>
     /// Places Global Search on the mouse monitor: dead-centred horizontally and
@@ -1876,11 +2587,6 @@ public sealed class GlobalSearchController : IDisposable
     /// Never throws.
     /// </summary>
     public event Action? Changed;
-
-    private static async Task DefaultDelay(Action _, CancellationToken token)
-    {
-        await Task.Delay(DebounceMs, token).ConfigureAwait(false);
-    }
 
     public void Dispose()
     {

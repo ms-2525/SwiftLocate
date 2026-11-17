@@ -134,8 +134,12 @@ public sealed class RepositoryConventionsTests
     private static IReadOnlyList<string> FindHandRolledSettingsSplices(
         IEnumerable<(string Path, string Text)> files) =>
         files.Where(f => f.Path.EndsWith("SettingsJson.cs", StringComparison.OrdinalIgnoreCase) == false
-                      && (f.Text.Contains("settingsJson[^1] != '}'", StringComparison.Ordinal)
-                          || f.Text.Contains("settingsJson.AsSpan(0, settingsJson.Length - 1)", StringComparison.Ordinal)))
+                      // Variable-name agnostic: the second shape once lived in
+                      // SearchSettings.Save under the name "json", invisible
+                      // to the old settingsJson-literal match.
+                      && (f.Text.Contains("[^1] != '}'", StringComparison.Ordinal)
+                          || (f.Text.Contains(".AsSpan(0, ", StringComparison.Ordinal)
+                              && f.Text.Contains("Length - 1)", StringComparison.Ordinal))))
              .Select(f => f.Path)
              .ToList();
 
@@ -150,9 +154,11 @@ public sealed class RepositoryConventionsTests
                 "return string.Concat(settingsJson[..^1], value);"),
             ("src/ExplorerTypeSearch/Services/Bad.cs",
                 "if (string.IsNullOrEmpty(settingsJson) || settingsJson[^1] != '}') return settingsJson;"),
+            ("src/ExplorerTypeSearch/Services/Renamed.cs",
+                "json = string.Concat(json.AsSpan(0, json.Length - 1), \",\" + key + \":\" + value + \"}\");"),
         };
         Assert.Equal(
-            new[] { "src/ExplorerTypeSearch/Services/Bad.cs" },
+            new[] { "src/ExplorerTypeSearch/Services/Bad.cs", "src/ExplorerTypeSearch/Services/Renamed.cs" },
             FindHandRolledSettingsSplices(files));
     }
 

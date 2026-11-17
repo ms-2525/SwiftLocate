@@ -24,32 +24,66 @@ namespace ExplorerTypeSearch.UI;
 /// </summary>
 internal static class FileIconView
 {
-    /// <summary>One real-icon slot: preferred shell image, flat-glyph fallback.</summary>
+    /// <summary>
+    /// One real-icon slot: preferred shell image, flat-glyph fallback.
+    /// A synchronous convenience for callers that are not painting a long
+    /// list (management pages, curated rows).
+    /// </summary>
     public static Border CreateSlot(
         string? fileName, string? fullPath, bool isFolder,
         Geometry? fallbackGeometry = null, Brush? fallbackBrush = null)
     {
-        double size = AppTheme.Double("ResultIconSize", 24);
-        var slot = NewSlot(size);
-        ImageSource? source = SystemFileIcons.Lookup(fileName, fullPath, isFolder);
-        if (source is not null)
-        {
-            var image = new Image
-            {
-                Source = source,
-                Width = size,
-                Height = size,
-                HorizontalAlignment = HorizontalAlignment.Left,
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            // The 32px shell source downscaled to row size stays crisp with
-            // LowQuality and costs no costly resampling on every re-render.
-            RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.LowQuality);
-            slot.Child = image;
-            return slot;
-        }
-        slot.Child = Glyph(fallbackGeometry, fallbackBrush, size);
+        Border slot = CreateEmptySlot();
+        FillSlot(slot, fileName, fullPath, isFolder, fallbackGeometry, fallbackBrush);
         return slot;
+    }
+
+    /// <summary>
+    /// One row slot with no icon yet: same width and column as
+    /// <see cref="CreateSlot"/>, so the text is laid out exactly where it will
+    /// stay once the icon lands. Row lists paint this first (see
+    /// <see cref="IconReveal"/>) and fill it later.
+    /// </summary>
+    public static Border CreateEmptySlot()
+    {
+        double size = AppTheme.Double("ResultIconSize", 24);
+        return NewSlot(size);
+    }
+
+    /// <summary>
+    /// Fills a slot made by <see cref="CreateEmptySlot"/>: the real shell
+    /// image when the lookup answers, else the caller's flat glyph. Safe to
+    /// call twice. Never throws.
+    /// </summary>
+    public static void FillSlot(
+        Border slot, string? fileName, string? fullPath, bool isFolder,
+        Geometry? fallbackGeometry = null, Brush? fallbackBrush = null)
+    {
+        if (slot is null)
+            return;
+        double size = AppTheme.Double("ResultIconSize", 24);
+        try
+        {
+            ImageSource? source = SystemFileIcons.Lookup(fileName, fullPath, isFolder);
+            if (source is not null)
+            {
+                var image = new Image
+                {
+                    Source = source,
+                    Width = size,
+                    Height = size,
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                // The 32px shell source downscaled to row size stays crisp with
+                // LowQuality and costs no costly resampling on every re-render.
+                RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.LowQuality);
+                slot.Child = image;
+                return;
+            }
+        }
+        catch { }
+        slot.Child = Glyph(fallbackGeometry, fallbackBrush, size);
     }
 
     /// <summary>One curated-folder slot: the caller's defined section colour.</summary>

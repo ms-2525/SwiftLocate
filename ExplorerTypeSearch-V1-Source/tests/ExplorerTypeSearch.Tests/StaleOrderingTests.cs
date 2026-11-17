@@ -237,6 +237,23 @@ public sealed class StaleOrderingTests : IDisposable
         return EventsFor(sink, eventName).Count > 0;
     }
 
+    /// <summary>
+    /// Waits until the sink holds at least <paramref name="count"/> events of
+    /// this kind. Same rule as <see cref="WaitForEvent"/>: wait on what the
+    /// test asserts, never on the total event count.
+    /// </summary>
+    private static bool WaitForEventCount(
+        MemorySink sink, string eventName, int count, int timeoutMs = 5000)
+    {
+        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (EventsFor(sink, eventName).Count >= count) return true;
+            Thread.Sleep(25);
+        }
+        return EventsFor(sink, eventName).Count >= count;
+    }
+
     private static async Task<bool> WaitForPendingAsync(CapturingInvoker invoker, int count, int timeoutMs = 5000)
     {
         var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
@@ -352,11 +369,19 @@ public sealed class StaleOrderingTests : IDisposable
         Assert.Single(popup.DeliveredLists);
         Assert.Empty(popup.Errors);
 
+        // The log drain is a background thread: wait on each event the test
+        // asserts (a total count can deliver a different event as the Nth one).
+        Assert.True(WaitForEventCount(sink, AppLogEvents.QueryDispatch, 2),
+            "both dispatches must drain");
         var dispatches = EventsFor(sink, AppLogEvents.QueryDispatch);
         Assert.Equal(2, dispatches.Count);
+        Assert.True(WaitForEventCount(sink, AppLogEvents.ResultStale, 1),
+            "the stale render guard must drain");
         var stale = Assert.Single(EventsFor(sink, AppLogEvents.ResultStale));
         Assert.Equal(dispatches[0].RequestId, stale.RequestId);
         Assert.Contains("stage=render-guard", stale.Detail);
+        Assert.True(WaitForEventCount(sink, AppLogEvents.QueryComplete, 1),
+            "the fresh completion must drain");
         Assert.Single(EventsFor(sink, AppLogEvents.QueryComplete));
     }
 
@@ -394,11 +419,19 @@ public sealed class StaleOrderingTests : IDisposable
         Assert.Single(popup.DeliveredLists);
         Assert.Empty(popup.Errors);
 
+        // The log drain is a background thread: wait on each event the test
+        // asserts (a total count can deliver a different event as the Nth one).
+        Assert.True(WaitForEventCount(sink, AppLogEvents.QueryDispatch, 2),
+            "both dispatches must drain");
         var dispatches = EventsFor(sink, AppLogEvents.QueryDispatch);
         Assert.Equal(2, dispatches.Count);
+        Assert.True(WaitForEventCount(sink, AppLogEvents.ResultStale, 1),
+            "the stale render guard must drain");
         var stale = Assert.Single(EventsFor(sink, AppLogEvents.ResultStale));
         Assert.Equal(dispatches[0].RequestId, stale.RequestId);
         Assert.Contains("stage=render-guard", stale.Detail);
+        Assert.True(WaitForEventCount(sink, AppLogEvents.QueryComplete, 1),
+            "the fresh completion must drain");
         Assert.Single(EventsFor(sink, AppLogEvents.QueryComplete));
     }
 
@@ -941,6 +974,10 @@ public sealed class StaleOrderingTests : IDisposable
         Assert.Equal(2, search.Count);
         search.At(1).Gate.TrySetException(new EverythingQueryException(5));
         await t;
+        // The paint hops to the UI seam; a state-based wait keeps this from
+        // reading the list one continuation too early on a loaded machine.
+        for (int i = 0; i < 200 && popup.Errors.Count == 0; i++)
+            await Task.Delay(10);
 
         var error = Assert.Single(popup.Errors);
         Assert.Contains("5", error);

@@ -94,6 +94,10 @@ public static class AppLogEvents
     public const string PanelShow = "panel.show";
     public const string PanelJump = "panel.jump";
     public const string GlobalSearchChanged = "globalsearch.changed";
+    public const string GlobalSearchQuery = "globalsearch.query";
+    public const string GlobalSearchQueryCancelled = "globalsearch.query.cancelled";
+    public const string GlobalSearchStages = "globalsearch.stages";
+    public const string GlobalSearchPaint = "globalsearch.paint";
     public const string GlobalSearchSearchFailed = "globalsearch.search.failed";
     public const string GlobalSearchPinned = "globalsearch.pinned";
     public const string GlobalSearchShortcutSet = "globalsearch.shortcut";
@@ -267,6 +271,15 @@ public interface IAppLogSink
 public static class AppLogger
 {
     private const int MaxQueue = 1024;
+
+    // Diagnostics thresholds: a stage slower than this is a felt lag, so it
+    // is logged at Warning and survives the Release log's Information filter.
+    // The numbers are the product's own budget (AGENTS/Performance doc: ~100 ms
+    // keystroke-to-paint), raised to a level that is unambiguous, not noisy.
+    private const long SlowKeyDispatchMs = 200;
+    private const long SlowSearchMs = 500;
+    private const long SlowBandMs = 500;
+    private const long SlowPaintMs = 150;
 
     private static readonly ConcurrentQueue<AppLogEvent> _queue = new();
     private static int _queued;
@@ -442,10 +455,13 @@ public static class AppLogger
     /// from the hook-thread stamp. Debug (per-key, like context.classified):
     /// splits the keypress→session.start head into queue wait vs
     /// classification, so a blown 200ms budget points at the right half.
+    /// A wait past <see cref="SlowKeyDispatchMs"/> is a real UI-thread stall
+    /// and is logged at Warning, so the Release log captures it too.
     /// -1 (unknown stamp) logs nothing — callers check.
     /// </summary>
     public static void KeyDispatchWait(long queueMs) =>
-        Enqueue(AppLogLevel.Debug, AppLogCategories.Hook, AppLogEvents.KeyDispatchWait,
+        Enqueue(queueMs >= SlowKeyDispatchMs ? AppLogLevel.Warning : AppLogLevel.Debug,
+            AppLogCategories.Hook, AppLogEvents.KeyDispatchWait,
             null, null, $"queueMs={queueMs}");
 
     /// <summary>
@@ -833,6 +849,61 @@ public static class AppLogger
     public static void GlobalSearchChanged(string state) =>
         Enqueue(AppLogLevel.Information, AppLogCategories.GlobalSearch, AppLogEvents.GlobalSearchChanged,
             null, null, $"state={state}");
+
+    /// <summary>
+    /// One whole-disk answer's latency, from the keystroke to the paint that
+    /// used it. <paramref name="phase"/> is <c>partial</c> (the name band
+    /// painted before the path tail) or <c>final</c>. Integers only — never
+    /// the typed text, a path, or a row name. Debug normally; a slow answer
+    /// escalates to Warning so the Release log keeps the number that makes a
+    /// "feels slow" report provable without turning on diagnostics first.
+    /// </summary>
+    public static void GlobalSearchQuery(
+        string phase, long elapsedMs, int rows, int words, int chars) =>
+        Enqueue(elapsedMs >= SlowSearchMs ? AppLogLevel.Warning : AppLogLevel.Debug,
+            AppLogCategories.GlobalSearch, AppLogEvents.GlobalSearchQuery,
+            null, null,
+            $"phase={phase};elapsedMs={elapsedMs};rows={rows};words={words};chars={chars}");
+
+    /// <summary>
+    /// A query that was superseded before it painted. Shows how long the
+    /// abandoned query had been running (a burst of long cancels means the
+    /// owner is typing faster than the engine answers). Debug normally;
+    /// Warning past the same slow threshold.
+    /// </summary>
+    public static void GlobalSearchQueryCancelled(long elapsedMs) =>
+        Enqueue(elapsedMs >= SlowSearchMs ? AppLogLevel.Warning : AppLogLevel.Debug,
+            AppLogCategories.GlobalSearch, AppLogEvents.GlobalSearchQueryCancelled,
+            null, null, $"elapsedMs={elapsedMs}");
+
+    /// <summary>
+    /// The stage breakdown behind one whole-disk answer: engine name band,
+    /// known-path merge, early rank, path band, final rank. All integers —
+    /// never the query text or a path. Debug normally; Warning when the whole
+    /// answer crossed the slow threshold or the path tail failed (the name
+    /// rows were kept, so the owner sees results but the engine needs a look).
+    /// </summary>
+    public static void GlobalSearchStages(
+        long totalMs, long nameMs, int nameRows, long knownMs,
+        long partialMs, long pathMs, int pathRows, long finalMs, long keepMs, int finalRows,
+        bool matchPath, bool pathSkipped, bool pathFailed) =>
+        Enqueue(totalMs >= SlowBandMs || pathFailed ? AppLogLevel.Warning : AppLogLevel.Debug,
+            AppLogCategories.GlobalSearch, AppLogEvents.GlobalSearchStages,
+            null, null,
+            $"totalMs={totalMs};nameMs={nameMs};nameRows={nameRows};knownMs={knownMs};"
+            + $"partialMs={partialMs};pathMs={pathMs};pathRows={pathRows};finalMs={finalMs};"
+            + $"keepMs={keepMs};finalRows={finalRows};matchPath={matchPath};"
+            + $"pathSkipped={pathSkipped};pathFailed={pathFailed}");
+
+    /// <summary>
+    /// One screen paint (filter + list render + the closed management pages).
+    /// A paint over the UI budget blocks typing, so it is logged at Warning;
+    /// otherwise Debug. Rows/sections are counts only — no paths.
+    /// </summary>
+    public static void GlobalSearchPaint(long elapsedMs, int rows, int sections) =>
+        Enqueue(elapsedMs >= SlowPaintMs ? AppLogLevel.Warning : AppLogLevel.Debug,
+            AppLogCategories.GlobalSearch, AppLogEvents.GlobalSearchPaint,
+            null, null, $"elapsedMs={elapsedMs};rows={rows};sections={sections}");
 
     /// <summary>
     /// The Global Search's whole-disk query failed. Category/type/HResult only

@@ -89,6 +89,56 @@ public sealed class DirectFolderListingTests : IDisposable
     }
 
     [Fact]
+    public void AnswersWholeQuery_OnlyWhenTheReadIsTheWholeAnswer()
+    {
+        var rows = new[] { new SearchResult("notes.txt", Path.Combine(_root, "notes.txt"), false) };
+
+        // A plain word in a folder that was walked: every match is a direct
+        // child, so the read is complete — including when it matched nothing.
+        Assert.True(DirectFolderListing.AnswersWholeQuery(
+            rows, EverythingQueryBuilder.Parse("notes"), readable: true));
+        Assert.True(DirectFolderListing.AnswersWholeQuery(
+            Array.Empty<SearchResult>(), EverythingQueryBuilder.Parse("nothing-here"), readable: true));
+
+        // A kind word alone lists every item of that kind — all direct children.
+        Assert.True(DirectFolderListing.AnswersWholeQuery(
+            rows, EverythingQueryBuilder.Parse("file:"), readable: true));
+
+        // A wildcard is Everything's: the read adds nothing, so it is not the answer.
+        Assert.False(DirectFolderListing.AnswersWholeQuery(
+            rows, EverythingQueryBuilder.Parse("notes*"), readable: true));
+        Assert.False(DirectFolderListing.AnswersWholeQuery(
+            rows, EverythingQueryBuilder.Parse("no?es"), readable: true));
+
+        // An unreadable folder has no answer of its own: the engine stays the
+        // fail-soft second source, whether rows were read or not.
+        Assert.False(DirectFolderListing.AnswersWholeQuery(
+            rows, EverythingQueryBuilder.Parse("notes"), readable: false));
+        Assert.False(DirectFolderListing.AnswersWholeQuery(
+            null, EverythingQueryBuilder.Parse("notes"), readable: false));
+
+        // Both kind words list nothing; the engine is never the answer either.
+        Assert.False(DirectFolderListing.AnswersWholeQuery(
+            rows, EverythingQueryBuilder.Parse("file: folder:"), readable: true));
+    }
+
+    [Fact]
+    public void Read_ReportsAPartialWalkAsNotReadable()
+    {
+        ParsedSearch parsed = EverythingQueryBuilder.Parse("notes");
+        var read = DirectFolderListing.ReadFolder(_root, parsed, DialogFileTypeFilter.ShowAll);
+        Assert.True(read.Complete);
+        Assert.Contains(read.Rows, row => row.Name.Equals("notes.txt", StringComparison.OrdinalIgnoreCase));
+
+        // A folder that does not exist can never be the whole answer.
+        var missing = DirectFolderListing.ReadFolder(
+            Path.Combine(_root, "gone-" + Guid.NewGuid().ToString("N")),
+            parsed, DialogFileTypeFilter.ShowAll);
+        Assert.Empty(missing.Rows);
+        Assert.False(missing.Complete);
+    }
+
+    [Fact]
     public void Read_TypeGroup_KeepsMatchingFilesAndFolders()
     {
         var type = DialogFileTypeFilter.FromQueryGroup("<ext:xlsx|folder:>");
@@ -161,6 +211,55 @@ public sealed class DirectFolderListingTests : IDisposable
         Assert.False(DirectFolderListing.IsHiddenResult(0, visible));
         Assert.False(DirectFolderListing.IsHiddenResult(0, Path.Combine(_root, "missing.txt")));
         Assert.False(DirectFolderListing.IsHiddenResult(0, null));
+    }
+
+    [Fact]
+    public void KeepVisible_DropsAHiddenRow_AndBackfillsFromTheNextOne()
+    {
+        // The wide candidate query no longer asks the engine for attributes
+        // (that request costs ~85 µs per row), so hidden rows are dropped from
+        // the ranked SHORTLIST instead — and a hidden row must never take a
+        // visible row's slot.
+        string hidden = Path.Combine(_root, "kept-aside.txt");
+        File.WriteAllText(hidden, "h");
+        File.SetAttributes(hidden, FileAttributes.Hidden | FileAttributes.Archive);
+        string visible = Path.Combine(_root, "notes.txt");
+
+        var ranked = new List<SearchResult>
+        {
+            new("kept-aside.txt", hidden, false),
+            new("notes.txt", visible, false),
+        };
+
+        var kept = DirectFolderListing.KeepVisible(ranked, 1);
+
+        SearchResult row = Assert.Single(kept);
+        Assert.Equal(visible, row.FullPath);
+    }
+
+    [Fact]
+    public void KeepVisible_NoHiddenRow_ReturnsTheCallersOwnList()
+    {
+        var ranked = new List<SearchResult>
+        {
+            new("Book1.xlsx", Path.Combine(_root, "Book1.xlsx"), false),
+            new("notes.txt", Path.Combine(_root, "notes.txt"), false),
+        };
+
+        Assert.Same(ranked, DirectFolderListing.KeepVisible(ranked, 5));
+    }
+
+    [Fact]
+    public void KeepVisible_RespectsTheCap_AndKeepsAnUnreadablePath()
+    {
+        var ranked = new List<SearchResult>();
+        for (int i = 0; i < 5; i++)
+            ranked.Add(new SearchResult($"r{i}.txt", Path.Combine(_root, $"r{i}.txt"), false));
+
+        Assert.Equal(2, DirectFolderListing.KeepVisible(ranked, 2).Count);
+        Assert.Single(DirectFolderListing.KeepVisible(ranked, 1));
+        Assert.Empty(DirectFolderListing.KeepVisible(null, 3));
+        Assert.Empty(DirectFolderListing.KeepVisible(ranked, 0));
     }
 
     [Fact]

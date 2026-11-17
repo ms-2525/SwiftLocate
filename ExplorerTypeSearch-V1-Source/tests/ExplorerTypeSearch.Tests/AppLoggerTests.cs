@@ -631,4 +631,59 @@ public sealed class AppLoggerTests : IDisposable
             try { Directory.Delete(fallback, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void SlowStages_EscalateToWarning_SoTheReleaseLogCapturesThem()
+    {
+        // The owner's report is "3-4 seconds". The Release exe logs
+        // Information and above, so a slow stage must be a Warning; a Debug
+        // line would be invisible in exactly the log we need.
+        var sink = new MemorySink();
+        AppLogger.Configure(sink, AppLogLevel.Debug);
+
+        AppLogger.KeyDispatchWait(250);
+        AppLogger.GlobalSearchQuery("final", 1200, 85, 2, 14);
+        AppLogger.GlobalSearchQueryCancelled(900);
+        AppLogger.GlobalSearchStages(
+            900, 100, 20, 2, 30, 600, 340, 40, 0, 85, true, false, false);
+        AppLogger.GlobalSearchPaint(400, 106, 3);
+
+        Assert.True(WaitForCount(sink, 5), "all five slow events must arrive");
+        Assert.All(sink.Snapshot(), e => Assert.Equal(AppLogLevel.Warning, e.Level));
+    }
+
+    [Fact]
+    public void FastStages_StayAtDebug()
+    {
+        // Normal typing must not fill the log with warnings.
+        var sink = new MemorySink();
+        AppLogger.Configure(sink, AppLogLevel.Debug);
+
+        AppLogger.KeyDispatchWait(5);
+        AppLogger.GlobalSearchQuery("final", 80, 20, 1, 4);
+        AppLogger.GlobalSearchQueryCancelled(10);
+        AppLogger.GlobalSearchStages(
+            80, 30, 20, 1, 10, 0, 0, 10, 0, 20, true, true, false);
+        AppLogger.GlobalSearchPaint(40, 21, 3);
+
+        Assert.True(WaitForCount(sink, 5), "all five fast events must arrive");
+        Assert.All(sink.Snapshot(), e => Assert.Equal(AppLogLevel.Debug, e.Level));
+    }
+
+    [Fact]
+    public void FailedPathTail_IsAWarning_EvenWhenTheAnswerWasFast()
+    {
+        // The name rows were kept, so the owner saw results; the engine still
+        // needs a look, and the Release log must carry that fact.
+        var sink = new MemorySink();
+        AppLogger.Configure(sink, AppLogLevel.Debug);
+
+        AppLogger.GlobalSearchStages(
+            100, 50, 10, 1, 10, 40, 0, 10, 0, 10, true, false, true);
+
+        Assert.True(WaitForCount(sink, 1));
+        AppLogEvent e = Assert.Single(sink.Snapshot());
+        Assert.Equal(AppLogLevel.Warning, e.Level);
+        Assert.Contains("pathFailed=True", e.Detail);
+    }
 }

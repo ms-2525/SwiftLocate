@@ -23,6 +23,13 @@
     <AssemblyName Condition="'$(Configuration)' == 'Debug'">SwiftLocate_Dev</AssemblyName>
     <AssemblyName Condition="'$(Configuration)' == 'Release'">SwiftLocate_Release</AssemblyName>
     <RootNamespace>ExplorerTypeSearch</RootNamespace>
+    <!-- Release version. ONE owner: scripts\Rebuild-SwiftLocate.ps1 reads this
+         value to name the two zips, so the binary and the asset names can never
+         drift apart. The SDK appends "+<commit>" to InformationalVersion when
+         the build comes from a git checkout, which is what the owner sees as
+         ProductVersion (v13.0.0+<commit>). -->
+    <Version>13.0.0</Version>
+    <FileVersion>13.0.0.0</FileVersion>
     <!-- MUST stay false. Single-file Release crashes at startup inside
          WPF HwndSubclass (DllNotFoundException in SetWindowLongPtrWndProc,
          proven 2026-09-10). Ship form is a self-contained folder; see
@@ -30,6 +37,21 @@
          startup run. -->
     <PublishSingleFile>false</PublishSingleFile>
     <SelfContained>true</SelfContained>
+    <!-- ReadyToRun: the .NET docs state the startup win "applies not only to
+         application startup, but also to the first use of any code" — which is
+         the first keystroke after launch, the one people judge. It is only
+         valid for a RID-specific publish (we pin win-x64) and it cooperates
+         with tiered compilation: hot methods are still promoted to JIT-optimised
+         code, so steady-state speed is not traded away. Costs assembly size
+         (2-3x), not runtime performance. -->
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <!-- Workstation (client) GC, stated explicitly so a future "make it faster"
+         change has to argue with this line. Server GC is documented as
+         resource-intensive, allocates per-CPU heaps and runs collections at
+         THREAD_PRIORITY_HIGHEST — wrong for a tray app whose idle CPU must stay
+         near zero. These are already the defaults; pinning them keeps them. -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- Product icon (dark tile + match-blue magnifier, drawn by
          scripts/New-AppIcon.ps1): Win32 exe icon + embedded resource for

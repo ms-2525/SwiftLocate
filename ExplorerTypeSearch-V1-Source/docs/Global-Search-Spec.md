@@ -2,7 +2,7 @@
 
 > Product name: **Global Search**. Types use the
 > `GlobalSearch*` prefix and the `globalSearch` settings key.
-> Status: **awaiting owner approval**. Captured 2026-11-11 from the owner conversation.
+> Status: **shipped**. Built 2026-11-11 against this sheet, live-checked by the owner, and extended twice since.
 > **2026-11-12 addendum:** files, editable search keywords, and the row shortcuts
 > (Ctrl+K / Ctrl+Enter / Ctrl+C / Alt+Enter) are frozen in
 > `docs/Global-Search-Files-Logic.md`. Where this file still says folders-only,
@@ -105,8 +105,10 @@ The Global Search surface is its own module, not a mode bolted onto the Explorer
    outcome words only (`ok=`, `mode=`, `count=`).
 3. **Only existing folders can be pinned.** A missing folder is never silently added. A pin that
    later disappears is shown as `Folder not found` and can only be removed, never opened.
-4. **Opening a folder never deletes, moves, or renames anything.** It is a navigation only
-   (`TryNavigateExistingWindow`, else a new Explorer window).
+4. **Opening a folder never deletes, moves, or renames anything.** It brings the window
+   already showing that exact folder to the front when it can prove it (`TryFocusExistingFolder`),
+   otherwise it opens a new Explorer window (`OpenPath`). Neither path navigates, moves or resizes
+   the existing window.
 5. **Opening is explicit and never destructive.** Enter/click opens a folder or a file with its
    default app; the action menu never carries delete, move, or rename. Global Search never presses
    Enter/Open/Save in a file dialog.
@@ -157,22 +159,47 @@ The Global Search surface is its own module, not a mode bolted onto the Explorer
 
 ### Layout (Raycast-like)
 
-- 1040 × 780 DIP at 100% (the prototype's 640 × 520 plus the owner's +25% width and +50% height,
-  then a further +30% width on 2026-11-13),
+- 1352 × 858 DIP at 100% (the prototype's 640 × 520 plus the owner's +25% width and +50% height,
+  then a further +30% width on 2026-11-13, then +30% width / +10% height on 2026-11-16),
   centred on the monitor under the mouse; shrinks to fit a small work area.
 - Search bar at the top (real WPF text box, focused on open; the caret shows only while Global Search
   is the active window).
 - Sections below, fixed order: **Favourites** (pink folder), **History** (grey folder),
-  **Search results** (real Explorer icon). A hidden or empty section is omitted.
+  **Folder aliases** (green `@name` rows beside their folder path), **Search results**
+  (real Explorer icon). A hidden or empty section is omitted.
   `@recent` as the first word replaces those with the one **Recent** section
-  (grey folders, real type icons on files).
+  (amber folders, real type icons on files). A live folder-alias scope keeps its existing
+  green query text and hides the local lists.
+- **One colour per list kind** (owner decision 2026-11-17): the section header label AND the
+  curated folder glyph carry the same token — Favourites pink (`FolderFavouriteForeground`),
+  History grey (`FolderHistoryForeground`), Recent amber (`FolderRecentForeground`),
+  My lists purple (`FolderListForeground`), Folder aliases green (`FolderAliasForeground`).
+  **Search results** keep the neutral `HintText` header and the real Explorer icons, so the
+  Windows file-type look is never recoloured.
+- **Settings follows the same colours** (owner decision 2026-11-17): the group heading for History
+  is grey, Recent amber, Folder aliases green, My lists purple, Excluded folders red, and Search
+  results stays neutral. Each management page title carries its list colour (Favourites pink,
+  Folder aliases green, My lists and a list's Items page purple, Excluded folders red), and the
+  folder glyph on those pages matches.
+- **Folder-alias picker** (owner decision 2026-11-17): an empty box lists every saved alias under
+  **Folder aliases**; typing a lone `@` or an `@prefix` narrows that section to the aliases it can
+  become (e.g. `@o` shows `@od` and `@one`). A picker row shows the alias (`@od`) over its folder
+  path; clicking or Enter fills the box with `@od ` and paints the live scope — it does not open
+  the folder. An exact saved alias is the existing scope, never a picker row. A prefix that matches
+  no saved alias stays an ordinary search word, exactly as before, and the picker state sends no
+  whole-disk query. Full contract: `docs/Folder-Aliases-Logic.md` rule 20.
 - Each row: the curated lists keep their defined folder colour; **Search results** rows show the
   real Explorer icon from the shared `SystemFileIcons` owner — the folder icon on folders, the
   registered type icon on files. All three use the one shared size and column
   (`UI/FileIconView`), so spacing never drifts. Below the name, the full path is shown in italics,
-  wrapped at separators (shared `FolderPathText`).
+  wrapped at separators (shared `FolderPathText`). A row that still exists and has been opened from
+  Global Search at least once carries the run-count circle at its right end — files and folders,
+  1 to 99 as the number and `99+` from 100; a Recent row's circle sits just left of its ×, and a
+  zero or missing row has no circle (`docs/Run-Count-Badge-Logic.md`).
 - Footer: row count / state, hint keys, and a gear button. The gear opens settings:
-  enable/disable, shortcut recorder + reset, and the four show switches.
+  on/off, shortcut recorder + reset, the History switch, editable search
+  keywords, Clear recent, and Manage pages for Favourites, Excluded folders,
+  and Folder aliases.
 - Esc closes Global Search (with or without text, and from its settings page). Clicking outside
   closes. Losing foreground closes — a watchdog enforces this even when Windows skips the
   deactivate event, and a Global Search that never becomes active closes itself. The shortcut is a
@@ -183,11 +210,25 @@ The Global Search surface is its own module, not a mode bolted onto the Explorer
 
 ### Search
 
-- Empty text: Favourites then History (subject to the switches). A History folder that no longer
+- Empty text: Favourites, History, then Folder aliases (each subject to the switches; the alias
+  picker shows only when at least one alias is saved). A History folder that no longer
   exists is left out of the list entirely; a dead favourite still shows, flagged, so it can be
-  managed.
+  managed. A dead alias stays in the picker flagged so it can be fixed on the Aliases page.
 - Typing: instant local filter (case-insensitive contains over the full path via `NameMatcher`),
-  then a **300 ms debounce** asks Everything for files and folders on the whole disk.
+  then Everything is asked for files and folders on the whole disk **with no typing pause**: the
+  name band answers in ~60-130 ms (measured 2026-11-16), the name rows paint, and only the
+  whole-disk path tail waits for its own 250 ms quiet window inside the source (that scan is
+  300-600 ms and cannot be aborted, so a burst must never send one). A newer keystroke cancels the
+  older query at any point.
+- While that answer is outstanding and nothing local matches, the card reads
+  `Searching the whole disk…`. `No files or folders match “…”` appears only once Everything has
+  answered — a pending query is never painted as a verdict (owner report 2026-11-15).
+- Row icons follow the text, exactly like the Explorer popup: the name and path paint immediately
+  and the shell icon lands through the one shared schedule (`UI/IconReveal` — 125 ms pause, then
+  4 rows per batch, 15 ms apart), so a long Search results list never holds its own paint behind
+  shell lookups. Curated Favourites/History/Recent/My lists/Folder aliases folder rows keep their
+  defined coloured glyph and never ask the shell (owner request 2026-11-15; the per-kind colour
+  rule is the 2026-11-17 decision above).
 - Disk query: every word must appear in the name, files and folders both, no `parent:` scope,
   wildcards `*`/`?` passed through, at most 8 words, limit `globalSearch.maxResults`
   (default 20, range 5–100 — **separate** from the Explorer popup's own `maxResults`,
@@ -196,13 +237,17 @@ The Global Search surface is its own module, not a mode bolted onto the Explorer
   keyword appends neither; both keywords send no query and show
   `Use folder: or file:, not both.` A keyword alone lists that whole kind. File rows hide the two
   folder lists. Full contract: `docs/Global-Search-Files-Logic.md`.
-- Path marker (`~`, contract: `docs/Global-Search-Path-Logic.md`): a `~` anywhere in the box turns
-  path matching on for the **whole** disk query — every word may match anywhere in the folder's
-  full path (folder name included); the marker itself is never matched. Name matches still rank
-  above path-only matches. Without `~` the disk query stays folder-name-only. Pinned/History keep
-  matching the full path as today. A box with only `~` behaves as empty (no disk query).
-- Disk rows are ranked by the existing `SearchResultRanker` (prefix first, then contains,
-  alphabetical), and any path already visible in Favourites/History is removed from Search results.
+- Path matching (`docs/Global-Search-Path-Logic.md`): **path matching is the default**
+  (owner decision 2026-11-15) — every word may match anywhere in the row's full path
+  (name and parent folders). A `~` anywhere in the box turns the **whole** disk query
+  to the row's own NAME only; the marker itself is never matched. Name matches still
+  rank above path-only matches, and inside the path band the match nearest the row's
+  name wins. Pinned/History keep matching the full path as today. A box with only `~`
+  behaves as empty (no disk query).
+- Disk rows are ranked by the existing `SearchResultRanker` (name exact → prefix →
+  word boundary → contains → all words; then path-only rows by proximity, alphabetical
+  inside), paths the owner already opened from Global Search come first, and any path
+  already visible in Favourites/History is removed from Search results.
 - A newer keystroke cancels/supersedes the older disk request; stale rows never paint.
 - Pins and History are shown even when the disk query is still running or fails.
 - `@recent` as the first word is a closed list, not a search: Favourites and History are hidden,
@@ -307,7 +352,7 @@ first word is ever read as an alias, so `gst @od` stays an ordinary search.
   open the folder.`, no query; Enter opens the folder like a folder row and closes Global Search.
   A keyword alone is still a real search (`@od file:` lists files under the alias).
 - A live scope always hides Favourites and History (including the Favourites manage header).
-  `folder:` / `file:`, the standalone `~` path marker, exclusions, the 300 ms debounce, ranking, and
+  `folder:` / `file:`, the standalone `~` name-only marker, exclusions, the disk-query settle, ranking, and
   the visible limit all behave exactly as they do without an alias.
 - Aliases are Global Search only: the Explorer popup, the Open/Save dialog search, and the folder
   panel never understand `@od`.
@@ -345,7 +390,7 @@ flowchart TD
   G --> H{Text empty?}
   H -- Yes --> I[Show Favourites then History]
   H -- No --> J[Filter Favourites and History instantly]
-  J --> K[After 300 ms ask Everything for folders on the whole disk]
+  J --> K[Ask Everything for files and folders on the whole disk]
   K --> L[Merge: Favourites, History, Search results without duplicates]
   I --> M{Up/Down + Enter, click, or Esc}
   L --> M
@@ -367,10 +412,10 @@ Fixture History entries, newest first:
 
 | # | Action | Exact expected result |
 |---|--------|-----------------------|
-| 1 | Fresh install, tap Ctrl twice (second tap within 400 ms) | Global Search opens, 1040 × 780, centred on the mouse monitor; `Favourites · 3`, `History · 5`; 0 disk queries sent. Tap Ctrl twice again: Global Search closes. |
+| 1 | Fresh install, tap Ctrl twice (second tap within 400 ms) | Global Search opens, 1352 × 858, centred on the mouse monitor; `Favourites · 3`, `History · 5`; 0 disk queries sent. Tap Ctrl twice again: Global Search closes. |
 | 2 | Press `Ctrl+C`, then `Ctrl+V` within 300 ms | Global Search does **not** open. |
 | 3 | Tap Ctrl, wait 1 s, tap Ctrl | Global Search does **not** open. |
-| 4 | Type `gst` | `Favourites · 1` = `GST Returns`; `History · 3` = `GST Audit 2025-26`, `GST Notices`, `GST Returns 2025`; after 300 ms `Search results · 1` = `E:\Compliance\GST Reconciliation`. No path appears twice. |
+| 4 | Type `gst` | `Favourites · 1` = `GST Returns`; `History · 3` = `GST Audit 2025-26`, `GST Notices`, `GST Returns 2025`; the card reads `Searching the whole disk…` until the engine answers, then `Search results · 1` = `E:\Compliance\GST Reconciliation`. No path appears twice. |
 | 5 | Press Down 4× then Enter on `E:\Compliance\GST Reconciliation` | The existing Explorer window navigates there; Global Search closes; History becomes `E:\Compliance\GST Reconciliation`, `D:\Work\Audit FY25-26`, … (cap 20). |
 | 6 | Open Global Search with no Explorer window in existence, Enter on a row | A new Explorer window opens at that folder. |
 | 7 | Manage favourites → type `D:\Work\New Folder` (exists) → Add | `Favourites · 4`, new pin last with `PANEL ON`, `SEARCH ON`; folder panel shows it on its next render. |
@@ -385,7 +430,7 @@ Fixture History entries, newest first:
 | 16 | Everything stopped, type `gst` | Favourites/History still filter; `Search results` section shows `Whole-disk search needs Everything x64 running.` |
 | 17 | Delete Global Search switch from `settings.json` | Next start: Global Search on, shortcut `double-ctrl`, both lists shown; every favourite shows in both surfaces. |
 | 18 | Corrupt `shortcut` value in `settings.json` | Next start: `double-ctrl`; one log line `Global Search.shortcut ... ok=fallback`. |
-| 19 | Type `~clients` | Search results include a folder under `D:\Work\Clients` whose own name does not contain `clients`; name matches stay above it, and no path appears twice. Type `~` alone: same screen as an empty box, 0 disk queries. |
+| 19 | Type `clients` | Search results include a folder under `D:\Work\Clients` whose own name does not contain `clients`; name matches stay above it, and no path appears twice. Type `~clients`: that path-only row disappears (names only). Type `~` alone: same screen as an empty box, 0 disk queries. |
 
 ## Out of scope (this build)
 
@@ -406,7 +451,7 @@ Fixture History entries, newest first:
 - `Services/GlobalSearchFilter.cs` — sections, local matches, merge + dedupe, counts, keyword kind.
 - `Services/SearchKindWords.cs` — current/saved keyword pair, normalise/validate/apply/read/merge.
 - `Services/GlobalSearchController.cs` — fake view + fake search + fake navigator; lifecycle,
-  debounce, stale guards, history gating, row actions, keyword save.
+  stale guards, history gating, row actions, keyword save.
 - `Services/ShellProperties.cs` — native Properties dialog (one Shell call).
 - `UI/GlobalSearchWindow.xaml(.cs)` — render only; file glyph and the keyword boxes are
   render-tested; controller tests pin the action-menu entries.

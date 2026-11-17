@@ -26,6 +26,13 @@ public interface ISnippetExpander : IDisposable
 
     /// <summary>Replaces the snippets the engine matches against.</summary>
     void SetSnippets(IReadOnlyList<SnippetItem>? items);
+
+    /// <summary>
+    /// A mouse click happened somewhere (docs/Snippets-Logic.md Rule 5: any
+    /// click clears the typed tail, even inside the same control). Forgets the
+    /// buffer on the listener thread; never throws.
+    /// </summary>
+    void NotifyExternalClick();
 }
 
 /// <summary>
@@ -42,6 +49,8 @@ public sealed class SnippetExpander : ISnippetExpander
     private const int VkBack = 0x08;
     private const int VkShift = 0x10;
     private const int VkControl = 0x11;
+    private const int VkLShift = 0xA0;
+    private const int VkRShift = 0xA1;
     private const int VkMenu = 0x12;
     private const int VkLWin = 0x5B;
     private const int VkRWin = 0x5C;
@@ -127,6 +136,31 @@ public sealed class SnippetExpander : ISnippetExpander
 
     /// <summary>Replaces the match list (no effect on the installed hook).</summary>
     public void SetSnippets(IReadOnlyList<SnippetItem>? items) => _engine.SetItems(items);
+
+    /// <summary>
+    /// A mouse click happened somewhere: forget the typed tail on the
+    /// listener thread (the engine lives there; posting keeps one writer).
+    /// Cheap when the switch is off (one volatile read, no post). Never throws.
+    /// </summary>
+    public void NotifyExternalClick()
+    {
+        if (_disposed || !_enabled)
+            return;
+        try
+        {
+            _thread.Post(() =>
+            {
+                try
+                {
+                    if (!_enabled || _disposed)
+                        return;
+                    _engine.Clear();
+                }
+                catch { }
+            });
+        }
+        catch { }
+    }
 
     public void Dispose()
     {
@@ -272,6 +306,11 @@ public sealed class SnippetExpander : ISnippetExpander
                 _engine.Clear();
                 return;
             }
+            // Rule 5: Shift is transparent. A Shift key-down must not clear the
+            // tail, or an @gm@ trigger (whose last @ needs Shift) could never
+            // fire on a normal keyboard.
+            if (IsShiftKey(virtualKey))
+                return;
 
             KeyboardEvent key = KeyboardEvent.FromVirtualKey(
                 virtualKey,
@@ -297,6 +336,14 @@ public sealed class SnippetExpander : ISnippetExpander
             _engine.Clear();
         }
     }
+
+    /// <summary>
+    /// True for the three Shift virtual-key codes. Shift is transparent to the
+    /// typing buffer (docs/Snippets-Logic.md rule 5); every other non-printable
+    /// key still clears it. Never throws.
+    /// </summary>
+    internal static bool IsShiftKey(int virtualKey) =>
+        virtualKey is VkShift or VkLShift or VkRShift;
 
     /// <summary>
     /// Injects on the pool, never the hook thread. Re-checks the foreground

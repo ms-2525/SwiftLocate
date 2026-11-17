@@ -57,6 +57,34 @@ public sealed class SnippetEngineTests
     }
 
     [Fact]
+    public void SingleCharacterTrigger_FiresOnTheFirstKey()
+    {
+        // docs/Snippets-Logic.md Section 2 Path 3: a one-character trigger
+        // fires the moment it is typed.
+        SnippetEngine engine = Engine(new SnippetItem("@", "at", true));
+
+        SnippetExpansion? fired = engine.Type('@');
+
+        Assert.NotNull(fired);
+        Assert.Equal("@", fired!.Value.Trigger);
+        Assert.Equal("at", fired.Value.Text);
+    }
+
+    [Fact]
+    public void FullLengthTrigger_FiresOnTheLastCharacter()
+    {
+        // 32 characters still fit (MaxTriggerLength itself), so the full
+        // match fires exactly once, on the last character.
+        string trigger = new string('a', SnippetStore.MaxTriggerLength);
+        SnippetEngine engine = Engine(new SnippetItem(trigger, "x", true));
+
+        SnippetExpansion? fired = TypeAll(engine, trigger);
+
+        Assert.NotNull(fired);
+        Assert.Equal(trigger, fired!.Value.Trigger);
+    }
+
+    [Fact]
     public void MultiLineExpansion_IsReturnedVerbatim()
     {
         SnippetEngine engine = Engine(new SnippetItem("sig", "Best regards,\nMayan", true));

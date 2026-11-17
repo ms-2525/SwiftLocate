@@ -2,13 +2,15 @@ namespace ExplorerTypeSearch.Services;
 
 /// <summary>
 /// One recursive Everything query for a folder. Same escaping and kind
-/// words as the direct search. Each name word matches the file name or a
-/// folder name underneath the open folder. The open folder's own name is
+/// words as the direct search. By default each name word matches the file
+/// name or a folder name underneath the open folder; with
+/// <paramref name="pathSearch"/> false (Global Search's <c>~</c> name-only
+/// mode) each word matches the file name only. The open folder's own name is
 /// the scope, not a match. Still one query: no second deeper search.
 /// </summary>
 public static class SubfolderQueryBuilder
 {
-    public static string Build(string folder, string text)
+    public static string Build(string folder, string text, bool pathSearch = true)
     {
         string direct = EverythingQueryBuilder.Build(folder, text);
         const string ParentPrefix = "parent:";
@@ -26,6 +28,19 @@ public static class SubfolderQueryBuilder
 
         var sb = new System.Text.StringBuilder();
         int nameAt = tokens.Count - parsed.Words.Count;
+        if (!pathSearch)
+        {
+            // Name-only mode: one recursive scope, then the same kind macro
+            // and escaped words the direct builder produced. Everything matches
+            // names because match-path stays off, and the scope path itself can
+            // never satisfy a word.
+            sb.Append("path:\"").Append(root).Append('*').Append('"');
+            for (int i = 0; i < nameAt; i++)
+                sb.Append(' ').Append(tokens[i]);
+            for (int w = 0; w < parsed.Words.Count; w++)
+                sb.Append(' ').Append(tokens[nameAt + w]);
+            return sb.ToString();
+        }
         for (int i = 0; i < nameAt; i++)
         {
             if (i > 0)

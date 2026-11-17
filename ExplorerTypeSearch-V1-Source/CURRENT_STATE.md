@@ -1,8 +1,315 @@
 # CURRENT_STATE
 
-**Updated:** 2026-11-14
-**Status:** Row-icon policy pass audited (2026-11-14) — curated lists keep their defined colours, whole-disk rows use the real Explorer icons; gate green; BOTH publishes rebuilt. The 2026-11-13 module audit stands.
-**Active tasks:** owner live check of the Open/Save popup attribution (below). Owner click-through below.
+**Updated:** 2026-11-17
+**LANE:** feature
+**LOGIC_SHEET:** docs/Open-Folder-Focus-Logic.md
+**Status:** Open-folder focus built; full suite green (2942); owner click-through pending. The list-colour/folder-alias work (now carried through the settings groups and management pages), list-alias feature, and run-count badge remain built and awaiting the owner's screen check.
+
+## 2026-11-17 — Milestone Audit (whole app, ten independent tracks)
+
+**Full report:** `docs/Milestone-Audit-2026-11-17.md`.
+
+**Status:** Axis 1 (business/spec truth) and Axis 2 (engineering/release safety) audited. Four Blockers fixed and mutation-proven; full gate **2963 passed, 0 failed** (2956 non-live + 7 live); build 0 warnings. Owner click-through still needed for the live/foreground paths.
+
+**Fixed in this pass (each with a regression test or a real-run proof):**
+- **Alias scope leak:** `@od gst` merged every live Recent path and could show a file outside `D:\OneDrive` first. `EverythingGlobalSearchSource` now skips `AddKnownPaths` for an alias scope; two tests (recursive and `@od~`).
+- **Rebuild cleanup deleted unrelated programs:** it scanned the workspace parent and removed every `.exe` not named `SwiftLocate*`. It now scans the project folder and deletes only `apphost.exe`/`createdump.exe`/`testhost.exe` plus SwiftLocate copies. A dummy unrelated `.exe` survived a real rebuild.
+- **Snippets could not fire `@gm@`:** the Shift key-down cleared the typing buffer. Shift is now transparent; a literal test pins `VK_SHIFT`/`VK_LSHIFT`/`VK_RSHIFT`.
+- **Folder panel kept the keyboard after a foreground change:** typing reached both the panel and the owner/dialog. `ApplyWatch` now releases unless the same picker (or its owner's enabled popup) is in front; the lens menu releases too; three tests.
+- Own chrome no longer ends a live search session on a key; Global Search ON from its settings page repaints; `FOF_WANTNUKEWARNING` restores the native "too large for the Recycle Bin" warning; Include-subfolders with no direct hits now shows the engine sentence; editing a snippet enables Save; list aliases refuse duplicates before the 200 cap; `@@od` is not an alias; `listAliases` and the 32/4000/200 snippet numbers are literal-pinned; log tooling reads the newest `log*.md`.
+
+**Open (reported, not changed):** release docs still say v11 while GitHub is v12; the candidate zip is built from a dirty tree with `ProductVersion 1.0.0+96aaa4d`; Home/End docs promise first/last result while the code moves the caret; the all-settings outside-click exemption is deliberate but contradicts the spec; hidden rows can consume Global Search slots; the default OFF path cannot say "Showing the top N"; open-folder focus checks the foreground immediately (no 120 ms poll); giant files (`GlobalSearchWindow` 3,628 lines); 529 empty catches; no user guide; PDB/OFL in the public zip; test gaps (exclusions surface, list ×, badge cross-surface, concurrency/live claims, focus verification, atomic save, snippet marker).
+
+## 2026-11-17 — Open folder focus in Global Search (feature; Logic Sheet approved)
+
+The owner approved `docs/Open-Folder-Focus-Logic.md` on 17/11/2026. Enter/click on a folder row now brings forward the Explorer window already showing exactly that folder instead of opening a duplicate; every uncertain case falls back to a new window, today's behaviour.
+
+**Where it lives:** `Services/FolderWindowFocus.cs` is the pure rule (`SameFolder`, `Choose`); `ShellWindowLocator.TryFindFolderWindow` reads the live Shell rows and tab facts; `ShellWindowLocator.TitleHasMoreTabs` is the veto; `ExplorerSelectionService.TryFocusExistingFolder` activates and verifies; `AppController` wires `navigateExisting` to it and leaves `openNewWindow` as today. No new store, setting, screen, or log line.
+
+**Proof:** 36 new test cases — 24 `FolderWindowFocusTests` (Section 6 rows as literal answers, no COM), 10 `ShellWindowLocatorTests.TitleHasMoreTabs_DetectsTheExplorerClause`, 2 `GlobalSearchControllerTests.FolderRow_ReusedWindow*` (one count and one History visit on reuse; one count on the new-window fallback). A temporary live probe (deleted after the run) opened a real Explorer window at a unique temp folder: the locator found exactly it, refused a folder that was not open, and the warm read stayed under 500 ms. Gate: build 0 warnings; `dotnet test -p:Platform=x64 --filter Category!=Live` → **2934 passed, 0 failed**.
+
+**Not proven here:** the foreground handover to another process's window cannot be exercised from the agent's background session (Windows refused every programmatic foreground change). The owner click-through below is the live check; if a window does not come forward, the focus half is reverted and the seam goes back to a new window.
+
+### Owner click-through
+
+1. Start `src\ExplorerTypeSearch\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\SwiftLocate_Release.exe` (or the Dev exe).
+2. Open `D:\Work` in Explorer, press Ctrl twice, type `work`, and press Enter on the `D:\Work` row. Expected: the Explorer window already at `D:\Work` comes to the front, no second window opens, and the folder's run count goes up by one in `@recent`.
+3. Open any folder, add a second tab with Ctrl+T, then open the first tab's folder from Global Search. Expected: a new window opens — a two-tab window is never reused.
+4. Ctrl+Enter on any row. Expected: today's reveal — a new window with the item selected.
+
+**Docs:** Logic Sheet; `docs/Global-Search-Spec.md` hard rule 4; `docs/Recent-Logic.md` rule 3; glossary; ledger bullet + one-home row; Features card sentence.
+
+## 2026-11-17 — Global Search list colours + folder-alias picker (owner-approved options)
+
+The owner asked for a different colour per result type ("recent is grey, favourites is pink… folder alias make it as different list") and chose: Recent **amber**, colour on the **icon + section header**, and Folder aliases as an **empty-box list + `@` picker**.
+
+- **Colours:** new frozen tokens in `App.xaml` — `FolderRecentForeground` `#FBBF24`, `FolderListForeground` `#C084FC`, `FolderAliasForeground` `#5EE58B`. Existing `FolderFavouriteForeground` pink and `FolderHistoryForeground` grey unchanged. `GlobalSearchWindow.KindBrush` is the one switch read by both the section header and the curated folder glyph, so a kind can never paint two colours. Search results keep the neutral `HintText` header and the real Explorer file/folder icons; missing rows stay red. The **settings page** follows the same colours: group headings History grey, Recent amber, Folder aliases green, My lists purple, Excluded folders red, Search results neutral; each management page title and folder glyph uses its list colour (Favourites pink, Folder aliases green, My lists/Items purple, Excluded folders red).
+- **Folder-alias picker:** `GlobalSearchFilter.IsAliasPicker` is the one predicate — the empty box lists every saved alias after History; a lone `@` or one-word `@prefix` narrows the list; an exact alias (live or dead) stays the scope, never a picker row; a prefix with no saved match stays an ordinary search word. `GlobalSearchFilter.Apply` gains an optional alias list and paints `GlobalSearchRow(entry.Path, FolderAlias, Name: "@alias")`; dead aliases stay flagged `Folder not found`. `ShouldQueryDisk` calls the same predicate, so the picker state sends no whole-disk query. `GlobalSearchWindow` draws `row.Name` over the path and a click/Enter fills the box with `@alias ` instead of opening. Contract: `docs/Folder-Aliases-Logic.md` rule 20.
+- **Proof:** 9 new tests + updated pins — `GlobalSearchFilterTests` (empty box order, `@o` narrowing + `N of M`, exact alias not the picker, `file:` hides it, dead alias flagged, predicate table), `GlobalSearchControllerTests` (`@o` picker sends no query; `@zz` stays an ordinary search), `GlobalSearchWindowRenderTests` (all five kind colours on glyph + header, real result icons, alias row name + click fills the box, settings groups + management page titles carry the same colours). Gate: build 0 warnings; `dotnet test -p:Platform=x64` → **2942 passed, 0 failed**.
+- **Docs:** `docs/Global-Search-Spec.md` (layout + colour rule + picker), `docs/Global-Search-Files-Logic.md` §View, `docs/Folder-Aliases-Logic.md` rule 6 cross-reference + rule 20 + walkthrough rows 15/32/33, `docs/List-Aliases-Logic.md` (purple folder glyph), `docs/Recent-Logic.md` (amber folder), `docs/GLOSSARY.md` Row icon, `AI_LEDGER.md` Global Search + folder aliases + icon policy + one-home row, `CURRENT_STATE.md`.
+
+### Owner click-through
+
+1. Start `src\ExplorerTypeSearch\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\SwiftLocate_Release.exe` (Start-on-login points at it).
+2. Press Ctrl twice: the empty box shows Favourites (pink), History (grey), then Folder aliases (green) when aliases exist. Each section label carries its colour. Open the gear: the History group is grey, Recent amber, Folder aliases green, My lists purple, Excluded folders red; each Manage page title matches its list.
+3. Type `@o`: only the aliases starting with `o` remain, green, with no disk search. Click one: the box becomes `@od ` and turns green; Enter still opens the folder, as before.
+4. Type `@recent`: folders are amber now, files keep their real Windows icons. Type a word: Search results keep the neutral header and real icons.
+
+**Not done / limits:** Search results rows are intentionally not recoloured (the real Windows icon is the file-type signal); the folder panel keeps its Open yellow / Favourites pink / History grey; file rows inside My lists and Recent keep their real type icon (only curated folders carry the list colour); the picker has no row cap because the list scrolls and only existing aliases can be saved.
+
+## 2026-11-17 — Rebuild script now speaks plain English (trivial, owner request)
+
+The owner asked the double-click rebuild to show progress in layman words and the output paths at the end.
+
+- `scripts\Rebuild-SwiftLocate.ps1` now prints seven numbered steps (what it is doing and why), one `OK` line per step, and a final summary with the full Release path, Dev path, zip path, sizes, build times, removed copies, and elapsed time. The dotnet/MSBuild wall is captured to `%TEMP%\SwiftLocate-rebuild.log` and shown only as the last 30 lines when a step fails; a script-level trap turns any failure into one red sentence and exit 1.
+- `scripts\Rebuild-SwiftLocate.cmd` now pauses on success as well as failure, so the summary stays on screen; the window title is `SwiftLocate - rebuild`.
+- No app code and no build logic changed: stop → Release → Dev → presence check → shortcut → cleanup → zip, in the same order. Proven by one real run: seven steps, `Closed 1 running copy`, `Removed 21 old copy item(s)`, zip `86.4 MB, 477 files`, 27 sec, nothing started.
+- The build date in the summary is forced to `DD/MM/YYYY` with an escaped slash, because the machine's date separator printed hyphens.
+
+## 2026-11-17 — Run count badge in Global Search (feature; Logic Sheet approved)
+
+The owner approved `docs/Run-Count-Badge-Logic.md` on 17/11/2026. Built as frozen: every Global Search row that still exists and whose saved Global Search open count is 1 or more carries a small circle at its right end (files and folders; 1–99 as the number, `99+` from 100); a zero or missing row adds no circle or gap; a Recent row's circle sits just left of its ×.
+
+**Where it lives:** `Services/RunCountBadge.cs` owns the display rule (`Shows`, `Text`); `GlobalSearchRecent.OpensOf` is the one count lookup; `GlobalSearchRow.Opens` carries the count; `GlobalSearchFilter.Apply` / `ApplyList` take the lookup and `ApplyRecent` uses the entry's own count; `GlobalSearchController.Paint` passes `_recent.OpensOf`; `UI/GlobalSearchWindow.BuildRow` paints the 22×22 circle. No new store, setting, or log line.
+
+**Proof:** 22 new tests — `RunCountBadgeTests` (1/3/99/100/250, zero, missing), one `GlobalSearchRecentTests` lookup, six `GlobalSearchFilterTests` (favourites/history/disk, no lookup, throwing lookup, dead pin, Recent, list), three `GlobalSearchWindowRenderTests` (3 and 99+, zero column absent, folder counts, Recent × last, dead row, 1). Gate: build 0 warnings; `dotnet test -p:Platform=x64 --filter Category!=Live` → **2890 passed, 0 failed**. Release + Dev republished by `scripts\Rebuild-SwiftLocate.ps1` (Release 13:01:27, Dev 13:01:37; zip 90,557,735 bytes, 477 files); nothing started.
+
+**Docs:** `docs/Recent-Logic.md` rule 14 + §4 amended (the count is shown; last-open stays hidden); `docs/Global-Search-Spec.md` row contract; `docs/Global-Search-Files-Logic.md` §View; `docs/GLOSSARY.md` **Run count badge**; `AI_LEDGER.md` Global Search bullet + one-home row; Features card sentence.
+
+### Owner click-through
+
+1. Start `src\ExplorerTypeSearch\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\SwiftLocate_Release.exe` (Start-on-login points at it).
+2. Press Ctrl twice, type `gst`, press Enter on a folder row. Press Ctrl twice again, type `gst`: that folder now carries a small circle with its count (1 if you never opened it from Global Search before, otherwise one more). A row you never opened has no circle and looks exactly as it did.
+3. Type `@recent`: every row carries its circle, most-opened first, and the circle sits just left of the row's ×. Settings → Clear recent → type `@recent`: the list is empty and every badge is gone.
+
+**Not done / limits:** only opens made from Global Search count (Explorer double-click, Start menu, Explorer popup and folder panel are invisible); the Recent list keeps 50 paths, so a rarely used old item can lose its badge; a badge cannot be clicked. The 50-cap blind spot is recorded as "to revisit after you have used it" in the sheet. Owner screen check pending.
+
+## 2026-11-16 — Whole-disk search took 3 s (bug lane; the machine was slow, not the app)
+
+Owner report with the Dev log: typing in Global Search took more than 2 seconds to show whole-disk rows. The log names the engine, not the app:
+
+- `globalsearch.stages` for the 5-character word: `totalMs=2997;nameMs=2788;nameRows=5580;partialMs=193;finalMs=10`. The 2.8 s is the Everything name band; the app's own parse/rank/paint is 20-25 ms.
+- The query before it was in flight **6,686 ms** and had to be cancelled; that is the engine stalling, and the newest keystroke then waits for the stalled call because the SDK query cannot be aborted.
+- Cause on this machine: Everything indexed **6,725,394 objects**, and **3,327,573 of them were junk folders under `%TEMP%`** (`lane-gate-*`, `heavy-lock-*`, `commit-review-*`, …), created at that moment by an Asset Manager test loop. Everything burned ~12% of a core keeping up; a one-row query took 0.3-4.1 s.
+
+**Machine fix (owner approved 2026-11-16):** `%TEMP%` added to Everything's `exclude_folders` (backup `Everything.ini.ets-temp-exclude-20261116`), Everything restarted. Index fell to **3,399,246** objects, a one-word query to **40-92 ms**, idle CPU to ~0. Temp items older than 7 days were then deleted: **43,541 removed, 9 locked files skipped, 0 reparse points** (18 min). A separate "free wins" pass deleted ~1.5 GB more (crash dumps, Edge/VS Code caches, pip cache, HP printer extractor); the admin-owned leftovers (`C:\AMD`, `C:\hp`, `C:\SWSetup`, `$WinREAgent`, `$WINDOWS.~BT`) and the build caches (npm/Gradle/NuGet) were left for an elevated pass.
+
+**Repo fix (test-only, no production code):** the three live Everything classes put fixtures in `%TEMP%`, which would now report ENVIRONMENT while the app is fine. One owner `tests/ExplorerTypeSearch.Tests/LiveIndexRoot.cs` (`%LocalAppData%\SwiftLocateLiveTests`) is used by `EverythingSearchServiceLiveTests`, `EverythingQueryBuilderLiveTests` and `EverythingConcurrencyTests`; each Dispose removes its fixture and the shared root when empty. Docs: TEST-PLAN §9 + ledger trap.
+
+Gate: `dotnet build -p:Platform=x64 -warnaserror` → 0 warnings; `dotnet test -p:Platform=x64 --filter Category!=Live` → **2868 passed, 0 failed**; the three live classes (`--filter "FullyQualifiedName~EverythingConcurrencyTests|EverythingQueryBuilderLiveTests|EverythingSearchServiceLiveTests"`) → **7 passed, 0 failed, 6 s** against the cleaned index, with fixtures under `%LocalAppData%\SwiftLocateLiveTests`.
+
+
+## 2026-11-16 — Folder panel follows our own Browse picker, in front of Global Search (bug, owner report)
+
+Owner: clicking Browse on a list's Items page (Global Search settings) showed no folder panel, and when it did show it sat behind the Global Search window — the app could not tell that the picker belonged to it, and both topmost windows competed for the front. Owner's direction: do not move Global Search; show the panel and the picker at the front as for any other app's Open/Save window.
+
+Root causes: (1) the earlier 2026-11-16 guard skipped every own-process foreground, so `Observe` was never called for our own Browse picker; (2) the panel's move is `SWP_NOZORDER`, so it kept whatever depth it had — under the topmost Global Search window.
+
+Fix (2 production files + one shared helper):
+- `AppController.HandleForeground` sends own-process foregrounds to `FolderPanelController.ObserveOwnWindow`. It shows the panel through the SAME picker gate as any other program's Open/Save window, and hides it when that picker closes and its owner (Global Search) comes back. Every other own window (lens menu, tray menu, Features card, Snippets page) still leaves a panel that belongs to another program's picker alone.
+- `WindowPlacementPin.RaiseToTopBand` is now the one top-band raise (search list + folder panel). The panel asserts it on every show, so the order is Global Search < panel < Browse picker. Global Search is **not moved**.
+- Unchanged on purpose: typing in our own picker stays native (`TryReadFilePicker` still refuses own-process windows), and the settings window still never auto-dismisses.
+
+Proven: `FolderPanelControllerTests.OwnPicker_ShowsThePanel_AndParksItLikeAnyOtherPicker`, `OwnPicker_Closed_OwnerInFront_HidesThePanel`, `OwnMenuInFront_WhileOurOwnPickerIsUp_KeepsThePanel`, `OwnWindowInFront_WhileAForeignPickerIsUp_KeepsThePanel`, `Disabled_ObserveOwnWindow_ConsultsNothing`, `FolderPanelAppRoutingTests.Foreground_OwnProcessWindow_FollowsTheOwnWindowRule`. Each red-proven against the old own-process skip, the plain-`Observe` wiring, an any-own-window hide, and an early return. Gate: build 0 warnings, 2868 non-live tests passed (was 2862). The one full-run failure (`StaleOrderingTests.SupersededUnexpectedFailure_NeverPaintsError_NewerRenders`) was a log-drain race in a pre-existing test: it passes alone 3/3, and its assertions now wait on each event they assert (`WaitForEventCount`) instead of reading a background drain — the file's own rule. Docs: `Folder-Panel-Spec` show rule, `AI_LEDGER` folder-panel line + PANEL-Z-001 + WindowPlacementPin, Features card sentence.
+
+### Owner click-through
+
+1. Tap `Ctrl` twice → settings → My lists → Manage → a list's Open → Items page.
+2. Click **Browse…**: the Open window appears just to the right of the folder panel, with the panel drawn in front of Global Search (Global Search stays exactly where it was).
+3. Click a folder row in the panel → the Open window jumps to that folder. Press Cancel/Esc on the picker → the panel disappears with it.
+
+## 2026-11-16 — Browse no longer closes settings (bug, owner report)
+
+Owner: clicking Browse on a list's Items page closed settings, and the folder panel attached to our own file dialog.
+Root causes: (1) Global Search closed on any focus loss, including our own modal dialog; (2) the folder panel followed any picker-shaped foreground, including our PID; (3) keystrokes in our dialog could start a search session in it.
+Fix (3 small guards, full suite still 2862 green): the window never auto-dismisses while anywhere in settings — settings page, recorder, or any management page (Esc still closes, per 2026-11-12); panel Observe skips own-process foreground; TryReadFilePicker treats own-process foreground as a dialog with no session (keys stay native). Watchdog/settle paths remain review-only per repo precedent; owner live check required.
+
+## 2026-11-16 — List aliases `@name` (this build)
+**Status:** Full-tree Milestone Audit (six tracks) is done and every finding is fixed or recorded. Gate green (build 0 warnings, 2802 non-live tests passed), both publishes rebuilt, zip rewritten, nothing started. The app is ready for the owner's release check.
+**Active tasks:** owner release click-through below. Nothing else is open.
+
+## 2026-11-16 — Rank by earliest match position (owner rule)
+
+Owner report with screenshot: typing `monitormanager exe` painted two ShareX screenshots (`…_Everything_monitormanager.exe_-_Everything.png`) above `MonitorManager.exe` itself. Cause: same tier, same word count, neither opened — tiebreak fell to alphabetical, and digits sort before letters. New rule: inside a tier the earliest match wins (`SearchResultRanker.MatchPosition`, one owner, reused by `SubfolderRanker`), then alphabetical. Applies to name rows (position in the name) and path rows (position in the full path, after the nearest-to-name tiebreak). Two pinned orders moved with it (`sapphire` ahead of `pineapple` for `app` — same tier, earlier match — expectations updated, core prefix-first intent unchanged). 3 new tests, red-proven (without the fix the failure output reproduces the owner's screenshot). Gate: 2805 passed, 0 failed. Both publishes rebuilt, zip rewritten, nothing started.
+
+## 2026-11-16 — Global Search resized to 1352 × 858
+
+Owner request: +30% width, +10% height (was 1040 × 780). Changed `GlobalSearchWindow.xaml` + `FitDip` clamp in `GlobalSearchWindow.xaml.cs` + `GlobalSearchController.BaseWidth/BaseHeight` (one owner per size; placement math untouched — still dead-centre, one-third down, shrinks to fit). Test pins 1352/858 and the centred 604/194 on the 2560×1440 harness area. Spec §Layout + walkthrough row 1 updated. Gate: build 0 warnings, 2802 passed. Both publishes rebuilt, zip rewritten, nothing started.
+
+## 2026-11-15 (evening) — Milestone Audit release pass: verdicts + fixes
+
+Six tracks audited independently (Global Search spec, Snippets spec, core engine + dialogs + panel + subfolders, engineering standards, test health + UI states, docs + scripts). Both axes PASS.
+
+### Fixed (each red-proven or gate-proven)
+
+1. **Snippets Rule 5 had no wired event (spec deviation).** A mouse click never cleared the typed tail. New `ISnippetExpander.NotifyExternalClick` (posts `Clear` on the listener thread), `SnippetsController` passthrough, `AppController.HandleMouseClick` calls it first (before the session-active early return), and the mouse `isActive` gate now also stays open while the snippet switch is on. Pinned by `NotifyExternalClick_ForwardsToTheExpander` (fails with the forward removed).
+2. **Dead divergent predicate deleted.** `GlobalSearchSettings.IsFactoryDefault` had zero callers and ignored shortcut + `ShowHistory`. Removed.
+3. **`SearchSettings.Save` hand-splice evaded the splice guard.** The `popupHeight` concat used the variable name `json`, invisible to the `settingsJson`-literal matcher. Now `SettingsJson.Append(json, "popupHeight", popupHeight)` (byte-identical output; byte-identity tests green), and the guard matches the shape (`.AsSpan(0, ` + `Length - 1)`, `[^1] != '}'`) with a renamed-variable self-test case. Evasion red-proven against the old guard.
+4. **Settings writes are now atomic.** Same-dir `.tmp` + `File.Replace`/`Move`; stale `.tmp` cleaned on failure. A crash mid-write used to mean a truncated file → lost preferences.
+5. **Flaky 260 ms wall-clock icon budget removed.** `Icons_FourRowsLandTogether…` now proves landing through the shared reveal with a generous timeout; speed stays pinned clock-free (`IconSchedule_…` constants + `IconRevealTests`). The old test failed once at ~300 ms with all icons rendered.
+6. **New regression tests:** snippet boundary acceptances (1-char fires, 32-char fires, 4000-char plan), master-ON-with-zero-snippets, all four validation-sentence wirings + cap sentence, Global Search Tab (query is a tab stop, scroller is not, window cycles), `IME` in the Features-card Lens pin, three constant-referencing asserts replaced with literals.
+7. **Docs corrected:** `README.md` test command (no `-warnaserror` on `test`); `BRD.md` product boundary (Global Search + Snippets as owner-requested extensions); stale statuses in `Global-Search-Spec`, `Recent-Logic`, `Folder-Panel-Spec` (+ prototype-size note); `Global-Search-Files-Logic` limit range 5–50 → 5–100; `QUICKSTART.txt` starter boilerplate; ledger line-refs → file+function + four new Traps; Features card IME/dead-key sentence (Bucket 3).
+
+### Deliberately not changed (accepted, with rationale)
+
+- `ForegroundWatcherService`'s nested `NativeMethods` and `FilePickerFolder`'s shell32 display-name reads: documented single-use sanctioned homes (`Interop/NativeMethods` header), not violations.
+- Packaged-only `StartupTask` broker block: unpackaged-only shipping, fail-soft, async ripple too big for a release pass.
+- Hardcoded brush fallbacks and no `.gitattributes`: visual/churn risk outweighs the hygiene gain.
+- `docs/Performance-Best-Practices.md` is untracked with dozens of `:line` refs: left as-is, recorded as an open doc gap.
+
+### Verification
+
+- `dotnet build -p:Platform=x64 -warnaserror` → 0 warnings, 0 errors.
+- `dotnet test -p:Platform=x64 --filter Category!=Live` → **2802 passed, 0 failed** (was 2792 before this pass; the reverted-guard and removed-forward mutations both turned red, then green on restore).
+- `scripts\Rebuild-SwiftLocate.ps1` republished Release + Dev, retargeted the Start-on-login shortcut, rewrote `SwiftLocate-Release-win-x64.zip` (90,491,317 bytes, 477 files), deleted stale exes, started nothing. Both publish exes + `Everything64.dll` verified present; no SwiftLocate process running.
+- Live `Category=Live` not run (needs the owner's Everything index + screen).
+
+### Owner release click-through
+
+1. Double-click the tray icon / start `src\ExplorerTypeSearch\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\SwiftLocate_Release.exe` (or reboot — Start on login points at it).
+2. Type in an Explorer file list → popup lists the open folder; `*`/`?` and Include-subfolders go through Everything.
+3. Tap `Ctrl` twice → Global Search: type `publish` → your `publish.cmd` leads; `~publish` is names-only; `@recent` shows what you opened.
+4. Tray → `Snippets…` → add `@gm@` → type it in Notepad → expands; click mid-word first — the tail no longer fires across the click.
+5. Open/Save dialog → folder panel bottom-left; type in the file list → search beside the panel.
+
+## 2026-11-15 — "publish" lists only folders, and the History publish row runs the script
+
+Owner report: typing `publish` in Global Search showed folders only; their own
+`publish.cmd` never appeared. Clicking the History row for
+`…\Multi Monitor\Visual Studio\publish` ran `…\publish.cmd` instead of opening
+that folder.
+
+### 1. The disk pool could contain no name match at all (measured, not guessed)
+
+The engine boundary sorts by NAME and truncates (`Everything_SetSort(name asc)`
++ `SetMax`). Measured live 2026-11-15 with the installed Everything 1.4.1:
+
+| Query | matchPath | rows asked | exact-name `publish` rows | `publish.cmd` present |
+|---|---|---|---|---|
+| `publish` | on | 240 (= 60 × 4) | **0** | no |
+| `publish` | on | 400 | 0 | no |
+| `publish` | **off** | 400 | 19 | no |
+| `publish` | **off** | 1,000 | 19 | **yes** (buried under ~400 `publish-*` names) |
+
+So the ranker's `name match always outranks a path-only row` rule had nothing to
+rank: every row in the pool was a file inside some `…\publish\` folder. Fix:
+
+- `EverythingGlobalSearchSource` fetches **two bands**: the NAME band first
+  (`matchPath: false`, up to the engine boundary's 400-row ceiling) and the
+  path-only band second, **only** when the name band cannot fill the visible
+  list (path rows rank below every name row, so they would never be visible
+  anyway). Common word = one engine call, rare word = two.
+- **The owner's opened paths are always candidates** (`AddKnownPaths`): every
+  live Recent path is merged into the pool, because the alphabetical window is
+  finite and a name match the owner actually uses must not depend on it.
+- `SearchResultRanker` now lets a used **name match** lead the name band (most
+  used first), then the unopened name matches in relevance order. A row that
+  matches only through its folder path still never rises above a name match
+  (the 2026-11-15 ShareX order is unchanged and still pinned).
+
+### 2. A folder opened through the Shell ran a same-named script
+
+`OpenPath` passed the folder path to `Process.Start(UseShellExecute: true)`.
+ShellExecuteEx appends registered executable extensions for a name it cannot
+run, so `…\publish` resolved to `…\publish.cmd`. Reproduced on this machine
+with a marker script before the fix. `ExplorerSelectionService.OpenCommand` is
+now the pure rule: a DIRECTORY opens as `explorer.exe "<path>"`; everything
+else keeps the Shell's default action. Both Global Search's folder open and the
+popup's fallback go through it.
+
+### Proof
+
+- `EverythingGlobalSearchSourceTests` +3: a path flood cannot hide a name
+  match; a full name band never asks for path rows; an opened file is a
+  candidate even when the engine never returns it (+ a dead path is dropped).
+- `SearchResultRankerTests.Usage_LiftsAPrefixNameMatchAboveAnUnusedExactName`.
+- `ExplorerSelectionValidationTests.OpenCommand_OpensAFolderAsAFolder_EvenBesideASameNamedScript`.
+- Mutation-proven red (each restored): usage ordered after tier; name band asked
+  with `matchPath: true`; `AddKnownPaths` disabled; folder branch disabled; the
+  shortlist hidden check disabled.
+- Live, twice (harness deleted afterwards): a `…\publish\publish.cmd` recorded in
+  Recent came back as **row 0** for `publish` (130 ms); `doc` ranked its whole
+  50,496-name answer in 220 ms.
+- `dotnet build -p:Platform=x64 -warnaserror` → 0 warnings / 0 errors;
+  `dotnet test -p:Platform=x64 --filter Category!=Live` → **2792 passed, 0 failed**.
+
+### Owner follow-up the same day: "use the sort logic on the index, why 240 rows?"
+
+The 240 was mine: `CandidateBudget` = 4 × the visible list (60) for the
+path-only tail. The **name** band now asks for the engine's whole name answer up
+to `EverythingSearchService.MaxPreparedFetch` (**50,000 rows**) and ranks that,
+instead of a multiple of the visible rows.
+
+Owner's ordering rule, now pinned by
+`EverythingGlobalSearchSourceTests.PathBand_MostOpenedFirst_ThenNewestOpen_ThenTheRest`:
+names first; then, below them, the path matches **opened the most → most
+recently opened → the normal path order** (an opened path row beats an unopened
+row even when the unopened one matches the phrase better). That is the Recent
+store's own ranking used as the first key inside the band, and the test goes red
+if the two keys are swapped.
+
+Everything's `/path` answer for the same words, measured the same day: `publish`
+4,644 (1,515 of them name matches) and `gst` 2,697 (1,379 name matches) — the
+path side is "every file under a matching folder", so it has no fixed size and
+is fetched only to fill the tail (4 × visible, and skipped entirely when the
+name band already fills the list).
+
+Measured live on this machine (`Category=Live` harness, deleted afterwards),
+warm, through `EverythingGlobalSearchSource`:
+
+| Word | Names the index has | Rows ranked | Time | First row |
+|---|---|---|---|---|
+| `publish` | 1,515 | all 1,515 | **130 ms** | the owner's `publish.cmd` |
+| `doc` | 50,496 | 50,000 | **220 ms** | alphabetical head (sampled) |
+| `e` (single letter) | 4,365,131 | 50,000 | ~540 ms | sampled |
+
+Why the number could jump 25× without a slow list — and the real bug found on
+the way: `EVERYTHING_REQUEST_ATTRIBUTES` costs the engine ~85 µs **per returned
+row** (20,000 rows: 1.7 s with it, 0.2 s without). The wide window is now read
+without it, and hidden rows are dropped from the **ranked shortlist**
+(`DirectFolderListing.KeepVisible`), which reads attributes for a few dozen rows
+instead of tens of thousands. Same rule for the subfolder deeper band. Without
+the flag the SDK answers `0xFFFFFFFF` for attributes — treating that as a real
+value silently hid **every** row, which is why the check must stay explicit.
+
+What the visible 60 means (owner's "limited to 64"): the `Search results`
+section is capped by **your own** Max results setting — `globalSearch.maxResults`
+in `settings.json` is **60** (slider 5–100 in steps of 5). Excluded folders only
+remove rows, they never cap the list. Favourites and History are separate
+sections with their own rows, so the whole window can show more rows than the
+disk cap.
+
+### Owner click-through
+
+1. Open Global Search (tap `Ctrl` twice), type `publish`. Your
+   `…\Multi Monitor\Visual Studio\publish.cmd` is the first Search results row
+   (your `…\Visual Studio\publish` folder is right under it if you opened it
+   too). Rows you never opened follow in the old order.
+2. In the History section, click the `publish` folder row. Explorer opens that
+   folder — no script runs.
+3. Type `~publish` (name-only). The same two rows still lead; folders that only
+   match through their path are gone.
+
+## 2026-11-15 — One row-icon reveal for both surfaces
+
+Owner request: Global Search must behave like the Explorer popup for icons. The schedule was
+copy-pasted only into the popup; it now has one owner.
+
+- New `UI/IconReveal` owns the whole schedule — 125 ms pause, 4 rows per batch, 15 ms gap, a
+  generation guard so a superseded render or a hidden surface fills nothing. `Advance()` is the
+  one step the timer and the tests share.
+- `SearchPopup` stopped owning its own `DispatcherTimer`, generation fields and the three
+  constants; it hands its rows to `IconReveal` and keeps only its `EnsureIcon` call.
+- `FileIconView` gained `CreateEmptySlot` + `FillSlot`; `CreateSlot` is now those two in order, so
+  there is still one presenter.
+- Global Search's Search-results rows (and Recent FILE rows) reserve a blank slot while the text
+  paints and fill from the shared schedule; curated Favourites/History/Recent folder glyphs are
+  unchanged. `Hide()` cancels the run.
+- Tests: `IconRevealTests` (batch size, re-arm supersession, cancel, host-gone, flush — no clock),
+  `GlobalSearchWindowRenderTests.ResultRows_PaintTextFirst_ThenIconsLandFromTheSharedReveal`
+  (mutation-proven red by painting the icon inline), and the two existing icon render tests now
+  flush the reveal before asserting. `SearchPopupRenderTests.IconSchedule_…` points at the shared
+  constants.
 
 ## 2026-11-14 — Folder panel always shows History
 
@@ -139,19 +446,16 @@ that no longer exists; both now read `%LocalAppData%\SwiftLocate\log.md`.
 Last-verified section. `README.md`: "Everything 1.5+" → "Everything x64
 (verified against 1.4.1; no version gate in code)".
 
-## Verification
+## Verification (this pass)
 
 - `dotnet build -p:Platform=x64 -warnaserror` → **0 warnings, 0 errors**
-- `dotnet test -p:Platform=x64 --filter Category!=Live` → **2579 passed, 0 failed**
-- Mutation checks run and restored: exclusion separator boundary (4 red),
-  longest-trigger-wins (1 red), alias 16-character shape (2 red). The
-  `IsCurrentRender` HWND clause survived its mutation because `ContextLost`
-  already bumps the tracker — recorded honestly.
-- `scripts\Rebuild-SwiftLocate.ps1` → both publishes rebuilt, `Everything64.dll`
-  and `Assets\snippet expanded.mp3` beside each exe.
-- Release exe started by hand: logged `app.startup` at Information only, refused
-  a second instance (exited 0), then stopped.
-- Live `Category=Live` not run.
+- `dotnet test -p:Platform=x64 --filter Category!=Live` → **2786 passed, 0 failed**
+- Mutation checks run and restored (each turned its new test red): usage ordered
+  after tier, the name band asked with `matchPath: true`, `AddKnownPaths`
+  disabled, the folder branch of `OpenCommand` disabled.
+- Live `Category=Live` was run once for this defect through a temporary harness
+  (deleted afterwards): the owner's scenario on the real index returned their
+  `publish.cmd` as row 0. The rest of the live suite was not run.
 
 ## The program you run
 
@@ -165,34 +469,7 @@ Dev diagnostics copy (logs Debug):
 src\ExplorerTypeSearch\bin\Debug\net10.0-windows10.0.19041.0\win-x64\publish\SwiftLocate_Dev.exe
 ```
 
-Both were published at 2026-11-13 18:57. The Start-on-login shortcut, if present,
-was retargeted to the Release exe.
+Both were republished by `scripts\Rebuild-SwiftLocate.ps1` after this pass. The
+Start-on-login shortcut, if present, was retargeted to the Release exe. Nothing
+was started.
 
-## Owner click-through (in this order)
-
-1. **Explorer:** open any folder, type `inv`. Rows appear; Enter opens the file.
-2. **Folder panel:** lens menu → Folder panel ON, then open a Save dialog. The
-   panel sits bottom-left; type to filter; Enter switches the dialog's folder.
-   Turn the panel OFF — the dialog goes back where it was.
-3. **Global Search:** tap `Ctrl` twice. Type `gst`. Enter opens; Ctrl+K opens the
-   action menu (Esc closes the menu only, a second Esc closes the window).
-4. **Excluded folders:** gear → Excluded folders → Manage… → add a noisy folder.
-   Search for a file inside it: it is gone everywhere. Click × to restore.
-5. **Folder aliases:** gear → Folder aliases → Manage… → add `@od` →
-   `D:\OneDrive`. Type `@od gst`: the text turns green and only OneDrive rows
-   appear. `@od` alone plus Enter opens OneDrive.
-6. **Snippets:** tray → Snippets… → `+ Add snippet` → `@gm@` → your email.
-   Turn the switch ON, then type `@gm@` in Notepad. You hear one chime.
-7. **Dead pin:** remove a favourite's folder in Explorer, reopen Global Search.
-   That row reads `Folder not found` and Enter does nothing.
-8. **Icons:** Global Search must show your Favourites rows pink and Recent rows
-   grey; whole-disk Search results show the real Windows folder icon, and a
-   `.pdf`/`.docx` there shows its real type icon. The folder panel keeps yellow
-   Open, pink Favourites, grey History. The Explorer popup always shows the
-   real Explorer icon.
-9. **Missing recents:** delete a folder you recently visited, then reopen Global
-   Search and the folder panel. It is gone from Recent/History. A deleted
-   favourite still shows, flagged “Folder not found”.
-
-If anything in that list does not behave as written, the fix is a code change,
-not a settings change — say which step and what you saw.

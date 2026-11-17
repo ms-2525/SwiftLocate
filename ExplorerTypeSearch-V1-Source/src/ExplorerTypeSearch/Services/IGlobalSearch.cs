@@ -40,7 +40,9 @@ public interface IGlobalSearchView
     /// shortcut label, whether Global Search is the component's master switch
     /// being ON, and an optional plain notice. <paramref name="emptyText"/>
     /// replaces the "No files or folders match “…”" sentence when it is
-    /// non-empty and there are no rows (an alias scope's own sentence).
+    /// non-empty and there are no rows (an alias scope's own sentence, or the
+    /// pending <see cref="GlobalSearchController.SearchingSentence"/> while
+    /// the whole-disk answer is still on its way).
     /// <paramref name="aliasScoped"/> draws the typed query in the app's green
     /// while an <c>@alias</c> scope is live. Must run on the UI thread.
     /// Never throws.
@@ -110,6 +112,27 @@ public interface IGlobalSearchView
     void ShowAliasesPage(
         bool open,
         IReadOnlyList<FolderAliasPageEntry> entries,
+        string? error);
+
+    /// <summary>
+    /// Renders the My lists page (name box, every saved list alias with its
+    /// item count). Closed restores the settings page. Opening a list's items
+    /// hides this page until Back. Must run on the UI thread. Never throws.
+    /// </summary>
+    void ShowListsPage(
+        bool open,
+        IReadOnlyList<ListAliasPageEntry> entries,
+        string? error);
+
+    /// <summary>
+    /// Renders one list's Items page (path box, Browse, every picked file or
+    /// folder with up/down/remove, Sort A to Z). Closed restores the My lists
+    /// page. Must run on the UI thread. Never throws.
+    /// </summary>
+    void ShowListItemsPage(
+        bool open,
+        string alias,
+        IReadOnlyList<ListAliasItemEntry> entries,
         string? error);
 
     /// <summary>Opens/closes the shortcut recorder overlay.</summary>
@@ -217,6 +240,54 @@ public interface IGlobalSearchView
     event Action<string>? AliasRemoveRequested;
 
     /// <summary>
+    /// Raised by an alias row's Rename save with the old and the new name.
+    /// The controller owns every validation sentence.
+    /// </summary>
+    event Action<string, string>? AliasRenameRequested;
+
+    /// <summary>Raised by the settings page's My lists → Manage… button.</summary>
+    event EventHandler? ListsManageRequested;
+
+    /// <summary>Raised by the My lists page's Back button or Esc on an empty box.</summary>
+    event EventHandler? ListsPageClosed;
+
+    /// <summary>
+    /// Raised with the typed list name when the My lists page's Add/Enter is
+    /// used. The controller owns every validation sentence.
+    /// </summary>
+    event Action<string>? ListSubmitted;
+
+    /// <summary>Raised by a list row's Rename save with the old and new name.</summary>
+    event Action<string, string>? ListRenameRequested;
+
+    /// <summary>Raised by a list row's ×. Carries the list name.</summary>
+    event Action<string>? ListRemoveRequested;
+
+    /// <summary>Raised by a list row's Open. Carries the list name.</summary>
+    event Action<string>? ListOpenRequested;
+
+    /// <summary>Raised by the Items page's Back button (returns to My lists).</summary>
+    event EventHandler? ListItemsPageClosed;
+
+    /// <summary>
+    /// Raised with the list name and typed path when the Items page's
+    /// Add/Enter is used. The controller owns every validation sentence.
+    /// </summary>
+    event Action<string, string>? ListItemSubmitted;
+
+    /// <summary>Raised by an item row's ×. Carries the list name and the row path.</summary>
+    event Action<string, string>? ListItemRemoveRequested;
+
+    /// <summary>
+    /// Raised by an item row's ▲/▼. Carries the list name, the row path,
+    /// and -1 (up) or +1 (down).
+    /// </summary>
+    event Action<string, string, int>? ListItemMoveRequested;
+
+    /// <summary>Raised by the Items page's Sort A to Z button. Carries the list name.</summary>
+    event Action<string>? ListSortRequested;
+
+    /// <summary>
     /// Raised on Enter while no row is highlighted — the bare-alias jump
     /// (<c>@od</c> + Enter opens the folder). A highlighted row keeps opening
     /// through <see cref="RowActivated"/>; this event never fires then.
@@ -238,6 +309,12 @@ public interface IGlobalSearchView
     /// exclusions, and files on disk stay untouched.
     /// </summary>
     event EventHandler? ClearRecentRequested;
+
+    /// <summary>
+    /// Raised by a Recent row's × in <c>@recent</c> mode. Carries the row
+    /// path; the controller forgets only that entry and saves at once.
+    /// </summary>
+    event Action<string>? RecentRemoveRequested;
 
     /// <summary>Raised when the master switch is flipped.</summary>
     event Action<bool>? EnabledChanged;
@@ -299,6 +376,19 @@ public readonly record struct ExcludedPathEntry(string Path, bool Exists);
 public readonly record struct FolderAliasPageEntry(string Alias, string Path, bool Exists);
 
 /// <summary>
+/// One list-alias row (docs/List-Aliases-Logic.md): the name without
+/// <c>@</c> plus how many files and folders it holds.
+/// </summary>
+public readonly record struct ListAliasPageEntry(string Alias, int Count);
+
+/// <summary>
+/// One picked file or folder row on a list's Items page. <see cref="Exists"/>
+/// is false when the path is gone; the row stays greyed as `File not found`
+/// or `Folder not found` so the owner can remove it with ×.
+/// </summary>
+public readonly record struct ListAliasItemEntry(string Path, bool IsFolder, bool Exists);
+
+/// <summary>
 /// Whole-disk search seam. Production asks Everything for files and folders
 /// with <see cref="GlobalSearchQuery"/>; tests substitute a fake so the
 /// debounce, supersession, and merge rules are deterministic. Never throws.
@@ -307,6 +397,26 @@ public interface IGlobalSearchSource
 {
     Task<IReadOnlyList<SearchResult>> SearchAsync(
         string text, int maxResults, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Optional streaming seam for a whole-disk source: the same search, but the
+/// NAME band is reported as soon as it has been ranked, before the slower
+/// path-only band is fetched. The path band can only ever fill the tail below
+/// the name rows, so waiting for it before painting the first rows makes a
+/// rare word look as slow as the slowest band (measured 2026-11-16: name band
+/// 80–130 ms, path band 320–400 ms, and both were awaited before one paint).
+/// <para>
+/// The callback may be called zero or one time, on a worker thread, and never
+/// after the returned task has completed. A caller that ignores it sees
+/// exactly the old behaviour.
+/// </para>
+/// </summary>
+public interface IPartialGlobalSearchSource : IGlobalSearchSource
+{
+    Task<IReadOnlyList<SearchResult>> SearchAsync(
+        string text, int maxResults, CancellationToken cancellationToken,
+        Action<IReadOnlyList<SearchResult>> onPartial);
 }
 
 /// <summary>

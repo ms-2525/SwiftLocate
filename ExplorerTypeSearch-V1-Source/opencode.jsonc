@@ -3,8 +3,7 @@
     "code-review-graph": {
       "type": "local",
       "command": [
-        "uvx",
-        "code-review-graph",
+        "C:\\Users\\mayan\\AppData\\Local\\Programs\\Python\\Python313\\Scripts\\code-review-graph.exe",
         "serve",
         "--repo",
         "C:\\Users\\mayan\\CascadeProjects\\Search Windows Explorer\\ExplorerTypeSearch-V1-Source"

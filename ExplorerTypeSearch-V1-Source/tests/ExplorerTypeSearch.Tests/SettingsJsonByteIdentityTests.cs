@@ -93,6 +93,18 @@ public sealed class SettingsJsonByteIdentityTests
     }
 
     [Fact]
+    public void ListAliases_WritesTheExactBytes()
+    {
+        string merged = ListAliases.MergeSavedJson(
+            Base,
+            [new ListAliasList("myexe", [new ListAliasItem(@"C:\Tools\app.exe", IsFolder: false)])]);
+
+        Assert.Equal(
+            """{"matchMode":"and","maxResults":20,"popupScale":1,"listAliases":[{"alias":"myexe","items":[{"path":"C:\\Tools\\app.exe","isFolder":false}]}]}""",
+            merged);
+    }
+
+    [Fact]
     public void Recent_WritesTheExactBytes()
     {
         string merged = GlobalSearchRecent.MergeSavedJson(
@@ -115,6 +127,7 @@ public sealed class SettingsJsonByteIdentityTests
         Assert.Equal(Base, SearchKindWords.MergeSavedJson(Base, SearchKeywords.Default));
         Assert.Equal(Base, ExcludedPaths.MergeSavedJson(Base, Array.Empty<string>()));
         Assert.Equal(Base, FolderAliases.MergeSavedJson(Base, Array.Empty<FolderAliasEntry>()));
+        Assert.Equal(Base, ListAliases.MergeSavedJson(Base, Array.Empty<ListAliasList>()));
         Assert.Equal(Base, GlobalSearchRecent.MergeSavedJson(Base, Array.Empty<RecentItem>()));
         Assert.Equal(Base, FolderPanelSettings.MergeSavedJson(Base, new FolderPanelSettings()));
     }

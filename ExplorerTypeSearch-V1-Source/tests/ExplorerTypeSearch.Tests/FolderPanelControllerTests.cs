@@ -41,13 +41,15 @@ public sealed class FolderPanelControllerTests : IDisposable
         public FolderPanelController Build(
             Action<Action>? scheduleRecheck = null,
             Func<IntPtr>? liveForeground = null,
-            IDialogBesidePanel? dialogPlacement = null) =>
+            IDialogBesidePanel? dialogPlacement = null,
+            Func<IntPtr, IntPtr>? ownerOf = null) =>
             new(() => { Created++; return View; }, Probe, () => Scale,
                 history: History, persist: () => Persists++,
                 panelHeightDip: Height,
                 scheduleRecheck: scheduleRecheck,
                 liveForeground: liveForeground,
-                dialogPlacement: dialogPlacement);
+                dialogPlacement: dialogPlacement,
+                ownerOf: ownerOf);
     }
 
     [Fact]
@@ -95,8 +97,101 @@ public sealed class FolderPanelControllerTests : IDisposable
     }
 
     [Fact]
-    public void Enabled_Picker_CreatesWindowOnce_AndShowsBottomLeft_AtSharedScale()
+    public void OwnPicker_ShowsThePanel_AndParksItLikeAnyOtherPicker()
     {
+        // Browse on a Global Search settings/list page opens OUR Open window.
+        // It is a real picker, so the panel follows it exactly like another
+        // program's (owner report 2026-11-16).
+        var scope = new Scope();
+        DialogBesideRequest? placed = null;
+        var controller = scope.Build(dialogPlacement: new RecordingDialogPlacement(
+            request => placed = request, () => { }));
+        controller.SetEnabled(true);
+
+        controller.ObserveOwnWindow(Foreground);
+
+        Assert.Single(scope.View.Shown);
+        Assert.NotNull(placed);
+        Assert.Equal(Placement.DialogHwnd, placed.Value.Dialog);
+    }
+
+    [Fact]
+    public void OwnPicker_Closed_OwnerInFront_HidesThePanel()
+    {
+        // The picker's owner (Global Search) comes back when Browse closes.
+        // The panel must not be left floating behind that window.
+        var scope = new Scope();
+        var owner = new IntPtr(0x0A11);
+        var controller = scope.Build(ownerOf: _ => owner);
+        controller.SetEnabled(true);
+        controller.ObserveOwnWindow(Foreground);
+        Assert.Single(scope.View.Shown);
+
+        scope.Probe.OnProbe = _ => null;
+        controller.ObserveOwnWindow(owner);
+
+        Assert.False(((IFolderPanelView)scope.View).IsVisible);
+        Assert.Equal(1, scope.View.HideCalls);
+    }
+
+    [Fact]
+    public void OwnMenuInFront_WhileOurOwnPickerIsUp_KeepsThePanel()
+    {
+        // The panel's own lens menu is our window too, but it is not the
+        // picker's owner: opening it must not hide the panel (which would
+        // also put the still-open picker back).
+        var scope = new Scope();
+        var owner = new IntPtr(0x0A11);
+        var released = 0;
+        var controller = scope.Build(
+            dialogPlacement: new RecordingDialogPlacement(_ => { }, () => released++),
+            ownerOf: _ => owner);
+        controller.SetEnabled(true);
+        controller.ObserveOwnWindow(Foreground);
+        Assert.Single(scope.View.Shown);
+
+        scope.Probe.OnProbe = _ => null;
+        controller.ObserveOwnWindow(new IntPtr(0x0E01));
+
+        Assert.True(((IFolderPanelView)scope.View).IsVisible);
+        Assert.Equal(0, released);
+    }
+
+    [Fact]
+    public void OwnWindowInFront_WhileAForeignPickerIsUp_KeepsThePanel()
+    {
+        // A panel that belongs to another program's picker is never hidden
+        // by our own chrome — the long-standing rule, unchanged.
+        var scope = new Scope();
+        var controller = scope.Build(ownerOf: _ => new IntPtr(0x0A11));
+        controller.SetEnabled(true);
+        controller.Observe(Foreground);
+        Assert.Single(scope.View.Shown);
+
+        scope.Probe.OnProbe = _ => null;
+        controller.ObserveOwnWindow(new IntPtr(0x0E02));
+
+        Assert.True(((IFolderPanelView)scope.View).IsVisible);
+    }
+
+    [Fact]
+    public void Disabled_ObserveOwnWindow_ConsultsNothing()
+    {
+        var scope = new Scope();
+        var controller = scope.Build();
+
+        controller.ObserveOwnWindow(Foreground);
+        controller.ObserveOwnWindow(Foreground);
+
+        Assert.False(controller.Enabled);
+        Assert.Equal(0, scope.Created);
+        Assert.Equal(0, scope.Probe.Calls);
+        Assert.Empty(scope.View.Shown);
+        Assert.Equal(0, scope.View.HideCalls);
+    }
+
+    [Fact]
+    public void Enabled_Picker_CreatesWindowOnce_AndShowsBottomLeft_AtSharedScale()    {
         var scope = new Scope { Scale = 0.8 };
         var controller = scope.Build();
         controller.SetEnabled(true);

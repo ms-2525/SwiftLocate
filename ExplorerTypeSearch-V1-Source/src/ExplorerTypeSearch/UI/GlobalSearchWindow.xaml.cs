@@ -62,6 +62,11 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     private bool _favouritesPageOpen;
     private bool _exclusionsPageOpen;
     private bool _aliasesPageOpen;
+    private bool _listsPageOpen;
+    private bool _listItemsPageOpen;
+    private string _listItemsAlias = string.Empty;
+    private string? _renamingList;
+    private string? _renamingFolderAlias;
     // The settings page is rebuilt on every paint, so the alias-rules card's
     // open state must survive the rebuild.
     private bool _aliasRulesOpen;
@@ -87,6 +92,13 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     private bool _rowMenuOpen;
     private double _monitorScale = 1.0;
     private readonly WindowPlacementPin _pin = new();
+    // Row icons land after the text, exactly like the Explorer popup: the
+    // shared IconReveal owns the pause, the batch size and the gap, so a long
+    // Search results list can never hold its own paint behind shell lookups
+    // and both surfaces behave identically (owner request 2026-11-15).
+    private readonly IconReveal _iconReveal;
+    // Slots waiting for their icon in the current render, in row order.
+    private readonly List<IconSlot> _iconSlots = new();
     // Foreground watchdog: WPF's Deactivated is the fast path, but tool /
     // topmost windows can miss it, leaving an unfocused Global Search on screen.
     private readonly System.Windows.Threading.DispatcherTimer _focusWatch = new()
@@ -130,6 +142,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     public GlobalSearchWindow()
     {
         InitializeComponent();
+        _iconReveal = new IconReveal(Dispatcher);
         PreviewKeyDown += OnPreviewKeyDown;
         PreviewKeyUp += OnPreviewKeyUp;
         // Focus loss is a dismissal for the whole window — clicking
@@ -148,7 +161,11 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             // keyboard focus: keep the search box focused whenever the
             // Global Search is the active window (but never behind the
             // recorder/settings overlays, which own the keyboard).
-            if (_aliasesPageOpen)
+            if (_listItemsPageOpen)
+                FocusListItemPath();
+            else if (_listsPageOpen)
+                FocusListName();
+            else if (_aliasesPageOpen)
                 FocusAliasName();
             else if (_exclusionsPageOpen)
                 FocusExcludedPath();
@@ -203,8 +220,8 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         {
             _deactivateSettle.Stop();
             _monitorScale = double.IsFinite(monitorScale) && monitorScale > 0 ? monitorScale : 1.0;
-            double dipW = PopupPlacement.FitDip(1040, _monitorScale, width);
-            double dipH = PopupPlacement.FitDip(780, _monitorScale, height);
+            double dipW = PopupPlacement.FitDip(1352, _monitorScale, width);
+            double dipH = PopupPlacement.FitDip(858, _monitorScale, height);
             if (double.IsFinite(dipW) && dipW > 0 && Math.Abs(Width - dipW) > 0.5)
                 Width = dipW;
             if (double.IsFinite(dipH) && dipH > 0 && Math.Abs(Height - dipH) > 0.5)
@@ -332,12 +349,35 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         catch { }
     }
 
+    /// <summary>
+    /// True while the owner is anywhere in settings: the settings page, the
+    /// shortcut recorder, or any management page (Favourites, Excluded
+    /// folders, Folder aliases, My lists, list items). Configuring is working
+    /// in the app, never attention loss — our own file picker (Browse) takes
+    /// the foreground while it is open, and any other focus move while a page
+    /// is up must not close the window. Esc still closes. Never throws.
+    /// </summary>
+    private bool Configuring()
+    {
+        try
+        {
+            return _settingsOpen || _recorderOpen || _favouritesPageOpen
+                || _exclusionsPageOpen || _aliasesPageOpen || _listsPageOpen
+                || _listItemsPageOpen;
+        }
+        catch { return false; }
+    }
+
     private void SettleDeactivation()
     {
         try
         {
             _deactivateSettle.Stop();
-            if (!_visible || IsForegroundNow())
+            // Configuring is working in the app, never attention loss: our
+            // own file picker (Browse) steals the foreground while open, and
+            // any other focus move while settings is up must not close it.
+            // Esc still closes (owner decision 2026-11-12).
+            if (!_visible || Configuring() || IsForegroundNow())
                 return;
             // Never foreground is the handover failing, not the owner
             // leaving for another app: give the forced activation one more
@@ -450,6 +490,10 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
                 _focusWatch.Stop();
                 return;
             }
+            // Same configuring rule as the deactivate settle: settings,
+            // pages, and the recorder hold the window open. Esc still closes.
+            if (Configuring())
+                return;
             IntPtr hwnd = new WindowInteropHelper(this).Handle;
             if (hwnd == IntPtr.Zero)
                 return;
@@ -491,12 +535,34 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             _favouritesPageOpen = false;
             _exclusionsPageOpen = false;
             _aliasesPageOpen = false;
+            _listsPageOpen = false;
+            _listItemsPageOpen = false;
+            _listItemsAlias = string.Empty;
+            _renamingList = null;
+            _renamingFolderAlias = null;
             SettingsPage.Visibility = Visibility.Collapsed;
             RecorderOverlay.Visibility = Visibility.Collapsed;
             FavouritesPage.Visibility = Visibility.Collapsed;
             ExclusionsPage.Visibility = Visibility.Collapsed;
             AliasesPage.Visibility = Visibility.Collapsed;
+            ListsPage.Visibility = Visibility.Collapsed;
+            ListItemsPage.Visibility = Visibility.Collapsed;
+            _renamingList = null;
+            _renamingFolderAlias = null;
+            try
+            {
+                ListsAddLabel.Text = "Add";
+                AliasesAddLabel.Text = "Add";
+                ListNameBox.Text = string.Empty;
+                AliasNameBox.Text = string.Empty;
+                AliasPathBox.Text = string.Empty;
+                ListItemPathBox.Text = string.Empty;
+            }
+            catch { }
             _pin.Unpin();
+            // A hidden window never resolves icons: the next render arms a
+            // fresh run, and this generation can no longer fill a slot.
+            _iconReveal.Cancel();
             Hide();
             // Hiding the foreground window does not give the foreground to
             // the window behind it: the system can keep returning this
@@ -565,6 +631,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
                 aliasScoped ? "EngineStatusRunning" : "QueryTextForeground");
 
             SectionsHost.Children.Clear();
+            _iconSlots.Clear();
             IReadOnlyList<string> words = GlobalSearchQuery.Parse(query).Words;
             int flat = 0;
             Border? selectedRow = null;
@@ -585,6 +652,11 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
                 }
             }
             _selectedIndex = flat == 0 ? 0 : Math.Clamp(selectedIndex, 0, flat - 1);
+
+            // Rows and text are painted; the reserved icon slots fill from the
+            // shared trailing schedule (pause, then small batches). A newer
+            // render or a hide cancels this run through its generation.
+            _iconReveal.Arm(_iconSlots.Count, FillIconSlot);
 
             bool empty = flat == 0;
             EmptyCard.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
@@ -689,7 +761,9 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         {
             Text = section.HeaderText.ToUpperInvariant(),
             FontSize = 10,
-            Foreground = AppTheme.Brush("HintText"),
+            // One colour per list kind, on the header and its rows: the type is
+            // readable before the first row (owner decision 2026-11-17).
+            Foreground = KindBrush(section.Kind) ?? AppTheme.Brush("HintText"),
             Margin = new Thickness(10, 0, 10, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -711,17 +785,56 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         return new Border { Child = grid };
     }
 
+    /// <summary>
+    /// One reserved icon slot from the last render, with everything the shell
+    /// lookup needs. A row is filled by index, so the reveal never has to walk
+    /// the visual tree.
+    /// </summary>
+    private readonly record struct IconSlot(
+        Border Slot, string Name, string Path, bool IsFolder, Geometry? Geometry, Brush? Brush);
+
+    /// <summary>
+    /// Fills one reserved icon slot (the <see cref="IconReveal"/> fill step).
+    /// Fail-soft: the presenter already degrades to the flat glyph. Never throws.
+    /// </summary>
+    private void FillIconSlot(int index)
+    {
+        if (index < 0 || index >= _iconSlots.Count)
+            return;
+        IconSlot slot = _iconSlots[index];
+        FileIconView.FillSlot(
+            slot.Slot, slot.Name, slot.Path, slot.IsFolder, slot.Geometry, slot.Brush);
+    }
+
+    /// <summary>
+    /// Fills every pending icon now. Tests only: the schedule itself is
+    /// covered by <c>IconRevealTests</c> on the same fill step.
+    /// </summary>
+    internal void FlushIconRevealForTests() => _iconReveal.Flush();
+
+    /// <summary>
+    /// The one colour of a curated list kind (owner decision 2026-11-17):
+    /// Favourites pink, History grey, Recent amber, My lists purple, Folder
+    /// aliases green. The section header and the folder glyph both read this
+    /// method, so a kind can never paint two colours. Null means "no curated
+    /// colour": whole-disk Search results keep the neutral header and the real
+    /// Explorer icon. Never throws.
+    /// </summary>
+    private static Brush? KindBrush(GlobalSearchSectionKind kind) => kind switch
+    {
+        GlobalSearchSectionKind.Favourites => AppTheme.Brush("FolderFavouriteForeground"),
+        GlobalSearchSectionKind.History => AppTheme.Brush("FolderHistoryForeground"),
+        GlobalSearchSectionKind.Recent => AppTheme.Brush("FolderRecentForeground"),
+        GlobalSearchSectionKind.List => AppTheme.Brush("FolderListForeground"),
+        GlobalSearchSectionKind.FolderAlias => AppTheme.Brush("FolderAliasForeground"),
+        _ => null,
+    };
+
     private Border BuildRow(
         GlobalSearchRow row, bool selected, int flatIndex,
         IReadOnlyList<string> words)
     {
-        Brush iconBrush = row.Kind switch
-        {
-            GlobalSearchSectionKind.Favourites => AppTheme.Brush("FolderFavouriteForeground"),
-            GlobalSearchSectionKind.History => AppTheme.Brush("FolderHistoryForeground"),
-            GlobalSearchSectionKind.Recent => AppTheme.Brush("FolderHistoryForeground"),
-            _ => AppTheme.Brush("MatchHighlight"),
-        };
+        Brush iconBrush = KindBrush(row.Kind) ?? AppTheme.Brush("MatchHighlight");
 
         // Owner policy (2026-11-14): the curated lists keep their defined
         // folder colours — Favourites pink, History and Recent grey — while
@@ -729,13 +842,28 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         // the REAL Explorer icon (registered type icon), same as the popup.
         // The shared presenter owns size/column either way; a failed lookup
         // degrades to the flat glyph.
+        // Icons land after the text on every surface (IconReveal): the slot is
+        // reserved here, so names paint instantly and the shell lookup runs in
+        // small batches afterwards, exactly like the Explorer popup.
         bool curatedFolder = row.IsFolder && row.Kind != GlobalSearchSectionKind.Results;
-        Border iconHost = curatedFolder
-            ? FileIconView.CreateGlyphSlot(FolderGeometry, iconBrush)
-            : FileIconView.CreateSlot(
-                GlobalSearchFilter.NameOfPath(row.Path), row.Path, row.IsFolder,
-                row.IsFolder ? FolderGeometry : FileGeometry, iconBrush);
+        Border iconHost;
+        if (curatedFolder)
+        {
+            iconHost = FileIconView.CreateGlyphSlot(FolderGeometry, iconBrush);
+        }
+        else
+        {
+            iconHost = FileIconView.CreateEmptySlot();
+            _iconSlots.Add(new IconSlot(
+                iconHost,
+                GlobalSearchFilter.NameOfPath(row.Path),
+                row.Path,
+                row.IsFolder,
+                row.IsFolder ? FolderGeometry : FileGeometry,
+                iconBrush));
+        }
 
+        string displayName = row.Name ?? GlobalSearchFilter.NameOfPath(row.Path);
         var name = new TextBlock
         {
             FontSize = AppTheme.FontSize("ResultNameFontSize", 14),
@@ -744,7 +872,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         };
         HighlightPartsBehavior.SetGapBrush(name, AppTheme.Brush("PrimaryText"));
         HighlightPartsBehavior.SetParts(
-            name, MatchHighlighter.MultiSplit(GlobalSearchFilter.NameOfPath(row.Path), words));
+            name, MatchHighlighter.MultiSplit(displayName, words));
         // A dead pin is the row's OWN folder existence, never the component
         // master switch (docs/Favourites-Logic.md rule 5, parity with the
         // folder panel's list).
@@ -758,7 +886,11 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         };
         if (dead)
         {
-            pathText.Text = "Folder not found";
+            // A list alias can hold files: a missing file says so, a missing
+            // folder keeps the shared sentence (docs/List-Aliases-Logic.md).
+            pathText.Text = row.Kind == GlobalSearchSectionKind.List && !row.IsFolder
+                ? "File not found"
+                : "Folder not found";
         }
         else
         {
@@ -776,6 +908,8 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         text.Children.Add(name);
         text.Children.Add(pathText);
 
+        string rowPath = row.Path;
+        bool rowIsFolder = row.IsFolder;
         var content = new Grid();
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -783,6 +917,31 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         Grid.SetColumn(text, 1);
         content.Children.Add(iconHost);
         content.Children.Add(text);
+        int nextColumn = 2;
+        // The run-count circle (docs/Run-Count-Badge-Logic.md): a live row with
+        // at least one saved open carries it. A zero or a missing row adds no
+        // column at all, so today's layout stays byte-identical.
+        if (RunCountBadge.Shows(row.Opens, row.Exists))
+        {
+            content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Border badge = BuildRunCountBadge(row.Opens);
+            Grid.SetColumn(badge, nextColumn);
+            content.Children.Add(badge);
+            nextColumn++;
+        }
+        if (row.Kind == GlobalSearchSectionKind.Recent)
+        {
+            // Every @recent row carries its own × (owner request 2026-11-15):
+            // one click forgets that path, like the management pages' ×.
+            // The glyph button marks the click handled, so the row's own
+            // open-on-click never fires for it.
+            content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Border remove = BuildGlyphButton(
+                RemoveGeometry, false, "Remove from recent", null,
+                () => RecentRemoveRequested?.Invoke(rowPath), danger: true);
+            Grid.SetColumn(remove, nextColumn);
+            content.Children.Add(remove);
+        }
 
         var border = new Border
         {
@@ -797,9 +956,20 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             Tag = selected,
         };
         RenderOptions.SetClearTypeHint(border, ClearTypeHint.Enabled);
-        string path = row.Path;
-        bool isFolder = row.IsFolder;
-        border.MouseLeftButtonDown += (_, _) => RowActivated?.Invoke(path, isFolder);
+        string path = rowPath;
+        bool isFolder = rowIsFolder;
+        if (row.Kind == GlobalSearchSectionKind.FolderAlias)
+        {
+            // A picker row types its alias into the box; it does not open the
+            // folder (the alias scope's own Enter does that). docs/
+            // Folder-Aliases-Logic.md rule 20.
+            string alias = row.Name ?? string.Empty;
+            border.MouseLeftButtonDown += (_, _) => PickAlias(alias);
+        }
+        else
+        {
+            border.MouseLeftButtonDown += (_, _) => RowActivated?.Invoke(path, isFolder);
+        }
         border.MouseRightButtonDown += (_, e) =>
         {
             e.Handled = true;
@@ -818,6 +988,43 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
                 : Brushes.Transparent;
         };
         return border;
+    }
+
+    /// <summary>
+    /// The one painted run-count circle (docs/Run-Count-Badge-Logic.md): a
+    /// fixed small circle holding <see cref="RunCountBadge.Text"/>, muted
+    /// grey on the shared translucent pill fill. The caller asks
+    /// <see cref="RunCountBadge.Shows"/> first; a zero or missing row never
+    /// reaches here. No tooltip: the row already names the path.
+    /// </summary>
+    private static Border BuildRunCountBadge(int opens)
+    {
+        var number = new TextBlock
+        {
+            Text = RunCountBadge.Text(opens),
+            FontSize = AppTheme.FontSize("PillFontSize", 11),
+            FontWeight = AppTheme.PillFontWeight(),
+            Foreground = AppTheme.Brush("SecondaryText"),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var badge = new Border
+        {
+            Width = 22,
+            Height = 22,
+            Margin = new Thickness(8, 0, 0, 0),
+            CornerRadius = new CornerRadius(11),
+            Background = AppTheme.Brush("PillBorder"),
+            Child = number,
+            VerticalAlignment = VerticalAlignment.Center,
+            SnapsToDevicePixels = true,
+        };
+        System.Windows.Automation.AutomationProperties.SetName(
+            badge,
+            opens == 1
+                ? "Opened 1 time from Global Search"
+                : $"Opened {opens} times from Global Search");
+        return badge;
     }
 
     private Border BuildGlyphButton(
@@ -1010,12 +1217,12 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
                 enabled ? _shortcutLabel : "Turn Global Search on to use a shortcut.",
                 shortcutActions));
 
-            SettingsHost.Children.Add(SettingsGroup("Show History in Global Search"));
+            SettingsHost.Children.Add(SettingsGroup("Show History in Global Search", "FolderHistoryForeground"));
             SettingsHost.Children.Add(SettingsRow(
                 "History", "Grey folder rows, newest first, capped at 20. The Open/Save folder panel always shows History.",
                 ToggleButton(showHistory, on => HistoryToggled?.Invoke(on))));
 
-            SettingsHost.Children.Add(SettingsGroup("Recent"));
+            SettingsHost.Children.Add(SettingsGroup("Recent", "FolderRecentForeground"));
             Border clearRecent = ActionButton(
                 "Clear",
                 () =>
@@ -1050,7 +1257,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
                     + ". Separate from the Explorer popup's own limit.",
                 BuildMaxResultsControl()));
 
-            SettingsHost.Children.Add(SettingsGroup("Excluded folders"));
+            SettingsHost.Children.Add(SettingsGroup("Excluded folders", "CloseGlyph"));
             Border manageExclusions = ActionButton(
                 "Manage…",
                 () => ExclusionsManageRequested?.Invoke(this, EventArgs.Empty));
@@ -1061,7 +1268,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
                 "Hidden from every search, with everything inside it. Favourites, History, and Recent are not affected.",
                 manageExclusions));
 
-            SettingsHost.Children.Add(SettingsGroup("Folder aliases"));
+            SettingsHost.Children.Add(SettingsGroup("Folder aliases", "FolderAliasForeground"));
             Border manageAliases = ActionButton(
                 "Manage…",
                 () => AliasesManageRequested?.Invoke(this, EventArgs.Empty));
@@ -1080,6 +1287,17 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
                 aliasActions));
             if (_aliasRulesOpen)
                 SettingsHost.Children.Add(BuildAliasRulesTable());
+
+            SettingsHost.Children.Add(SettingsGroup("My lists", "FolderListForeground"));
+            Border manageLists = ActionButton(
+                "Manage…",
+                () => ListsManageRequested?.Invoke(this, EventArgs.Empty));
+            System.Windows.Automation.AutomationProperties.SetAutomationId(
+                manageLists, "ExplorerTypeSearch.GlobalSearchListsSettingsManage");
+            SettingsHost.Children.Add(SettingsRow(
+                "My lists",
+                "Type @name as the first word to see only your picked files and folders.",
+                manageLists));
 
             var note = new TextBlock
             {
@@ -1426,11 +1644,16 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         return row;
     }
 
-    private TextBlock SettingsGroup(string title) => new()
+    /// <summary>
+    /// One settings group heading. A group that owns a list kind carries the
+    /// same colour as that list's section header and rows (owner decision
+    /// 2026-11-17); neutral groups keep <c>HintText</c>. Never throws.
+    /// </summary>
+    private TextBlock SettingsGroup(string title, string? brushToken = null) => new()
     {
         Text = title.ToUpperInvariant(),
         FontSize = 9.5,
-        Foreground = AppTheme.Brush("HintText"),
+        Foreground = AppTheme.Brush(brushToken ?? "HintText"),
         Margin = new Thickness(2, 14, 2, 6),
     };
 
@@ -1757,10 +1980,12 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     /// </summary>
     private Border BuildPageRow(
         string title, string path, bool exists, FrameworkElement actions,
-        string iconBrush = "FolderFavouriteForeground")
+        string iconBrush = "FolderFavouriteForeground",
+        Geometry? glyph = null,
+        string missingText = "Folder not found")
     {
         Border iconHost = FileIconView.CreateGlyphSlot(
-            FolderGeometry, AppTheme.Brush(iconBrush));
+            glyph ?? FolderGeometry, AppTheme.Brush(iconBrush));
         var name = new TextBlock
         {
             Text = title,
@@ -1770,7 +1995,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         };
         var pathText = new TextBlock
         {
-            Text = exists ? FolderPathText.ForDisplay(path) : "Folder not found",
+            Text = exists ? FolderPathText.ForDisplay(path) : missingText,
             FontSize = AppTheme.FontSize("SubPathFontSize", 12),
             FontStyle = exists ? AppTheme.EmphasisFontStyle() : FontStyles.Normal,
             Foreground = exists
@@ -1842,7 +2067,8 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             () => FavouriteRemoveRequested?.Invoke(actionPath), danger: true));
 
         return BuildPageRow(
-            GlobalSearchFilter.NameOfPath(entry.Path), entry.Path, exists: true, actions);
+            GlobalSearchFilter.NameOfPath(entry.Path), entry.Path, exists: true, actions,
+            iconBrush: "FolderFavouriteForeground");
     }
 
     // ================= excluded folders page =================
@@ -1912,7 +2138,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
 
         return BuildPageRow(
             GlobalSearchFilter.NameOfPath(entry.Path), entry.Path, entry.Exists, actions,
-            iconBrush: entry.Exists ? "FolderFavouriteForeground" : "MutedText");
+            iconBrush: entry.Exists ? "CloseGlyph" : "MutedText");
     }
 
     // ================= folder aliases page =================
@@ -1956,6 +2182,29 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
                 AliasPageError.Visibility = Visibility.Collapsed;
             }
 
+            // A rename that no longer names a saved alias succeeded: leave the
+            // mode and reset the boxes. A refusal keeps both for correction.
+            if (_renamingFolderAlias is not null)
+            {
+                bool gone = true;
+                foreach (FolderAliasPageEntry row in list)
+                {
+                    if (string.Equals(row.Alias, _renamingFolderAlias, StringComparison.OrdinalIgnoreCase))
+                    {
+                        gone = false;
+                        break;
+                    }
+                }
+                if (gone)
+                {
+                    CancelFolderAliasRename();
+                    AliasNameBox.Text = string.Empty;
+                    AliasNamePlaceholder.Visibility = Visibility.Visible;
+                    AliasPathBox.Text = string.Empty;
+                    AliasPathPlaceholder.Visibility = Visibility.Visible;
+                }
+            }
+
             if (!wasOpen)
             {
                 AliasNameBox.Text = string.Empty;
@@ -1985,13 +2234,301 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     {
         string actionAlias = entry.Alias;
         StackPanel actions = PageRowActions();
+        actions.Children.Add(BuildTextButton(
+            "Rename", "Rename this alias (the folder stays)",
+            () => StartFolderAliasRename(entry)));
         actions.Children.Add(BuildGlyphButton(
             RemoveGeometry, false, "Remove folder alias", null,
             () => AliasRemoveRequested?.Invoke(actionAlias), danger: true));
 
         return BuildPageRow(
             "@" + entry.Alias, entry.Path, entry.Exists, actions,
-            iconBrush: entry.Exists ? "FolderFavouriteForeground" : "MutedText");
+            iconBrush: entry.Exists ? "FolderAliasForeground" : "MutedText");
+    }
+
+    /// <summary>
+    /// Small neutral text button for management rows (Rename, Open), matching
+    /// the Sort button's quiet chrome so rows stay scannable. Never throws.
+    /// </summary>
+    private Border BuildTextButton(string label, string tooltip, Action onClick)
+    {
+        var text = new TextBlock
+        {
+            Text = label,
+            FontSize = 10.5,
+            Foreground = AppTheme.Brush("SecondaryText"),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var chip = new Border
+        {
+            Height = 26,
+            Padding = new Thickness(12, 0, 12, 0),
+            CornerRadius = new CornerRadius(6),
+            BorderThickness = new Thickness(1),
+            Background = Brushes.Transparent,
+            BorderBrush = AppTheme.Brush("PillBorder"),
+            Child = text,
+            Cursor = Cursors.Hand,
+            ToolTip = tooltip,
+            Margin = new Thickness(2, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        chip.MouseLeftButtonDown += (_, e) =>
+        {
+            e.Handled = true;
+            try { onClick(); } catch { }
+        };
+        chip.MouseEnter += (_, _) =>
+        {
+            try { chip.Background = AppTheme.Brush("HoverBackground"); } catch { }
+        };
+        chip.MouseLeave += (_, _) =>
+        {
+            try { chip.Background = Brushes.Transparent; } catch { }
+        };
+        return chip;
+    }
+
+    /// <summary>
+    /// Starts a folder-alias rename: the add boxes show the old values and
+    /// Add becomes Save. Esc clears, then cancels, then goes back. Never throws.
+    /// </summary>
+    private void StartFolderAliasRename(FolderAliasPageEntry entry)
+    {
+        try
+        {
+            _renamingFolderAlias = entry.Alias;
+            AliasNameBox.Text = entry.Alias;
+            AliasNamePlaceholder.Visibility = Visibility.Collapsed;
+            AliasPathBox.Text = entry.Path;
+            AliasPathPlaceholder.Visibility = string.IsNullOrEmpty(entry.Path)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            AliasesAddLabel.Text = "Save";
+            FocusAliasName();
+        }
+        catch { }
+    }
+
+    private void CancelFolderAliasRename()
+    {
+        try
+        {
+            _renamingFolderAlias = null;
+            AliasesAddLabel.Text = "Add";
+        }
+        catch { }
+    }
+
+    // ================= my lists page =================
+
+    void IGlobalSearchView.ShowListsPage(
+        bool open, IReadOnlyList<ListAliasPageEntry> entries, string? error)
+    {
+        try
+        {
+            bool wasOpen = _listsPageOpen;
+            _listsPageOpen = open;
+            ListsPage.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            if (!open)
+            {
+                ListNameBox.Text = string.Empty;
+                ListNamePlaceholder.Visibility = Visibility.Visible;
+                ListsPageError.Text = string.Empty;
+                ListsPageError.Visibility = Visibility.Collapsed;
+                _renamingList = null;
+                ListsAddLabel.Text = "Add";
+                return;
+            }
+            IReadOnlyList<ListAliasPageEntry> list =
+                entries ?? Array.Empty<ListAliasPageEntry>();
+            ListsPageCount.Text = list.Count == 1
+                ? "1 list"
+                : $"{list.Count} lists";
+            ListsEmpty.Visibility = list.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            ListsListHost.Children.Clear();
+            foreach (ListAliasPageEntry entry in list)
+                ListsListHost.Children.Add(BuildListRow(entry));
+
+            // A rename that no longer names a saved list succeeded: leave the
+            // mode and reset the boxes. A refusal keeps both for correction.
+            if (_renamingList is not null)
+            {
+                bool gone = true;
+                foreach (ListAliasPageEntry entry in list)
+                {
+                    if (string.Equals(entry.Alias, _renamingList, StringComparison.OrdinalIgnoreCase))
+                    {
+                        gone = false;
+                        break;
+                    }
+                }
+                if (gone)
+                {
+                    _renamingList = null;
+                    ListsAddLabel.Text = "Add";
+                    ListNameBox.Text = string.Empty;
+                    ListNamePlaceholder.Visibility = Visibility.Visible;
+                }
+            }
+
+            if (!string.IsNullOrEmpty(error))
+            {
+                ListsPageError.Text = error;
+                ListsPageError.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                ListsPageError.Text = string.Empty;
+                ListsPageError.Visibility = Visibility.Collapsed;
+            }
+
+            if (!wasOpen)
+            {
+                ListNameBox.Text = string.Empty;
+                ListNamePlaceholder.Visibility = Visibility.Visible;
+                try
+                {
+                    Dispatcher.BeginInvoke(
+                        System.Windows.Threading.DispatcherPriority.Input,
+                        new Action(FocusListName));
+                }
+                catch { }
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("globalsearch", AppLogger.ErrorCategory(ex));
+        }
+    }
+
+    /// <summary>
+    /// One saved list: <c>@name</c>, its item count, Rename, Open and ×.
+    /// </summary>
+    private Border BuildListRow(ListAliasPageEntry entry)
+    {
+        string actionAlias = entry.Alias;
+        StackPanel actions = PageRowActions();
+        actions.Children.Add(BuildTextButton(
+            "Rename", "Rename this list (its files and folders stay)",
+            () => StartListRename(entry)));
+        actions.Children.Add(BuildTextButton(
+            "Open", "Show this list's files and folders",
+            () => ListOpenRequested?.Invoke(actionAlias)));
+        actions.Children.Add(BuildGlyphButton(
+            RemoveGeometry, false, "Remove list", null,
+            () => ListRemoveRequested?.Invoke(actionAlias), danger: true));
+
+        string count = entry.Count == 1 ? "1 item" : $"{entry.Count} items";
+        return BuildPageRow(
+            "@" + entry.Alias, count, exists: true, actions,
+            iconBrush: "FolderListForeground");
+    }
+
+    /// <summary>
+    /// Starts a list rename: the name box shows the old name and Add becomes
+    /// Save. Esc clears, then cancels, then goes back. Never throws.
+    /// </summary>
+    private void StartListRename(ListAliasPageEntry entry)
+    {
+        try
+        {
+            _renamingList = entry.Alias;
+            ListNameBox.Text = entry.Alias;
+            ListNamePlaceholder.Visibility = Visibility.Collapsed;
+            ListsAddLabel.Text = "Save";
+            FocusListName();
+        }
+        catch { }
+    }
+
+    // ================= list items page =================
+
+    void IGlobalSearchView.ShowListItemsPage(
+        bool open, string alias, IReadOnlyList<ListAliasItemEntry> entries, string? error)
+    {
+        try
+        {
+            bool wasOpen = _listItemsPageOpen;
+            _listItemsPageOpen = open;
+            if (open)
+                _listItemsAlias = alias ?? string.Empty;
+            ListItemsPage.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            if (!open)
+            {
+                ListItemPathBox.Text = string.Empty;
+                ListItemPathPlaceholder.Visibility = Visibility.Visible;
+                ListItemsPageError.Text = string.Empty;
+                ListItemsPageError.Visibility = Visibility.Collapsed;
+                return;
+            }
+            IReadOnlyList<ListAliasItemEntry> list =
+                entries ?? Array.Empty<ListAliasItemEntry>();
+            ListItemsTitle.Text = "@" + _listItemsAlias;
+            ListItemsPageCount.Text = list.Count == 1
+                ? "1 item"
+                : $"{list.Count} items";
+            ListItemsEmpty.Visibility = list.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            ListItemsListHost.Children.Clear();
+            for (int i = 0; i < list.Count; i++)
+                ListItemsListHost.Children.Add(BuildListItemRow(_listItemsAlias, list[i], i, list.Count));
+
+            if (!string.IsNullOrEmpty(error))
+            {
+                ListItemsPageError.Text = error;
+                ListItemsPageError.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                ListItemsPageError.Text = string.Empty;
+                ListItemsPageError.Visibility = Visibility.Collapsed;
+            }
+
+            if (!wasOpen)
+            {
+                ListItemPathBox.Text = string.Empty;
+                ListItemPathPlaceholder.Visibility = Visibility.Visible;
+                try
+                {
+                    Dispatcher.BeginInvoke(
+                        System.Windows.Threading.DispatcherPriority.Input,
+                        new Action(FocusListItemPath));
+                }
+                catch { }
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("globalsearch", AppLogger.ErrorCategory(ex));
+        }
+    }
+
+    /// <summary>
+    /// One picked file or folder: up, down and ×. A missing path stays
+    /// greyed so × can remove it.
+    /// </summary>
+    private Border BuildListItemRow(string alias, ListAliasItemEntry entry, int index, int count)
+    {
+        string actionAlias = alias;
+        string actionPath = entry.Path;
+        StackPanel actions = PageRowActions();
+        actions.Children.Add(BuildGlyphButton(
+            UpGeometry, false, "Move up", null,
+            () => ListItemMoveRequested?.Invoke(actionAlias, actionPath, -1), enabled: index > 0));
+        actions.Children.Add(BuildGlyphButton(
+            DownGeometry, false, "Move down", null,
+            () => ListItemMoveRequested?.Invoke(actionAlias, actionPath, 1), enabled: index < count - 1));
+        actions.Children.Add(BuildGlyphButton(
+            RemoveGeometry, false, "Remove from list", null,
+            () => ListItemRemoveRequested?.Invoke(actionAlias, actionPath), danger: true));
+
+        string missing = entry.IsFolder ? "Folder not found" : "File not found";
+        return BuildPageRow(
+            GlobalSearchFilter.NameOfPath(entry.Path), entry.Path, entry.Exists, actions,
+            iconBrush: entry.IsFolder ? "FolderListForeground" : "SecondaryText",
+            glyph: entry.IsFolder ? FolderGeometry : FileGeometry,
+            missingText: missing);
     }
 
     private Border BuildToggleChip(string label, bool on, string tooltip, Action onClick)
@@ -2265,6 +2802,175 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         catch { }
     }
 
+    private void FocusListName()
+    {
+        try
+        {
+            ListNameBox.Focus();
+            Keyboard.Focus(ListNameBox);
+            ListNameBox.CaretIndex = ListNameBox.Text.Length;
+        }
+        catch { }
+    }
+
+    private void FocusListItemPath()
+    {
+        try
+        {
+            ListItemPathBox.Focus();
+            Keyboard.Focus(ListItemPathBox);
+            ListItemPathBox.CaretIndex = ListItemPathBox.Text.Length;
+        }
+        catch { }
+    }
+
+    private void ListsBack_Click(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        ListsPageClosed?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void ListsAdd_Click(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        SubmitListFromBox();
+    }
+
+    private void ListNameBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        try
+        {
+            ListNamePlaceholder.Visibility =
+                string.IsNullOrEmpty(ListNameBox.Text)
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Hands the name box to the controller, which owns every sentence. While
+    /// renaming, Add is Save for the old name. The box is kept when the
+    /// controller refuses, so the owner can correct it. Never throws.
+    /// </summary>
+    private void SubmitListFromBox()
+    {
+        try
+        {
+            string name = (ListNameBox.Text ?? string.Empty).Trim();
+            if (name.Length == 0)
+            {
+                ListsPageError.Text = _renamingList is null
+                    ? "Type an alias name to start a list."
+                    : "Type a new name first.";
+                ListsPageError.Visibility = Visibility.Visible;
+                return;
+            }
+            ListsPageError.Text = string.Empty;
+            ListsPageError.Visibility = Visibility.Collapsed;
+            if (_renamingList is not null)
+                ListRenameRequested?.Invoke(_renamingList, name);
+            else
+                ListSubmitted?.Invoke(name);
+            // A refusal paints its own sentence; a success leaves the mode
+            // and clears the box (ShowListsPage detects the renamed-away name).
+            if (string.IsNullOrEmpty(ListsPageError.Text))
+            {
+                if (_renamingList is null)
+                {
+                    ListNameBox.Text = string.Empty;
+                    ListNamePlaceholder.Visibility = Visibility.Visible;
+                    FocusListName();
+                }
+            }
+        }
+        catch { }
+    }
+
+    private void ListItemsBack_Click(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        ListItemsPageClosed?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void ListItemsAdd_Click(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        SubmitListItemFromBox();
+    }
+
+    private void ListItemPathBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        try
+        {
+            ListItemPathPlaceholder.Visibility =
+                string.IsNullOrEmpty(ListItemPathBox.Text)
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Hands the path box to the controller, which owns every sentence. The
+    /// box is kept when the controller refuses. Never throws.
+    /// </summary>
+    private void SubmitListItemFromBox()
+    {
+        try
+        {
+            string path = (ListItemPathBox.Text ?? string.Empty).Trim();
+            if (path.Length == 0)
+            {
+                ListItemsPageError.Text = "Type a file or folder path to add.";
+                ListItemsPageError.Visibility = Visibility.Visible;
+                return;
+            }
+            ListItemsPageError.Text = string.Empty;
+            ListItemsPageError.Visibility = Visibility.Collapsed;
+            ListItemSubmitted?.Invoke(_listItemsAlias, path);
+            // A refusal paints its own sentence; a success clears the box.
+            if (string.IsNullOrEmpty(ListItemsPageError.Text))
+            {
+                ListItemPathBox.Text = string.Empty;
+                ListItemPathPlaceholder.Visibility = Visibility.Visible;
+                FocusListItemPath();
+            }
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Fills the path box from a file picker. A folder path can be typed or
+    /// pasted into the dialog's file-name box; Add validates it. Never throws.
+    /// </summary>
+    private void ListItemsBrowse_Click(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        try
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Pick a file, or type a folder path",
+                Filter = "All files|*.*",
+                CheckFileExists = false,
+            };
+            if (dialog.ShowDialog() == true && !string.IsNullOrWhiteSpace(dialog.FileName))
+            {
+                ListItemPathBox.Text = dialog.FileName;
+                ListItemPathPlaceholder.Visibility = Visibility.Collapsed;
+            }
+            FocusListItemPath();
+        }
+        catch { }
+    }
+
+    private void ListItemsSort_Click(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        try { ListSortRequested?.Invoke(_listItemsAlias); } catch { }
+    }
+
     /// <summary>
     /// Hands both boxes to the controller, which owns every sentence (blank,
     /// bad shape, duplicate, missing folder). The boxes are kept when the
@@ -2277,6 +2983,20 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         {
             string alias = (AliasNameBox.Text ?? string.Empty).Trim();
             string path = (AliasPathBox.Text ?? string.Empty).Trim();
+            if (_renamingFolderAlias is not null)
+            {
+                // Rename keeps the folder: only the new name matters.
+                if (alias.Length == 0)
+                {
+                    AliasPageError.Text = "Type a new name first.";
+                    AliasPageError.Visibility = Visibility.Visible;
+                    return;
+                }
+                AliasPageError.Text = string.Empty;
+                AliasPageError.Visibility = Visibility.Collapsed;
+                AliasRenameRequested?.Invoke(_renamingFolderAlias, alias);
+                return;
+            }
             if (alias.Length == 0 || path.Length == 0)
             {
                 AliasPageError.Text = "Type an alias and a folder path.";
@@ -2430,8 +3150,60 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
                 e.Handled = true;
                 return;
             }
+            // List items page: Esc clears the path box, else returns to My
+            // lists; Enter adds. The page is exclusive with My lists.
+            if (_listItemsPageOpen)
+            {
+                if (e.Key == Key.Escape)
+                {
+                    e.Handled = true;
+                    if (ListItemPathBox.Text.Length > 0)
+                        ListItemPathBox.Text = string.Empty;
+                    else
+                        ListItemsPageClosed?.Invoke(this, EventArgs.Empty);
+                    return;
+                }
+                if (e.Key == Key.Enter)
+                {
+                    e.Handled = true;
+                    SubmitListItemFromBox();
+                    return;
+                }
+                return;
+            }
+            // My lists page: Esc clears the name box, then cancels a rename,
+            // then goes back; Enter adds (or saves a rename).
+            if (_listsPageOpen)
+            {
+                if (e.Key == Key.Escape)
+                {
+                    e.Handled = true;
+                    if (ListNameBox.Text.Length > 0)
+                    {
+                        ListNameBox.Text = string.Empty;
+                    }
+                    else if (_renamingList is not null)
+                    {
+                        _renamingList = null;
+                        ListsAddLabel.Text = "Add";
+                    }
+                    else
+                    {
+                        ListsPageClosed?.Invoke(this, EventArgs.Empty);
+                    }
+                    return;
+                }
+                if (e.Key == Key.Enter)
+                {
+                    e.Handled = true;
+                    SubmitListFromBox();
+                    return;
+                }
+                return;
+            }
             // Folder aliases page: same key contract as the Excluded folders
-            // page — Esc clears both boxes, else goes back; Enter adds.
+            // page — Esc clears both boxes, then cancels a rename, else goes
+            // back; Enter adds (or saves a rename).
             if (_aliasesPageOpen)
             {
                 if (e.Key == Key.Escape)
@@ -2441,6 +3213,10 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
                     {
                         AliasNameBox.Text = string.Empty;
                         AliasPathBox.Text = string.Empty;
+                    }
+                    else if (_renamingFolderAlias is not null)
+                    {
+                        CancelFolderAliasRename();
                     }
                     else
                     {
@@ -2563,9 +3339,10 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             if (e.Key == Key.Enter)
             {
                 e.Handled = true;
-                // A highlighted row always opens that row. With no row on
-                // screen the box may still be a live alias scope, whose Enter
-                // opens the aliased folder (the controller decides).
+                // A highlighted row is activated: a folder-alias picker row
+                // fills the box with `@alias `, every other row opens. With no
+                // row on screen the box may still be a live alias scope, whose
+                // Enter opens the aliased folder (the controller decides).
                 if (_selectedIndex >= 0 && _selectedIndex < _visibleRows.Count)
                     ActivateSelected();
                 else
@@ -2638,8 +3415,40 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         if (_selectedIndex < 0 || _selectedIndex >= _visibleRows.Count)
             return;
         GlobalSearchRow row = _visibleRows[_selectedIndex];
+        if (row.Kind == GlobalSearchSectionKind.FolderAlias)
+        {
+            PickAlias(row.Name);
+            return;
+        }
         RowActivated?.Invoke(row.Path, row.IsFolder);
     }
+
+    /// <summary>
+    /// Fills the box with a picked folder alias and its trailing space, then
+    /// hands it to the ordinary query pipeline: the controller resolves the
+    /// bare alias and paints its green scope. Picking never opens, records, or
+    /// closes — Enter on the resulting scope still does that. Never throws.
+    /// </summary>
+    private void PickAlias(string? name)
+    {
+        try
+        {
+            string alias = (name ?? string.Empty).Trim();
+            if (alias.Length == 0)
+                return;
+            QueryBox.Text = alias + " ";
+            QueryBox.CaretIndex = QueryBox.Text.Length;
+            QueryBox.Focus();
+            Keyboard.Focus(QueryBox);
+        }
+        catch { }
+    }
+
+    /// <summary>Test seam: runs the window's Enter path for the highlighted row.</summary>
+    internal void ActivateSelectedForTests() => ActivateSelected();
+
+    /// <summary>Test seam: the box text after a pick or a rendered query.</summary>
+    internal string QueryTextForTests => QueryBox.Text;
 
     private void CaptureRecorderDown(KeyEventArgs e)
     {
@@ -2775,10 +3584,23 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     public event EventHandler? AliasesPageClosed;
     public event Action<string, string>? AliasSubmitted;
     public event Action<string>? AliasRemoveRequested;
+    public event Action<string, string>? AliasRenameRequested;
+    public event EventHandler? ListsManageRequested;
+    public event EventHandler? ListsPageClosed;
+    public event Action<string>? ListSubmitted;
+    public event Action<string, string>? ListRenameRequested;
+    public event Action<string>? ListRemoveRequested;
+    public event Action<string>? ListOpenRequested;
+    public event EventHandler? ListItemsPageClosed;
+    public event Action<string, string>? ListItemSubmitted;
+    public event Action<string, string>? ListItemRemoveRequested;
+    public event Action<string, string, int>? ListItemMoveRequested;
+    public event Action<string>? ListSortRequested;
     public event EventHandler? EmptyEnterPressed;
     public event EventHandler? SettingsRequested;
     public event EventHandler? SettingsClosed;
     public event EventHandler? ClearRecentRequested;
+    public event Action<string>? RecentRemoveRequested;
     public event Action<bool>? EnabledChanged;
     public event EventHandler? ShortcutRecordingRequested;
     public event Action<string>? ShortcutRecorded;

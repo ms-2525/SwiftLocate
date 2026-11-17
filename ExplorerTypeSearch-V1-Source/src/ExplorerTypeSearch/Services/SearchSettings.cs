@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.IO;
 using System.Text.Json;
 
@@ -255,6 +254,14 @@ public sealed class SearchSettings
     public List<FolderAliasEntry> Aliases { get; set; } = new();
 
     /// <summary>
+    /// List aliases (docs/List-Aliases-Logic.md), stored at the root as
+    /// <c>listAliases</c>. An alias typed as the first word of Global Search
+    /// shows only its picked files and folders. An empty list omits the key.
+    /// The live owner is <see cref="ListAliases"/>.
+    /// </summary>
+    public List<ListAliasList> ListAliases { get; set; } = new();
+
+    /// <summary>
     /// The <c>@recent</c> list (docs/Recent-Logic.md), stored at the root as
     /// <c>globalSearchRecent</c>. Files and folders opened from Global Search,
     /// with their open count and last-open time. An empty list omits the key,
@@ -365,6 +372,37 @@ public sealed class SearchSettings
                 }
             }
             settings.RecentItems = GlobalSearchRecent.Read(doc.RootElement).ToList();
+            if (doc.RootElement.TryGetProperty("listAliases", out var lists) &&
+                (lists.ValueKind == JsonValueKind.Array))
+            {
+                foreach (JsonElement entry in lists.EnumerateArray())
+                {
+                    if (entry.ValueKind != JsonValueKind.Object)
+                        continue;
+                    string alias = entry.TryGetProperty("alias", out JsonElement name) &&
+                        name.ValueKind == JsonValueKind.String
+                            ? name.GetString() ?? string.Empty
+                            : string.Empty;
+                    var items = new List<ListAliasItem>();
+                    if (entry.TryGetProperty("items", out JsonElement rows) &&
+                        rows.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (JsonElement row in rows.EnumerateArray())
+                        {
+                            if (row.ValueKind != JsonValueKind.Object)
+                                continue;
+                            string rowPath = row.TryGetProperty("path", out JsonElement target) &&
+                                target.ValueKind == JsonValueKind.String
+                                    ? target.GetString() ?? string.Empty
+                                    : string.Empty;
+                            bool isFolder = row.TryGetProperty("isFolder", out JsonElement kind) &&
+                                kind.ValueKind == JsonValueKind.True;
+                            items.Add(new ListAliasItem(rowPath, isFolder));
+                        }
+                    }
+                    settings.ListAliases.Add(new ListAliasList(alias, items.ToArray()));
+                }
+            }
             return settings;
         }
         catch
@@ -389,15 +427,12 @@ public sealed class SearchSettings
                 new { matchMode = mode, maxResults = MaxResults, popupScale = PopupScale });
             // A dragged popup height appends a flat key (same shape Load
             // parses); null stays omitted so the factory file is
-            // byte-identical. Invariant culture: JSON never takes a locale
-            // decimal separator.
+            // byte-identical. One splice owner: SettingsJson.Append (a
+            // hand-rolled concat here once evaded the splice guard, which
+            // only matched the variable name "settingsJson").
             if (NormalizePopupHeight(PopupHeightDip) is double popupHeight)
             {
-                json = string.Concat(
-                    json.AsSpan(0, json.Length - 1),
-                    ",\"popupHeight\":",
-                    popupHeight.ToString(CultureInfo.InvariantCulture),
-                    "}");
+                json = SettingsJson.Append(json, "popupHeight", popupHeight);
             }
             // SUBFOLDER-EXT: start — delete with the Subfolder feature
             json = SubfolderSearchOptions.MergeSavedJson(json, Subfolders);
@@ -408,9 +443,27 @@ public sealed class SearchSettings
             json = SnippetSettings.MergeSavedJson(json, Snippets);
             json = ExcludedPaths.MergeSavedJson(json, Exclusions);
             json = FolderAliases.MergeSavedJson(json, Aliases);
+            json = global::ExplorerTypeSearch.Services.ListAliases.MergeSavedJson(json, ListAliases);
             json = GlobalSearchRecent.MergeSavedJson(json, RecentItems);
-            File.WriteAllText(file, json);
+            // Atomic replace: a crash mid-write must never leave a truncated
+            // file (Load fail-softs to defaults, so that meant lost
+            // preferences). Same directory: one volume, so the move is atomic.
+            string staged = file + ".tmp";
+            File.WriteAllText(staged, json);
+            if (File.Exists(file))
+                File.Replace(staged, file, null);
+            else
+                File.Move(staged, file);
         }
-        catch { }
+        catch
+        {
+            try
+            {
+                string staged = (string.IsNullOrWhiteSpace(path) ? DefaultPath() : path) + ".tmp";
+                if (File.Exists(staged))
+                    File.Delete(staged);
+            }
+            catch { }
+        }
     }
 }

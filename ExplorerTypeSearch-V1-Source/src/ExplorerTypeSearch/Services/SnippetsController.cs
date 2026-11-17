@@ -23,6 +23,7 @@ public sealed class SnippetsController : IDisposable
     private readonly ISnippetExpander _expander;
     private readonly Action _persist;
     private readonly Func<string, bool>? _triggerReserved;
+    private readonly Func<string, bool>? _triggerListReserved;
 
     private ISnippetView? _view;
     private string? _editing;
@@ -43,7 +44,8 @@ public sealed class SnippetsController : IDisposable
         SnippetSettings settings,
         ISnippetExpander expander,
         Action persist,
-        Func<string, bool>? triggerReserved = null)
+        Func<string, bool>? triggerReserved = null,
+        Func<string, bool>? triggerListReserved = null)
     {
         _viewFactory = viewFactory;
         _placement = placement;
@@ -52,6 +54,7 @@ public sealed class SnippetsController : IDisposable
         _expander = expander;
         _persist = persist;
         _triggerReserved = triggerReserved;
+        _triggerListReserved = triggerListReserved;
         _expander.SetEnabled(_settings.Enabled);
         _expander.SetSnippets(_store.Items);
     }
@@ -69,6 +72,17 @@ public sealed class SnippetsController : IDisposable
     public void Start()
     {
         try { _expander.Start(); }
+        catch { }
+    }
+
+    /// <summary>
+    /// A mouse click happened somewhere (Rule 5): forget the typed tail.
+    /// The controller only forwards; the expander decides the thread.
+    /// Never throws.
+    /// </summary>
+    public void NotifyExternalClick()
+    {
+        try { _expander.NotifyExternalClick(); }
         catch { }
     }
 
@@ -161,8 +175,8 @@ public sealed class SnippetsController : IDisposable
                 return;
             }
             SnippetStore.SaveResult result = _editing is null
-                ? _store.TryAdd(trigger, text, _triggerReserved)
-                : _store.TryUpdate(_editing, trigger, text, _triggerReserved);
+                ? _store.TryAdd(trigger, text, _triggerReserved, _triggerListReserved)
+                : _store.TryUpdate(_editing, trigger, text, _triggerReserved, _triggerListReserved);
             if (result is not (SnippetStore.SaveResult.Added or SnippetStore.SaveResult.Updated))
             {
                 _error = SnippetStore.Message(result);
@@ -218,8 +232,11 @@ public sealed class SnippetsController : IDisposable
             _editing = item.Trigger;
             _error = null;
             _warning = null;
-            _view?.SetDraft(item.Trigger, item.Text);
+            // Render first: the view must know which snippet is being edited
+            // before SetDraft's TextChanged runs its duplicate check, or the
+            // snippet's own trigger looks like a duplicate and Save is dimmed.
             Render(null);
+            _view?.SetDraft(item.Trigger, item.Text);
             _view?.FocusTrigger();
         }
         catch (Exception ex)
@@ -381,7 +398,8 @@ public sealed class SnippetsController : IDisposable
                 _error,
                 _warning,
                 _formOpen,
-                _triggerReserved));
+                _triggerReserved,
+                _triggerListReserved));
         }
         catch (Exception ex)
         {
