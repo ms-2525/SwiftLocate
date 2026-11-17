@@ -402,8 +402,8 @@ This is the union of the ten track reports, including items compressed in the ma
 
 | ID | Severity | Finding | Evidence | Status |
 |---|---|---|---|---|
-| H1 | **Blocker** | Candidate zip built from uncommitted code; no commit reproduces it. | ProductVersion `1.0.0+96aaa4d`; 117 dirty files | Open release |
-| H2 | Major | Docs say v11 current; GitHub is v12 (Release 81,152,593 / `c255f73b`; Dev 81,213,373 / `c27bcaa5`); v11 release not found. | `gh release list`; AI_LEDGER:45 | Open doc |
+| H1 | **Blocker** | Candidate zip built from uncommitted code; no commit reproduces it. | ProductVersion `1.0.0+96aaa4d`; 117 dirty files | **Fixed (v13.0.0)** — `325cc36`, clean tree |
+| H2 | Major | Docs say v11 current; GitHub is v12 (Release 81,152,593 / `c255f73b`; Dev 81,213,373 / `c27bcaa5`); v11 release not found. | `gh release list`; AI_LEDGER:45 | **Fixed (v13.0.0)** — both assets uploaded |
 | H3 | Major | Rebuild cleanup scans parent/deletes non-SwiftLocate exes. | `Rebuild-SwiftLocate.ps1` | **Fixed** |
 | H4 | Major | `Build-Release/Dev` publish omits `-p:Platform=x64`; output `bin\Release` vs gated `bin\x64\Release`; no `--no-build`. | Build scripts | Open |
 | H5 | Major | Old zip deleted before the new one is written; no temp/readback. | `Rebuild-SwiftLocate.ps1:290-309` | Open |
@@ -412,11 +412,11 @@ This is the union of the ten track reports, including items compressed in the ma
 | H8 | Major | Corrupt settings silently reset; next save overwrites; no `.bak`/warning. | `SearchSettings` | Open |
 | H9 | Major | No user guide; card omits aliases/lists/exclusions and the other Bucket-3 notes. | Features card/README | Open |
 | H10 | Major | `.cmd` swallows the exit code after `pause`. | `Rebuild-SwiftLocate.cmd:7-15` | Open |
-| H11 | Major | Root-level stale duplicate docs (29/09 AI_LEDGER, 09/09–12/09 BRD/TDD/README, v2.0 docx). | Git root | Open |
+| H11 | Major | Root-level stale duplicate docs (29/09 AI_LEDGER, 09/09-12/09 BRD/TDD/README, v2.0 docx); the v13 commit also **tracked** the empty `Program.cs`, `reports/`, and `research_notes/` instead of ignoring them. | Git root / commit `d8a23bd` | Open (worse) |
 | H12 | Minor | PDB in public zip leaks `C:\Users\mayan\…`; OFL text missing. | Zip, THIRD-PARTY-NOTES | **Fixed (PDB excluded from zips)**; OFL open |
 | H13 | Doc drift | Global Search spec “navigate existing window”; TEST-PLAN Home/End + visual colors; Folder-Panel-Spec real icons/status; Folder-Aliases 5–50; README cleanup scope/test command; TDD build command; BRD recursive/path baseline; Features card History/Recent; Subfolder-Spec missing `UI/SubfolderTemplates.xaml`; Check doc v11/log.md/git checkout v4. | Docs | Open |
 | H14 | Risk | Failed publish can half-update the only Release folder; no `Set-StrictMode`; SDK checksum not verified; createdump claim unproven; no deterministic zip; test counts differ; Everything Lite unverified; Performance doc stale line refs; root-relative links resolve as `docs/docs/…`. | Track 8 | Open |
-| H15 | Major | The rebuild **stops the running copy at step 1 and runs the tests at step 2**, while AGENTS.md now says “runs the non-live test gate, then stops every copy”. The test gate can run before the stop. | `Rebuild-SwiftLocate.ps1:148-200` | Open |
+| H15 | Major | The rebuild **stops the running copy at step 1 and runs the tests at step 2**, while an earlier AGENTS.md wording said "runs the non-live test gate, then stops every copy". | `Rebuild-SwiftLocate.ps1:148-200` | **Resolved** — latest AGENTS.md says stop then test; script matches |
 
 **Clean:** assembly names; self-contained folder; x64 DLL; mp3; zip entries/slashes/no settings; gitignore; start-nothing; shortcut retarget; single instance; frozen numeric values.
 
@@ -462,7 +462,7 @@ This is the union of the ten track reports, including items compressed in the ma
 
 | Status | Count (approx.) |
 |---|---|
-| Fixed in this batch | 19 (4 Blockers + 6 Majors + 6 test/docs/tooling + 3 release-prep: version, test gate, dual zips/PDB) |
+| Fixed in this batch | 21 (4 Blockers + 6 Majors + 6 test/docs/tooling + 5 release: version, test gate, dual zips/PDB, v13 tag, published assets) |
 | Open — product/UX | 14 |
 | Open — reliability/risk | 22 |
 | Open — release/docs/user guide | 18 |
