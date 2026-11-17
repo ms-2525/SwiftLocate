@@ -52,6 +52,7 @@
                                    VerticalAlignment="Center"/>
                         <TextBlock Grid.Column="1"
                                    x:Name="HeaderCount"
+                                   FontFamily="{StaticResource AppMonoFontFamily}"
                                    FontSize="{StaticResource StatusCountFontSize}"
                                    Foreground="{StaticResource HintText}"
                                    VerticalAlignment="Center"

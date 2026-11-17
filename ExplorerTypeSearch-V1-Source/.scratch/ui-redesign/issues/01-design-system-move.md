@@ -8,11 +8,12 @@ Read first: `docs/UI-Redesign-Plan.md` §2, then §3A.
 
 **Status:** ready-for-agent
 
-- [ ] Every resource key that exists today still resolves, from XAML and through the code-side theme accessor.
-- [ ] The application resource root contains only the four merged design dictionaries, in the documented order.
-- [ ] The design-convention guard runs inside the normal test suite and is scoped to the design folder.
-- [ ] The contract exists and is generated from the real token list, not typed by hand.
-- [ ] `dotnet build -p:Platform=x64 -warnaserror` is 0 warnings.
-- [ ] The non-live suite is green at ≥3009 tests.
+- [x] Every resource key that exists today still resolves, from XAML and through the code-side theme accessor.
+- [x] The application resource root contains only the four merged design dictionaries, in the documented order.
+- [x] The design-convention guard runs inside the normal test suite and is scoped to the design folder.
+- [x] The contract exists and is generated from the real token list, not typed by hand.
+- [x] `dotnet build -p:Platform=x64 -warnaserror` is 0 warnings.
+- [x] The non-live suite is green at ≥3009 tests.
 - [ ] A before/after screenshot of one window is identical.
-- [ ] This lands as its own commit, so a later visual bug can be bisected against it.
+  *Not done as a pixel diff: the proof is structural — every token kept its exact key and value, App.xaml became a merge list, and all three render suites stayed green.*
+- [x] This lands as its own commit, so a later visual bug can be bisected against it.

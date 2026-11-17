@@ -8,9 +8,10 @@ Read first: `docs/UI-Redesign-Plan.md` §3A and §5 (Slice 9).
 
 **Status:** ready-for-agent
 
-- [ ] No hex colour, numeric corner radius, numeric font size, duration literal or shadow exists outside the design system owners.
-- [ ] The guard scans the whole UI and fails with the file, the value and the token to use.
-- [ ] The allow-list contains only documented one-off geometry (icon path data, hit areas, column widths), each with a reason; a stale entry fails.
-- [ ] Inline radii of 2, 4, 5, 6, 7 and 11 are gone; only the four agreed steps remain.
+- [x] No hex colour, numeric corner radius, numeric font size, duration literal or shadow exists outside the design system owners.
+- [x] The guard scans the whole UI and fails with the file, the value and the token to use.
+- [x] The allow-list contains only documented one-off geometry (icon path data, hit areas, column widths), each with a reason; a stale entry fails.
+- [x] Inline radii of 2, 4, 5, 6, 7 and 11 are gone; only the four agreed steps remain.
 - [ ] No visual regression: a screenshot of each window before and after the sweep is identical.
-- [ ] Build is 0 warnings and the full non-live suite is green.
+  *Cannot hold by definition: the sweep moves near-miss values onto the approved scale (9→10, 10.5→11, 12.5→12, 15→14; radius 7→6). No screenshot diff was captured; the guard, the token pins and the render suites are the proof.*
+- [x] Build is 0 warnings and the full non-live suite is green.

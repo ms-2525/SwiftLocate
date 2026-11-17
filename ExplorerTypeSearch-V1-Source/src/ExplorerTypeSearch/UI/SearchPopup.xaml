@@ -79,8 +79,8 @@
                      SelectionChanged="ResultsList_SelectionChanged"
                      VirtualizingPanel.ScrollUnit="Pixel"
                      VirtualizingPanel.VirtualizationMode="Recycling">
-                <!-- Row states on the dark theme (preview.html): the SELECTED
-                     row is #333333, a merely HOVERED row is #2B2B2B. Pinned
+                <!-- Row states: the SELECTED row is the SelectedBackground
+                     wash, a merely HOVERED row is HoverBackground. Pinned
                      explicitly because this window never takes focus
                      (ShowActivated=False), so WPF's default would paint the
                      selection with the grey *inactive* brush — invisible on

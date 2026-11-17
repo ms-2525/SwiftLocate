@@ -32,7 +32,7 @@ if (-not (Test-Path $docPath))    { throw "Design contract not found: $docPath" 
 $pattern = '<(?<type>[A-Za-z:]+)\s+x:Key="(?<key>[^"]+)"(?<rest>[^>]*?)(?:/>|>(?<inner>.*?)</[A-Za-z:]+>)'
 $rows = [System.Collections.Generic.List[string]]::new()
 
-foreach ($m in [regex]::Matches((Get-Content -Raw $tokensPath), $pattern, 'Singleline')) {
+foreach ($m in [regex]::Matches([System.IO.File]::ReadAllText($tokensPath), $pattern, 'Singleline')) {
     $type = $m.Groups['type'].Value
     $key  = $m.Groups['key'].Value
     $rest = $m.Groups['rest'].Value
@@ -62,7 +62,7 @@ $block = @(
     '<!-- END GENERATED TOKENS -->'
 )
 
-$doc = Get-Content -Raw $docPath
+$doc = [System.IO.File]::ReadAllText($docPath)
 $marker = '(?s)<!-- BEGIN GENERATED TOKENS -->.*?<!-- END GENERATED TOKENS -->'
 if (-not [regex]::IsMatch($doc, $marker)) {
     throw "The GENERATED TOKENS markers are missing from $docPath"
@@ -73,5 +73,5 @@ $updated = [regex]::Replace($doc, $marker, [System.Text.RegularExpressions.Match
     ($block -join "`r`n")
 })
 
-Set-Content -Path $docPath -Value $updated -NoNewline -Encoding utf8
+[System.IO.File]::WriteAllText($docPath, $updated, [System.Text.UTF8Encoding]::new($false))
 Write-Host "Wrote $($rows.Count) tokens to docs/DESIGN-SYSTEM.md"

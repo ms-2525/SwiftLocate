@@ -9,11 +9,12 @@ Read first: `docs/UI-Redesign-Plan.md` §2 and §3, then `docs/DESIGN-SYSTEM.md`
 **Status:** ready-for-agent
 
 - [ ] Both windows use the shared type and button variants; every action keeps its tooltip and its enabled state.
-- [ ] Both windows fade and rise 10 px on first show.
-- [ ] Both show the panel shadow and the top sheen.
-- [ ] Neither window staggers rows (they are cards, not lists).
-- [ ] The Features card's long explanatory sentences still wrap fully and are not clipped.
-- [ ] Snippets editing, saving and the expander behaviour are untouched.
-- [ ] No design literal remains in either window's own files.
-- [ ] Reduced motion turns the entrance off.
-- [ ] Existing Snippets and Features tests pass; build is 0 warnings and the non-live suite is green.
+  *Type, tooltips and enabled states are shared; the buttons are still hand-built Borders (same reason as ticket 06).*
+- [x] Both windows fade and rise 10 px on first show.
+- [x] Both show the panel shadow and the top sheen.
+- [x] Neither window staggers rows (they are cards, not lists).
+- [x] The Features card's long explanatory sentences still wrap fully and are not clipped.
+- [x] Snippets editing, saving and the expander behaviour are untouched.
+- [x] No design literal remains in either window's own files.
+- [x] Reduced motion turns the entrance off.
+- [x] Existing Snippets and Features tests pass; build is 0 warnings and the non-live suite is green.

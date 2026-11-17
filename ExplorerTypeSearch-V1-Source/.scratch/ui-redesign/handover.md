@@ -1,43 +1,45 @@
-# UI redesign — hand-over (mid-run)
+# UI redesign — hand-over (complete)
 
 **Date:** 2026-11-18
-**Undo point:** `27a5c14` (the whole pre-redesign working tree, plan and tickets included)
-**Plan:** `docs/UI-Redesign-Plan.md` · **Contracts:** `docs/DESIGN-SYSTEM.md` · **Tickets:** `.scratch/ui-redesign/issues/`
+**Status:** all ten tickets built; Release + Dev published; **waiting for the owner's screen check.**
+**Undo point:** `27a5c14` (the whole pre-redesign tree, plan and tickets included). Reverting ticket 02 onward keeps the design system from `6a1cf90`.
+**Plan:** `docs/UI-Redesign-Plan.md` · **Contract:** `docs/DESIGN-SYSTEM.md` · **Tickets:** `.scratch/ui-redesign/issues/`
 
-## Commits already landed (each built with `-warnaserror`, non-live suite green)
+## Commits
 
 | Commit | Ticket | What |
 |---|---|---|
-| `6a1cf90` | 01 | Design values moved to `UI/Design/{Tokens,Base,Controls,Surfaces}.xaml`; `App.xaml` is a merge list; generated token contract + `DesignSystemDocTests`; `UiDesignConventionTests` guard |
-| `f6d4195` | 02 | Inter bundled (OFL); flat graphite surface; 4/6/9/12 radii; six badge pairs; upright paths; query 19px |
-| `91b0ee7` | 03+04 | `Motion.cs`, `PanelDepth.cs`, `RowChrome.cs`, `SkeletonRow.cs` + tests; five button variants, tooltip, key chip, empty state, focus ring; fixed a real `TestApplication` startup race |
+| `6a1cf90` | 01 | Design values moved to `UI/Design/{Tokens,Base,Controls,Surfaces}.xaml`; `App.xaml` is a merge list; generated token contract + `DesignSystemDocTests`; `UiDesignConventionTests` |
+| `f6d4195` | 02 | Inter bundled (OFL); flat graphite; 4/6/9/12 radii; six badge pairs; upright paths; query 19px |
+| `91b0ee7` | 03+04 | `Motion`, `PanelDepth`, `RowChrome`, `SkeletonRow` + tests; five button variants, tooltip, key chip, empty state, focus ring; fixed a real `TestApplication` startup race |
 | `72254c6` | 05 | Popup: shared motion, real-shaped skeleton, 2px bar, depth |
-| `da1108c` | 06/07/08 | Global Search, folder panel, Snippets, Features: intro, stagger, pop menus, row chrome, depth, card-free empty states |
+| `da1108c` | 06/07/08 | Global Search, folder panel, Snippets, Features on the shared system |
+| `d760d86` | 09 | 135 literals swept; guard widened to all `UI/**` with an empty allow-list |
+| ticket 10 commit | 10 | `DESIGN-SYSTEM.md` §3–§6, `CURRENT_STATE.md`, `USER_GUIDE.md`, tickets, publish |
 
-Last verified before ticket 09: build 0 warnings, **3123 non-live passed, twice**.
+## Final proof
 
-## In flight when this was written
+- Build `dotnet build -p:Platform=x64 -warnaserror` → 0 warnings, 0 errors.
+- `dotnet test -p:Platform=x64 --filter "Category!=Live"` → **3123 passed, 0 failed, twice in a row**.
+- Guard scans all of `UI/**`; any hex, numeric radius/size, `FromMilliseconds(<n>)` or `DropShadowEffect` outside its owner fails. Allow-list empty.
+- `scripts\Rebuild-SwiftLocate.ps1`: gate green, Release + Dev published, Start-on-login retargeted, 15 stale build files removed, both v13.0.0 zips written, **nothing started**.
 
-A subagent is doing **ticket 09** (literal sweep):
-- `UiDesignConventionTests.ScanRoot` is already widened to `src/ExplorerTypeSearch/UI` (uncommitted test change).
-- Its work is entirely in the working tree, uncommitted, over files under `src/ExplorerTypeSearch/UI/**` plus possibly `Tokens.xaml`, `docs/DESIGN-SYSTEM.md` (regenerated table) and `AI_LEDGER.md` (already edited by me, uncommitted).
-- It was told: no allow-list, no guard weakening, behaviour unchanged, build + guard + full suite twice green before reporting.
+## Owner click-through
 
-**First action after resuming:** `git status` / `git diff`, then run:
-```
-dotnet build -p:Platform=x64 -warnaserror
-dotnet test  -p:Platform=x64 --filter "Category!=Live"
-```
-If green, review the diff for behaviour changes and commit as ticket 09.
+Release: `src\ExplorerTypeSearch\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\SwiftLocate_Release.exe`
+Dev: `src\ExplorerTypeSearch\bin\Debug\net10.0-windows10.0.19041.0\win-x64\publish\SwiftLocate_Dev.exe`
 
-## Still to do
+1. Open a folder in Explorer and type `vsr`: panel fades in, upright names/paths, chosen row = soft wash + 2px left bar, 19px query.
+2. Type `pdf` (red badge) then a long-tail kind such as `.log` (neutral grey badge).
+3. `Ctrl` twice, type `vsr papa office`: window fades/rises, first rows settle in order, right-click pops the menu, still 1352×858 in the same place.
+4. Open/Save dialog → folder panel: same look; selected row tinted **only** while the panel holds the keyboard.
+5. Snippets and the Features card: same edge/shadow; empty lists are one muted line with no card.
+6. Optional: Windows animation effects off → no fade/rise, everything already in place.
 
-1. **Ticket 10** — finish `docs/DESIGN-SYSTEM.md` §3+ (four radii, three lines, six type sizes, five buttons, motion rules, triage rule, "add a control" / "add a surface" recipes, anti-patterns); update `CURRENT_STATE.md` (date, what changed, proof numbers, owner click-through, limits); keep the doc table regenerated with `scripts\Update-DesignSystemDoc.ps1`.
-2. **Release decision** — publish under the current version unless the owner asks for 14.0.0 (`docs/UI-Redesign-Plan.md` §8/§10).
+## Known limits (also in `CURRENT_STATE.md`)
 
-## Known limits to state honestly
-
-- Global Search settings/management actions are still hand-built `Border`s. The five button styles exist and are tested but those actions were **not** rewired (riskiest refactor; deserves its own commit and a FlaUI pass).
-- `TypeBadge.cs` was deliberately not created: the six pairs are owned by `Tokens.xaml` + the popup template triggers, so a C# mapping would be dead code. Record this in the ledger if it disagrees with `docs/UI-Redesign-Plan.md` §4.
-- Ticket 01's "before/after screenshot identical" was replaced by structural proof (identical token values and keys, all render suites green). No pixel diff was captured.
-- `SnippetWindow`/`FeaturesWindow` buttons are not yet on the five variants for the same reason as Global Search.
+- Settings/management actions in Global Search and the Snippets/Features buttons are still hand-built `Border`s; the five variants exist and are tested but are not adopted there yet.
+- `TypeBadge.cs` deliberately not created (tokens + popup triggers own the mapping).
+- No screenshot diff for tickets 01/09; structural proof + guard + render suites instead. The sweep intentionally moves near-miss values onto the scale.
+- Release stays **13.0.0** unless the owner asks for 14.0.0.
+- Nothing is pushed.

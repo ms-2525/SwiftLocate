@@ -1,11 +1,50 @@
 # CURRENT_STATE
 
-**Updated:** 2026-11-17
+**Updated:** 2026-11-18
 **LANE:** feature
 **LOGIC_SHEET:** docs/Global-Search-Phased-Loading-Logic.md
-**Status:** v13.0.0 shipped (clean tree, tag pushed, both zips on GitHub). **Global Search Step 1 (phased loading) is built and waiting for the owner's screen check** (see the top entry). Open-folder focus built; owner click-through pending. The list-colour/folder-alias work (now carried through the settings groups and management pages), list-alias feature, and run-count badge remain built and awaiting the owner's screen check. 2026-11-17 bug fix: the `VSR` folder now appears for `vsr papa office` (see its entry).
+**Status:** **The UI redesign is built, published and waiting for your screen check** (see the 2026-11-18 entry). The Global Search Step 1 phased-loading check from 2026-11-17 is still open, and the redesign changed appearance only, not its rules. The list-colour/folder-alias work, list aliases and run-count badge remain built and awaiting a screen check. Nothing is pushed.
 
-**Next planned step:** the owner checks Step 1 on screen. **Step 2 — the reuse cache — is NOT started** and must not start until that check passes; it needs its own Logic Sheet with its own exactness gates.
+**Next planned step:** check the new look using the click-through in the 2026-11-18 entry. **Global Search Step 2 — the reuse cache — is NOT started** and must not start until the Step 1 check passes; it needs its own Logic Sheet with its own exactness gates.
+
+## 2026-11-18 — UI redesign: one design system (built, published, waiting for your check)
+
+The approved `docs/UI-Redesign-Plan.md` and its ten tickets are implemented. Every visual value now lives in one place and is enforced by tests, not memory. No business rule, setting, screen, column or window size changed.
+
+**What you see:**
+- Every window shares one flat graphite panel with a fine edge and a soft shadow that falls inside the existing window size.
+- Inter reads names, paths and UI words; JetBrains Mono appears only on shortcut chips, type badges and counts. Result and folder paths are upright, not italic.
+- Four corner sizes only: 4 (chips) / 6 (controls) / 9 (rows, fields) / 12 (panels).
+- A chosen row is a soft white wash with a thin 2px bar on its left, not a grey block. Hover fades in 120ms; a chosen row never takes the hover tint.
+- Six type badges (Excel, Word, PowerPoint, PDF, folder, neutral). Every other file kind uses the neutral chip; the eleven long-tail colours are gone.
+- Windows fade and rise 10px as they open; the first twelve results settle in order; loading rows are placeholders shaped exactly like real result rows. Menus pop slightly.
+- Empty states are one muted line with no bordered card.
+- Windows **Settings → Accessibility → Visual effects → Animation effects** off makes everything appear already in place, with nothing lost.
+
+**Proof:** `dotnet build -p:Platform=x64 -warnaserror` 0 warnings; `dotnet test -p:Platform=x64 --filter Category!=Live` → **3123 passed, 0 failed, twice in a row**; `scripts\Rebuild-SwiftLocate.ps1` ran its own gate, published Release + Dev, retargeted Start-on-login, removed 15 stale build files, wrote both v13.0.0 zips and started nothing.
+
+`UiDesignConventionTests` scans all of `UI/**` with an **empty allow-list**: any hex colour, numeric radius, numeric font size, `FromMilliseconds(<n>)` or `DropShadowEffect` outside its owner fails with the file and the token to use. `DesignSystemDocTests` proves `docs/DESIGN-SYSTEM.md` §2 and `Tokens.xaml` agree in both directions. The final sweep migrated **135** hand-coded values. `TestApplication.Ensure` also gained a real fix: it now waits for the shared WPF host's resources instead of returning on a non-null `Application.Current`, which removes the intermittent empty-dictionary failures.
+
+**Where it lives:** `src/ExplorerTypeSearch/UI/Design/{Tokens,Base,Controls,Surfaces}.xaml` (values, implicit styles, controls, surfaces) merged by `App.xaml` in that order; `UI/Motion.cs` (time), `UI/PanelDepth.cs` (shadow, sheen, inset), `UI/RowChrome.cs` (wash, bar, hover), `UI/SkeletonRow.cs` (loading row). The written contract is `docs/DESIGN-SYSTEM.md`; the owner rows are in `AI_LEDGER.md` §4.
+
+### Owner click-through
+
+1. Start `src\ExplorerTypeSearch\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\SwiftLocate_Release.exe`.
+2. Open any folder in Explorer and type `vsr`. Expected: the panel fades in, names and paths are upright in the new reading font, the chosen row is a soft band with a thin bar on its left, and the query line is larger (19px).
+3. Type `pdf`. Expected: a red-tinted PDF badge. Type a kind with no badge pair (for example `.log`) and the chip is neutral grey, not coloured.
+4. Tap `Ctrl` twice and type `vsr papa office`. Expected: the Global Search window fades and rises; its first rows settle in order; right-click a row and the menu pops. It is still 1352×858 at the same place on screen.
+5. In an Open/Save dialog, open the folder panel. Expected: the same look; the selected row is tinted **only while the panel holds the keyboard**. Click back into the file list and the tint releases.
+6. Open Snippets, and the Features/notes card from the lens menu. Expected: the same panel edge and shadow, and empty lists show one muted line with no box around it.
+7. Optional: turn Windows animation effects off, then reopen. Expected: no fade or rise; everything is already in place.
+
+### Not done / limits
+
+- The five button variants exist and are tested, but Global Search's settings/management actions and the Snippets/Features buttons are still hand-built `Border`s. Rewiring them is the riskiest refactor in the plan and needs its own change plus a UI-automation pass.
+- `TypeBadge.cs` was deliberately **not** created: the six pairs are tokens plus the popup template's triggers, so a C# mapping class would be dead code.
+- Ticket 01's "pixel-identical" claim is structural, not a screenshot diff: every token kept its exact key and value, `App.xaml` became a merge list, and all render suites stayed green. Ticket 09's screenshot item cannot be true by definition — the sweep moves near-misses onto the agreed scale (9→10, 10.5→11, 12.5→12, 15→14; radius 7→6) — so some small text and corners differ by a fraction from the pre-sweep build. That is the approved scale, not drift.
+- Motion beyond the reduced-motion branches and the shared helpers is not exercised by the non-live suite; the composed look is the screen check above.
+- Release version stays **13.0.0**: this is a visual change, not a new feature set. If you want a 14.0.0 release, say so — it is a one-line version change plus a rebuild.
+- Global Search Step 2 (reuse cache) is still **not started**.
 
 ## 2026-11-17 — live freeze after the Step 1 check (fixed; published)
 

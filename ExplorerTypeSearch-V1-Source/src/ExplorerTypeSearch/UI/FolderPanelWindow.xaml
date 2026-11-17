@@ -190,6 +190,7 @@
                            VerticalAlignment="Center">
                     <Run x:Name="PanelStatusCount"
                          Text="0"
+                         FontFamily="{StaticResource AppMonoFontFamily}"
                          FontSize="{StaticResource StatusCountFontSize}"
                          FontWeight="{StaticResource StatusCountFontWeight}"
                          Foreground="{StaticResource HintText}"/>

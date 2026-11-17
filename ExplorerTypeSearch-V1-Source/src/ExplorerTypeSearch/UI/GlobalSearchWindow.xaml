@@ -121,6 +121,7 @@
                                Grid.Column="0"
                                Margin="16,0,0,0"
                                VerticalAlignment="Center"
+                               FontFamily="{StaticResource AppMonoFontFamily}"
                                FontSize="{StaticResource StatusFontSize}"
                                Foreground="{StaticResource HintText}"/>
                     <TextBlock x:Name="FooterText"
@@ -151,14 +152,14 @@
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,12,0" VerticalAlignment="Center">
                             <Border Style="{StaticResource KeyCapBorderStyle}" Margin="0,0,5,0">
-                                <TextBlock Text="⏎" FontSize="{StaticResource KeyCapLabelSize}" Foreground="{StaticResource KeyCapText}"/>
+                                <TextBlock Text="⏎" FontFamily="{StaticResource AppMonoFontFamily}" FontSize="{StaticResource KeyCapLabelSize}" Foreground="{StaticResource KeyCapText}"/>
                             </Border>
                             <TextBlock Text="open" FontSize="{StaticResource MetaFontSize}" Foreground="{StaticResource HintText}"
                                        VerticalAlignment="Center"/>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,12,0" VerticalAlignment="Center">
                             <Border Style="{StaticResource KeyCapBorderStyle}" Margin="0,0,5,0">
-                                <TextBlock Text="Esc" FontSize="{StaticResource KeyCapLabelSize}" Foreground="{StaticResource KeyCapText}"/>
+                                <TextBlock Text="Esc" FontFamily="{StaticResource AppMonoFontFamily}" FontSize="{StaticResource KeyCapLabelSize}" Foreground="{StaticResource KeyCapText}"/>
                             </Border>
                             <TextBlock Text="close" FontSize="{StaticResource MetaFontSize}" Foreground="{StaticResource HintText}"
                                        VerticalAlignment="Center"/>
@@ -317,6 +318,7 @@
                                        VerticalAlignment="Center"/>
                             <TextBlock x:Name="FavouritesPageCount"
                                        Grid.Column="3"
+                                       FontFamily="{StaticResource AppMonoFontFamily}"
                                        FontSize="{StaticResource StatusCountFontSize}"
                                        Foreground="{StaticResource HintText}"
                                        VerticalAlignment="Center"/>
@@ -480,6 +482,7 @@
                                        VerticalAlignment="Center"/>
                             <TextBlock x:Name="ExclusionsPageCount"
                                        Grid.Column="3"
+                                       FontFamily="{StaticResource AppMonoFontFamily}"
                                        FontSize="{StaticResource StatusCountFontSize}"
                                        Foreground="{StaticResource HintText}"
                                        VerticalAlignment="Center"/>
@@ -643,6 +646,7 @@
                                        VerticalAlignment="Center"/>
                             <TextBlock x:Name="AliasesPageCount"
                                        Grid.Column="3"
+                                       FontFamily="{StaticResource AppMonoFontFamily}"
                                        FontSize="{StaticResource StatusCountFontSize}"
                                        Foreground="{StaticResource HintText}"
                                        VerticalAlignment="Center"/>
@@ -837,6 +841,7 @@
                                        VerticalAlignment="Center"/>
                             <TextBlock x:Name="ListsPageCount"
                                        Grid.Column="3"
+                                       FontFamily="{StaticResource AppMonoFontFamily}"
                                        FontSize="{StaticResource StatusCountFontSize}"
                                        Foreground="{StaticResource HintText}"
                                        VerticalAlignment="Center"/>
@@ -1003,6 +1008,7 @@
                                        VerticalAlignment="Center"/>
                             <TextBlock x:Name="ListItemsPageCount"
                                        Grid.Column="3"
+                                       FontFamily="{StaticResource AppMonoFontFamily}"
                                        FontSize="{StaticResource StatusCountFontSize}"
                                        Foreground="{StaticResource HintText}"
                                        VerticalAlignment="Center"/>
