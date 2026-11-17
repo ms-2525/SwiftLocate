@@ -42,13 +42,19 @@ internal static class TestApplication
     /// </summary>
     public static void Ensure()
     {
+        bool startedHere;
         lock (Gate)
         {
-            if (Application.Current is not null)
-                return;
-            if (!_started)
+            startedHere = _started;
+            // Only the FIRST caller starts the host. A caller that arrives
+            // while the host is still creating must wait for Ready, not
+            // return on a non-null Application.Current: the ctor publishes
+            // Current BEFORE InitializeComponent loads the resources, so an
+            // early return made a parallel test read an empty dictionary and
+            // see theme tokens as missing (intermittent, ordering-dependent).
+            if (!startedHere && Application.Current is null)
             {
-                _started = true;
+                startedHere = _started = true;
                 // Resources only: the WPF Application ctor queues OnStartup
                 // on the new dispatcher, so the FIRST pump inside any test
                 // would otherwise run the whole production boot in the test
@@ -81,6 +87,10 @@ internal static class TestApplication
                 thread.Start();
             }
         }
+        // A host this harness did not create (a production App already in
+        // the process) has no Ready event to wait for.
+        if (!startedHere)
+            return;
         if (!Ready.Wait(TimeSpan.FromSeconds(15)))
             throw new TimeoutException("The shared test Application did not start.");
         if (_startupError is not null)

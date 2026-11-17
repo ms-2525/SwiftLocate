@@ -211,6 +211,52 @@
     <sys:Double x:Key="MenuRowMinWidth">230</sys:Double>
     <Thickness x:Key="MenuRowSubtitleMargin">0,2,0,0</Thickness>
     <Thickness x:Key="MenuRowPillMargin">12,0,0,0</Thickness>
+    <!-- proximity: how close to the panel edge the shadow falls. The shadow
+         lives INSIDE the existing window bounds, so this is also the inset
+         the root panel takes. Never grow a window for it. -->
+    <sys:Double x:Key="PanelShadowInset">8</sys:Double>
+    <sys:Double x:Key="PanelShadowBlur">24</sys:Double>
+    <sys:Double x:Key="PanelShadowOpacity">0.55</sys:Double>
+
+    <!-- row chrome: the 2px chosen-row bar -->
+    <sys:Double x:Key="RowBarWidth">2</sys:Double>
+    <sys:Double x:Key="RowBarHeight">20</sys:Double>
+    <CornerRadius x:Key="RowBarCornerRadius">2</CornerRadius>
+
+    <!-- loading bones -->
+    <sys:Double x:Key="SkeletonIconSize">24</sys:Double>
+    <CornerRadius x:Key="SkeletonIconCornerRadius">5</CornerRadius>
+    <sys:Double x:Key="SkeletonNameHeight">10</sys:Double>
+    <sys:Double x:Key="SkeletonPathHeight">8</sys:Double>
+    <sys:Double x:Key="SkeletonNameWidth">260</sys:Double>
+    <sys:Double x:Key="SkeletonPathWidth">180</sys:Double>
+    <sys:Double x:Key="SkeletonBoneGap">6</sys:Double>
+
+    <!-- buttons and focus: one geometry for every action -->
+    <sys:Double x:Key="ButtonHeight">30</sys:Double>
+    <sys:Double x:Key="IconButtonSize">26</sys:Double>
+    <Thickness x:Key="ButtonPadding">12,0</Thickness>
+    <sys:Double x:Key="ButtonDisabledOpacity">0.38</sys:Double>
+    <sys:Double x:Key="TooltipFontSize">10.5</sys:Double>
+    <Thickness x:Key="TooltipPadding">8,6</Thickness>
+    <sys:Double x:Key="FocusRingThickness">2</sys:Double>
+    <sys:Double x:Key="FocusRingOpacity">0.7</sys:Double>
+    <sys:Double x:Key="FocusRingOffset">2</sys:Double>
+    <SolidColorBrush x:Key="FocusRingBrush" Color="#B372B4FF" po:Freeze="True"/>
+
+    <!-- button surfaces -->
+    <SolidColorBrush x:Key="ButtonPrimaryBackground" Color="#F5F5F5" po:Freeze="True"/>
+    <SolidColorBrush x:Key="ButtonPrimaryHover" Color="#FFFFFF" po:Freeze="True"/>
+    <SolidColorBrush x:Key="ButtonPrimaryPressed" Color="#E6E6E6" po:Freeze="True"/>
+    <SolidColorBrush x:Key="ButtonPrimaryForeground" Color="#1E1E20" po:Freeze="True"/>
+    <SolidColorBrush x:Key="ButtonSecondaryBackground" Color="#12FFFFFF" po:Freeze="True"/>
+    <SolidColorBrush x:Key="ButtonSecondaryHover" Color="#1AFFFFFF" po:Freeze="True"/>
+    <SolidColorBrush x:Key="ButtonSecondaryPressed" Color="#24FFFFFF" po:Freeze="True"/>
+    <SolidColorBrush x:Key="ButtonSecondaryBorder" Color="#1FFFFFFF" po:Freeze="True"/>
+    <SolidColorBrush x:Key="ButtonDangerForeground" Color="#FF7777" po:Freeze="True"/>
+    <SolidColorBrush x:Key="ButtonDangerBorder" Color="#4DFF7777" po:Freeze="True"/>
+    <SolidColorBrush x:Key="ButtonDangerHover" Color="#1AFF7777" po:Freeze="True"/>
+
     <sys:Double x:Key="ScrollBarWidth">8</sys:Double>
     <sys:Double x:Key="ResultIconSize">24</sys:Double>
     <Thickness x:Key="ResultIconMargin">0,0,12,0</Thickness>
