@@ -47,6 +47,7 @@ here exists.
 | `KeyCapBorder` | `#1AFFFFFF` |
 | `KeyCapText` | `#A8A8AE` |
 | `PillBorder` | `#14FFFFFF` |
+| `ScrimBackground` | `#D20A0B0E` |
 | `PrimaryText` | `#F5F5F5` |
 | `QueryTextForeground` | `#FFFFFF` |
 | `SecondaryText` | `#C7C7CC` |

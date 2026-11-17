@@ -487,7 +487,7 @@
                                                             SnapsToDevicePixels="True">
                                                         <Grid VerticalAlignment="Center">
                                                             <Border Height="4"
-                                                                    CornerRadius="2"
+                                                                    CornerRadius="{StaticResource RowBarCornerRadius}"
                                                                     Background="{StaticResource SelectedBackground}"
                                                                     SnapsToDevicePixels="True"/>
                                                             <Track x:Name="PART_Track"

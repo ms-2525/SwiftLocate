@@ -146,21 +146,21 @@
                                       Width="9" Height="9"
                                       Data="M 1,2.5 L 5,6.5 L 9,2.5"/>
                             </Border>
-                            <TextBlock Text="move" FontSize="10" Foreground="{StaticResource HintText}"
+                            <TextBlock Text="move" FontSize="{StaticResource MetaFontSize}" Foreground="{StaticResource HintText}"
                                        VerticalAlignment="Center"/>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,12,0" VerticalAlignment="Center">
                             <Border Style="{StaticResource KeyCapBorderStyle}" Margin="0,0,5,0">
-                                <TextBlock Text="⏎" FontSize="9" Foreground="{StaticResource KeyCapText}"/>
+                                <TextBlock Text="⏎" FontSize="{StaticResource KeyCapLabelSize}" Foreground="{StaticResource KeyCapText}"/>
                             </Border>
-                            <TextBlock Text="open" FontSize="10" Foreground="{StaticResource HintText}"
+                            <TextBlock Text="open" FontSize="{StaticResource MetaFontSize}" Foreground="{StaticResource HintText}"
                                        VerticalAlignment="Center"/>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,12,0" VerticalAlignment="Center">
                             <Border Style="{StaticResource KeyCapBorderStyle}" Margin="0,0,5,0">
-                                <TextBlock Text="Esc" FontSize="9" Foreground="{StaticResource KeyCapText}"/>
+                                <TextBlock Text="Esc" FontSize="{StaticResource KeyCapLabelSize}" Foreground="{StaticResource KeyCapText}"/>
                             </Border>
-                            <TextBlock Text="close" FontSize="10" Foreground="{StaticResource HintText}"
+                            <TextBlock Text="close" FontSize="{StaticResource MetaFontSize}" Foreground="{StaticResource HintText}"
                                        VerticalAlignment="Center"/>
                         </StackPanel>
                         <Border MinWidth="{StaticResource PillMinWidth}"
@@ -173,7 +173,7 @@
                                 Margin="0,0,4,0"
                                 VerticalAlignment="Center">
                             <TextBlock Text="{StaticResource ProductDisplayName}"
-                                       FontSize="9"
+                                       FontSize="{StaticResource MetaFontSize}"
                                        FontWeight="{StaticResource PillFontWeight}"
                                        Foreground="{StaticResource MatchHighlight}"
                                        HorizontalAlignment="Center"
@@ -249,7 +249,7 @@
                                        VerticalAlignment="Center"/>
                             <TextBlock Grid.Column="2"
                                        Text="separate component · one switch"
-                                       FontSize="10"
+                                       FontSize="{StaticResource MetaFontSize}"
                                        Foreground="{StaticResource HintText}"
                                        HorizontalAlignment="Right"
                                        VerticalAlignment="Center"/>
@@ -317,7 +317,7 @@
                                        VerticalAlignment="Center"/>
                             <TextBlock x:Name="FavouritesPageCount"
                                        Grid.Column="3"
-                                       FontSize="10"
+                                       FontSize="{StaticResource StatusCountFontSize}"
                                        Foreground="{StaticResource HintText}"
                                        VerticalAlignment="Center"/>
                         </Grid>
@@ -350,7 +350,7 @@
                                              BorderThickness="0"
                                              Foreground="{StaticResource QueryTextForeground}"
                                              CaretBrush="{StaticResource MatchHighlight}"
-                                             FontSize="12.5"
+                                             FontSize="{StaticResource PathFontSize}"
                                              VerticalAlignment="Center"
                                              Padding="0"
                                              TextChanged="FavouritePathBox_TextChanged"/>
@@ -358,7 +358,7 @@
                                                Text="Type or paste a folder path"
                                                IsHitTestVisible="False"
                                                Foreground="{StaticResource HintText}"
-                                               FontSize="12.5"
+                                               FontSize="{StaticResource PathFontSize}"
                                                VerticalAlignment="Center"/>
                                 </Grid>
                             </Border>
@@ -375,7 +375,7 @@
                                     AutomationProperties.Name="Add favourite"
                                     MouseLeftButtonDown="FavouriteAdd_Click">
                                 <TextBlock Text="Add"
-                                           FontSize="10.5"
+                                           FontSize="{StaticResource StatusFontSize}"
                                            FontWeight="{StaticResource PillFontWeight}"
                                            Foreground="{StaticResource MatchHighlight}"
                                            HorizontalAlignment="Center"
@@ -385,7 +385,7 @@
 
                         <TextBlock x:Name="FavouritePageError"
                                    Grid.Row="1"
-                                   FontSize="10.5"
+                                   FontSize="{StaticResource StatusFontSize}"
                                    Foreground="{StaticResource EngineStatusStopped}"
                                    TextWrapping="Wrap"
                                    MinHeight="16"
@@ -400,7 +400,7 @@
                             </ScrollViewer>
                             <TextBlock x:Name="FavouritesEmpty"
                                        Text="No favourites yet — type a folder path above and click Add."
-                                       FontSize="12.5"
+                                       FontSize="{StaticResource PathFontSize}"
                                        Foreground="{StaticResource HintText}"
                                        TextAlignment="Center"
                                        TextWrapping="Wrap"
@@ -417,7 +417,7 @@
                             BorderThickness="0,1,0,0"
                             Margin="0,0,0,0">
                         <TextBlock Text="PANEL = Open/Save folder panel · SEARCH = Global Search · Esc goes back"
-                                   FontSize="10"
+                                   FontSize="{StaticResource MetaFontSize}"
                                    Foreground="{StaticResource HintText}"
                                    VerticalAlignment="Center"
                                    Margin="18,0"
@@ -480,7 +480,7 @@
                                        VerticalAlignment="Center"/>
                             <TextBlock x:Name="ExclusionsPageCount"
                                        Grid.Column="3"
-                                       FontSize="10"
+                                       FontSize="{StaticResource StatusCountFontSize}"
                                        Foreground="{StaticResource HintText}"
                                        VerticalAlignment="Center"/>
                         </Grid>
@@ -513,7 +513,7 @@
                                              BorderThickness="0"
                                              Foreground="{StaticResource QueryTextForeground}"
                                              CaretBrush="{StaticResource MatchHighlight}"
-                                             FontSize="12.5"
+                                             FontSize="{StaticResource PathFontSize}"
                                              VerticalAlignment="Center"
                                              Padding="0"
                                              TextChanged="ExcludedPathBox_TextChanged"/>
@@ -521,7 +521,7 @@
                                                Text="Type or paste a folder path"
                                                IsHitTestVisible="False"
                                                Foreground="{StaticResource HintText}"
-                                               FontSize="12.5"
+                                               FontSize="{StaticResource PathFontSize}"
                                                VerticalAlignment="Center"/>
                                 </Grid>
                             </Border>
@@ -538,7 +538,7 @@
                                     AutomationProperties.Name="Add excluded folder"
                                     MouseLeftButtonDown="ExcludedPathAdd_Click">
                                 <TextBlock Text="Add"
-                                           FontSize="10.5"
+                                           FontSize="{StaticResource StatusFontSize}"
                                            FontWeight="{StaticResource PillFontWeight}"
                                            Foreground="{StaticResource MatchHighlight}"
                                            HorizontalAlignment="Center"
@@ -548,7 +548,7 @@
 
                         <TextBlock x:Name="ExcludedPageError"
                                    Grid.Row="1"
-                                   FontSize="10.5"
+                                   FontSize="{StaticResource StatusFontSize}"
                                    Foreground="{StaticResource EngineStatusStopped}"
                                    TextWrapping="Wrap"
                                    MinHeight="16"
@@ -563,7 +563,7 @@
                             </ScrollViewer>
                             <TextBlock x:Name="ExclusionsEmpty"
                                        Text="No excluded folders yet — type a folder path above and click Add."
-                                       FontSize="12.5"
+                                       FontSize="{StaticResource PathFontSize}"
                                        Foreground="{StaticResource HintText}"
                                        TextAlignment="Center"
                                        TextWrapping="Wrap"
@@ -580,7 +580,7 @@
                             BorderThickness="0,1,0,0"
                             Margin="0,0,0,0">
                         <TextBlock Text="Excluded folders and everything inside them are hidden from every search. Favourites, History, and Recent are not filtered. Esc goes back"
-                                   FontSize="10"
+                                   FontSize="{StaticResource MetaFontSize}"
                                    Foreground="{StaticResource HintText}"
                                    VerticalAlignment="Center"
                                    Margin="18,0"
@@ -643,7 +643,7 @@
                                        VerticalAlignment="Center"/>
                             <TextBlock x:Name="AliasesPageCount"
                                        Grid.Column="3"
-                                       FontSize="10"
+                                       FontSize="{StaticResource StatusCountFontSize}"
                                        Foreground="{StaticResource HintText}"
                                        VerticalAlignment="Center"/>
                         </Grid>
@@ -678,7 +678,7 @@
                                              BorderThickness="0"
                                              Foreground="{StaticResource QueryTextForeground}"
                                              CaretBrush="{StaticResource MatchHighlight}"
-                                             FontSize="12.5"
+                                             FontSize="{StaticResource PathFontSize}"
                                              VerticalAlignment="Center"
                                              Padding="0"
                                              MaxLength="17"
@@ -687,7 +687,7 @@
                                                Text="@alias"
                                                IsHitTestVisible="False"
                                                Foreground="{StaticResource HintText}"
-                                               FontSize="12.5"
+                                               FontSize="{StaticResource PathFontSize}"
                                                VerticalAlignment="Center"/>
                                 </Grid>
                             </Border>
@@ -706,7 +706,7 @@
                                              BorderThickness="0"
                                              Foreground="{StaticResource QueryTextForeground}"
                                              CaretBrush="{StaticResource MatchHighlight}"
-                                             FontSize="12.5"
+                                             FontSize="{StaticResource PathFontSize}"
                                              VerticalAlignment="Center"
                                              Padding="0"
                                              TextChanged="AliasPathBox_TextChanged"/>
@@ -714,7 +714,7 @@
                                                Text="Type or paste a folder path"
                                                IsHitTestVisible="False"
                                                Foreground="{StaticResource HintText}"
-                                               FontSize="12.5"
+                                               FontSize="{StaticResource PathFontSize}"
                                                VerticalAlignment="Center"/>
                                 </Grid>
                             </Border>
@@ -732,7 +732,7 @@
                                     MouseLeftButtonDown="AliasAdd_Click">
                                 <TextBlock x:Name="AliasesAddLabel"
                                            Text="Add"
-                                           FontSize="10.5"
+                                           FontSize="{StaticResource StatusFontSize}"
                                            FontWeight="{StaticResource PillFontWeight}"
                                            Foreground="{StaticResource MatchHighlight}"
                                            HorizontalAlignment="Center"
@@ -742,7 +742,7 @@
 
                         <TextBlock x:Name="AliasPageError"
                                    Grid.Row="1"
-                                   FontSize="10.5"
+                                   FontSize="{StaticResource StatusFontSize}"
                                    Foreground="{StaticResource EngineStatusStopped}"
                                    TextWrapping="Wrap"
                                    MinHeight="16"
@@ -757,7 +757,7 @@
                             </ScrollViewer>
                             <TextBlock x:Name="AliasesEmpty"
                                        Text="No folder aliases yet — type an alias and a folder above, then Add."
-                                       FontSize="12.5"
+                                       FontSize="{StaticResource PathFontSize}"
                                        Foreground="{StaticResource HintText}"
                                        TextAlignment="Center"
                                        TextWrapping="Wrap"
@@ -774,7 +774,7 @@
                             BorderThickness="0,1,0,0"
                             Margin="0,0,0,0">
                         <TextBlock Text="@alias = the folder and its subfolders · @alias~ = that folder only. Esc goes back"
-                                   FontSize="10"
+                                   FontSize="{StaticResource MetaFontSize}"
                                    Foreground="{StaticResource HintText}"
                                    VerticalAlignment="Center"
                                    Margin="18,0"
@@ -837,7 +837,7 @@
                                        VerticalAlignment="Center"/>
                             <TextBlock x:Name="ListsPageCount"
                                        Grid.Column="3"
-                                       FontSize="10"
+                                       FontSize="{StaticResource StatusCountFontSize}"
                                        Foreground="{StaticResource HintText}"
                                        VerticalAlignment="Center"/>
                         </Grid>
@@ -870,7 +870,7 @@
                                              BorderThickness="0"
                                              Foreground="{StaticResource QueryTextForeground}"
                                              CaretBrush="{StaticResource MatchHighlight}"
-                                             FontSize="12.5"
+                                             FontSize="{StaticResource PathFontSize}"
                                              VerticalAlignment="Center"
                                              Padding="0"
                                              MaxLength="17"
@@ -879,7 +879,7 @@
                                                Text="@name"
                                                IsHitTestVisible="False"
                                                Foreground="{StaticResource HintText}"
-                                               FontSize="12.5"
+                                               FontSize="{StaticResource PathFontSize}"
                                                VerticalAlignment="Center"/>
                                 </Grid>
                             </Border>
@@ -897,7 +897,7 @@
                                     MouseLeftButtonDown="ListsAdd_Click">
                                 <TextBlock x:Name="ListsAddLabel"
                                            Text="Add"
-                                           FontSize="10.5"
+                                           FontSize="{StaticResource StatusFontSize}"
                                            FontWeight="{StaticResource PillFontWeight}"
                                            Foreground="{StaticResource MatchHighlight}"
                                            HorizontalAlignment="Center"
@@ -907,7 +907,7 @@
 
                         <TextBlock x:Name="ListsPageError"
                                    Grid.Row="1"
-                                   FontSize="10.5"
+                                   FontSize="{StaticResource StatusFontSize}"
                                    Foreground="{StaticResource EngineStatusStopped}"
                                    TextWrapping="Wrap"
                                    MinHeight="16"
@@ -922,7 +922,7 @@
                             </ScrollViewer>
                             <TextBlock x:Name="ListsEmpty"
                                        Text="No lists yet — type a name above, then Add."
-                                       FontSize="12.5"
+                                       FontSize="{StaticResource PathFontSize}"
                                        Foreground="{StaticResource HintText}"
                                        TextAlignment="Center"
                                        TextWrapping="Wrap"
@@ -939,7 +939,7 @@
                             BorderThickness="0,1,0,0"
                             Margin="0,0,0,0">
                         <TextBlock Text="One name is either a folder alias or a list, never both. Esc goes back"
-                                   FontSize="10"
+                                   FontSize="{StaticResource MetaFontSize}"
                                    Foreground="{StaticResource HintText}"
                                    VerticalAlignment="Center"
                                    Margin="18,0"
@@ -1003,7 +1003,7 @@
                                        VerticalAlignment="Center"/>
                             <TextBlock x:Name="ListItemsPageCount"
                                        Grid.Column="3"
-                                       FontSize="10"
+                                       FontSize="{StaticResource StatusCountFontSize}"
                                        Foreground="{StaticResource HintText}"
                                        VerticalAlignment="Center"/>
                         </Grid>
@@ -1037,7 +1037,7 @@
                                              BorderThickness="0"
                                              Foreground="{StaticResource QueryTextForeground}"
                                              CaretBrush="{StaticResource MatchHighlight}"
-                                             FontSize="12.5"
+                                             FontSize="{StaticResource PathFontSize}"
                                              VerticalAlignment="Center"
                                              Padding="0"
                                              TextChanged="ListItemPathBox_TextChanged"/>
@@ -1045,7 +1045,7 @@
                                                Text="Type or paste a file or folder path"
                                                IsHitTestVisible="False"
                                                Foreground="{StaticResource HintText}"
-                                               FontSize="12.5"
+                                               FontSize="{StaticResource PathFontSize}"
                                                VerticalAlignment="Center"/>
                                 </Grid>
                             </Border>
@@ -1062,7 +1062,7 @@
                                     AutomationProperties.Name="Browse for a file or folder"
                                     MouseLeftButtonDown="ListItemsBrowse_Click">
                                 <TextBlock Text="Browse…"
-                                           FontSize="10.5"
+                                           FontSize="{StaticResource StatusFontSize}"
                                            FontWeight="{StaticResource PillFontWeight}"
                                            Foreground="{StaticResource SecondaryText}"
                                            HorizontalAlignment="Center"
@@ -1081,7 +1081,7 @@
                                     AutomationProperties.Name="Add to list"
                                     MouseLeftButtonDown="ListItemsAdd_Click">
                                 <TextBlock Text="Add"
-                                           FontSize="10.5"
+                                           FontSize="{StaticResource StatusFontSize}"
                                            FontWeight="{StaticResource PillFontWeight}"
                                            Foreground="{StaticResource MatchHighlight}"
                                            HorizontalAlignment="Center"
@@ -1096,7 +1096,7 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="ListItemsPageError"
                                        Grid.Column="0"
-                                       FontSize="10.5"
+                                       FontSize="{StaticResource StatusFontSize}"
                                        Foreground="{StaticResource EngineStatusStopped}"
                                        TextWrapping="Wrap"
                                        MinHeight="16"
@@ -1114,7 +1114,7 @@
                                     AutomationProperties.Name="Sort A to Z"
                                     MouseLeftButtonDown="ListItemsSort_Click">
                                 <TextBlock Text="Sort A to Z"
-                                           FontSize="10.5"
+                                           FontSize="{StaticResource StatusFontSize}"
                                            Foreground="{StaticResource SecondaryText}"
                                            HorizontalAlignment="Center"
                                            VerticalAlignment="Center"/>
@@ -1130,7 +1130,7 @@
                             </ScrollViewer>
                             <TextBlock x:Name="ListItemsEmpty"
                                        Text="This list is empty — type a path above, then Add."
-                                       FontSize="12.5"
+                                       FontSize="{StaticResource PathFontSize}"
                                        Foreground="{StaticResource HintText}"
                                        TextAlignment="Center"
                                        TextWrapping="Wrap"
@@ -1147,7 +1147,7 @@
                             BorderThickness="0,1,0,0"
                             Margin="0,0,0,0">
                         <TextBlock Text="Up and down move a row. Sort A to Z saves at once. Esc goes back"
-                                   FontSize="10"
+                                   FontSize="{StaticResource MetaFontSize}"
                                    Foreground="{StaticResource HintText}"
                                    VerticalAlignment="Center"
                                    Margin="18,0"
@@ -1158,7 +1158,7 @@
                 <!-- ===== shortcut recorder ===== -->
                 <Grid x:Name="RecorderOverlay"
                       Grid.RowSpan="3"
-                      Background="#D20A0B0E"
+                      Background="{StaticResource ScrimBackground}"
                       Visibility="Collapsed">
                     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="420">
                         <TextBlock Text="Press your new shortcut"
@@ -1173,13 +1173,13 @@
                                     MinHeight="52"
                                     Margin="0,0,0,12"/>
                         <TextBlock Text="Tap Ctrl, Shift or Alt twice — or press a chord with Ctrl / Alt / Shift / Win plus one key."
-                                   FontSize="10"
+                                   FontSize="{StaticResource MetaFontSize}"
                                    Foreground="{StaticResource HintText}"
                                    TextAlignment="Center"
                                    TextWrapping="Wrap"
                                    Margin="0,0,0,8"/>
                         <TextBlock x:Name="RecorderError"
-                                   FontSize="10"
+                                   FontSize="{StaticResource MetaFontSize}"
                                    Foreground="{StaticResource EngineStatusStopped}"
                                    TextAlignment="Center"
                                    MinHeight="15"
@@ -1195,7 +1195,7 @@
                                 AutomationProperties.AutomationId="ExplorerTypeSearch.GlobalSearchRecorderCancel"
                                 AutomationProperties.Name="Cancel"
                                 MouseLeftButtonDown="RecorderCancel_Click">
-                            <TextBlock Text="Cancel" FontSize="10.5"
+                            <TextBlock Text="Cancel" FontSize="{StaticResource StatusFontSize}"
                                        Foreground="{StaticResource SecondaryText}"/>
                         </Border>
                     </StackPanel>

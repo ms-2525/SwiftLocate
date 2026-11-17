@@ -44,6 +44,8 @@
     <SolidColorBrush x:Key="KeyCapBorder" Color="#1AFFFFFF" po:Freeze="True"/>
     <SolidColorBrush x:Key="KeyCapText" Color="#A8A8AE" po:Freeze="True"/>
     <SolidColorBrush x:Key="PillBorder" Color="#14FFFFFF" po:Freeze="True"/>
+    <!-- Shortcut-recorder scrim: dims the page while a new shortcut is captured. -->
+    <SolidColorBrush x:Key="ScrimBackground" Color="#D20A0B0E" po:Freeze="True"/>
 
     <!-- text ramp: four steps, no hue -->
     <SolidColorBrush x:Key="PrimaryText" Color="#F5F5F5" po:Freeze="True"/>

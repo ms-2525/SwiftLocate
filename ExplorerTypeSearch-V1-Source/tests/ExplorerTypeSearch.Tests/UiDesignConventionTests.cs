@@ -16,11 +16,11 @@ namespace ExplorerTypeSearch.Tests;
 public sealed class UiDesignConventionTests
 {
     /// <summary>
-    /// Still scoped to the design folder: the per-window migration is a later
-    /// ticket, so scanning all of <c>UI/**</c> now would fail on work that is
-    /// not built yet. Widening this one line is the last step of the sweep.
+    /// The whole UI. The per-window migration is finished, so a hard-coded
+    /// colour, radius, font size, duration or shadow anywhere under
+    /// <c>UI/**</c> now fails the suite.
     /// </summary>
-    private const string ScanRoot = "src/ExplorerTypeSearch/UI/Design";
+    private const string ScanRoot = "src/ExplorerTypeSearch/UI";
 
     private const string TokenFile = "src/ExplorerTypeSearch/UI/Design/Tokens.xaml";
     private const string MotionFile = "src/ExplorerTypeSearch/UI/Motion.cs";

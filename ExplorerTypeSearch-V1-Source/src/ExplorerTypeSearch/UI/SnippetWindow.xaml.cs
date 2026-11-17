@@ -216,7 +216,7 @@ public partial class SnippetWindow : Window, ISnippetView
         var trigger = new TextBlock
         {
             Text = item.Trigger,
-            FontSize = 15,
+            FontSize = AppTheme.FontSize("ResultNameFontSize", 14),
             FontWeight = AppTheme.PillFontWeight(),
             Foreground = AppTheme.Brush("MatchHighlight"),
             TextTrimming = TextTrimming.CharacterEllipsis,
@@ -268,7 +268,7 @@ public partial class SnippetWindow : Window, ISnippetView
         {
             MinHeight = 52,
             Padding = AppTheme.Thickness("RowContentMargin", new Thickness(10, 6, 10, 6)),
-            CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", new CornerRadius(9)),
+            CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", 9),
             Background = Brushes.Transparent,
             Child = content,
             ToolTip = item.Trigger,
@@ -286,7 +286,7 @@ public partial class SnippetWindow : Window, ISnippetView
         var label = new TextBlock
         {
             Text = on ? "ON" : "PAUSE",
-            FontSize = 9,
+            FontSize = AppTheme.FontSize("MetaFontSize", 10),
             FontWeight = AppTheme.PillFontWeight(),
             Foreground = AppTheme.Brush(on ? "MatchHighlight" : "SecondaryText"),
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -296,7 +296,7 @@ public partial class SnippetWindow : Window, ISnippetView
         {
             Height = 21,
             Padding = new Thickness(7, 0, 7, 0),
-            CornerRadius = new CornerRadius(6),
+            CornerRadius = AppTheme.CornerRadius("ControlCornerRadius", 6),
             BorderThickness = new Thickness(1),
             Background = AppTheme.Brush(on ? "BrandPillBackground" : "QueryBarBackground"),
             BorderBrush = AppTheme.Brush(on ? "MatchHighlight" : "PillBorder"),
@@ -344,7 +344,7 @@ public partial class SnippetWindow : Window, ISnippetView
         {
             Width = 22,
             Height = 20,
-            CornerRadius = new CornerRadius(6),
+            CornerRadius = AppTheme.CornerRadius("ControlCornerRadius", 6),
             BorderThickness = new Thickness(1),
             BorderBrush = Brushes.Transparent,
             Background = Brushes.Transparent,

@@ -42,7 +42,7 @@ public static class SkeletonRow
         {
             Width = AppTheme.Double("SkeletonNameWidth", 260),
             Height = AppTheme.Double("SkeletonNameHeight", 10),
-            CornerRadius = AppTheme.CornerRadius("ChipCornerRadius", new CornerRadius(4)),
+            CornerRadius = AppTheme.CornerRadius("ChipCornerRadius", 4),
             HorizontalAlignment = HorizontalAlignment.Left,
             Background = AppTheme.Brush("SelectedBackground"),
             Margin = new Thickness(0, 0, 0, AppTheme.Double("SkeletonBoneGap", 6)),
@@ -51,7 +51,7 @@ public static class SkeletonRow
         {
             Width = AppTheme.Double("SkeletonPathWidth", 180),
             Height = AppTheme.Double("SkeletonPathHeight", 8),
-            CornerRadius = AppTheme.CornerRadius("ChipCornerRadius", new CornerRadius(4)),
+            CornerRadius = AppTheme.CornerRadius("ChipCornerRadius", 4),
             HorizontalAlignment = HorizontalAlignment.Left,
             Background = AppTheme.Brush("QueryBarBorder"),
         };
@@ -69,7 +69,7 @@ public static class SkeletonRow
         {
             Width = AppTheme.Double("SkeletonIconSize", 24),
             Height = AppTheme.Double("SkeletonIconSize", 24),
-            CornerRadius = AppTheme.CornerRadius("SkeletonIconCornerRadius", new CornerRadius(5)),
+            CornerRadius = AppTheme.CornerRadius("SkeletonIconCornerRadius", 5),
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center,
             Background = AppTheme.Brush("HoverBackground"),
@@ -83,7 +83,7 @@ public static class SkeletonRow
         {
             MinHeight = minHeight,
             Padding = AppTheme.Thickness("RowContentMargin", new Thickness(10, 5, 10, 5)),
-            CornerRadius = AppTheme.CornerRadius("RowCornerRadius", new CornerRadius(9)),
+            CornerRadius = AppTheme.CornerRadius("RowCornerRadius", 9),
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
             IsHitTestVisible = false,

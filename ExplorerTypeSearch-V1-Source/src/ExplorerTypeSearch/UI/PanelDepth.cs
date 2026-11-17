@@ -38,7 +38,7 @@ public static class PanelDepth
             return;
 
         double inset = Inset;
-        var radius = AppTheme.CornerRadius("PanelCornerRadius", new CornerRadius(12));
+        var radius = AppTheme.CornerRadius("PanelCornerRadius", 12);
 
         Border? existing = FindLayer<Border>(host, ShadowName);
         if (existing is null)

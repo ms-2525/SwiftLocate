@@ -137,6 +137,11 @@ public static class AppTheme
     public static System.Windows.CornerRadius CornerRadius(string key, System.Windows.CornerRadius fallback) =>
         Find(key, fallback);
 
+    /// <summary>Theme corner radius with a numeric fail-soft fallback, the same
+    /// shape as <see cref="FontSize"/>; the token stays the source of truth.</summary>
+    public static System.Windows.CornerRadius CornerRadius(string key, double fallback) =>
+        Find(key, new System.Windows.CornerRadius(fallback));
+
     /// <summary>Theme thickness (margins, paddings).</summary>
     public static System.Windows.Thickness Thickness(string key, System.Windows.Thickness fallback) =>
         Find(key, fallback);

@@ -38,6 +38,11 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     // promptly.
     private const int DeactivateSettleMs = 200;
 
+    // Timer intervals, not motion: the icon-apply tick batches finished shell
+    // lookups, and the foreground watchdog polls for a missed deactivate.
+    private const double IconApplyTickMs = 20;
+    private const double FocusWatchMs = 250;
+
     // Row/header glyphs parsed once (per-keystroke Geometry.Parse showed up
     // as typing lag in the folder panel — same fix here).
     private static readonly Geometry FolderGeometry =
@@ -107,13 +112,13 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     private readonly ConcurrentQueue<(IconSlot Slot, ImageSource? Source)> _iconReady = new();
     private readonly System.Windows.Threading.DispatcherTimer _iconApplyTimer = new()
     {
-        Interval = TimeSpan.FromMilliseconds(20),
+        Interval = TimeSpan.FromMilliseconds(IconApplyTickMs),
     };
     // Foreground watchdog: WPF's Deactivated is the fast path, but tool /
     // topmost windows can miss it, leaving an unfocused Global Search on screen.
     private readonly System.Windows.Threading.DispatcherTimer _focusWatch = new()
     {
-        Interval = TimeSpan.FromMilliseconds(250),
+        Interval = TimeSpan.FromMilliseconds(FocusWatchMs),
     };
     // Focus handover is not one step: Show(), the forced activation and
     // WPF's own activation pass can each produce a deactivate → activate
@@ -766,7 +771,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
                     HotkeyPill.Children.Add(new TextBlock
                     {
                         Text = "+",
-                        FontSize = 9,
+                        FontSize = AppTheme.FontSize("MetaFontSize", 10),
                         Foreground = AppTheme.Brush("HintText"),
                         Margin = new Thickness(2, 0, 2, 0),
                         VerticalAlignment = VerticalAlignment.Center,
@@ -780,12 +785,12 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
                     Background = AppTheme.Brush("KeyCapBackground"),
                     BorderBrush = AppTheme.Brush("KeyCapBorder"),
                     BorderThickness = new Thickness(1),
-                    CornerRadius = AppTheme.CornerRadius("KeyCapCornerRadius", new CornerRadius(4)),
+                    CornerRadius = AppTheme.CornerRadius("KeyCapCornerRadius", 4),
                     VerticalAlignment = VerticalAlignment.Center,
                     Child = new TextBlock
                     {
                         Text = part,
-                        FontSize = 9,
+                        FontSize = AppTheme.FontSize("KeyCapLabelSize", 9),
                         Foreground = AppTheme.Brush("KeyCapText"),
                         HorizontalAlignment = HorizontalAlignment.Center,
                         VerticalAlignment = VerticalAlignment.Center,
@@ -1060,7 +1065,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         {
             MinHeight = 44,
             Padding = AppTheme.Thickness("RowContentMargin", new Thickness(10, 5, 10, 5)),
-            CornerRadius = AppTheme.CornerRadius("RowCornerRadius", new CornerRadius(9)),
+            CornerRadius = AppTheme.CornerRadius("RowCornerRadius", 9),
             Background = Brushes.Transparent,
             SnapsToDevicePixels = true,
             Cursor = Cursors.Hand,
@@ -1103,6 +1108,8 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     /// </summary>
     private static Border BuildRunCountBadge(int opens)
     {
+        // Square by construction: the circle radius is half the badge size.
+        const double size = 22;
         var number = new TextBlock
         {
             Text = RunCountBadge.Text(opens),
@@ -1114,10 +1121,10 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         };
         var badge = new Border
         {
-            Width = 22,
-            Height = 22,
+            Width = size,
+            Height = size,
             Margin = new Thickness(8, 0, 0, 0),
-            CornerRadius = new CornerRadius(11),
+            CornerRadius = new CornerRadius(size / 2),
             Background = AppTheme.Brush("PillBorder"),
             Child = number,
             VerticalAlignment = VerticalAlignment.Center,
@@ -1160,7 +1167,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         {
             Width = filled ? 26 : 22,
             Height = 20,
-            CornerRadius = new CornerRadius(6),
+            CornerRadius = AppTheme.CornerRadius("ControlCornerRadius", 6),
             BorderBrush = filled ? AppTheme.Brush("PillBorder") : Brushes.Transparent,
             BorderThickness = new Thickness(1),
             Background = Brushes.Transparent,
@@ -1411,7 +1418,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
                     + "is shared by both surfaces; Recent remembers what you opened from Global Search. "
                     + "Turning Global Search off removes its shortcut and window, while every list "
                     + "stays saved.",
-                FontSize = 10,
+                FontSize = AppTheme.FontSize("MetaFontSize", 10),
                 Foreground = AppTheme.Brush("HintText"),
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(2, 12, 2, 10),
@@ -1474,7 +1481,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         {
             Padding = new Thickness(12, 10, 12, 10),
             Margin = new Thickness(0, 0, 0, 6),
-            CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", new CornerRadius(9)),
+            CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", 9),
             Background = AppTheme.Brush("QueryBarBackground"),
             BorderBrush = AppTheme.Brush("QueryBarBorder"),
             BorderThickness = new Thickness(1),
@@ -1497,7 +1504,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         var text = new TextBlock
         {
             Text = description,
-            FontSize = 10.5,
+            FontSize = AppTheme.FontSize("StatusFontSize", 11),
             Foreground = AppTheme.Brush("HintText"),
             TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = VerticalAlignment.Center,
@@ -1542,7 +1549,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         Height = AppTheme.Double("KeyCapHeight", 16),
         Padding = AppTheme.Thickness("KeyCapPadding", new Thickness(6, 0, 6, 0)),
         Margin = new Thickness(0, 0, 4, 0),
-        CornerRadius = AppTheme.CornerRadius("KeyCapCornerRadius", new CornerRadius(4)),
+        CornerRadius = AppTheme.CornerRadius("KeyCapCornerRadius", 4),
         Background = AppTheme.Brush("KeyCapBackground"),
         BorderBrush = AppTheme.Brush("KeyCapBorder"),
         BorderThickness = new Thickness(1),
@@ -1572,7 +1579,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         host.Children.Add(new TextBlock
         {
             Text = "One word of letters or numbers. The : is added automatically; blank restores the default.",
-            FontSize = 10,
+            FontSize = AppTheme.FontSize("MetaFontSize", 10),
             Foreground = AppTheme.Brush("HintText"),
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(2, 4, 2, 0),
@@ -1582,7 +1589,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             host.Children.Add(new TextBlock
             {
                 Text = keywordError,
-                FontSize = 10,
+                FontSize = AppTheme.FontSize("MetaFontSize", 10),
                 Foreground = AppTheme.Brush("EngineStatusStopped"),
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(2, 4, 2, 0),
@@ -1603,7 +1610,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             BorderThickness = new Thickness(0),
             Foreground = AppTheme.Brush("QueryTextForeground"),
             CaretBrush = AppTheme.Brush("MatchHighlight"),
-            FontSize = 12.5,
+            FontSize = AppTheme.FontSize("PathFontSize", 12),
             VerticalAlignment = VerticalAlignment.Center,
             Padding = new Thickness(0),
             MaxLength = SearchKindWords.MaxWordLetters + 1,
@@ -1631,7 +1638,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             Background = AppTheme.Brush("QueryBarBackground"),
             BorderBrush = AppTheme.Brush("QueryBarBorder"),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(7),
+            CornerRadius = AppTheme.CornerRadius("ControlCornerRadius", 6),
             Child = box,
         };
         var grid = new Grid();
@@ -1640,7 +1647,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         var name = new TextBlock
         {
             Text = label,
-            FontSize = 12,
+            FontSize = AppTheme.FontSize("PathFontSize", 12),
             Foreground = AppTheme.Brush("SecondaryText"),
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -1661,7 +1668,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         var pill = new TextBlock
         {
             Text = _maxResults.ToString(),
-            FontSize = 10.5,
+            FontSize = AppTheme.FontSize("StatusFontSize", 11),
             FontWeight = AppTheme.PillFontWeight(),
             Foreground = AppTheme.Brush("PrimaryText"),
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -1697,7 +1704,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             button.Child = new TextBlock
             {
                 Text = glyph,
-                FontSize = 12,
+                FontSize = AppTheme.FontSize("PathFontSize", 12),
                 Foreground = AppTheme.Brush("SecondaryText"),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -1740,7 +1747,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             Background = AppTheme.Brush("KeyCapBackground"),
             BorderBrush = AppTheme.Brush("KeyCapBorder"),
             BorderThickness = new Thickness(1),
-            CornerRadius = AppTheme.CornerRadius("KeyCapCornerRadius", new CornerRadius(4)),
+            CornerRadius = AppTheme.CornerRadius("KeyCapCornerRadius", 4),
             Padding = new Thickness(8, 3, 8, 3),
             Margin = new Thickness(8, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
@@ -1757,7 +1764,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     private TextBlock SettingsGroup(string title, string? brushToken = null) => new()
     {
         Text = title.ToUpperInvariant(),
-        FontSize = 9.5,
+        FontSize = AppTheme.FontSize("MetaFontSize", 10),
         Foreground = AppTheme.Brush(brushToken ?? "HintText"),
         Margin = new Thickness(2, 14, 2, 6),
     };
@@ -1772,13 +1779,13 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         text.Children.Add(new TextBlock
         {
             Text = name,
-            FontSize = 12,
+            FontSize = AppTheme.FontSize("PathFontSize", 12),
             Foreground = AppTheme.Brush("PrimaryText"),
         });
         text.Children.Add(new TextBlock
         {
             Text = description,
-            FontSize = 10.5,
+            FontSize = AppTheme.FontSize("StatusFontSize", 11),
             Foreground = AppTheme.Brush("HintText"),
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 2, 0, 0),
@@ -1794,7 +1801,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         {
             Padding = new Thickness(12, 10, 12, 10),
             Margin = new Thickness(0, 0, 0, 6),
-            CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", new CornerRadius(9)),
+            CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", 9),
             Background = AppTheme.Brush("QueryBarBackground"),
             BorderBrush = AppTheme.Brush("QueryBarBorder"),
             BorderThickness = new Thickness(1),
@@ -1812,7 +1819,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         var label = new TextBlock
         {
             Text = "i",
-            FontSize = 9.5,
+            FontSize = AppTheme.FontSize("MetaFontSize", 10),
             FontWeight = AppTheme.PillFontWeight(),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
@@ -1826,7 +1833,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             Height = 24,
             Padding = new Thickness(6, 0, 6, 0),
             Margin = new Thickness(0, 0, 6, 0),
-            CornerRadius = new CornerRadius(7),
+            CornerRadius = AppTheme.CornerRadius("ControlCornerRadius", 6),
             BorderThickness = new Thickness(1),
             Background = _aliasRulesOpen
                 ? AppTheme.Brush("BrandPillBackground")
@@ -1869,7 +1876,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         rows.Children.Add(new TextBlock
         {
             Text = "A word is a folder alias or a snippet trigger — never both.",
-            FontSize = 10.5,
+            FontSize = AppTheme.FontSize("StatusFontSize", 11),
             Foreground = AppTheme.Brush("SecondaryText"),
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(2, 0, 2, 8),
@@ -1910,7 +1917,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         {
             Padding = new Thickness(12, 10, 12, 10),
             Margin = new Thickness(0, 0, 0, 6),
-            CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", new CornerRadius(9)),
+            CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", 9),
             Background = AppTheme.Brush("QueryBarBackground"),
             BorderBrush = AppTheme.Brush("QueryBarBorder"),
             BorderThickness = new Thickness(1),
@@ -1930,7 +1937,9 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         var cell = new TextBlock
         {
             Text = header ? text.ToUpperInvariant() : text,
-            FontSize = header ? 9 : 10.5,
+            FontSize = header
+                ? AppTheme.FontSize("MetaFontSize", 10)
+                : AppTheme.FontSize("StatusFontSize", 11),
             Foreground = AppTheme.Brush(header ? "HintText" : "SecondaryText"),
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, row == 0 ? 0 : 5, 10, 0),
@@ -1961,7 +1970,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         var label = new TextBlock
         {
             Text = on ? "ON" : "OFF",
-            FontSize = 9.5,
+            FontSize = AppTheme.FontSize("MetaFontSize", 10),
             FontWeight = AppTheme.PillFontWeight(),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
@@ -1972,7 +1981,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             MinWidth = 52,
             Height = 24,
             Padding = new Thickness(10, 0, 10, 0),
-            CornerRadius = new CornerRadius(7),
+            CornerRadius = AppTheme.CornerRadius("ControlCornerRadius", 6),
             BorderThickness = new Thickness(1),
             Background = on ? AppTheme.Brush("BrandPillBackground") : AppTheme.Brush("QueryBarBackground"),
             BorderBrush = on ? AppTheme.Brush("MatchHighlight") : AppTheme.Brush("PillBorder"),
@@ -1992,7 +2001,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         var label = new TextBlock
         {
             Text = text,
-            FontSize = 10.5,
+            FontSize = AppTheme.FontSize("StatusFontSize", 11),
             Foreground = AppTheme.Brush("SecondaryText"),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
@@ -2001,7 +2010,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         {
             Height = 28,
             Padding = new Thickness(12, 0, 12, 0),
-            CornerRadius = new CornerRadius(7),
+            CornerRadius = AppTheme.CornerRadius("ControlCornerRadius", 6),
             BorderThickness = new Thickness(1),
             Background = AppTheme.Brush("QueryBarBackground"),
             BorderBrush = AppTheme.Brush("PillBorder"),
@@ -2128,7 +2137,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         {
             MinHeight = 46,
             Padding = AppTheme.Thickness("RowContentMargin", new Thickness(10, 5, 10, 5)),
-            CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", new CornerRadius(9)),
+            CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", 9),
             Background = Brushes.Transparent,
             Child = content,
             ToolTip = path,
@@ -2360,7 +2369,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         var text = new TextBlock
         {
             Text = label,
-            FontSize = 10.5,
+            FontSize = AppTheme.FontSize("StatusFontSize", 11),
             Foreground = AppTheme.Brush("SecondaryText"),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
@@ -2369,7 +2378,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         {
             Height = 26,
             Padding = new Thickness(12, 0, 12, 0),
-            CornerRadius = new CornerRadius(6),
+            CornerRadius = AppTheme.CornerRadius("ControlCornerRadius", 6),
             BorderThickness = new Thickness(1),
             Background = Brushes.Transparent,
             BorderBrush = AppTheme.Brush("PillBorder"),
@@ -2641,7 +2650,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         var text = new TextBlock
         {
             Text = label + (on ? " ON" : " OFF"),
-            FontSize = 9,
+            FontSize = AppTheme.FontSize("MetaFontSize", 10),
             FontWeight = AppTheme.PillFontWeight(),
             Foreground = on ? AppTheme.Brush("MatchHighlight") : AppTheme.Brush("SecondaryText"),
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -2651,7 +2660,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         {
             Height = 21,
             Padding = new Thickness(7, 0, 7, 0),
-            CornerRadius = new CornerRadius(6),
+            CornerRadius = AppTheme.CornerRadius("ControlCornerRadius", 6),
             BorderThickness = new Thickness(1),
             Background = on ? AppTheme.Brush("BrandPillBackground") : AppTheme.Brush("QueryBarBackground"),
             BorderBrush = on ? AppTheme.Brush("MatchHighlight") : AppTheme.Brush("PillBorder"),
@@ -2700,7 +2709,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         {
             Width = 26,
             Height = 20,
-            CornerRadius = new CornerRadius(6),
+            CornerRadius = AppTheme.CornerRadius("ControlCornerRadius", 6),
             BorderBrush = AppTheme.Brush("PillBorder"),
             BorderThickness = new Thickness(1),
             Background = Brushes.Transparent,
@@ -3215,7 +3224,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
                 RecorderKeys.Children.Add(new TextBlock
                 {
                     Text = "+",
-                    FontSize = 14,
+                    FontSize = AppTheme.FontSize("ResultNameFontSize", 14),
                     Foreground = AppTheme.Brush("MutedText"),
                     VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(8, 0, 8, 0),
@@ -3233,11 +3242,11 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         Background = AppTheme.Brush("QueryBarBackground"),
         BorderBrush = AppTheme.Brush("ScrollThumb"),
         BorderThickness = new Thickness(1, 1, 1, 3),
-        CornerRadius = new CornerRadius(9),
+        CornerRadius = AppTheme.CornerRadius("RowCornerRadius", 9),
         Child = new TextBlock
         {
             Text = text,
-            FontSize = 15,
+            FontSize = AppTheme.FontSize("ResultNameFontSize", 14),
             FontWeight = AppTheme.PillFontWeight(),
             Foreground = AppTheme.Brush("PrimaryText"),
             HorizontalAlignment = HorizontalAlignment.Center,

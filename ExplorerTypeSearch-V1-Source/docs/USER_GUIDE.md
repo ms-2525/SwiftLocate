@@ -198,6 +198,17 @@ lock, so if you want to switch from one to the other, choose **Exit** from the
 tray of the first before starting the second. If you start a second copy while
 one is running, nothing visible happens: the new one simply closes.
 
+## How SwiftLocate looks
+
+Every SwiftLocate window now shares one look: a single flat dark-grey panel
+with a fine edge, the same clean reading font for names and paths, and a short
+list of keyboard hints in small chips. The row you have chosen is a soft light
+band with a thin bar on its left, rather than a bright blue block. Windows
+fade in over a fraction of a second and the first results settle into place.
+If you prefer no movement, turn off **Windows Settings → Accessibility →
+Visual effects → Animation effects**: everything then appears already in
+place, with nothing lost.
+
 ## Uninstall
 
 1. Right-click the tray icon and turn **Start on login** off.

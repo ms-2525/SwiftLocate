@@ -52,7 +52,7 @@
                                    VerticalAlignment="Center"/>
                         <TextBlock Grid.Column="1"
                                    x:Name="HeaderCount"
-                                   FontSize="10"
+                                   FontSize="{StaticResource StatusCountFontSize}"
                                    Foreground="{StaticResource HintText}"
                                    VerticalAlignment="Center"
                                    Margin="12,0,0,0"/>
@@ -61,7 +61,7 @@
                                 Height="22"
                                 MinWidth="46"
                                 Padding="10,0"
-                                CornerRadius="6"
+                                CornerRadius="{StaticResource ControlCornerRadius}"
                                 BorderThickness="1"
                                 Background="{StaticResource QueryBarBackground}"
                                 BorderBrush="{StaticResource PillBorder}"
@@ -72,7 +72,7 @@
                                 MouseLeftButtonDown="EnabledPill_Click">
                             <TextBlock x:Name="EnabledPillText"
                                        Text="OFF"
-                                       FontSize="9"
+                                       FontSize="{StaticResource MetaFontSize}"
                                        FontWeight="{StaticResource PillFontWeight}"
                                        Foreground="{StaticResource SecondaryText}"
                                        HorizontalAlignment="Center"
@@ -83,7 +83,7 @@
                                 Width="26"
                                 Height="22"
                                 Margin="8,0,0,0"
-                                CornerRadius="6"
+                                CornerRadius="{StaticResource ControlCornerRadius}"
                                 Background="Transparent"
                                 Cursor="Hand"
                                 VerticalAlignment="Center"
@@ -111,7 +111,7 @@
                               HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="20,16,20,12">
                         <TextBlock x:Name="StatusLine"
-                                   FontSize="11"
+                                   FontSize="{StaticResource StatusFontSize}"
                                    Foreground="{StaticResource SecondaryText}"
                                    TextWrapping="Wrap"
                                    Margin="2,0,2,10"/>
@@ -124,7 +124,7 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0"
                                        Text="Saved snippets"
-                                       FontSize="12"
+                                       FontSize="{StaticResource PathFontSize}"
                                        FontWeight="{StaticResource PillFontWeight}"
                                        Foreground="{StaticResource SecondaryText}"
                                        VerticalAlignment="Center"/>
@@ -132,7 +132,7 @@
                                     Grid.Column="1"
                                     Height="30"
                                     Padding="14,0"
-                                    CornerRadius="7"
+                                    CornerRadius="{StaticResource ControlCornerRadius}"
                                     BorderBrush="{StaticResource MatchHighlight}"
                                     BorderThickness="1"
                                     Background="{StaticResource BrandPillBackground}"
@@ -150,7 +150,7 @@
                                           StrokeEndLineCap="Round"
                                           Data="M4,1 L4,7 M1,4 L7,4"/>
                                     <TextBlock Text="Add snippet"
-                                               FontSize="10.5"
+                                               FontSize="{StaticResource StatusFontSize}"
                                                FontWeight="{StaticResource PillFontWeight}"
                                                Foreground="{StaticResource MatchHighlight}"
                                                VerticalAlignment="Center"/>
@@ -170,13 +170,13 @@
                             <StackPanel>
                                 <TextBlock x:Name="FormTitle"
                                            Text="New snippet"
-                                           FontSize="11"
+                                           FontSize="{StaticResource StatusFontSize}"
                                            FontWeight="{StaticResource PillFontWeight}"
                                            Foreground="{StaticResource PrimaryText}"
                                            Margin="0,0,0,8"/>
 
                                 <TextBlock Text="Trigger"
-                                           FontSize="9.5"
+                                           FontSize="{StaticResource MetaFontSize}"
                                            Foreground="{StaticResource HintText}"
                                            Margin="0,0,0,3"/>
                                 <Border Height="34"
@@ -184,7 +184,7 @@
                                         Background="{StaticResource PopupBackground}"
                                         BorderBrush="{StaticResource QueryBarBorder}"
                                         BorderThickness="1"
-                                        CornerRadius="7">
+                                        CornerRadius="{StaticResource ControlCornerRadius}">
                                     <Grid>
                                         <TextBox x:Name="TriggerBox"
                                                  AutomationProperties.AutomationId="ExplorerTypeSearch.SnippetTrigger"
@@ -193,7 +193,7 @@
                                                  BorderThickness="0"
                                                  Foreground="{StaticResource QueryTextForeground}"
                                                  CaretBrush="{StaticResource MatchHighlight}"
-                                                 FontSize="13"
+                                                 FontSize="{StaticResource BodyFontSize}"
                                                  VerticalAlignment="Center"
                                                  Padding="0"
                                                  TextChanged="Box_TextChanged"/>
@@ -201,13 +201,13 @@
                                                    Text="e.g. @gm@"
                                                    IsHitTestVisible="False"
                                                    Foreground="{StaticResource HintText}"
-                                                   FontSize="13"
+                                                   FontSize="{StaticResource BodyFontSize}"
                                                    VerticalAlignment="Center"/>
                                     </Grid>
                                 </Border>
 
                                 <TextBlock Text="Expansion"
-                                           FontSize="9.5"
+                                           FontSize="{StaticResource MetaFontSize}"
                                            Foreground="{StaticResource HintText}"
                                            Margin="0,8,0,3"/>
                                 <Border Height="96"
@@ -215,7 +215,7 @@
                                         Background="{StaticResource PopupBackground}"
                                         BorderBrush="{StaticResource QueryBarBorder}"
                                         BorderThickness="1"
-                                        CornerRadius="7">
+                                        CornerRadius="{StaticResource ControlCornerRadius}">
                                     <Grid>
                                         <TextBox x:Name="ExpansionBox"
                                                  AutomationProperties.AutomationId="ExplorerTypeSearch.SnippetText"
@@ -224,7 +224,7 @@
                                                  BorderThickness="0"
                                                  Foreground="{StaticResource QueryTextForeground}"
                                                  CaretBrush="{StaticResource MatchHighlight}"
-                                                 FontSize="13"
+                                                 FontSize="{StaticResource BodyFontSize}"
                                                  AcceptsReturn="True"
                                                  TextWrapping="Wrap"
                                                  VerticalScrollBarVisibility="Auto"
@@ -234,7 +234,7 @@
                                                    Text="The text typed in place of the trigger — line breaks are sent as Enter"
                                                    IsHitTestVisible="False"
                                                    Foreground="{StaticResource HintText}"
-                                                   FontSize="12"
+                                                   FontSize="{StaticResource PathFontSize}"
                                                    TextWrapping="Wrap"
                                                    VerticalAlignment="Top"/>
                                     </Grid>
@@ -244,7 +244,7 @@
                                     <Border x:Name="SubmitButton"
                                             Height="30"
                                             Padding="16,0"
-                                            CornerRadius="7"
+                                            CornerRadius="{StaticResource ControlCornerRadius}"
                                             BorderBrush="{StaticResource MatchHighlight}"
                                             BorderThickness="1"
                                             Background="{StaticResource BrandPillBackground}"
@@ -254,7 +254,7 @@
                                             MouseLeftButtonDown="Submit_Click">
                                         <TextBlock x:Name="SubmitLabel"
                                                    Text="Add"
-                                                   FontSize="10.5"
+                                                   FontSize="{StaticResource StatusFontSize}"
                                                    FontWeight="{StaticResource PillFontWeight}"
                                                    Foreground="{StaticResource MatchHighlight}"
                                                    HorizontalAlignment="Center"
@@ -264,7 +264,7 @@
                                             Height="30"
                                             Padding="14,0"
                                             Margin="8,0,0,0"
-                                            CornerRadius="7"
+                                            CornerRadius="{StaticResource ControlCornerRadius}"
                                             BorderBrush="{StaticResource PillBorder}"
                                             BorderThickness="1"
                                             Background="Transparent"
@@ -274,7 +274,7 @@
                                             AutomationProperties.Name="Cancel edit"
                                             MouseLeftButtonDown="CancelEdit_Click">
                                         <TextBlock Text="Cancel"
-                                                   FontSize="10.5"
+                                                   FontSize="{StaticResource StatusFontSize}"
                                                    Foreground="{StaticResource SecondaryText}"
                                                    HorizontalAlignment="Center"
                                                    VerticalAlignment="Center"/>
@@ -284,13 +284,13 @@
                         </Border>
 
                         <TextBlock x:Name="ErrorText"
-                                   FontSize="10.5"
+                                   FontSize="{StaticResource StatusFontSize}"
                                    Foreground="{StaticResource EngineStatusStopped}"
                                    TextWrapping="Wrap"
                                    Margin="2,0,2,8"
                                    Visibility="Collapsed"/>
                         <TextBlock x:Name="WarningText"
-                                   FontSize="10.5"
+                                   FontSize="{StaticResource StatusFontSize}"
                                    Foreground="{StaticResource FolderOpenForeground}"
                                    TextWrapping="Wrap"
                                    Margin="2,0,2,8"
@@ -303,7 +303,7 @@
                                         AutomationProperties.Name="Snippets"/>
                             <TextBlock x:Name="EmptyText"
                                        Text="No snippets yet. Use + Add snippet to create one."
-                                       FontSize="12"
+                                       FontSize="{StaticResource PathFontSize}"
                                        Foreground="{StaticResource HintText}"
                                        TextAlignment="Center"
                                        TextWrapping="Wrap"
@@ -320,7 +320,7 @@
                         BorderBrush="{StaticResource QueryBarBorder}"
                         BorderThickness="0,1,0,0">
                     <TextBlock Text="Triggers are case-sensitive and cannot be saved twice. Esc closes."
-                               FontSize="10"
+                               FontSize="{StaticResource MetaFontSize}"
                                Foreground="{StaticResource HintText}"
                                VerticalAlignment="Center"
                                Margin="20,0"

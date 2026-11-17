@@ -452,7 +452,7 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
         {
             Width = 26,
             Height = 20,
-            CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", new CornerRadius(9)),
+            CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", 9),
             BorderBrush = AppTheme.Brush("PillBorder"),
             BorderThickness = new Thickness(1),
             Background = System.Windows.Media.Brushes.Transparent,
@@ -522,7 +522,7 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
         {
             MinHeight = 40,
             Padding = AppTheme.Thickness("RowContentMargin", new Thickness(10, 3, 10, 3)),
-            CornerRadius = AppTheme.CornerRadius("RowCornerRadius", new CornerRadius(9)),
+            CornerRadius = AppTheme.CornerRadius("RowCornerRadius", 9),
             SnapsToDevicePixels = true,
             Cursor = System.Windows.Input.Cursors.Hand,
             ToolTip = row.Path,
@@ -609,7 +609,7 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
         {
             Width = 22,
             Height = 20,
-            CornerRadius = new CornerRadius(6),
+            CornerRadius = AppTheme.CornerRadius("ControlCornerRadius", 6),
             BorderBrush = AppTheme.Brush("PillBorder"),
             BorderThickness = new Thickness(1),
             Background = System.Windows.Media.Brushes.Transparent,
@@ -753,7 +753,7 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
         {
             MinHeight = 42,
             Padding = AppTheme.Thickness("RowContentMargin", new Thickness(10, 4, 10, 4)),
-            CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", new CornerRadius(9)),
+            CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", 9),
             Background = System.Windows.Media.Brushes.Transparent,
             Child = content,
             ToolTip = entry.Path,
@@ -773,7 +773,7 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
         var text = new TextBlock
         {
             Text = label + (on ? " ON" : " OFF"),
-            FontSize = 8.5,
+            FontSize = AppTheme.FontSize("MetaFontSize", 10),
             FontWeight = AppTheme.PillFontWeight(),
             Foreground = on ? AppTheme.Brush("MatchHighlight") : AppTheme.Brush("SecondaryText"),
             HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
@@ -783,7 +783,7 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
         {
             Height = 20,
             Padding = new Thickness(6, 0, 6, 0),
-            CornerRadius = new CornerRadius(6),
+            CornerRadius = AppTheme.CornerRadius("ControlCornerRadius", 6),
             BorderThickness = new Thickness(1),
             Background = on ? AppTheme.Brush("BrandPillBackground") : AppTheme.Brush("QueryBarBackground"),
             BorderBrush = on ? AppTheme.Brush("MatchHighlight") : AppTheme.Brush("PillBorder"),

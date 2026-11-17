@@ -135,7 +135,7 @@ public static class RowChrome
             Name = BarName,
             Width = AppTheme.Double("RowBarWidth", 2),
             Height = AppTheme.Double("RowBarHeight", 20),
-            CornerRadius = AppTheme.CornerRadius("RowBarCornerRadius", new CornerRadius(2)),
+            CornerRadius = AppTheme.CornerRadius("RowBarCornerRadius", 2),
             Background = AppTheme.Brush("SelectedBarBrush"),
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center,
