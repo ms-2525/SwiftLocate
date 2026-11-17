@@ -13,10 +13,11 @@
 |---|---|---|
 | `src/ExplorerTypeSearch/UI/Design/Tokens.xaml` | every colour, type size, weight, radius, line weight, spacing value | styles, templates |
 | `src/ExplorerTypeSearch/UI/Design/Base.xaml` | implicit styles: `Window`, `TextBlock`, `TextBox`, `Run`, `ScrollBar`, `ScrollViewer`, plus the app-wide wheel handler | per-feature layout |
-| `src/ExplorerTypeSearch/UI/Design/Controls.xaml` | key-cap styles, the implicit `ToolTip`, the five button variants | row or window composition |
+| `src/ExplorerTypeSearch/UI/Design/Controls.xaml` | key-cap styles and geometries, the shared hint strip, the implicit `ToolTip`, the five button variants | row or window composition |
 | `src/ExplorerTypeSearch/UI/Design/Surfaces.xaml` | panel frame, section label, card-free empty state | colour literals |
 | `src/ExplorerTypeSearch/App.xaml` | merge root only — the four dictionaries, in order | tokens or styles |
 | `src/ExplorerTypeSearch/UI/AppTheme.cs` | the code-side accessor with fail-soft fallbacks | values of its own |
+| `src/ExplorerTypeSearch/UI/KeyCapLabel.cs` | turns an "Enter"/"Esc" word into the filled cap outline | any other visual value |
 | `src/ExplorerTypeSearch/UI/Motion.cs` | durations, the one easing curve, reduced-motion detection | any colour or size |
 | `src/ExplorerTypeSearch/UI/PanelDepth.cs` | the panel shadow, the 1px sheen, the inset | any other visual value |
 | `src/ExplorerTypeSearch/UI/RowChrome.cs` | chosen-row wash, 2px bar, 120ms hover fade | any other visual value |
@@ -292,6 +293,21 @@ so do not add a second family.
 **Paths are upright.** `EmphasisFontStyle` is `Normal`; the token exists so a
 future emphasis change is one edit, but folder and result paths stay upright.
 
+### 3.4b Key caps and hint strips
+
+Every hint cap is a `Border` plus a `Path`, never a `TextBlock`:
+
+- arrows: `KeyCapIconBorderStyle` + `KeyCapIconStyle` with
+  `ChevronUpGeometry` / `ChevronDownGeometry`;
+- Enter and Esc: `KeyCapBorderStyle` + `KeyCapLabelStyle`, then
+  `KeyCapLabel.Fill(path, "Enter")` in the constructor, which builds the
+  filled letter outline and sets the cap width from the word's aspect;
+- the word beside a cap uses `HintLabelStyle` (11px, `HintGroupMargin`), and
+  a strip is one flat `StackPanel` so the margins do the grouping.
+
+The popup and Global Search use the same resources and the same builder.
+A 9px text glyph blurs and sits off-centre; this is why the caps are vector.
+
 ### 3.4a A header flush to the panel top
 
 A panel's `CornerRadius` does not clip its children in WPF. A header band that
@@ -440,4 +456,6 @@ Each of these fails a test or a review:
 | `RowChromeTests` | wash, 2px bar on the selected row only, synchronous hover when animation is off |
 | `SkeletonRowTests` | three bones at the real row's geometry, no border |
 | `PopupLaneTests` | the popup consumes the shared owners and never resizes |
+| `SearchPopupRenderTests.HintKeyCaps…` | the popup's caps are vector, centred, with real Enter/Esc outlines |
+| `GlobalSearchWindowRenderTests.HintCaps…` | Global Search's caps are the same vectors and the shared hint style |
 | render suites (`SearchPopupRenderTests`, `GlobalSearchWindowRenderTests`, `FolderPanelWindowRenderTests`, `SnippetWindowRenderTests`) | the real trees still build, place and behave as before |

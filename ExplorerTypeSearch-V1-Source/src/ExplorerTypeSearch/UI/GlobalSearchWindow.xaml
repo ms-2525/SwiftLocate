@@ -137,45 +137,52 @@
                                 Orientation="Horizontal"
                                 VerticalAlignment="Center"
                                 Margin="0,0,14,0">
-                        <StackPanel Orientation="Horizontal" Margin="0,0,12,0" VerticalAlignment="Center">
-                            <Border Style="{StaticResource KeyCapBorderStyle}" Margin="0,0,3,0">
-                                <Path Style="{StaticResource KeyCapIconStyle}"
-                                      Width="9" Height="9"
-                                      Data="M 1,6.5 L 5,2.5 L 9,6.5"/>
-                            </Border>
-                            <Border Style="{StaticResource KeyCapBorderStyle}" Margin="0,0,5,0">
-                                <Path Style="{StaticResource KeyCapIconStyle}"
-                                      Width="9" Height="9"
-                                      Data="M 1,2.5 L 5,6.5 L 9,2.5"/>
-                            </Border>
-                            <TextBlock Text="move" FontSize="{StaticResource MetaFontSize}" Foreground="{StaticResource HintText}"
-                                       VerticalAlignment="Center"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,12,0" VerticalAlignment="Center">
-                            <Border Style="{StaticResource KeyCapBorderStyle}" Margin="0,0,5,0">
-                                <TextBlock Text="⏎" FontFamily="{StaticResource AppMonoFontFamily}" FontSize="{StaticResource KeyCapLabelSize}" Foreground="{StaticResource KeyCapText}"/>
-                            </Border>
-                            <TextBlock Text="open" FontSize="{StaticResource MetaFontSize}" Foreground="{StaticResource HintText}"
-                                       VerticalAlignment="Center"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,12,0" VerticalAlignment="Center">
-                            <Border Style="{StaticResource KeyCapBorderStyle}" Margin="0,0,5,0">
-                                <TextBlock Text="Esc" FontFamily="{StaticResource AppMonoFontFamily}" FontSize="{StaticResource KeyCapLabelSize}" Foreground="{StaticResource KeyCapText}"/>
-                            </Border>
-                            <TextBlock Text="close" FontSize="{StaticResource MetaFontSize}" Foreground="{StaticResource HintText}"
-                                       VerticalAlignment="Center"/>
-                        </StackPanel>
+                        <Border x:Name="HintKeyUp"
+                                Style="{StaticResource KeyCapIconBorderStyle}"
+                                AutomationProperties.AutomationId="ExplorerTypeSearch.GlobalSearchHintUp"
+                                AutomationProperties.Name="Up">
+                            <Path x:Name="HintKeyUpIcon"
+                                  Style="{StaticResource KeyCapIconStyle}"
+                                  Data="{StaticResource ChevronUpGeometry}"/>
+                        </Border>
+                        <Border x:Name="HintKeyDown"
+                                Style="{StaticResource KeyCapIconBorderStyle}"
+                                AutomationProperties.AutomationId="ExplorerTypeSearch.GlobalSearchHintDown"
+                                AutomationProperties.Name="Down">
+                            <Path x:Name="HintKeyDownIcon"
+                                  Style="{StaticResource KeyCapIconStyle}"
+                                  Data="{StaticResource ChevronDownGeometry}"/>
+                        </Border>
+                        <TextBlock Style="{StaticResource HintLabelStyle}" Text="move"/>
+                        <Border x:Name="HintKeyEnter"
+                                Style="{StaticResource KeyCapBorderStyle}"
+                                AutomationProperties.AutomationId="ExplorerTypeSearch.GlobalSearchHintEnter"
+                                AutomationProperties.Name="Enter">
+                            <Path x:Name="HintKeyEnterIcon"
+                                  Style="{StaticResource KeyCapLabelStyle}"/>
+                        </Border>
+                        <TextBlock Style="{StaticResource HintLabelStyle}" Text="open"/>
+                        <Border x:Name="HintKeyEsc"
+                                Style="{StaticResource KeyCapBorderStyle}"
+                                AutomationProperties.AutomationId="ExplorerTypeSearch.GlobalSearchHintEsc"
+                                AutomationProperties.Name="Esc">
+                            <Path x:Name="HintKeyEscIcon"
+                                  Style="{StaticResource KeyCapLabelStyle}"/>
+                        </Border>
+                        <TextBlock Style="{StaticResource HintLabelStyle}"
+                                   Margin="{StaticResource NoMargin}"
+                                   Text="close"/>
                         <Border MinWidth="{StaticResource PillMinWidth}"
                                 Height="{StaticResource PillHeight}"
                                 Padding="{StaticResource PillPadding}"
+                                Margin="{StaticResource PillMargin}"
                                 Background="{StaticResource BrandPillBackground}"
                                 BorderBrush="{StaticResource PillBorder}"
                                 BorderThickness="1"
                                 CornerRadius="{StaticResource SmallCornerRadius}"
-                                Margin="0,0,4,0"
                                 VerticalAlignment="Center">
                             <TextBlock Text="{StaticResource ProductDisplayName}"
-                                       FontSize="{StaticResource MetaFontSize}"
+                                       FontSize="{StaticResource PillFontSize}"
                                        FontWeight="{StaticResource PillFontWeight}"
                                        Foreground="{StaticResource MatchHighlight}"
                                        HorizontalAlignment="Center"
@@ -183,6 +190,7 @@
                         </Border>
                         <Border x:Name="GearButton"
                                 Width="26" Height="22"
+                                Margin="4,0,0,0"
                                 CornerRadius="{StaticResource SmallCornerRadius}"
                                 Background="Transparent"
                                 Cursor="Hand"

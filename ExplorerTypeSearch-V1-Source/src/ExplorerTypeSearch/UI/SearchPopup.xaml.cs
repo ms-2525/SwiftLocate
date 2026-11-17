@@ -269,8 +269,8 @@ public partial class SearchPopup : Window, ISearchPopupChrome
             }
             catch { }
         };
-        ApplyKeyCapLabel(HintKeyEnterIcon, "Enter");
-        ApplyKeyCapLabel(HintKeyEscIcon, "Esc");
+        KeyCapLabel.Fill(HintKeyEnterIcon, "Enter");
+        KeyCapLabel.Fill(HintKeyEscIcon, "Esc");
         BuildSkeletonRows();
         PanelDepth.Attach(RootHost, RootScaleHost);
         // Slider range from the single settings-owned range (XAML cannot take
@@ -1763,34 +1763,6 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     {
         EmptyStateHost.Visibility = Visibility.Collapsed;
         _emptyStateShown = false;
-    }
-
-    /// <summary>
-    /// Turns a key-cap word into a filled letter outline so it stays sharp
-    /// at this size (the same reason the arrows are Paths, not glyphs).
-    /// </summary>
-    private void ApplyKeyCapLabel(Path path, string text)
-    {
-        double em = AppTheme.FontSize("KeyCapLabelEmSize", 12) is double size ? size : 12;
-        double height = AppTheme.FontSize("KeyCapLabelSize", 9) is double h ? h : 9;
-        var formatted = new FormattedText(
-            text,
-            CultureInfo.InvariantCulture,
-            System.Windows.FlowDirection.LeftToRight,
-            new Typeface(
-                AppTheme.MonoFontFamily(),
-                AppTheme.BodyFontStyle(),
-                AppTheme.TitleFontWeight(),
-                FontStretches.Normal),
-            em,
-            System.Windows.Media.Brushes.Black,
-            pixelsPerDip: 1.0);
-        var geometry = formatted.BuildGeometry(new System.Windows.Point(0, 0));
-        geometry.Freeze();
-        path.Data = geometry;
-        var bounds = geometry.Bounds;
-        if (bounds.Height > 0)
-            path.Width = height * (bounds.Width / bounds.Height);
     }
 
     public void MoveSelection(int delta)

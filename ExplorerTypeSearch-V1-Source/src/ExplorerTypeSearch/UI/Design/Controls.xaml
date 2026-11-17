@@ -44,7 +44,32 @@
         <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
 
-    <!-- Tooltip: the raised surface with the same hairline as the panel, sans
+    <!-- The two hint arrows, shared by every hint strip. -->
+    <StreamGeometry x:Key="ChevronUpGeometry">M1,7 L5,2.5 L9,7</StreamGeometry>
+    <StreamGeometry x:Key="ChevronDownGeometry">M1,3 L5,7.5 L9,3</StreamGeometry>
+
+    <!-- Filled letter outlines for Enter/Esc: a 9px TextBlock glyph blurs
+         and sits off-centre, a Path does not. UI/KeyCapLabel.cs fills the
+         geometry and sets the cap's width from the word's aspect. -->
+    <Style x:Key="KeyCapLabelStyle" TargetType="{x:Type Path}">
+        <Setter Property="Fill" Value="{StaticResource KeyCapText}"/>
+        <Setter Property="Stretch" Value="Uniform"/>
+        <Setter Property="Height" Value="{StaticResource KeyCapLabelSize}"/>
+        <Setter Property="HorizontalAlignment" Value="Center"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+    </Style>
+
+    <!-- The word beside a cap ("move", "open", "close"). Its right margin is
+         the gap to the next hint group, so a strip is a flat StackPanel. -->
+    <Style x:Key="HintLabelStyle" TargetType="{x:Type TextBlock}">
+        <Setter Property="Foreground" Value="{StaticResource HintText}"/>
+        <Setter Property="FontSize" Value="{StaticResource StatusFontSize}"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="Margin" Value="{StaticResource HintGroupMargin}"/>
+    </Style>
+
+    <!-- Tooltip: the raised surface with the same hairline as the panel, mono
          text at TooltipFontSize, one radius, no shadow. Implicit so every
          string tooltip in the app picks it up. It is its own layered popup
          window, so ClearType hints are required here; ContentTemplate (not a

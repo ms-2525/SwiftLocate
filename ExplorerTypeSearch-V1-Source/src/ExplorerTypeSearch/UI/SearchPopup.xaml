@@ -19,33 +19,6 @@
          TextOptions.TextHintingMode="Fixed"
          AutomationProperties.AutomationId="ExplorerTypeSearch.Popup"
          AutomationProperties.Name="Explorer type search popup">
-    <Window.Resources>
-        <!-- Keyboard-hint key caps (preview.html status bar): shared shape so
-             every hint key renders identically. Arrow caps are square and
-             hold a vector chevron (Unicode ↑↓ sit off-center and blur at
-             this size — same reason the lens is a Path, not a glyph).
-             KeyCapBorderStyle / KeyCapIconBorderStyle / KeyCapIconStyle are
-             APP-level resources (App.xaml) because the folder Global Search uses
-             them too; only the arrow geometries are window-specific. -->
-        <StreamGeometry x:Key="ChevronUpGeometry">M1,7 L5,2.5 L9,7</StreamGeometry>
-        <StreamGeometry x:Key="ChevronDownGeometry">M1,3 L5,7.5 L9,3</StreamGeometry>
-        <!-- Filled letter outlines for Enter/Esc (same reason as the
-             chevrons: a 10px TextBlock glyph blurs; a Path does not). -->
-        <Style x:Key="KeyCapLabelStyle" TargetType="{x:Type Path}">
-            <Setter Property="Fill" Value="{StaticResource KeyCapText}"/>
-            <Setter Property="Stretch" Value="Uniform"/>
-            <Setter Property="Height" Value="{StaticResource KeyCapLabelSize}"/>
-            <Setter Property="HorizontalAlignment" Value="Center"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="SnapsToDevicePixels" Value="True"/>
-        </Style>
-        <Style x:Key="HintLabelStyle" TargetType="{x:Type TextBlock}">
-            <Setter Property="Foreground" Value="{StaticResource HintText}"/>
-            <Setter Property="FontSize" Value="{StaticResource StatusFontSize}"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="Margin" Value="{StaticResource HintGroupMargin}"/>
-        </Style>
-    </Window.Resources>
     <Grid x:Name="RootHost">
     <Border x:Name="RootScaleHost"
             Style="{StaticResource AppPanelFrame}"

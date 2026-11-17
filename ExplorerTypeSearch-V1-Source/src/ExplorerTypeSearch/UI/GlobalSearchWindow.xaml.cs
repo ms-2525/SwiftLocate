@@ -157,6 +157,8 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     public GlobalSearchWindow()
     {
         InitializeComponent();
+        KeyCapLabel.Fill(HintKeyEnterIcon, "Enter");
+        KeyCapLabel.Fill(HintKeyEscIcon, "Esc");
         _iconReveal = new IconReveal(Dispatcher);
         PanelDepth.Attach((Grid)Content, RootBorder);
         _iconApplyTimer.Tick += (_, _) => DrainReadyIcons();

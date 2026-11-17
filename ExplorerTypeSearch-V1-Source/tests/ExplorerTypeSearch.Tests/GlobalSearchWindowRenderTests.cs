@@ -1418,6 +1418,47 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
             .First(t => t.Text.StartsWith(text, StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// The hint strip is the same kit as the popup's: vector chevrons and
+    /// filled Enter/Esc outlines, never 9px TextBlock glyphs (which blur and
+    /// sit off-centre — the owner marked this strip on 18/11).
+    /// </summary>
+    [Fact]
+    public void HintCaps_AreVectorOutlines_NotTextGlyphs()
+    {
+        RunOnSta(window =>
+        {
+            var enterBox = (Border)window.FindName("HintKeyEnter")!;
+            var escBox = (Border)window.FindName("HintKeyEsc")!;
+            var enterIcon = (System.Windows.Shapes.Path)window.FindName("HintKeyEnterIcon")!;
+            var escIcon = (System.Windows.Shapes.Path)window.FindName("HintKeyEscIcon")!;
+            var upIcon = (System.Windows.Shapes.Path)window.FindName("HintKeyUpIcon")!;
+            var downIcon = (System.Windows.Shapes.Path)window.FindName("HintKeyDownIcon")!;
+
+            Assert.IsType<System.Windows.Shapes.Path>(enterBox.Child);
+            Assert.IsType<System.Windows.Shapes.Path>(escBox.Child);
+
+            Assert.NotNull(enterIcon.Data);
+            Assert.False(enterIcon.Data!.Bounds.IsEmpty);
+            Assert.True(enterIcon.Data.Bounds.Width > enterIcon.Data.Bounds.Height,
+                "Enter is a word: its outline must be wider than it is tall");
+
+            Assert.NotNull(escIcon.Data);
+            Assert.False(escIcon.Data!.Bounds.IsEmpty);
+            Assert.NotNull(upIcon.Data);
+            Assert.NotNull(downIcon.Data);
+
+            // Labels use the shared 11px hint style, not a local 10px size.
+            var app = Application.Current!;
+            var hintStyle = Assert.IsType<Style>(app.TryFindResource("HintLabelStyle"));
+            double statusSize = Assert.IsType<double>(app.TryFindResource("StatusFontSize"));
+            Assert.Contains(hintStyle.Setters.OfType<Setter>(),
+                setter => setter.Property == TextBlock.FontSizeProperty
+                          && setter.Value is double size
+                          && size == statusSize);
+        });
+    }
+
     /// <summary>The settings group heading with this uppercased text.</summary>
     private static TextBlock GroupLabel(StackPanel host, string text) =>
         Descendants<TextBlock>(host).First(t => t.Text == text);
