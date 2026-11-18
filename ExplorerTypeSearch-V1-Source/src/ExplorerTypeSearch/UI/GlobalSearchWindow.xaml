@@ -105,7 +105,6 @@
                                 Visibility="Collapsed">
                             <TextBlock x:Name="EmptyText"
                                        Text="No folders yet"
-                                       FontSize="{StaticResource PathFontSize}"
                                        Style="{StaticResource AppEmptyStateText}"/>
                         </Border>
                     </Grid>
@@ -213,14 +212,15 @@
                 <!-- ===== settings page ===== -->
                 <Grid x:Name="SettingsPage"
                       Grid.RowSpan="3"
-                      Background="{StaticResource PopupBackground}"
                       Visibility="Collapsed">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
+                    <Border Grid.RowSpan="3" Style="{StaticResource AppPanelSheet}"/>
                     <Border Grid.Row="0"
                             Height="56"
+                            CornerRadius="{StaticResource PanelTopCornerRadius}"
                             Background="{StaticResource QueryBarBackground}"
                             BorderBrush="{StaticResource QueryBarBorder}"
                             BorderThickness="0,0,0,1"
@@ -277,7 +277,6 @@
                      switches. Back returns to the list. -->
                 <Grid x:Name="FavouritesPage"
                       Grid.RowSpan="3"
-                      Background="{StaticResource PopupBackground}"
                       Visibility="Collapsed"
                       AutomationProperties.AutomationId="ExplorerTypeSearch.GlobalSearchFavouritesPage">
                     <Grid.RowDefinitions>
@@ -285,9 +284,11 @@
                         <RowDefinition Height="*"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
+                    <Border Grid.RowSpan="3" Style="{StaticResource AppPanelSheet}"/>
 
                     <Border Grid.Row="0"
                             Height="56"
+                            CornerRadius="{StaticResource PanelTopCornerRadius}"
                             Background="{StaticResource QueryBarBackground}"
                             BorderBrush="{StaticResource QueryBarBorder}"
                             BorderThickness="0,0,0,1"
@@ -411,10 +412,7 @@
                             </ScrollViewer>
                             <TextBlock x:Name="FavouritesEmpty"
                                        Text="No favourites yet — type a folder path above and click Add."
-                                       FontSize="{StaticResource PathFontSize}"
-                                       Foreground="{StaticResource HintText}"
-                                       TextAlignment="Center"
-                                       TextWrapping="Wrap"
+                                       Style="{StaticResource AppEmptyStateText}"
                                        VerticalAlignment="Center"
                                        HorizontalAlignment="Center"
                                        MaxWidth="420"
@@ -441,7 +439,6 @@
                      Back returns to the settings page that opened it. -->
                 <Grid x:Name="ExclusionsPage"
                       Grid.RowSpan="3"
-                      Background="{StaticResource PopupBackground}"
                       Visibility="Collapsed"
                       AutomationProperties.AutomationId="ExplorerTypeSearch.GlobalSearchExclusionsPage">
                     <Grid.RowDefinitions>
@@ -449,9 +446,11 @@
                         <RowDefinition Height="*"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
+                    <Border Grid.RowSpan="3" Style="{StaticResource AppPanelSheet}"/>
 
                     <Border Grid.Row="0"
                             Height="56"
+                            CornerRadius="{StaticResource PanelTopCornerRadius}"
                             Background="{StaticResource QueryBarBackground}"
                             BorderBrush="{StaticResource QueryBarBorder}"
                             BorderThickness="0,0,0,1"
@@ -575,10 +574,7 @@
                             </ScrollViewer>
                             <TextBlock x:Name="ExclusionsEmpty"
                                        Text="No excluded folders yet — type a folder path above and click Add."
-                                       FontSize="{StaticResource PathFontSize}"
-                                       Foreground="{StaticResource HintText}"
-                                       TextAlignment="Center"
-                                       TextWrapping="Wrap"
+                                       Style="{StaticResource AppEmptyStateText}"
                                        VerticalAlignment="Center"
                                        HorizontalAlignment="Center"
                                        MaxWidth="420"
@@ -605,7 +601,6 @@
                      with ×. Back returns to the settings page that opened it. -->
                 <Grid x:Name="AliasesPage"
                       Grid.RowSpan="3"
-                      Background="{StaticResource PopupBackground}"
                       Visibility="Collapsed"
                       AutomationProperties.AutomationId="ExplorerTypeSearch.GlobalSearchAliasesPage">
                     <Grid.RowDefinitions>
@@ -613,9 +608,11 @@
                         <RowDefinition Height="*"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
+                    <Border Grid.RowSpan="3" Style="{StaticResource AppPanelSheet}"/>
 
                     <Border Grid.Row="0"
                             Height="56"
+                            CornerRadius="{StaticResource PanelTopCornerRadius}"
                             Background="{StaticResource QueryBarBackground}"
                             BorderBrush="{StaticResource QueryBarBorder}"
                             BorderThickness="0,0,0,1"
@@ -800,7 +797,6 @@
                      Back returns to settings. -->
                 <Grid x:Name="ListsPage"
                       Grid.RowSpan="3"
-                      Background="{StaticResource PopupBackground}"
                       Visibility="Collapsed"
                       AutomationProperties.AutomationId="ExplorerTypeSearch.GlobalSearchListsPage">
                     <Grid.RowDefinitions>
@@ -808,9 +804,11 @@
                         <RowDefinition Height="*"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
+                    <Border Grid.RowSpan="3" Style="{StaticResource AppPanelSheet}"/>
 
                     <Border Grid.Row="0"
                             Height="56"
+                            CornerRadius="{StaticResource PanelTopCornerRadius}"
                             Background="{StaticResource QueryBarBackground}"
                             BorderBrush="{StaticResource QueryBarBorder}"
                             BorderThickness="0,0,0,1"
@@ -936,10 +934,7 @@
                             </ScrollViewer>
                             <TextBlock x:Name="ListsEmpty"
                                        Text="No lists yet — type a name above, then Add."
-                                       FontSize="{StaticResource PathFontSize}"
-                                       Foreground="{StaticResource HintText}"
-                                       TextAlignment="Center"
-                                       TextWrapping="Wrap"
+                                       Style="{StaticResource AppEmptyStateText}"
                                        VerticalAlignment="Center"
                                        HorizontalAlignment="Center"
                                        MaxWidth="420"
@@ -966,7 +961,6 @@
                      Back returns to My lists. -->
                 <Grid x:Name="ListItemsPage"
                       Grid.RowSpan="3"
-                      Background="{StaticResource PopupBackground}"
                       Visibility="Collapsed"
                       AutomationProperties.AutomationId="ExplorerTypeSearch.GlobalSearchListItemsPage">
                     <Grid.RowDefinitions>
@@ -974,9 +968,11 @@
                         <RowDefinition Height="*"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
+                    <Border Grid.RowSpan="3" Style="{StaticResource AppPanelSheet}"/>
 
                     <Border Grid.Row="0"
                             Height="56"
+                            CornerRadius="{StaticResource PanelTopCornerRadius}"
                             Background="{StaticResource QueryBarBackground}"
                             BorderBrush="{StaticResource QueryBarBorder}"
                             BorderThickness="0,0,0,1"
@@ -1145,10 +1141,7 @@
                             </ScrollViewer>
                             <TextBlock x:Name="ListItemsEmpty"
                                        Text="This list is empty — type a path above, then Add."
-                                       FontSize="{StaticResource PathFontSize}"
-                                       Foreground="{StaticResource HintText}"
-                                       TextAlignment="Center"
-                                       TextWrapping="Wrap"
+                                       Style="{StaticResource AppEmptyStateText}"
                                        VerticalAlignment="Center"
                                        HorizontalAlignment="Center"
                                        MaxWidth="420"
@@ -1173,8 +1166,8 @@
                 <!-- ===== shortcut recorder ===== -->
                 <Grid x:Name="RecorderOverlay"
                       Grid.RowSpan="3"
-                      Background="{StaticResource ScrimBackground}"
                       Visibility="Collapsed">
+                    <Border Style="{StaticResource AppPanelSheet}" Background="{StaticResource ScrimBackground}"/>
                     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="420">
                         <TextBlock Text="Press your new shortcut"
                                    FontSize="{StaticResource ResultNameFontSize}"

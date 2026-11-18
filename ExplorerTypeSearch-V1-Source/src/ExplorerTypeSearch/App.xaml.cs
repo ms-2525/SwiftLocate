@@ -69,6 +69,8 @@ public partial class App : System.Windows.Application
             catch { }
         };
 
+        UI.TextCrispness.Register();
+
         try
         {
             _controller = AppController.CreateDefault(Dispatcher);

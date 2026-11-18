@@ -215,6 +215,36 @@ public static class SystemFileIcons
     /// the first time it is looked up.
     /// </para>
     /// </summary>
+    /// <summary>
+    /// The icon <see cref="Lookup"/> would return, but only when it is already
+    /// cached: no shell call, no disk check, so the UI thread may ask while it
+    /// builds a row and paint the icon with the text. Null means "ask the
+    /// worker" (<see cref="Request"/>). A per-file type (.exe, .lnk, …) answers
+    /// only from its own path's entry, never the type icon, because the real
+    /// file may carry its own glyph. Never throws.
+    /// </summary>
+    public static ImageSource? TryGetCached(string? fileName, string? fullPath, bool isFolder)
+    {
+        try
+        {
+            lock (Gate)
+            {
+                if (isFolder)
+                    return _folderIcon;
+                string ext = Path.GetExtension(fileName ?? string.Empty);
+                if (ext.Length == 0)
+                    ext = ".noext";
+                if (PerFileIconExtensions.Contains(ext))
+                    return PathCache.TryGetValue(fullPath ?? string.Empty, out var byPath) ? byPath : null;
+                return ExtensionCache.TryGetValue(ext, out var byType) ? byType : null;
+            }
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private static ImageSource? LookupPerFileIcon(string path)
     {
         lock (Gate)

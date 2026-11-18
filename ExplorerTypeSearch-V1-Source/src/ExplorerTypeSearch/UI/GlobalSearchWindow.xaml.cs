@@ -597,6 +597,8 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             _iconReveal.Cancel();
             _iconReady.Clear();
             _iconApplyTimer.Stop();
+            _pendingRows.Clear();
+            _rowBatchGeneration++;
             Hide();
             // Hiding the foreground window does not give the foreground to
             // the window behind it: the system can keep returning this
@@ -671,25 +673,40 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
 
             SectionsHost.Children.Clear();
             _iconSlots.Clear();
+            _pendingRows.Clear();
+            _rowBatchGeneration++;
             IReadOnlyList<string> words = GlobalSearchQuery.Parse(query).Words;
             int flat = 0;
             Border? selectedRow = null;
             var paintedRows = new List<UIElement>();
             _visibleRows.Clear();
+            // Only the first screenful (and the highlighted row) is laid out
+            // now; the rest is queued below input priority. Laying out all 85
+            // rows at once held the UI thread for 410-780 ms per paint, twice
+            // per search, so keys typed meanwhile froze (measured 18/11/2026).
+            int buildNow = Math.Max(FirstPaintRows, selectedIndex + 1);
             foreach (GlobalSearchSection section in sections ?? Array.Empty<GlobalSearchSection>())
             {
-                SectionsHost.Children.Add(BuildHeader(section));
+                if (flat < buildNow)
+                    SectionsHost.Children.Add(BuildHeader(section));
+                else
+                    _pendingRows.Enqueue(() => BuildHeader(section));
                 for (int i = 0; i < (section.Rows?.Count ?? 0); i++)
                 {
                     GlobalSearchRow row = section.Rows![i];
                     bool selected = flat == selectedIndex;
-                    Border border = BuildRow(row, selected, flat, words);
+                    _visibleRows.Add(row);
+                    int at = flat++;
+                    if (at >= buildNow)
+                    {
+                        _pendingRows.Enqueue(() => BuildRow(row, selected, at, words));
+                        continue;
+                    }
+                    Border border = BuildRow(row, selected, at, words);
                     SectionsHost.Children.Add(border);
                     paintedRows.Add(border);
-                    _visibleRows.Add(row);
                     if (selected)
                         selectedRow = border;
-                    flat++;
                 }
             }
             // First results of a session settle in order (capped at twelve by
@@ -708,12 +725,21 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             // Enter and click can never land on one.
             bool loading = skeletonRows > 0;
             for (int i = 0; i < Math.Max(0, skeletonRows); i++)
-                SectionsHost.Children.Add(BuildSkeletonRow());
+            {
+                if (_pendingRows.Count == 0)
+                    SectionsHost.Children.Add(BuildSkeletonRow());
+                else
+                    _pendingRows.Enqueue(BuildSkeletonRow);
+            }
 
             // Rows and text are painted; the reserved icon slots fill from the
             // shared trailing schedule (pause, then small batches). A newer
-            // render or a hide cancels this run through its generation.
-            _iconReveal.Arm(_iconSlots.Count, FillIconSlot);
+            // render or a hide cancels this run through its generation. With
+            // rows still queued, the last batch arms it instead.
+            if (_pendingRows.Count == 0)
+                _iconReveal.Arm(_iconSlots.Count, FillIconSlot);
+            else
+                ScheduleRowBatch();
 
             bool empty = flat == 0;
             // While a stage is loading the skeleton is the message; the empty
@@ -755,6 +781,53 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             }
 
             try { selectedRow?.BringIntoView(); } catch { }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("globalsearch", AppLogger.ErrorCategory(ex));
+        }
+    }
+
+    // Row width the path line can never use: row padding, the icon column,
+    // the run-count badge and the Recent ×, rounded up.
+    private const double PathLineReserve = 120;
+    // Rows laid out inside Render itself: about one screenful.
+    private const int FirstPaintRows = 10;
+    // Rows per queued batch: ~15-20 ms of layout, so a key waits at most that.
+    private const int RowBatchSize = 10;
+    // Rows, headers and skeletons still to add for the current render, in order.
+    private readonly Queue<Func<UIElement>> _pendingRows = new();
+    // Bumped by every render and hide, so a superseded batch adds nothing.
+    private int _rowBatchGeneration;
+
+    /// <summary>
+    /// Queues the next batch at Background priority, below Input: the
+    /// dispatcher runs every pending key before it. Never throws.
+    /// </summary>
+    private void ScheduleRowBatch()
+    {
+        int generation = _rowBatchGeneration;
+        try
+        {
+            Dispatcher.BeginInvoke(
+                System.Windows.Threading.DispatcherPriority.Background,
+                new Action(() => AppendRowBatch(generation)));
+        }
+        catch { }
+    }
+
+    private void AppendRowBatch(int generation)
+    {
+        try
+        {
+            if (generation != _rowBatchGeneration)
+                return;
+            for (int i = 0; i < RowBatchSize && _pendingRows.TryDequeue(out Func<UIElement>? build); i++)
+                SectionsHost.Children.Add(build());
+            if (_pendingRows.Count > 0)
+                ScheduleRowBatch();
+            else
+                _iconReveal.Arm(_iconSlots.Count, FillIconSlot);
         }
         catch (Exception ex)
         {
@@ -979,13 +1052,15 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         else
         {
             iconHost = FileIconView.CreateEmptySlot();
-            _iconSlots.Add(new IconSlot(
-                iconHost,
-                GlobalSearchFilter.NameOfPath(row.Path),
-                row.Path,
-                row.IsFolder,
-                row.IsFolder ? FolderGeometry : FileGeometry,
-                iconBrush));
+            string iconName = GlobalSearchFilter.NameOfPath(row.Path);
+            Geometry fallback = row.IsFolder ? FolderGeometry : FileGeometry;
+            // A cached icon (folder, a known type, a seen .exe) paints with the
+            // text; only a miss waits for the shell worker. Every row of a type
+            // shares one frozen bitmap, so this adds no shell call and no copy.
+            if (SystemFileIcons.TryGetCached(iconName, row.Path, row.IsFolder) is { } cached)
+                FileIconView.ApplySlot(iconHost, cached, fallback, iconBrush);
+            else
+                _iconSlots.Add(new IconSlot(iconHost, iconName, row.Path, row.IsFolder, fallback, iconBrush));
         }
 
         string displayName = row.Name ?? GlobalSearchFilter.NameOfPath(row.Path);
@@ -1020,10 +1095,14 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         else
         {
             HighlightPartsBehavior.SetGapBrush(pathText, AppTheme.Brush("SubPathForeground"));
+            // Break points only where the path could overflow its line: a path
+            // that fits looks the same without them and lays out ~3x faster.
+            bool mayWrap = FolderPathText.MayWrap(
+                row.Path, SectionsHost.ActualWidth - PathLineReserve, pathText.FontSize);
             IReadOnlyList<MatchHighlighter.NamePart> pathParts = MatchHighlighter
                 .MultiSplit(row.Path, words)
                 .Select(part => new MatchHighlighter.NamePart(
-                    FolderPathText.WithBreaks(part.Text), part.IsMatch))
+                    mayWrap ? FolderPathText.WithBreaks(part.Text) : part.Text, part.IsMatch))
                 .ToList();
             HighlightPartsBehavior.SetParts(pathText, pathParts);
         }
@@ -2215,10 +2294,12 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             () => FavouriteGlobalVisibilityRequested?.Invoke(actionPath)));
         actions.Children.Add(BuildGlyphButton(
             UpGeometry, false, "Move up", null,
-            () => FavouriteMoveUpRequested?.Invoke(actionPath), enabled: index > 0));
+            () => FavouriteMoveUpRequested?.Invoke(actionPath), enabled: index > 0,
+            glyphSize: 12));
         actions.Children.Add(BuildGlyphButton(
             DownGeometry, false, "Move down", null,
-            () => FavouriteMoveDownRequested?.Invoke(actionPath), enabled: index < count - 1));
+            () => FavouriteMoveDownRequested?.Invoke(actionPath), enabled: index < count - 1,
+            glyphSize: 12));
         actions.Children.Add(BuildGlyphButton(
             RemoveGeometry, false, "Remove from favourites", null,
             () => FavouriteRemoveRequested?.Invoke(actionPath), danger: true));
@@ -2672,10 +2753,12 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         StackPanel actions = PageRowActions();
         actions.Children.Add(BuildGlyphButton(
             UpGeometry, false, "Move up", null,
-            () => ListItemMoveRequested?.Invoke(actionAlias, actionPath, -1), enabled: index > 0));
+            () => ListItemMoveRequested?.Invoke(actionAlias, actionPath, -1), enabled: index > 0,
+            glyphSize: 12));
         actions.Children.Add(BuildGlyphButton(
             DownGeometry, false, "Move down", null,
-            () => ListItemMoveRequested?.Invoke(actionAlias, actionPath, 1), enabled: index < count - 1));
+            () => ListItemMoveRequested?.Invoke(actionAlias, actionPath, 1), enabled: index < count - 1,
+            glyphSize: 12));
         actions.Children.Add(BuildGlyphButton(
             RemoveGeometry, false, "Remove from list", null,
             () => ListItemRemoveRequested?.Invoke(actionAlias, actionPath), danger: true));

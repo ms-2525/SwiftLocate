@@ -64,6 +64,20 @@ public sealed class SystemFileIconsTests
     }
 
     [Fact]
+    public void TryGetCached_AnswersOnlyFromTheCache_SoTheUiThreadNeverCallsTheShell()
+    {
+        var looked = SystemFileIcons.Lookup("a.csv", null, isFolder: false);
+
+        Assert.Same(looked, SystemFileIcons.TryGetCached("other.CSV", @"C:\x\other.CSV", isFolder: false));
+        Assert.Same(SystemFileIcons.Lookup("d", @"C:\d", isFolder: true),
+            SystemFileIcons.TryGetCached("e", @"C:\e", isFolder: true));
+        // A per-file type is never answered with the type icon: the real file
+        // may carry its own glyph, so an unseen path goes to the worker.
+        Assert.Null(SystemFileIcons.TryGetCached("tool.exe", @"C:\NoSuchDir\never-seen-tool.exe", isFolder: false));
+        Assert.Null(SystemFileIcons.TryGetCached("x.zz-never-seen-ext", null, isFolder: false));
+    }
+
+    [Fact]
     public void ExtensionLookup_IsCaseInsensitive()
     {
         var lower = SystemFileIcons.Lookup("report.xlsx", null, isFolder: false);

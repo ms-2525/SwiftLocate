@@ -61,8 +61,11 @@
     </Style>
 
     <!-- The word beside a cap ("move", "open", "close"). Its right margin is
-         the gap to the next hint group, so a strip is a flat StackPanel. -->
-    <Style x:Key="HintLabelStyle" TargetType="{x:Type TextBlock}">
+         the gap to the next hint group, so a strip is a flat StackPanel.
+         BasedOn the implicit TextBlock style: a keyed style REPLACES the
+         implicit one, and without it the word fell back to the system sans. -->
+    <Style x:Key="HintLabelStyle" TargetType="{x:Type TextBlock}"
+           BasedOn="{StaticResource {x:Type TextBlock}}">
         <Setter Property="Foreground" Value="{StaticResource HintText}"/>
         <Setter Property="FontSize" Value="{StaticResource StatusFontSize}"/>
         <Setter Property="VerticalAlignment" Value="Center"/>
@@ -97,7 +100,6 @@
                                FontFamily="{StaticResource AppMonoFontFamily}"
                                Foreground="{StaticResource PrimaryText}"
                                FontSize="{StaticResource TooltipFontSize}"
-                               TextOptions.TextFormattingMode="Display"
                                TextOptions.TextRenderingMode="ClearType"
                                TextOptions.TextHintingMode="Fixed"/>
                 </DataTemplate>
@@ -114,6 +116,159 @@
                             SnapsToDevicePixels="True"
                             RenderOptions.ClearTypeHint="Enabled">
                         <ContentPresenter RecognizesAccessKey="True"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Menus: every ContextMenu in the app (Global Search's row menu, the
+         Cut/Copy/Paste menu of every text box) is the raised surface with the
+         panel radius, not the stock square light menu. The lens menu keeps
+         its own card rows via its local template and resources. A menu is its
+         own layered popup window, so the opaque fill and the ClearType hint
+         are both required (same recipe as the tooltip). Top-level items only:
+         no submenu is used anywhere in the app. -->
+    <Style TargetType="{x:Type ContextMenu}">
+        <Setter Property="Foreground" Value="{StaticResource PrimaryText}"/>
+        <Setter Property="FontFamily" Value="{StaticResource AppMonoFontFamily}"/>
+        <Setter Property="FontSize" Value="{StaticResource PathFontSize}"/>
+        <Setter Property="HasDropShadow" Value="False"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="UseLayoutRounding" Value="True"/>
+        <Setter Property="RenderOptions.ClearTypeHint" Value="Enabled"/>
+        <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
+        <Setter Property="TextOptions.TextHintingMode" Value="Fixed"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ContextMenu}">
+                    <Border Background="{StaticResource QueryBarBackground}"
+                            BorderBrush="{StaticResource QueryBarBorder}"
+                            BorderThickness="1"
+                            CornerRadius="{StaticResource PanelCornerRadius}"
+                            Padding="{StaticResource MenuPadding}"
+                            SnapsToDevicePixels="True"
+                            RenderOptions.ClearTypeHint="Enabled">
+                        <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style TargetType="{x:Type MenuItem}">
+        <Setter Property="Foreground" Value="{StaticResource PrimaryText}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type MenuItem}">
+                    <Border x:Name="ItemBorder"
+                            Background="Transparent"
+                            CornerRadius="{StaticResource RowCornerRadius}"
+                            Padding="{StaticResource MenuItemPadding}"
+                            SnapsToDevicePixels="True">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <ContentPresenter ContentSource="Header"
+                                              RecognizesAccessKey="True"
+                                              VerticalAlignment="Center"/>
+                            <TextBlock x:Name="Gesture"
+                                       Grid.Column="1"
+                                       Text="{TemplateBinding InputGestureText}"
+                                       Foreground="{StaticResource HintText}"
+                                       Margin="{StaticResource MenuRowPillMargin}"
+                                       VerticalAlignment="Center"/>
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="InputGestureText" Value="">
+                            <Setter TargetName="Gesture" Property="Visibility" Value="Collapsed"/>
+                        </Trigger>
+                        <Trigger Property="IsHighlighted" Value="True">
+                            <Setter TargetName="ItemBorder" Property="Background"
+                                    Value="{StaticResource HoverBackground}"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="ItemBorder" Property="Opacity"
+                                    Value="{StaticResource ButtonDisabledOpacity}"/>
+                            <Setter Property="Cursor" Value="Arrow"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Slider: dark 4px track + round graphite thumb from the scrollbar
+         family, never the stock control. Implicit so every slider (the lens
+         menu's two, Global Search's max results) is the same control.
+         PART_Track + page commands keep drag, track-click paging and wheel. -->
+    <Style TargetType="{x:Type Slider}">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Slider}">
+                    <Border Background="Transparent"
+                            Padding="0,7"
+                            SnapsToDevicePixels="True">
+                        <Grid VerticalAlignment="Center">
+                            <Border Height="4"
+                                    CornerRadius="{StaticResource RowBarCornerRadius}"
+                                    Background="{StaticResource SelectedBackground}"
+                                    SnapsToDevicePixels="True"/>
+                            <Track x:Name="PART_Track"
+                                   Focusable="False">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="Slider.DecreaseLarge"
+                                                  Focusable="False">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="{x:Type RepeatButton}">
+                                                <Rectangle Fill="Transparent"/>
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Focusable="False"
+                                           Width="14"
+                                           Height="14">
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="{x:Type Thumb}">
+                                                <Ellipse x:Name="ThumbCircle"
+                                                         Fill="{StaticResource ScrollThumb}"
+                                                         Stroke="{StaticResource QueryBarBorder}"
+                                                         StrokeThickness="1"
+                                                         SnapsToDevicePixels="True"/>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="ThumbCircle"
+                                                                Property="Fill"
+                                                                Value="{StaticResource ScrollThumbHover}"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsDragging" Value="True">
+                                                        <Setter TargetName="ThumbCircle"
+                                                                Property="Fill"
+                                                                Value="{StaticResource ScrollThumbPressed}"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="Slider.IncreaseLarge"
+                                                  Focusable="False">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="{x:Type RepeatButton}">
+                                                <Rectangle Fill="Transparent"/>
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
                     </Border>
                 </ControlTemplate>
             </Setter.Value>

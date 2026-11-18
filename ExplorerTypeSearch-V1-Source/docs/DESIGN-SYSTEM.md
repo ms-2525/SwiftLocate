@@ -13,8 +13,8 @@
 |---|---|---|
 | `src/ExplorerTypeSearch/UI/Design/Tokens.xaml` | every colour, type size, weight, radius, line weight, spacing value | styles, templates |
 | `src/ExplorerTypeSearch/UI/Design/Base.xaml` | implicit styles: `Window`, `TextBlock`, `TextBox`, `Run`, `ScrollBar`, `ScrollViewer`, plus the app-wide wheel handler | per-feature layout |
-| `src/ExplorerTypeSearch/UI/Design/Controls.xaml` | key-cap styles and geometries, the shared hint strip, the implicit `ToolTip`, the five button variants | row or window composition |
-| `src/ExplorerTypeSearch/UI/Design/Surfaces.xaml` | panel frame, section label, card-free empty state | colour literals |
+| `src/ExplorerTypeSearch/UI/Design/Controls.xaml` | key-cap styles and geometries, the shared hint strip, the implicit `ToolTip`, `ContextMenu`, `MenuItem` and `Slider`, the five button variants | row or window composition |
+| `src/ExplorerTypeSearch/UI/Design/Surfaces.xaml` | panel frame, panel sheet, section label, card-free empty state | colour literals |
 | `src/ExplorerTypeSearch/App.xaml` | merge root only — the four dictionaries, in order | tokens or styles |
 | `src/ExplorerTypeSearch/UI/AppTheme.cs` | the code-side accessor with fail-soft fallbacks | values of its own |
 | `src/ExplorerTypeSearch/UI/KeyCapLabel.cs` | turns an "Enter"/"Esc" word into the filled cap outline | any other visual value |
@@ -150,6 +150,8 @@ here exists.
 | `PillPadding` | `9,0` |
 | `PillMargin` | `14,0,0,0` |
 | `MenuRowMinWidth` | `230` |
+| `MenuPadding` | `4` |
+| `MenuItemPadding` | `10,6` |
 | `MenuRowSubtitleMargin` | `0,2,0,0` |
 | `MenuRowPillMargin` | `12,0,0,0` |
 | `PanelShadowInset` | `8` |
@@ -316,6 +318,26 @@ sits flush against the panel edge must therefore carry
 below), or its fill squares off the panel's top corners. Global Search's
 search bar and Snippets' header band do this; sheets that inset their content
 by `PopupPadding` (the popup, folder panel, Features) do not need it.
+
+The same is true of a **page laid over a flush panel** (Global Search's
+settings and list pages, the shortcut-recorder scrim): its square fill covered
+the panel's rounded corners. Such a page has no `Background` of its own; its
+first child is `<Border Grid.RowSpan="3" Style="{StaticResource AppPanelSheet}"/>`
+(the scrim overrides `Background`), and its header band takes
+`PanelTopCornerRadius`. A page inside a padded panel (the folder panel's
+Favourites) instead gives its header the field look of that panel's search
+bar: `RowCornerRadius`, a full 1px border, `QueryBarMargin`.
+
+### 3.4c Menus and the typeface
+
+- Every `ContextMenu` is the raised surface at `PanelCornerRadius` with
+  `MenuPadding` 4, so its 9px rows stay concentric. The implicit style covers
+  code-built menus (Global Search's row menu) and every text box's
+  Cut/Copy/Paste menu; the lens menu keeps its card rows locally.
+- A keyed `TextBlock` style **replaces** the implicit one, so it must say
+  `BasedOn="{StaticResource {x:Type TextBlock}}"`, or that text falls back to
+  the system sans. The implicit `Window` style does not reach the app's
+  windows because each one is a subclass.
 
 ### 3.5 Selection, hover and focus
 

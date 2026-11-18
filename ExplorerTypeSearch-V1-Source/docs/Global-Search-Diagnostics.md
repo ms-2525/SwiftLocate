@@ -108,11 +108,29 @@ while the tail is still running.
   It cannot jump the engine boundary's one-at-a-time queue, so it buys
   recovery from a lost reply, not a faster answer to a slow one.
 
+- **Rows paint one screenful at a time** (18/11/2026): `globalsearch.paint`
+  times only the row build; the WPF layout after it was the real freeze
+  (85 rows = 410-780 ms in one block, twice per search). `GlobalSearchWindow.Render`
+  now lays out the first 10 rows and queues the rest in 10-row batches at
+  Background priority, below input, so no block exceeds ~55 ms.
+- **Path break points only where needed** (18/11/2026, profiled per row
+  part): the zero-width break after every `\` was two thirds of a row's
+  layout (85 rows: 270-326 ms with, 90-140 ms without; wrap mode, font,
+  tooltip, highlight runs and formatting mode made no difference).
+  `FolderPathText.MayWrap` adds them only to a path that could overflow its
+  line, so a path that fits looks the same and takes the fast text path.
+- **Cached icons paint with the row** (18/11/2026): icons never blocked
+  typing (whole icon phase: 48-126 ms of UI time, longest step 35 ms), but
+  every row went through the worker and the 4-per-15 ms reveal, so 85 icons
+  took 0.7-1.9 s to appear. `SystemFileIcons.TryGetCached` (dictionary only,
+  no shell or disk call) now fills a seen type in the build: 85 cached icons
+  in 4 ms. Only a miss (a new type, an unseen `.exe`/`.lnk`) goes to the
+  worker.
+
 ## Known gaps not fixed in this pass
 
-- `SHGetFileInfo` icon extraction still runs on the UI thread in the shared
-  `IconReveal` batches (AI_LEDGER tech debt 14). It is damage-limited, not
-  eliminated; a slow icon can still show up as a `key.dispatch` warning.
+- (Closed 17-18/11/2026: `SHGetFileInfo` runs on the STA icon worker, and a
+  cached icon needs no shell call at all.)
 - `Directory.Exists`/`File.Exists` checks for Favourites/History/Recent still
   run per paint (local paths are cheap; a dead network path is not). The
   `globalsearch.paint` warning is the trigger to fix this next.

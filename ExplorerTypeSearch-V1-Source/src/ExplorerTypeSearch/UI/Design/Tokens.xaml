@@ -216,6 +216,11 @@
          login, Everything, tabs) shares this width, subtitle gap, and
          pill gap. One owner: change here, all six rows follow. -->
     <sys:Double x:Key="MenuRowMinWidth">230</sys:Double>
+    <!-- Every menu: 4 inside the 12 panel radius keeps the 9 row radius
+         concentric (9 + 4 ≈ 12). Plain menu rows are one line, so they are
+         shorter than the lens cards. -->
+    <Thickness x:Key="MenuPadding">4</Thickness>
+    <Thickness x:Key="MenuItemPadding">10,6</Thickness>
     <Thickness x:Key="MenuRowSubtitleMargin">0,2,0,0</Thickness>
     <Thickness x:Key="MenuRowPillMargin">12,0,0,0</Thickness>
     <!-- proximity: how close to the panel edge the shadow falls. The shadow

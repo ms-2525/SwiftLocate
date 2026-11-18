@@ -55,6 +55,32 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
     }
 
     [Fact]
+    public void LongResultList_PaintsOneScreenfulNow_AndQueuesTheRestBelowInput()
+    {
+        // Laying out all 85 rows in one paint froze typing for 410-780 ms
+        // (measured 18/11/2026): only the first screenful is built in Render.
+        RunOnSta(window =>
+        {
+            var rows = new List<GlobalSearchRow>();
+            for (int i = 0; i < 85; i++)
+                rows.Add(new GlobalSearchRow($@"C:\Work\file{i}.txt", GlobalSearchSectionKind.Results, IsFolder: false));
+            ((IGlobalSearchView)window).Render(
+                [new GlobalSearchSection(GlobalSearchSectionKind.Results, "Search results", "Search results · 85", rows)],
+                0, "file", null, "Ctrl", true, null, skeletonRows: 3);
+            var host = (StackPanel)window.FindName("SectionsHost")!;
+            int RowCount() => host.Children.OfType<Border>().Count(b => b.Tag is bool);
+
+            Assert.InRange(RowCount(), 1, 12);
+
+            // Every queued batch runs before a lower-priority item does.
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+            Assert.Equal(85, RowCount());
+            // The skeleton stays below the real rows, never between them.
+            Assert.True(host.Children[^1] is Border { Tag: not bool });
+        });
+    }
+
+    [Fact]
     public void CuratedRows_KeepTheirDefinedColour_ResultsRowsUseTheRealExplorerIcon()
     {
         RunOnSta(window =>
@@ -285,43 +311,40 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
     }
 
     [Fact]
-    public void ResultRows_PaintTextFirst_ThenIconsLandFromTheSharedReveal()
+    public void ResultRows_UnseenTypeWaitsForTheReveal_SeenTypePaintsWithTheText()
     {
         RunOnSta(window =>
         {
             var view = (IGlobalSearchView)window;
-            view.Render(
+            // An extension no other test asks for, so its icon is not cached yet.
+            const string path = @"C:\Work\gst-notes.gstrevealprobe";
+            void RenderOne() => view.Render(
                 [
                     new GlobalSearchSection(
                         GlobalSearchSectionKind.Results, "Search results", "Search results · 1",
-                        [
-                            new GlobalSearchRow(
-                                @"C:\Work\gst-notes.txt", GlobalSearchSectionKind.Results,
-                                IsFolder: false),
-                        ]),
+                        [new GlobalSearchRow(path, GlobalSearchSectionKind.Results, IsFolder: false)]),
                 ],
-                0,
-                "gst",
-                null,
-                "Ctrl Ctrl",
-                true,
-                null);
+                0, "gst", null, "Ctrl Ctrl", true, null);
 
+            RenderOne();
             List<Border> rows = RowBorders(window);
             Assert.Single(rows);
-            // The text is already painted, and no shell lookup ran for it:
-            // the slot is reserved and stays blank until the reveal fills it —
-            // exactly the Explorer popup's behaviour (owner request 2026-11-15).
+            // The text is painted and no shell lookup ran in the paint: the
+            // slot stays blank until the reveal fills it (owner request
+            // 2026-11-15).
             Assert.Empty(Descendants<Image>(rows[0]));
 
             window.FlushIconRevealForTests();
 
-            Image? icon = Descendants<Image>(rows[0]).FirstOrDefault();
             ImageSource? expected = SystemFileIcons.Lookup(
-                "gst-notes.txt", @"C:\Work\gst-notes.txt", isFolder: false);
+                "gst-notes.gstrevealprobe", path, isFolder: false);
             Assert.NotNull(expected);
-            Assert.NotNull(icon);
-            Assert.Same(expected, icon!.Source);
+            Assert.Same(expected, Descendants<Image>(rows[0]).FirstOrDefault()?.Source);
+
+            // Now cached: the next paint carries the icon with the text, still
+            // without a shell call (SystemFileIcons.TryGetCached).
+            RenderOne();
+            Assert.Same(expected, Descendants<Image>(RowBorders(window)[0]).FirstOrDefault()?.Source);
         });
     }
 
@@ -1538,5 +1561,26 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
             foreach (T deeper in Descendants<T>(child))
                 yield return deeper;
         }
+    }
+
+    [Theory]
+    [InlineData("SettingsPage")]
+    [InlineData("FavouritesPage")]
+    [InlineData("ExclusionsPage")]
+    [InlineData("AliasesPage")]
+    [InlineData("ListsPage")]
+    [InlineData("ListItemsPage")]
+    [InlineData("RecorderOverlay")]
+    public void EveryPage_KeepsThePanelCornersRound(string pageName)
+    {
+        // WPF never clips children to the panel's CornerRadius: a page with its
+        // own square fill covered the rounded corners (owner report 2026-11-18).
+        RunOnSta(window =>
+        {
+            var page = (Grid)window.FindName(pageName)!;
+            Assert.Null(page.Background);
+            var sheet = Assert.IsType<Border>(page.Children[0]);
+            Assert.Same(window.FindResource("AppPanelSheet"), sheet.Style);
+        });
     }
 }

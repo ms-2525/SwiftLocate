@@ -18,9 +18,22 @@
         <Setter Property="SnapsToDevicePixels" Value="True"/>
     </Style>
 
+    <!-- A full-panel page laid over a FLUSH panel (Global Search's settings
+         and list pages, the shortcut-recorder scrim). WPF never clips children
+         to the panel's CornerRadius, so a square page fill covered the panel's
+         rounded corners. The sheet carries the panel radius itself; its own
+         header band then takes PanelTopCornerRadius (see §3.4a). -->
+    <Style x:Key="AppPanelSheet" TargetType="{x:Type Border}">
+        <Setter Property="Background" Value="{StaticResource PopupBackground}"/>
+        <Setter Property="CornerRadius" Value="{StaticResource PanelCornerRadius}"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+    </Style>
+
     <!-- A list section label ("Favourites", "Search results"). Meta size,
-         muted, medium: a label, never a heading. -->
-    <Style x:Key="AppSectionLabel" TargetType="{x:Type TextBlock}">
+         muted, medium: a label, never a heading. Keyed TextBlock styles are
+         BasedOn the implicit one so they keep the app typeface. -->
+    <Style x:Key="AppSectionLabel" TargetType="{x:Type TextBlock}"
+           BasedOn="{StaticResource {x:Type TextBlock}}">
         <Setter Property="Foreground" Value="{StaticResource MutedText}"/>
         <Setter Property="FontSize" Value="{StaticResource MetaFontSize}"/>
         <Setter Property="FontWeight" Value="Medium"/>
@@ -38,7 +51,8 @@
         <Setter Property="HorizontalAlignment" Value="Center"/>
         <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
-    <Style x:Key="AppEmptyStateText" TargetType="{x:Type TextBlock}">
+    <Style x:Key="AppEmptyStateText" TargetType="{x:Type TextBlock}"
+           BasedOn="{StaticResource {x:Type TextBlock}}">
         <Setter Property="Foreground" Value="{StaticResource MutedText}"/>
         <Setter Property="FontSize" Value="{StaticResource BodyFontSize}"/>
         <Setter Property="TextAlignment" Value="Center"/>

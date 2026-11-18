@@ -242,12 +242,17 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
+                <!-- Inset page (the panel is padded), so the header is a field
+                     like PanelSearchBar: rounded and fully bordered, never a
+                     square band floating inside the rounded panel. -->
                 <Border Grid.Row="0"
                         Height="42"
                         Background="{StaticResource QueryBarBackground}"
                         BorderBrush="{StaticResource QueryBarBorder}"
-                        BorderThickness="0,0,0,1"
-                        Padding="10,0">
+                        BorderThickness="1"
+                        CornerRadius="{StaticResource RowCornerRadius}"
+                        Margin="{StaticResource QueryBarMargin}"
+                        Padding="8,0">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
@@ -278,18 +283,18 @@
                                    Text="Favourites"
                                    FontSize="{StaticResource ResultNameFontSize}"
                                    FontWeight="{StaticResource PillFontWeight}"
-                                   Foreground="{StaticResource PrimaryText}"
+                                   Foreground="{StaticResource FolderFavouriteForeground}"
                                    VerticalAlignment="Center"
                                    Margin="10,0,0,0"/>
                         <TextBlock x:Name="FavouritesPageCount"
                                    Grid.Column="3"
-                                   FontSize="{StaticResource StatusFontSize}"
+                                   FontSize="{StaticResource StatusCountFontSize}"
                                    Foreground="{StaticResource HintText}"
                                    VerticalAlignment="Center"/>
                     </Grid>
                 </Border>
 
-                <Grid Grid.Row="1" Margin="10,6,10,4">
+                <Grid Grid.Row="1" Margin="2,6,2,4">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
@@ -400,10 +405,7 @@
                         </ScrollViewer>
                         <TextBlock x:Name="FavouritesPageEmpty"
                                    Text="No favourites yet — type a folder path above and click Add."
-                                   FontSize="{StaticResource StatusFontSize}"
-                                   Foreground="{StaticResource HintText}"
-                                   TextAlignment="Center"
-                                   TextWrapping="Wrap"
+                                   Style="{StaticResource AppEmptyStateText}"
                                    VerticalAlignment="Center"
                                    HorizontalAlignment="Center"
                                    Margin="18,0"

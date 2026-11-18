@@ -27,9 +27,9 @@
          value to name the two zips, so the binary and the asset names can never
          drift apart. The SDK appends "+<commit>" to InformationalVersion when
          the build comes from a git checkout, which is what the owner sees as
-         ProductVersion (v13.0.0+<commit>). -->
-    <Version>13.0.0</Version>
-    <FileVersion>13.0.0.0</FileVersion>
+         ProductVersion (v13.1.0+<commit>). -->
+    <Version>13.1.0</Version>
+    <FileVersion>13.1.0.0</FileVersion>
     <!-- MUST stay false. Single-file Release crashes at startup inside
          WPF HwndSubclass (DllNotFoundException in SetWindowLongPtrWndProc,
          proven 2026-09-10). Ship form is a self-contained folder; see

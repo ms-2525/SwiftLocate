@@ -129,4 +129,36 @@ public sealed class ControlStyleTests
         // The ring is drawn 4px outside the fill: 2px offset + 2px thickness.
         Assert.Equal(new CornerRadius(9), AppTheme.CornerRadius("RowCornerRadius", new CornerRadius(-1)));
     });
+
+    [Theory]
+    [InlineData("HintLabelStyle")]
+    [InlineData("AppSectionLabel")]
+    [InlineData("AppEmptyStateText")]
+    public void KeyedTextStyles_KeepTheAppTypeface(string key)
+    {
+        // A keyed style replaces the implicit TextBlock style; without BasedOn
+        // the text fell back to the system sans (subclassed windows never get
+        // the implicit Window font).
+        Style style = Style(key);
+        Assert.Same(StyleFor(typeof(TextBlock)), style.BasedOn);
+        Assert.NotNull(SetterValue(style, TextBlock.FontFamilyProperty));
+    }
+
+    [Fact]
+    public void EveryMenu_IsTheRoundedRaisedSurface() => Sta.Run(() =>
+    {
+        var menu = new ContextMenu();
+        menu.Items.Add(new MenuItem { Header = "Open" });
+        menu.ApplyTemplate();
+        var frame = Assert.IsType<Border>(VisualTreeHelper.GetChild(menu, 0));
+        Assert.Equal(AppTheme.CornerRadius("PanelCornerRadius", new CornerRadius(-1)), frame.CornerRadius);
+        Assert.Same(AppTheme.Brush("QueryBarBackground"), frame.Background);
+    });
+
+    [Fact]
+    public void PanelSheet_CarriesThePanelRadius()
+    {
+        Style style = Style("AppPanelSheet");
+        Assert.Equal(new CornerRadius(12), SetterValue(style, Border.CornerRadiusProperty));
+    }
 }

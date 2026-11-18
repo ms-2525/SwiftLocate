@@ -276,28 +276,20 @@
                     </DataTemplate>
                 </ListBox.ItemTemplate>
             </ListBox>
-            <!-- Idle / no-match card in the results area (Option B): the
-                 footer status line is kept; this box repeats the same
-                 sentence so the list is never a blank hole. Hidden while
-                 rows are showing. Not interactive. -->
+            <!-- Idle / no-match line in the results area (Option B): the
+                 footer status line is kept; this line repeats the same
+                 sentence so the list is never a blank hole. The shared
+                 card-free empty state (no border, no fill: a box around
+                 "nothing here" reads as a dead button). Hidden while rows
+                 are showing. Not interactive. -->
             <Border x:Name="EmptyStateHost"
                     Visibility="Collapsed"
                     IsHitTestVisible="False"
-                    HorizontalAlignment="Center"
-                    VerticalAlignment="Center"
-                    MinWidth="{StaticResource EmptyStateMinWidth}"
-                    Padding="{StaticResource EmptyStatePadding}"
-                    Background="{StaticResource QueryBarBackground}"
-                    BorderBrush="{StaticResource QueryBarBorder}"
-                    BorderThickness="1"
-                    CornerRadius="{StaticResource QueryBarCornerRadius}"
-                    SnapsToDevicePixels="True">
+                    Style="{StaticResource AppEmptyState}">
                 <TextBlock x:Name="EmptyStateText"
                            AutomationProperties.AutomationId="ExplorerTypeSearch.EmptyState"
                            AutomationProperties.Name="Empty search state"
-                           FontSize="{StaticResource ResultNameFontSize}"
-                           Foreground="{StaticResource HintText}"
-                           TextAlignment="Center"/>
+                           Style="{StaticResource AppEmptyStateText}"/>
             </Border>
             <!-- First-paint skeleton (UX polish): placeholder rows over the
                  list area while the FIRST query of a session is in flight
@@ -327,7 +319,6 @@
                        TextWrapping="Wrap"
                        TextTrimming="None"
                        Margin="{StaticResource QueryBarMargin}"
-                       TextOptions.TextFormattingMode="Display"
                        TextOptions.TextHintingMode="Fixed"/>
 
             <!-- Search bar (preview.html .search-box): dark rounded bar
@@ -401,8 +392,8 @@
                                         <Border Background="{StaticResource QueryBarBackground}"
                                                 BorderBrush="{StaticResource QueryBarBorder}"
                                                 BorderThickness="1"
-                                                CornerRadius="{StaticResource SmallCornerRadius}"
-                                                Padding="4"
+                                                CornerRadius="{StaticResource PanelCornerRadius}"
+                                                Padding="{StaticResource MenuPadding}"
                                                 SnapsToDevicePixels="True">
                                             <ItemsPresenter/>
                                         </Border>
@@ -440,81 +431,6 @@
                                                                     Value="{StaticResource QueryBarBorder}"/>
                                                         </Trigger>
                                                     </ControlTemplate.Triggers>
-                                                </ControlTemplate>
-                                            </Setter.Value>
-                                        </Setter>
-                                    </Style>
-                                    <!-- Max-results slider: modern dark track +
-                                         round thumb from the app tokens (same
-                                         ScrollThumb family as the results
-                                         scrollbar), never the default 90s
-                                         blue. PART_Track + page commands keep
-                                         drag, track-click paging and wheel. -->
-                                    <Style TargetType="{x:Type Slider}">
-                                        <Setter Property="Background" Value="Transparent"/>
-                                        <Setter Property="Template">
-                                            <Setter.Value>
-                                                <ControlTemplate TargetType="{x:Type Slider}">
-                                                    <Border Background="Transparent"
-                                                            Padding="0,7"
-                                                            SnapsToDevicePixels="True">
-                                                        <Grid VerticalAlignment="Center">
-                                                            <Border Height="4"
-                                                                    CornerRadius="{StaticResource RowBarCornerRadius}"
-                                                                    Background="{StaticResource SelectedBackground}"
-                                                                    SnapsToDevicePixels="True"/>
-                                                            <Track x:Name="PART_Track"
-                                                                   Focusable="False">
-                                                                <Track.DecreaseRepeatButton>
-                                                                    <RepeatButton Command="Slider.DecreaseLarge"
-                                                                                  Focusable="False">
-                                                                        <RepeatButton.Template>
-                                                                            <ControlTemplate TargetType="{x:Type RepeatButton}">
-                                                                                <Rectangle Fill="Transparent"/>
-                                                                            </ControlTemplate>
-                                                                        </RepeatButton.Template>
-                                                                    </RepeatButton>
-                                                                </Track.DecreaseRepeatButton>
-                                                                <Track.Thumb>
-                                                                    <Thumb Focusable="False"
-                                                                           Width="14"
-                                                                           Height="14">
-                                                                        <Thumb.Template>
-                                                                            <ControlTemplate TargetType="{x:Type Thumb}">
-                                                                                <Ellipse x:Name="ThumbCircle"
-                                                                                         Fill="{StaticResource ScrollThumb}"
-                                                                                         Stroke="{StaticResource QueryBarBorder}"
-                                                                                         StrokeThickness="1"
-                                                                                         SnapsToDevicePixels="True"/>
-                                                                                <ControlTemplate.Triggers>
-                                                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                                                        <Setter TargetName="ThumbCircle"
-                                                                                                Property="Fill"
-                                                                                                Value="{StaticResource ScrollThumbHover}"/>
-                                                                                    </Trigger>
-                                                                                    <Trigger Property="IsDragging" Value="True">
-                                                                                        <Setter TargetName="ThumbCircle"
-                                                                                                Property="Fill"
-                                                                                                Value="{StaticResource ScrollThumbPressed}"/>
-                                                                                    </Trigger>
-                                                                                </ControlTemplate.Triggers>
-                                                                            </ControlTemplate>
-                                                                        </Thumb.Template>
-                                                                    </Thumb>
-                                                                </Track.Thumb>
-                                                                <Track.IncreaseRepeatButton>
-                                                                    <RepeatButton Command="Slider.IncreaseLarge"
-                                                                                  Focusable="False">
-                                                                        <RepeatButton.Template>
-                                                                            <ControlTemplate TargetType="{x:Type RepeatButton}">
-                                                                                <Rectangle Fill="Transparent"/>
-                                                                            </ControlTemplate>
-                                                                        </RepeatButton.Template>
-                                                                    </RepeatButton>
-                                                                </Track.IncreaseRepeatButton>
-                                                            </Track>
-                                                        </Grid>
-                                                    </Border>
                                                 </ControlTemplate>
                                             </Setter.Value>
                                         </Setter>
@@ -1399,7 +1315,7 @@
                               Style="{StaticResource KeyCapIconStyle}"
                               Data="{StaticResource ChevronDownGeometry}"/>
                     </Border>
-                    <TextBlock Style="{StaticResource HintLabelStyle}" Text="Navigate"/>
+                    <TextBlock Style="{StaticResource HintLabelStyle}" Text="move"/>
                     <Border x:Name="HintKeyEnter"
                             Style="{StaticResource KeyCapBorderStyle}"
                             AutomationProperties.AutomationId="ExplorerTypeSearch.HintKeyEnter"
@@ -1407,7 +1323,7 @@
                         <Path x:Name="HintKeyEnterIcon"
                               Style="{StaticResource KeyCapLabelStyle}"/>
                     </Border>
-                    <TextBlock Style="{StaticResource HintLabelStyle}" Text="Open"/>
+                    <TextBlock Style="{StaticResource HintLabelStyle}" Text="open"/>
                     <Border x:Name="HintKeyEsc"
                             Style="{StaticResource KeyCapBorderStyle}"
                             AutomationProperties.AutomationId="ExplorerTypeSearch.HintKeyEsc"
@@ -1417,7 +1333,7 @@
                     </Border>
                     <TextBlock Style="{StaticResource HintLabelStyle}"
                                Margin="{StaticResource NoMargin}"
-                               Text="Close"/>
+                               Text="close"/>
                     <!-- Product badge: same pill chrome as result-row /
                          match-mode pills; accent fill from BrandPill +
                          MatchHighlight. Not interactive. -->
