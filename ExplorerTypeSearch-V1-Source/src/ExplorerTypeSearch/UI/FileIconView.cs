@@ -111,6 +111,32 @@ internal static class FileIconView
         return slot;
     }
 
+    /// <summary>
+    /// One OUTLINE glyph slot in the same size and column as every other row
+    /// icon — the command row's gear, which is drawn as a line like the gear
+    /// button and never as a filled folder or file.
+    /// </summary>
+    public static Border CreateStrokeGlyphSlot(Geometry? geometry, Brush? brush)
+    {
+        double size = AppTheme.Double("ResultIconSize", 24);
+        var slot = NewSlot(size);
+        slot.Child = new Path
+        {
+            Data = geometry ?? Geometry.Empty,
+            Stroke = brush ?? Brushes.Gray,
+            StrokeThickness = 1.2,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            StrokeLineJoin = PenLineJoin.Round,
+            Width = size,
+            Height = size,
+            Stretch = Stretch.Uniform,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        return slot;
+    }
+
     private static Border NewSlot(double size)
     {
         // Left-aligned 24px icon in a 36px column: the right gap is the

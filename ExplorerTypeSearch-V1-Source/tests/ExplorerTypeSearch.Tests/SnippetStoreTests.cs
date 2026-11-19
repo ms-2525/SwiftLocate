@@ -197,6 +197,34 @@ public sealed class SnippetStoreTests
     }
 
     [Fact]
+    public void MoveUpAndDown_SkipTheOtherGroup_AndStopAtTheirOwnEdges()
+    {
+        // The page draws ON and PAUSED as two groups, so a move only ever
+        // swaps with a snippet in the same group (owner decision 2026-11-19).
+        var store = new SnippetStore();
+        store.TryAdd("a-on", "1");
+        store.TryAdd("b-paused", "2");
+        store.TryAdd("c-on", "3");
+        store.TryAdd("d-on", "4");
+        store.Toggle("b-paused");
+
+        // a-on moves past the paused row in stored order, not off the page.
+        Assert.True(store.MoveDown("a-on"));
+        Assert.Equal("c-on", store.Items[0].Trigger);
+        Assert.Equal("a-on", store.Items[2].Trigger);
+
+        // The paused row is alone in its group: neither arrow moves it.
+        Assert.False(store.MoveUp("b-paused"));
+        Assert.False(store.MoveDown("b-paused"));
+
+        // A group's outer edges are dead, its inner edges are live.
+        Assert.False(store.MoveUp("c-on"));
+        Assert.False(store.MoveDown("d-on"));
+        Assert.True(store.MoveUp("d-on"));
+        Assert.Equal("d-on", store.Items[2].Trigger);
+    }
+
+    [Fact]
     public void ToggleAndRemove_WorkByTriggerIgnoringCase()
     {
         var store = new SnippetStore();

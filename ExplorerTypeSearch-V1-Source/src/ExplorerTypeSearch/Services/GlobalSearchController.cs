@@ -167,6 +167,10 @@ public sealed class GlobalSearchController : IDisposable
     private string? _listsPageError;
     private string? _listItemsAlias;
     private string? _listItemsError;
+    // True while the page on screen was opened by a typed command word, so its
+    // Back returns to the search list instead of the settings page
+    // (docs/Search-Commands-Logic.md rule 6).
+    private bool _commandPage;
     // The alias that currently scopes the box (null = ordinary search). Holds
     // the live entry only while a bare alias is on screen, so the view's
     // empty-Enter can open that folder.
@@ -259,6 +263,14 @@ public sealed class GlobalSearchController : IDisposable
     /// <summary>True while the component's master switch is on.</summary>
     public bool IsEnabled => _settings.Enabled;
 
+    /// <summary>
+    /// Opens the Snippets window for the "snippets" command word. Wired by the
+    /// composition root after the Snippets controller exists (a constructor
+    /// parameter would churn every test call site). Null (tests) only skips
+    /// the open; the command row still paints.
+    /// </summary>
+    public Action? OpenSnippets { get; set; }
+
     /// <summary>The gesture the shortcut service should register.</summary>
     public ShortcutGesture Gesture => _settings.Gesture();
 
@@ -327,6 +339,7 @@ public sealed class GlobalSearchController : IDisposable
             _listsPageError = null;
             _listItemsAlias = null;
             _listItemsError = null;
+            _commandPage = false;
             _scopeEntry = null;
             _emptyText = null;
             _keywordError = null;
@@ -398,6 +411,7 @@ public sealed class GlobalSearchController : IDisposable
             _listsPageError = null;
             _listItemsAlias = null;
             _listItemsError = null;
+            _commandPage = false;
             _scopeEntry = null;
             _emptyText = null;
             _keywordError = null;
@@ -472,6 +486,7 @@ public sealed class GlobalSearchController : IDisposable
             _listsPageError = null;
             _listItemsAlias = null;
             _listItemsError = null;
+            _commandPage = false;
             _scopeEntry = null;
             _emptyText = null;
             _recentOnly = false;
@@ -1469,6 +1484,35 @@ public sealed class GlobalSearchController : IDisposable
                 _aliases.Entries,
                 _pathTail);
         }
+        // Rule 3 (docs/Search-Commands-Logic.md): the typed command word paints
+        // ONE row above everything and stays a row of the same list, so the
+        // highlight, Up/Down, the count line and the empty card need no special
+        // case. The ordinary search below is untouched — a real folder named
+        // "snippets" is still one Down away.
+        SearchCommand? command = SearchCommands.Match(_query);
+        if (command is not null)
+        {
+            var commandRow = new GlobalSearchRow(
+                command.Word,
+                GlobalSearchSectionKind.Commands,
+                Name: command.Title,
+                Detail: command.Description);
+            result = result with
+            {
+                Sections = new[]
+                    {
+                        new GlobalSearchSection(
+                            GlobalSearchSectionKind.Commands,
+                            GlobalSearchFilter.CommandsTitle,
+                            GlobalSearchFilter.CommandsTitle,
+                            new[] { commandRow }),
+                    }
+                    .Concat(result.Sections)
+                    .ToList(),
+                FlatRows = new[] { commandRow }.Concat(result.FlatRows).ToList(),
+                VisibleCount = result.VisibleCount + 1,
+            };
+        }
         int selected = IndexOfSelected(result);
         _selected = selected;
         _paintedRows = result.FlatRows;
@@ -1979,12 +2023,65 @@ public sealed class GlobalSearchController : IDisposable
         }
     }
 
+    /// <summary>
+    /// A command row's Enter/click (docs/Search-Commands-Logic.md rule 5): the
+    /// four Global Search pages open right here through their existing open
+    /// methods; "snippets" closes Global Search first because the Snippets page
+    /// is its own focused window. The origin flag is set AFTER the open, so the
+    /// page's Back knows where it came from (rule 6).
+    /// Never throws.
+    /// </summary>
+    private void OnCommandRequested(IGlobalSearchView view, string word)
+    {
+        try
+        {
+            if (!view.IsVisible)
+                return;
+            SearchCommand? command = SearchCommands.Match(word);
+            if (command is null)
+                return;
+            if (command.Page == SearchCommandPage.Snippets)
+            {
+                // Same focus rule as opening a row: the page must own the next
+                // focus, never the app the owner came from.
+                CloseAfterOpening();
+                try { OpenSnippets?.Invoke(); } catch { }
+                return;
+            }
+            switch (command.Page)
+            {
+                case SearchCommandPage.MyLists:
+                    OpenListsPage(view);
+                    break;
+                case SearchCommandPage.FolderAliases:
+                    OpenAliasesPage(view);
+                    break;
+                case SearchCommandPage.Favourites:
+                    OpenFavouritesPage(view);
+                    break;
+                case SearchCommandPage.ExcludedFolders:
+                    OpenExclusionsPage(view);
+                    break;
+                default:
+                    return;
+            }
+            _commandPage = true;
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("globalsearch", AppLogger.ErrorCategory(ex));
+        }
+    }
+
     private void CloseFavouritesPage(IGlobalSearchView view)
     {
         try
         {
             _favouritesPageOpen = false;
             _favouritesPageError = null;
+            // This page already returns to the list, so a command origin only
+            // needs the flag cleared.
+            _commandPage = false;
             Paint(view);
         }
         catch (Exception ex)
@@ -2133,14 +2230,18 @@ public sealed class GlobalSearchController : IDisposable
         }
     }
 
-    /// <summary>Back from the Exclusions page returns to the settings page that opened it.</summary>
+    /// <summary>
+    /// Back from the Exclusions page returns to the settings page that opened
+    /// it, or to the search list when a command word opened it.
+    /// </summary>
     private void CloseExclusionsPage(IGlobalSearchView view)
     {
         try
         {
             _exclusionsPageOpen = false;
             _exclusionsPageError = null;
-            _settingsOpen = true;
+            _settingsOpen = !_commandPage;
+            _commandPage = false;
             Paint(view);
         }
         catch (Exception ex)
@@ -2239,14 +2340,18 @@ public sealed class GlobalSearchController : IDisposable
         }
     }
 
-    /// <summary>Back from the Aliases page returns to the settings page that opened it.</summary>
+    /// <summary>
+    /// Back from the Aliases page returns to the settings page that opened it,
+    /// or to the search list when a command word opened it.
+    /// </summary>
     private void CloseAliasesPage(IGlobalSearchView view)
     {
         try
         {
             _aliasesPageOpen = false;
             _aliasesPageError = null;
-            _settingsOpen = true;
+            _settingsOpen = !_commandPage;
+            _commandPage = false;
             Paint(view);
         }
         catch (Exception ex)
@@ -2405,7 +2510,10 @@ public sealed class GlobalSearchController : IDisposable
         }
     }
 
-    /// <summary>Back from the My lists page returns to the settings page that opened it.</summary>
+    /// <summary>
+    /// Back from the My lists page returns to the settings page that opened it,
+    /// or to the search list when a command word opened it.
+    /// </summary>
     private void CloseListsPage(IGlobalSearchView view)
     {
         try
@@ -2414,7 +2522,8 @@ public sealed class GlobalSearchController : IDisposable
             _listsPageError = null;
             _listItemsAlias = null;
             _listItemsError = null;
-            _settingsOpen = true;
+            _settingsOpen = !_commandPage;
+            _commandPage = false;
             Paint(view);
         }
         catch (Exception ex)
@@ -2869,11 +2978,13 @@ public sealed class GlobalSearchController : IDisposable
         };
         view.RowActionRequested += (action, path, isFolder) =>
             OnRowActionRequested(view, action, path, isFolder);
+        view.CommandRequested += word => OnCommandRequested(view, word);
         view.KeywordsSubmitted += (folder, file) => OnKeywordsSubmitted(view, folder, file);
         view.DismissRequested += (_, _) => Close();
         view.SettingsRequested += (_, _) =>
         {
             _settingsOpen = true;
+            _commandPage = false;
             view.SetRecorder(false, null, null);
             Paint(view);
         };

@@ -207,37 +207,43 @@ public sealed class SnippetStore
         }
     }
 
-    /// <summary>Moves one position up. False at the top or when missing. Never throws.</summary>
-    public bool MoveUp(string? trigger)
-    {
-        try
-        {
-            lock (_items)
-            {
-                int at = IndexOf(trigger);
-                if (at <= 0)
-                    return false;
-                (_items[at - 1], _items[at]) = (_items[at], _items[at - 1]);
-                return true;
-            }
-        }
-        catch
-        {
-            return false;
-        }
-    }
+    /// <summary>
+    /// Moves one place up among snippets in the same state. False at the top
+    /// of its group or when missing. Never throws.
+    /// </summary>
+    public bool MoveUp(string? trigger) => MoveWithinGroup(trigger, -1);
 
-    /// <summary>Moves one position down. False at the end or when missing. Never throws.</summary>
-    public bool MoveDown(string? trigger)
+    /// <summary>
+    /// Moves one place down among snippets in the same state. False at the
+    /// bottom of its group or when missing. Never throws.
+    /// </summary>
+    public bool MoveDown(string? trigger) => MoveWithinGroup(trigger, 1);
+
+    /// <summary>
+    /// Swaps with the nearest neighbour that shares this snippet's pause
+    /// state. The page draws ON and PAUSED as two groups, so a cross-group
+    /// swap would move a row with no visible effect (owner decision
+    /// 2026-11-19). Never throws.
+    /// </summary>
+    private bool MoveWithinGroup(string? trigger, int direction)
     {
         try
         {
             lock (_items)
             {
                 int at = IndexOf(trigger);
-                if (at < 0 || at >= _items.Count - 1)
+                if (at < 0)
                     return false;
-                (_items[at + 1], _items[at]) = (_items[at], _items[at + 1]);
+                bool enabled = _items[at].Enabled;
+                int neighbour = at + direction;
+                while (neighbour >= 0 && neighbour < _items.Count
+                       && _items[neighbour].Enabled != enabled)
+                {
+                    neighbour += direction;
+                }
+                if (neighbour < 0 || neighbour >= _items.Count)
+                    return false;
+                (_items[neighbour], _items[at]) = (_items[at], _items[neighbour]);
                 return true;
             }
         }

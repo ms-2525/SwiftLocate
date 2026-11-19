@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Search commands — the pictures</title>
+<style>
+  :root {
+    --ink: #1d2321;
+    --muted: #5c6662;
+    --line: #d7ddd9;
+    --bg: #f6f7f5;
+    --card: #ffffff;
+    --green: #2f6f4f;
+    --green-soft: #eaf3ee;
+    --amber: #9a6700;
+    --amber-soft: #fdf6e3;
+    --grey: #eef0ee;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 32px 24px 56px;
+    background: var(--bg);
+    color: var(--ink);
+    font: 15px/1.5 "Segoe UI", system-ui, sans-serif;
+  }
+  main { max-width: 1080px; margin: 0 auto; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 40px 0 14px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  .lead { margin: 0 0 8px; color: var(--muted); }
+  .shell { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 26px 26px 30px; }
+
+  /* ---------- flowchart ---------- */
+  .flow { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
+  .node {
+    border: 1px solid var(--line); border-radius: 10px; background: #fff;
+    padding: 12px 16px; max-width: 640px; margin: 0 auto; width: 100%;
+  }
+  .node.start, .node.end { border-radius: 999px; text-align: center; font-weight: 600; max-width: 520px; }
+  .node.start { background: var(--green-soft); border-color: #bcd8c8; color: var(--green); }
+  .node.end { background: var(--grey); }
+  .node.decision {
+    background: var(--amber-soft); border-color: #ecd9a6; color: #6b4a00;
+    font-weight: 600; text-align: center; max-width: 560px;
+  }
+  .node.step { text-align: center; }
+  .arrow { text-align: center; color: var(--muted); font-size: 20px; line-height: 1; margin: 6px 0; }
+
+  .branches { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; margin: 2px 0; }
+  .branch { position: relative; padding-left: 14px; border-left: 2px solid var(--line); }
+  .branch::before {
+    content: attr(data-tag); position: absolute; top: -10px; left: -9px;
+    background: var(--bg); color: var(--muted); font-size: 11px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: .06em; padding: 0 4px;
+  }
+  .branch.wide { grid-column: 1 / -1; }
+  .branch .node { max-width: none; margin: 0 0 8px; text-align: left; }
+  .branch .arrow { margin: 4px 0; }
+  .branch .end { text-align: center; }
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .split .branch { border-left-color: #c9d6cf; }
+
+  /* ---------- mind map ---------- */
+  .mindmap { display: grid; grid-template-columns: 250px 1fr; gap: 26px; align-items: start; }
+  .root {
+    position: sticky; top: 24px;
+    background: var(--green); color: #fff; border-radius: 16px; padding: 22px 18px;
+    font-weight: 700; font-size: 17px; text-align: center; line-height: 1.35;
+    box-shadow: 0 8px 20px rgba(47, 111, 79, .18);
+  }
+  .root small { display: block; font-weight: 400; font-size: 12px; opacity: .85; margin-top: 6px; }
+  .branches-map { display: flex; flex-direction: column; gap: 12px; }
+  .branch-card {
+    border: 1px solid var(--line); border-left: 6px solid var(--accent, var(--green));
+    border-radius: 10px; background: #fff; padding: 12px 16px;
+  }
+  .branch-card h3 { margin: 0 0 6px; font-size: 14px; letter-spacing: .04em; text-transform: uppercase; color: var(--accent, var(--green)); }
+  .branch-card ul { margin: 0; padding-left: 18px; color: var(--ink); }
+  .branch-card li { margin: 2px 0; }
+  .b-rules { --accent: #2f6f4f; }
+  .b-in { --accent: #3b6ea5; }
+  .b-know { --accent: #8a6d1f; }
+  .b-not { --accent: #9a5b5b; }
+  .b-none { --accent: #6b7470; }
+  .caption { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
+  @media (max-width: 820px) {
+    .branches, .split { grid-template-columns: 1fr; }
+    .mindmap { grid-template-columns: 1fr; }
+    .root { position: static; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Type a word to open a page</h1>
+  <p class="lead">The two pictures for <strong>docs/Search-Commands-Logic.md</strong>. The words of the rules are in that sheet; these pages show them drawn.</p>
+
+  <h2>Flowchart — from typing to the page</h2>
+  <section class="shell">
+    <div class="flow">
+      <div class="node start">You open Global Search and type in the box</div>
+      <div class="arrow">↓</div>
+
+      <div class="node decision">Is the whole box one of the five words?<br><span style="font-weight:400">snippets · mylists · myaliases · favourites · excluded<br>capitals and spaces before or after are ignored</span></div>
+
+      <div class="branches">
+        <div class="branch" data-tag="No">
+          <div class="node">Ordinary search, exactly as today: no Commands section</div>
+          <div class="arrow">↓</div>
+          <div class="node end">Files and folders below the box</div>
+        </div>
+        <div class="branch" data-tag="Yes">
+          <div class="node">Commands section at the very top, that row highlighted. The ordinary search still runs with the same words and paints below it, unchanged.</div>
+          <div class="arrow">↓</div>
+
+          <div class="node decision">Enter or click on the command row?</div>
+          <div class="split">
+            <div class="branch" data-tag="No">
+              <div class="node">Down, Up, typing and Esc all work as today.</div>
+              <div class="arrow">↓</div>
+              <div class="node end">The same list</div>
+            </div>
+            <div class="branch" data-tag="Yes">
+              <div class="node decision" style="margin-bottom:8px">Which word?</div>
+              <div class="branch wide" data-tag="snippets">
+                <div class="node">Global Search closes, then the Snippets window opens in the same place</div>
+                <div class="arrow">↓</div>
+                <div class="node end">Snippets page: add, edit, pause or delete</div>
+              </div>
+              <div class="branch wide" data-tag="the other four">
+                <div class="node">That page opens inside Global Search, exactly as its Manage… button does</div>
+                <div class="arrow">↓</div>
+                <div class="node">Back returns to the search list with the typed word still in the box</div>
+                <div class="arrow">↓</div>
+                <div class="node end">The same list you typed in</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="caption">Nothing is blocked and nothing is warned about: this feature opens pages that already exist, saves nothing, deletes nothing and changes no search result.</p>
+  </section>
+
+  <h2>Mind map — the whole feature on one page</h2>
+  <section class="shell">
+    <div class="mindmap">
+      <div class="root">
+        Type a word<br>to open a page
+        <small>Global Search only · five words</small>
+      </div>
+      <div class="branches-map">
+        <div class="branch-card b-in">
+          <h3>What goes in</h3>
+          <ul>
+            <li>One of five words typed in the Global Search box</li>
+            <li>Nothing chosen, confirmed or saved</li>
+          </ul>
+        </div>
+        <div class="branch-card b-rules">
+          <h3>Rules</h3>
+          <ul>
+            <li>Five fixed words, always available, never saved</li>
+            <li>Only when the whole box is that one word</li>
+            <li>Row on top; the ordinary search still runs below</li>
+            <li>One Enter or click opens it once</li>
+            <li>Back returns to the list with the word still there</li>
+            <li>Not search hits: no Favourites, History, Recent or open count</li>
+          </ul>
+        </div>
+        <div class="branch-card b-know">
+          <h3>Users should know</h3>
+          <ul>
+            <li>The five words are listed in Global Search settings</li>
+            <li>Commands are Global Search only — not the popup or the panel</li>
+            <li>The words are fixed; a change needs a new build</li>
+            <li>Snippets still starts closed; the row opens the page, not the switch</li>
+          </ul>
+        </div>
+        <div class="branch-card b-none">
+          <h3>The app blocks · the app warns</h3>
+          <ul>
+            <li>Nothing. Pages that already exist are opened; no figure, file or saved list is touched.</li>
+          </ul>
+        </div>
+        <div class="branch-card b-not">
+          <h3>Not this time</h3>
+          <ul>
+            <li>Short forms or a second spelling</li>
+            <li>The @ form as a command</li>
+            <li>Command rows in the Explorer popup, Open/Save popup or folder panel</li>
+            <li>Commands for on/off switches</li>
+            <li>Editing the five words on screen</li>
+            <li>Any change to the Snippets window's size or position</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

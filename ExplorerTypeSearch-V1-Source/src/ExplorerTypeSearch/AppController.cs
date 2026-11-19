@@ -801,6 +801,9 @@ public sealed class AppController : IDisposable
             },
             triggerReserved: aliases.Has,
             triggerListReserved: lists.Has);
+        // The "snippets" command word opens this page (docs/Search-Commands-
+        // Logic.md). Set here because the page is created after Global Search.
+        globalSearch.OpenSnippets = () => snippets.Open();
         var controller = new AppController(
             dispatcher,
             new KeyboardHookService(),

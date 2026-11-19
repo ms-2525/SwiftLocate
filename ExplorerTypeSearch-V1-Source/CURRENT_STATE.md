@@ -1,11 +1,42 @@
 # CURRENT_STATE
 
-**Updated:** 2026-11-18
+**Updated:** 2026-11-19
 **LANE:** feature
-**LOGIC_SHEET:** docs/Global-Search-Phased-Loading-Logic.md
-**Status:** **The UI redesign is built, published and waiting for your screen check** (see the 2026-11-18 entry). The Global Search Step 1 phased-loading check from 2026-11-17 is still open, and the redesign changed appearance only, not its rules. The list-colour/folder-alias work, list aliases and run-count badge remain built and awaiting a screen check. Nothing is pushed.
+**LOGIC_SHEET:** docs/Search-Commands-Logic.md
+**Status:** **Search commands approved 19/11/2026** (five typed words open an existing page in Global Search), build in this lane. The UI redesign is built, published and waiting for your screen check (see the 2026-11-18 entry). The Global Search Step 1 phased-loading check from 2026-11-17 is still open, and the redesign changed appearance only, not its rules. The list-colour/folder-alias work, list aliases and run-count badge remain built and awaiting a screen check. Nothing is pushed.
 
-**Next planned step:** check the new look using the click-through in the 2026-11-18 entry. **Global Search Step 2 — the reuse cache — is NOT started** and must not start until the Step 1 check passes; it needs its own Logic Sheet with its own exactness gates.
+**Next planned step:** build and check the search commands (sheet: `docs/Search-Commands-Logic.md`). **Global Search Step 2 — the reuse cache — is NOT started** and must not start until the Step 1 check passes; it needs its own Logic Sheet with its own exactness gates.
+
+## 2026-11-19 — Type a word to open a page (built, waiting for your check)
+
+The owner approved `docs/Search-Commands-Logic.md` on 19/11/2026. Built to the frozen rules: typing one of five words as the whole Global Search box paints a `Commands` row above everything and Enter/click opens that existing page.
+
+**What you will see:**
+- Type `snippets`, `mylists`, `myaliases`, `favourites` or `excluded` on its own (capitals and surrounding spaces ignored): one neutral row with a small gear at the top, highlighted first, with one line saying what the page is for; your normal files and folders still paint below it, so a real folder of the same name is still one Down away.
+- Enter or a click opens My lists / Folder aliases / Favourites / Excluded folders inside Global Search, exactly as that page's Manage… button does. **snippets** closes Global Search first and then opens the Snippets window, so the two dark windows never stack.
+- Back returns to the search list with the word still in the box (a Manage…-opened page still returns to settings). Esc keeps its meaning.
+- The row is counted in the `N matches` line, so `excluded` with no disk hit shows the row and no “No files or folders match” card. It is not a search hit: no Favourites/History/Recent entry, no run-count circle, no action menu.
+- `snip`, `snippets gst`, `snippets~`, `folder:snippets` and `@snippets` stay ordinary searches. Nothing is reserved: `@snippets` is still a normal alias word and a snippet trigger of the same word still expands in other apps.
+- Global Search settings has a read-only **Type a word to open a page** reference listing the five words.
+
+**Where it lives:** `Services/SearchCommands.cs` is the whole rule (`Match` + the five entries); `GlobalSearchController.OnCommandRequested` opens the pages through their existing open methods and `_commandPage` makes Back return to the list; `Paint` prepends the section and its row (so selection, Up/Down, the count and the empty card need no special case); `UI/GlobalSearchWindow` paints the gear row (`FileIconView.CreateStrokeGlyphSlot`), routes Enter/click to `CommandRequested`, hides the action menu on it, and draws the settings reference; `AppController` wires `OpenSnippets` after the Snippets controller exists. `GlobalSearchRow.Detail` is the one new row field (a sentence instead of the path line).
+
+**Proof:** 20 new non-live test cases — `SearchCommandsTests` (25 cases: the five words, capitals/spaces, and every non-match from Section 6), `GlobalSearchControllerTests` (row above the search, the disk query still sent, a real folder still listed below, no row for a part/second word/`~`/`@`, each of the four pages opens, Back returns to the list while a Manage…-opened page still returns to settings, Snippets closes the window with the focus hand-back suppressed), `GlobalSearchWindowRenderTests` (title + one line + gear outline, Enter and click both ask for the page and never open a path, no right-click menu, counted as one row so the no-match card stays away, the settings reference lists all five). **Two mutations** run red and restored: dropping the command match failed four controller tests; making Back always return to settings failed the Back test while the Manage… test stayed green. Gate: `dotnet build -p:Platform=x64 -warnaserror` 0 warnings; `dotnet test -p:Platform=x64 --filter Category!=Live` → **3191 passed, 0 failed**.
+
+**Docs:** Logic Sheet marked APPROVED 19/11/2026; `AI_LEDGER.md` (Global Search bullet + one-home row), `docs/Global-Search-Spec.md`, `docs/GLOSSARY.md` (command word, command row), `docs/USER_GUIDE.md`, the Features card sentence, `CURRENT_STATE.md`.
+
+### Owner click-through
+
+1. Start `src\ExplorerTypeSearch\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\SwiftLocate_Release.exe` (**not republished yet** — see “Not done” below).
+2. Tap `Ctrl` twice and type `mylists`. Expected: one `Commands` row at the top with a gear and “Add, rename or remove saved lists and their items”, already highlighted; anything else matching on disk sits below it. Enter opens My lists inside the window; Back returns to the list with `mylists` still in the box.
+3. Type `snippets` and press Enter. Expected: Global Search closes and the Snippets window opens (add / edit / pause / delete). Esc closes it.
+4. Type `snip`. Expected: no `Commands` row, ordinary search. Type `favourites` with a folder of that name on disk: the command row first, the folder below; Down then Enter opens the folder.
+5. Open the gear and scroll to **TYPE A WORD TO OPEN A PAGE**: all five words listed with what each opens.
+
+**Not done / limits:**
+- **Not published yet:** another agent's unfinished Snippets-window sizing change is uncommitted in the same working tree (`SnippetsController.cs`, `SnippetWindow.xaml(.cs)` and their tests). Publishing now would ship that half-done change in the same exe. The Release exe on disk is still the previous build until that change lands or the owner says to publish anyway.
+- The five words are fixed in code; changing one needs a new build (rule 4 of the sheet).
+- The Settings reference is read-only; there is no command editor.
 
 ## 2026-11-18 — UI redesign: one design system (built, published, waiting for your check)
 

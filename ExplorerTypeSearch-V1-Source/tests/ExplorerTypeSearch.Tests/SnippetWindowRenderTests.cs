@@ -59,6 +59,30 @@ public sealed class SnippetWindowRenderTests : IDisposable
         }
     }
 
+    /// <summary>The snippet rows, in the order the page shows them.</summary>
+    private static List<Border> Rows(Window window) =>
+        ((StackPanel)window.FindName("SnippetList")!).Children
+            .OfType<Border>()
+            .Where(row => AutomationProperties.GetAutomationId(row) == "ExplorerTypeSearch.SnippetRow")
+            .ToList();
+
+    private static List<(string Id, string Name)> ListParts(Window window) =>
+        ((StackPanel)window.FindName("SnippetList")!).Children
+            .OfType<Border>()
+            .Select(row => (
+                AutomationProperties.GetAutomationId(row),
+                AutomationProperties.GetName(row)))
+            .ToList();
+
+    private static double GlyphOpacity(Border row, string suffix)
+    {
+        var actions = ((Grid)row.Child).Children.OfType<StackPanel>().Single(
+            p => AutomationProperties.GetAutomationId(p) == "ExplorerTypeSearch.SnippetRowActions");
+        return actions.Children.OfType<Border>().Single(
+            b => AutomationProperties.GetAutomationId(b) == "ExplorerTypeSearch.SnippetRow" + suffix)
+            .Opacity;
+    }
+
     [Fact]
     public void Render_DrawsEverySnippetAndTheMasterState()
     {
@@ -77,8 +101,9 @@ public sealed class SnippetWindowRenderTests : IDisposable
                 false));
 
             var list = (StackPanel)window.FindName("SnippetList")!;
-            Assert.Equal(2, list.Children.Count);
-            List<Border> rows = list.Children.OfType<Border>().ToList();
+            Assert.Equal(4, list.Children.Count);
+            List<Border> rows = Rows(window);
+            Assert.Equal(2, rows.Count);
             Assert.Equal("@gm@", AutomationProperties.GetName(rows[0]));
             Assert.Equal("sig", AutomationProperties.GetName(rows[1]));
 
@@ -91,6 +116,53 @@ public sealed class SnippetWindowRenderTests : IDisposable
             Border chip = Descendants<Border>(rows[1]).Single(
                 b => AutomationProperties.GetAutomationId(b) == "ExplorerTypeSearch.SnippetRowToggle");
             Assert.Contains(Descendants<TextBlock>(chip), t => t.Text == "PAUSE");
+        });
+    }
+
+    /// <summary>
+    /// The list is one table split into ON and PAUSED (owner decision
+    /// 2026-11-19): each group appears once, keeps the saved order inside it,
+    /// carries its count, and its rows never offer a move that crosses the
+    /// group edge.
+    /// </summary>
+    [Fact]
+    public void Render_GroupsOnThenPaused_AndStopsArrowsAtGroupEdges()
+    {
+        RunOnSta(window =>
+        {
+            var view = (ISnippetView)window;
+            view.Render(new SnippetPageState(
+                true,
+                [
+                    new SnippetItem("a-on", "one", true),
+                    new SnippetItem("b-paused", "two", false),
+                    new SnippetItem("c-on", "three", true),
+                ],
+                null,
+                null,
+                null,
+                false));
+
+            Assert.Equal(
+                new[]
+                {
+                    "ExplorerTypeSearch.SnippetGroup:On, 2",
+                    "ExplorerTypeSearch.SnippetRow:a-on",
+                    "ExplorerTypeSearch.SnippetRow:c-on",
+                    "ExplorerTypeSearch.SnippetGroup:Paused, 1",
+                    "ExplorerTypeSearch.SnippetRow:b-paused",
+                },
+                ListParts(window).Select(part => $"{part.Id}:{part.Name}").ToArray());
+
+            List<Border> rows = Rows(window);
+            // First ON row: no ▲, ▼ allowed. Last ON row: the mirror.
+            Assert.Equal(0.25, GlyphOpacity(rows[0], "Up"));
+            Assert.Equal(1.0, GlyphOpacity(rows[0], "Down"));
+            Assert.Equal(1.0, GlyphOpacity(rows[1], "Up"));
+            Assert.Equal(0.25, GlyphOpacity(rows[1], "Down"));
+            // The only PAUSED row has no move at all.
+            Assert.Equal(0.25, GlyphOpacity(rows[2], "Up"));
+            Assert.Equal(0.25, GlyphOpacity(rows[2], "Down"));
         });
     }
 
@@ -263,9 +335,9 @@ public sealed class SnippetWindowRenderTests : IDisposable
             var close = (ShapePath)window.FindName("CloseGlyphIcon")!;
             Assert.Equal(red, ((SolidColorBrush)close.Stroke).Color);
 
-            var list = (StackPanel)window.FindName("SnippetList")!;
-            var row = (Border)list.Children[0];
-            var actions = (StackPanel)((Grid)row.Child).Children[1];
+            var row = Rows(window)[0];
+            var actions = ((Grid)row.Child).Children.OfType<StackPanel>().Single(
+                p => AutomationProperties.GetAutomationId(p) == "ExplorerTypeSearch.SnippetRowActions");
             var deleteGlyph = (ShapePath)((Border)actions.Children[^1]).Child;
             Assert.Equal(red, ((SolidColorBrush)deleteGlyph.Stroke).Color);
         });

@@ -23,7 +23,7 @@
 - **Optional inputs & defaults:**
   - Per-snippet pause switch (Default: ON / fires).
   - Master switch (Default: OFF — a fresh install expands nothing until the owner turns it on).
-  - Row order (Default: newest at the bottom; ▲/▼ reorder, saved).
+  - Row order (Default: newest at the bottom; ▲/▼ reorder inside the row's ON or PAUSED group, saved).
 
 ## 2. Core Business Rules & 4-Path Data Flow
 - **Rule 1 (Master switch):** ON installs the snippet listener once and keeps it for the whole app run. OFF removes it, forgets the typing buffer, and writes nothing. The Snippets page still opens and still saves snippets while OFF.
@@ -127,12 +127,12 @@ Expected outcomes are literals, so the domain test copies these exact rows.
 
 ## 7. Snippets Page (owner-facing spec for visual review)
 
-- One standalone window, dark theme, **720 × 640** at 100% DPI, minimum 420 × 320, centred horizontally and placed one-third of the way down the monitor under the mouse (the same placement as Global Search). Single instance, created lazily; Esc or × hides it and the next open reuses it.
+- One standalone window, dark theme, **the same size as Global Search** (1352 × 858 DIPs at 100%, shrunk to fit a smaller work area), centred horizontally and placed one-third of the way down the monitor under the mouse (the same placement and size as Global Search). Single instance, created lazily; Esc or × hides it and the next open reuses it.
 - **Header band (draggable):** title **Snippets**, count line **(3 snippets)**, the master switch pill **ON / OFF**, and a close **×** on the right.
 - **× colour:** every × in the app — this close, a row delete, and a remove favourite/exclusion — is the shared **CloseGlyph red** (`#F87171`), brightening to `#FCA5A5` on hover.
 - **List toolbar:** **Saved snippets** on the left and **+ Add snippet** on the right. The add form is hidden until **+ Add snippet** is pressed (or a row's text is clicked to edit), so the list is the default view.
 - **Add / edit card (revealed on request):** a one-line **Trigger** box, a three-line **Expansion** box, the action button **Add** (becomes **Save** while editing), and **Cancel**, which closes the form in both modes. The card title reads **New snippet** or **Editing @gm@**. Esc closes the card before it closes the window.
-- **List:** rows in saved order. Each row shows the trigger (highlight colour), a one-line preview of the expansion beneath it, a **PAUSE / ON** chip, and **▲ ▼ ×** buttons. ▲ disabled on the first row, ▼ disabled on the last.
+- **List:** one table, split into an **ON** group and a **PAUSED** group, each in saved order — the state is never mixed down the list. Column headings **TRIGGER · EXPANSION · ACTIONS** sit above the rows and thin rules separate them. Each row shows the trigger (highlight colour) with a one-line preview of the expansion beside it, then the **ON / PAUSE** chip and **▲ ▼ ×**. ▲ and ▼ reorder inside the row's own group and are dimmed at that group's first and last row. Clicking anywhere on the row opens it for editing; the chip and glyphs act on their own.
 - **Empty list:** **No snippets yet. Use + Add snippet to create one.**
 - **Duplicate trigger:** typing a saved trigger (ignoring case) shows **That trigger is already used.** and dims the Add/Save button before it can be pressed; the save is still refused by the store.
 - **A folder alias's word:** typing an alias-shaped trigger that a saved alias owns shows **That word is a folder alias — pick a different trigger.** and dims Add the same way. The trigger box still types normally; the hint only refuses the save.

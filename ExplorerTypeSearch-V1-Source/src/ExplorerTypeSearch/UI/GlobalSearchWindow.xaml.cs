@@ -61,6 +61,19 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     // both need the 12px box, so the call site passes glyphSize: 12.
     private static readonly Geometry ResetGeometry = Freeze(
         "M10.09,7.33 A4.3,4.3 0 1 1 8.15,2.28 M7.33,0.24 L8.15,2.28 L5.97,2.58");
+    // The gear button's own outline, reused by the command row so a typed
+    // command word reads as "opens a setting, not a folder"
+    // (docs/Search-Commands-Logic.md rule 4).
+    private static readonly Geometry GearGeometry = Freeze(
+        "M 12.2,5.5 A 5.8,5.8 0 0,1 12.2,7.5 L 10.9,7.3 A 4.5,4.5 0 0,1 10.2,9.1 "
+        + "L 11.3,9.8 A 5.8,5.8 0 0,1 9.8,11.3 L 9.1,10.2 A 4.5,4.5 0 0,1 7.3,10.9 "
+        + "L 7.5,12.2 A 5.8,5.8 0 0,1 5.5,12.2 L 5.7,10.9 A 4.5,4.5 0 0,1 3.9,10.2 "
+        + "L 3.2,11.3 A 5.8,5.8 0 0,1 1.7,9.8 L 2.8,9.1 A 4.5,4.5 0 0,1 2.1,7.3 "
+        + "L 0.8,7.5 A 5.8,5.8 0 0,1 0.8,5.5 L 2.1,5.7 A 4.5,4.5 0 0,1 2.8,3.9 "
+        + "L 1.7,3.2 A 5.8,5.8 0 0,1 3.2,1.7 L 3.9,2.8 A 4.5,4.5 0 0,1 5.7,2.1 "
+        + "L 5.5,0.8 A 5.8,5.8 0 0,1 7.5,0.8 L 7.3,2.1 A 4.5,4.5 0 0,1 9.1,2.8 "
+        + "L 9.8,1.7 A 5.8,5.8 0 0,1 11.3,3.2 L 10.2,3.9 A 4.5,4.5 0 0,1 10.9,5.7 "
+        + "L 12.2,5.5 Z M 4.6,6.5 A 1.9,1.9 0 1,0 8.4,6.5 A 1.9,1.9 0 1,0 4.6,6.5 Z");
 
     private bool _visible;
     private bool _rowsEntranced;
@@ -1033,6 +1046,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         IReadOnlyList<string> words)
     {
         Brush iconBrush = KindBrush(row.Kind) ?? AppTheme.Brush("MatchHighlight");
+        bool command = row.Kind == GlobalSearchSectionKind.Commands;
 
         // Owner policy (2026-11-14): the curated lists keep their defined
         // folder colours — Favourites pink, History and Recent grey — while
@@ -1045,7 +1059,15 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         // small batches afterwards, exactly like the Explorer popup.
         bool curatedFolder = row.IsFolder && row.Kind != GlobalSearchSectionKind.Results;
         Border iconHost;
-        if (curatedFolder)
+        if (command)
+        {
+            // A command opens a setting, not a folder: the gear button's own
+            // outline in the neutral colour (docs/Search-Commands-Logic.md
+            // rule 4). Same slot size and column as every other row icon.
+            iconHost = FileIconView.CreateStrokeGlyphSlot(
+                GearGeometry, AppTheme.Brush("MutedText"));
+        }
+        else if (curatedFolder)
         {
             iconHost = FileIconView.CreateGlyphSlot(FolderGeometry, iconBrush);
         }
@@ -1091,6 +1113,12 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             pathText.Text = row.Kind == GlobalSearchSectionKind.List && !row.IsFolder
                 ? "File not found"
                 : "Folder not found";
+        }
+        else if (command)
+        {
+            // The second line tells what the page is for instead of a path.
+            pathText.Text = row.Detail ?? string.Empty;
+            HighlightPartsBehavior.SetGapBrush(pathText, AppTheme.Brush("SubPathForeground"));
         }
         else
         {
@@ -1155,7 +1183,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             Background = Brushes.Transparent,
             SnapsToDevicePixels = true,
             Cursor = Cursors.Hand,
-            ToolTip = row.Path,
+            ToolTip = command ? row.Detail : row.Path,
             Child = content,
             Tag = selected,
         };
@@ -1164,6 +1192,13 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         RenderOptions.SetClearTypeHint(border, ClearTypeHint.Enabled);
         string path = rowPath;
         bool isFolder = rowIsFolder;
+        if (command)
+        {
+            // A command row asks for its page; it is not a path, so it has no
+            // action menu either (docs/Search-Commands-Logic.md rule 3).
+            border.MouseLeftButtonDown += (_, _) => CommandRequested?.Invoke(path);
+            return border;
+        }
         if (row.Kind == GlobalSearchSectionKind.FolderAlias)
         {
             // A picker row types its alias into the box; it does not open the
@@ -1354,6 +1389,8 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         if (_selectedIndex < 0 || _selectedIndex >= _visibleRows.Count)
             return;
         GlobalSearchRow row = _visibleRows[_selectedIndex];
+        if (row.Kind == GlobalSearchSectionKind.Commands)
+            return;
         RowMenuRequested?.Invoke(row.Path, row.IsFolder);
     }
 
@@ -1362,6 +1399,8 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         if (_selectedIndex < 0 || _selectedIndex >= _visibleRows.Count)
             return;
         GlobalSearchRow row = _visibleRows[_selectedIndex];
+        if (row.Kind == GlobalSearchSectionKind.Commands)
+            return;
         RowActionRequested?.Invoke(action, row.Path, row.IsFolder);
     }
 
@@ -1518,6 +1557,11 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             SettingsHost.Children.Add(SettingsGroup("Shortcuts"));
             SettingsHost.Children.Add(BuildShortcutReference());
 
+            // Rule 10: the five command words are listed here because nothing
+            // else on screen reveals them (docs/Search-Commands-Logic.md).
+            SettingsHost.Children.Add(SettingsGroup("Type a word to open a page"));
+            SettingsHost.Children.Add(BuildCommandReference());
+
             if (changed)
             {
                 SettingsHost.Children.Add(new Border { Height = 2 });
@@ -1567,17 +1611,40 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             new[] { KeyCap("Enter"), KeyCap("Esc") },
             "Favourites and Excluded folders pages: Enter adds the typed path, Esc clears the box then goes back."));
 
-        return new Border
-        {
-            Padding = new Thickness(12, 10, 12, 10),
-            Margin = new Thickness(0, 0, 0, 6),
-            CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", 9),
-            Background = AppTheme.Brush("QueryBarBackground"),
-            BorderBrush = AppTheme.Brush("QueryBarBorder"),
-            BorderThickness = new Thickness(1),
-            Child = rows,
-        };
+        return ReferenceBox(rows);
     }
+
+    /// <summary>
+    /// The five command words and the page each opens, read-only. Reuses the
+    /// shortcut reference's key caps and panel so the two references look the
+    /// same (docs/Search-Commands-Logic.md rule 10).
+    /// </summary>
+    private UIElement BuildCommandReference()
+    {
+        var rows = new StackPanel();
+        bool first = true;
+        foreach (SearchCommand command in SearchCommands.All)
+        {
+            rows.Children.Add(ShortcutLine(
+                new[] { KeyCap(command.Word) },
+                "opens " + command.Title,
+                first));
+            first = false;
+        }
+        return ReferenceBox(rows);
+    }
+
+    /// <summary>One read-only reference panel (shortcuts, command words).</summary>
+    private static UIElement ReferenceBox(UIElement child) => new Border
+    {
+        Padding = new Thickness(12, 10, 12, 10),
+        Margin = new Thickness(0, 0, 0, 6),
+        CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", 9),
+        Background = AppTheme.Brush("QueryBarBackground"),
+        BorderBrush = AppTheme.Brush("QueryBarBorder"),
+        BorderThickness = new Thickness(1),
+        Child = child,
+    };
 
     private Grid ShortcutLine(IReadOnlyList<UIElement> keys, string description, bool first = false)
     {
@@ -3653,6 +3720,11 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         if (_selectedIndex < 0 || _selectedIndex >= _visibleRows.Count)
             return;
         GlobalSearchRow row = _visibleRows[_selectedIndex];
+        if (row.Kind == GlobalSearchSectionKind.Commands)
+        {
+            CommandRequested?.Invoke(row.Path);
+            return;
+        }
         if (row.Kind == GlobalSearchSectionKind.FolderAlias)
         {
             PickAlias(row.Name);
@@ -3801,6 +3873,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
 
     public event Action<string>? QueryChanged;
     public event Action<string, bool>? RowActivated;
+    public event Action<string>? CommandRequested;
     public event Action<string, bool>? RowMenuRequested;
     public event Action<int>? SelectionChanged;
     public event Action<GlobalSearchAction, string, bool>? RowActionRequested;

@@ -63,6 +63,7 @@ public partial class SnippetWindow : Window, ISnippetView
     {
         InitializeComponent();
         PanelDepth.Attach((Grid)Content, RootBorder);
+        TableHeader.Child = BuildTableHeader();
         TriggerBox.Focusable = true;
     }
 
@@ -151,9 +152,10 @@ public partial class SnippetWindow : Window, ISnippetView
             AddCard.Visibility = state.AddFormOpen ? Visibility.Visible : Visibility.Collapsed;
 
             SnippetList.Children.Clear();
-            for (int i = 0; i < _items.Count; i++)
-                SnippetList.Children.Add(BuildRow(_items[i], i, _items.Count));
+            PaintGroups();
             EmptyText.Visibility = _items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            // The column headings describe rows; with none, the page stays quiet.
+            TableHeader.Visibility = _items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
 
             ErrorText.Text = state.Error ?? string.Empty;
             ErrorText.Visibility = string.IsNullOrEmpty(state.Error)
@@ -211,7 +213,113 @@ public partial class SnippetWindow : Window, ISnippetView
         catch { }
     }
 
-    private Border BuildRow(SnippetItem item, int index, int count)
+    /// <summary>
+    /// The three columns every table row and the one column-heading row share.
+    /// Declared once: a heading can never drift off its column. State is not a
+    /// column: the group heading already names it, and the ON / PAUSE chip is
+    /// one of the row's actions.
+    /// </summary>
+    private static readonly double TriggerColumnWidth = 300;
+    private static readonly double ActionsColumnWidth = 118;
+
+    private static void AddTableColumns(Grid grid)
+    {
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(TriggerColumnWidth) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ActionsColumnWidth) });
+    }
+
+    private static TextBlock ColumnHeading(string text)
+    {
+        return new TextBlock
+        {
+            Text = text,
+            FontSize = AppTheme.FontSize("MetaFontSize", 10),
+            FontWeight = FontWeights.Medium,
+            Foreground = AppTheme.Brush("HintText"),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+    }
+
+    /// <summary>
+    /// The sticky heading row above the scrolling list (TRIGGER · EXPANSION ·
+    /// STATE · ACTIONS), built from the same columns as every row.
+    /// </summary>
+    private static Grid BuildTableHeader()
+    {
+        var grid = new Grid();
+        AddTableColumns(grid);
+        for (int column = 0; column < 3; column++)
+        {
+            TextBlock heading = ColumnHeading(column switch
+            {
+                0 => "TRIGGER",
+                1 => "EXPANSION",
+                _ => "ACTIONS",
+            });
+            // Keep the headings off the chip and glyphs, like the row content.
+            if (column < 2)
+                heading.Margin = new Thickness(0, 0, 16, 0);
+            Grid.SetColumn(heading, column);
+            grid.Children.Add(heading);
+        }
+        return grid;
+    }
+
+    /// <summary>
+    /// Paints the saved list as an ON group and a PAUSED group, each in saved
+    /// order (owner decision 2026-11-19). A group that holds nothing is not
+    /// drawn, so a one-state list keeps a single heading.
+    /// </summary>
+    private void PaintGroups()
+    {
+        AddGroup("On", "EngineStatusRunning");
+        AddGroup("Paused", "MutedText");
+    }
+
+    private void AddGroup(string label, string brushToken)
+    {
+        List<SnippetItem> group = _items.Where(item => item.Enabled == (label == "On")).ToList();
+        if (group.Count == 0)
+            return;
+        SnippetList.Children.Add(BuildGroupHeader(label, brushToken, group.Count));
+        for (int i = 0; i < group.Count; i++)
+        {
+            // Reordering never crosses a group boundary: a row at the top of
+            // its group takes a dimmed ▲, one at the bottom a dimmed ▼.
+            SnippetList.Children.Add(BuildRow(
+                group[i], canUp: i > 0, canDown: i < group.Count - 1, lastInGroup: i == group.Count - 1));
+        }
+    }
+
+    /// <summary>
+    /// One group caption: the list-section label the design system already
+    /// names (meta, caps, its own colour), aligned to the trigger column. No
+    /// rules around it — the table already draws a rule above, and a second
+    /// pair turned the top of the list into hatching.
+    /// </summary>
+    private static Border BuildGroupHeader(string label, string brushToken, int count)
+    {
+        var text = new TextBlock
+        {
+            Text = $"{label.ToUpperInvariant()} · {count}",
+            FontSize = AppTheme.FontSize("MetaFontSize", 10),
+            FontWeight = FontWeights.Medium,
+            Foreground = AppTheme.Brush(brushToken),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var host = new Border
+        {
+            Margin = new Thickness(10, 16, 10, 2),
+            Child = text,
+        };
+        System.Windows.Automation.AutomationProperties.SetName(host, $"{label}, {count}");
+        System.Windows.Automation.AutomationProperties.SetAutomationId(
+            host, "ExplorerTypeSearch.SnippetGroup");
+        return host;
+    }
+
+    private Border BuildRow(SnippetItem item, bool canUp, bool canDown, bool lastInGroup)
     {
         var trigger = new TextBlock
         {
@@ -220,6 +328,9 @@ public partial class SnippetWindow : Window, ISnippetView
             FontWeight = AppTheme.PillFontWeight(),
             Foreground = AppTheme.Brush("MatchHighlight"),
             TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center,
+            // 32 characters is the longest trigger; the gap keeps it off the preview.
+            Margin = new Thickness(0, 0, 16, 0),
         };
         var preview = new TextBlock
         {
@@ -227,55 +338,76 @@ public partial class SnippetWindow : Window, ISnippetView
             FontSize = AppTheme.FontSize("SubPathFontSize", 12),
             Foreground = AppTheme.Brush("SecondaryText"),
             TextTrimming = TextTrimming.CharacterEllipsis,
-            Margin = new Thickness(0, 1, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 16, 0),
         };
-        var text = new StackPanel { Background = Brushes.Transparent, Cursor = Cursors.Hand };
-        text.Children.Add(trigger);
-        text.Children.Add(preview);
-        string actionTrigger = item.Trigger;
-        text.MouseLeftButtonDown += (_, e) =>
-        {
-            e.Handled = true;
-            EditRequested?.Invoke(actionTrigger);
-        };
+
+        var state = BuildPauseChip(item);
+        state.Margin = new Thickness(0, 0, 6, 0);
 
         var actions = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(8, 0, 0, 0),
         };
-        actions.Children.Add(BuildPauseChip(item));
+        System.Windows.Automation.AutomationProperties.SetAutomationId(
+            actions, "ExplorerTypeSearch.SnippetRowActions");
+        string actionTrigger = item.Trigger;
+        actions.Children.Add(state);
         actions.Children.Add(BuildGlyphButton(
-            UpGeometry, "Move up", "Up", enabled: index > 0,
+            UpGeometry, "Move up", "Up", enabled: canUp,
             () => MoveUpRequested?.Invoke(actionTrigger)));
         actions.Children.Add(BuildGlyphButton(
-            DownGeometry, "Move down", "Down", enabled: index < count - 1,
+            DownGeometry, "Move down", "Down", enabled: canDown,
             () => MoveDownRequested?.Invoke(actionTrigger)));
         actions.Children.Add(BuildGlyphButton(
             RemoveGeometry, "Delete snippet", "Remove", enabled: true,
             () => RemoveRequested?.Invoke(actionTrigger), danger: true));
 
         var content = new Grid();
-        content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(text, 0);
-        Grid.SetColumn(actions, 1);
-        content.Children.Add(text);
+        AddTableColumns(content);
+        Grid.SetColumn(trigger, 0);
+        Grid.SetColumn(preview, 1);
+        Grid.SetColumn(actions, 2);
+        content.Children.Add(trigger);
+        content.Children.Add(preview);
         content.Children.Add(actions);
+        if (!lastInGroup)
+        {
+            // A hairline between rows, not a gap: the list reads as one table.
+            var divider = new Border
+            {
+                Height = 1,
+                Background = AppTheme.Brush("DividerBrush"),
+                VerticalAlignment = VerticalAlignment.Bottom,
+                Margin = new Thickness(-10, 0, -10, 0),
+                IsHitTestVisible = false,
+            };
+            Grid.SetColumnSpan(divider, 3);
+            content.Children.Add(divider);
+        }
 
         var row = new Border
         {
-            MinHeight = 52,
-            Padding = AppTheme.Thickness("RowContentMargin", new Thickness(10, 6, 10, 6)),
-            CornerRadius = AppTheme.CornerRadius("SmallCornerRadius", 9),
-            Background = Brushes.Transparent,
+            MinHeight = 44,
+            Padding = new Thickness(10, 5, 10, 5),
+            CornerRadius = AppTheme.CornerRadius("RowCornerRadius", 9),
             Child = content,
             ToolTip = item.Trigger,
             SnapsToDevicePixels = true,
-            Margin = new Thickness(0, 0, 0, 2),
+            Cursor = Cursors.Hand,
+        };
+        // The whole row is the edit target; the chips and glyphs handle their
+        // own clicks first, and every list in the app shares this chrome.
+        RowChrome.Wire(row);
+        row.MouseLeftButtonDown += (_, e) =>
+        {
+            e.Handled = true;
+            EditRequested?.Invoke(actionTrigger);
         };
         System.Windows.Automation.AutomationProperties.SetName(row, item.Trigger);
+        System.Windows.Automation.AutomationProperties.SetAutomationId(
+            row, "ExplorerTypeSearch.SnippetRow");
         RenderOptions.SetClearTypeHint(row, ClearTypeHint.Enabled);
         return row;
     }
@@ -294,7 +426,7 @@ public partial class SnippetWindow : Window, ISnippetView
         };
         var chip = new Border
         {
-            Height = 21,
+            Height = 20,
             Padding = new Thickness(7, 0, 7, 0),
             CornerRadius = AppTheme.CornerRadius("ControlCornerRadius", 6),
             BorderThickness = new Thickness(1),

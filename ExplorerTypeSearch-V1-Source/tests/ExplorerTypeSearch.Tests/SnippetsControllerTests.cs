@@ -122,6 +122,18 @@ public sealed class SnippetsControllerTests
         Assert.Empty(ctx.View.Last.Items);
     }
 
+    /// <summary>
+    /// One size for both pages (owner request 2026-11-19): the Snippets page
+    /// is Global Search's size, read from the same constants so a later resize
+    /// of one can never leave the other behind.
+    /// </summary>
+    [Fact]
+    public void PageSize_IsGlobalSearchsSize()
+    {
+        Assert.Equal(GlobalSearchController.BaseWidth, SnippetsController.BaseWidth);
+        Assert.Equal(GlobalSearchController.BaseHeight, SnippetsController.BaseHeight);
+    }
+
     [Fact]
     public void BeginAdd_OpensTheFormAndFocusesTheTrigger()
     {
@@ -317,13 +329,15 @@ public sealed class SnippetsControllerTests
     {
         Ctx ctx = Build(
             new SnippetItem("one", "1", true),
-            new SnippetItem("two", "2", true));
+            new SnippetItem("two", "2", true),
+            new SnippetItem("three", "3", true));
         ctx.Controller.Open();
 
-        ctx.View.RaiseToggle("one");
-        Assert.False(ctx.SavedItems[0].Enabled);
+        ctx.View.RaiseToggle("three");
+        Assert.False(ctx.SavedItems[2].Enabled);
         Assert.Equal(1, ctx.Writes[0]);
 
+        // Reordering stays inside a row's own group (owner decision 2026-11-19).
         ctx.View.RaiseMoveDown("one");
         Assert.Equal("two", ctx.SavedItems[0].Trigger);
         Assert.Equal("one", ctx.SavedItems[1].Trigger);
@@ -333,10 +347,16 @@ public sealed class SnippetsControllerTests
         Assert.Equal("one", ctx.SavedItems[0].Trigger);
         Assert.Equal(3, ctx.Writes[0]);
 
+        // Alone in its group: neither arrow moves it, so nothing is saved.
+        ctx.View.RaiseMoveUp("three");
+        ctx.View.RaiseMoveDown("three");
+        Assert.Equal("three", ctx.SavedItems[2].Trigger);
+        Assert.Equal(3, ctx.Writes[0]);
+
         ctx.View.RaiseRemove("two");
-        Assert.Single(ctx.SavedItems);
+        Assert.Equal(2, ctx.SavedItems.Count());
         Assert.Equal(4, ctx.Writes[0]);
-        Assert.Single(ctx.Expander.Items!);
+        Assert.Equal(2, ctx.Expander.Items!.Count());
     }
 
     [Fact]

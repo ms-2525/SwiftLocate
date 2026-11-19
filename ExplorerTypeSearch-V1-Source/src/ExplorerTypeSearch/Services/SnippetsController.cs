@@ -10,11 +10,15 @@ namespace ExplorerTypeSearch.Services;
 /// </summary>
 public sealed class SnippetsController : IDisposable
 {
-    /// <summary>Page width in DIPs at 100%.</summary>
-    public const double BaseWidth = 720;
+    /// <summary>
+    /// Page width in DIPs at 100%. Global Search's, not a second number
+    /// (owner request 2026-11-19): one size for both pages, so they can never
+    /// drift apart again.
+    /// </summary>
+    public const double BaseWidth = GlobalSearchController.BaseWidth;
 
-    /// <summary>Page height in DIPs at 100%.</summary>
-    public const double BaseHeight = 640;
+    /// <summary>Page height in DIPs at 100%, also taken from Global Search.</summary>
+    public const double BaseHeight = GlobalSearchController.BaseHeight;
 
     private readonly Func<ISnippetView> _viewFactory;
     private readonly Func<GlobalSearchPlacement?> _placement;

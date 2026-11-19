@@ -145,6 +145,13 @@ Handy tricks:
 - **My lists.** Make your own short lists of files and folders you use
   often (for example `@myexe`) and type the name to see just those.
 - **Excluded folders.** Folders you add here are left out of search results.
+- **Type a word to open a page.** Type one of these five words on its own in
+  the box and a row appears at the top; press Enter (or click it) to open that
+  page: `snippets` (the Snippets window), `mylists`, `myaliases`,
+  `favourites`, `excluded`. Your normal results still show below the row, so a
+  real folder named like the word is still there. Only the whole word counts;
+  `snip` or `snippets gst` stay ordinary searches. The same five words are
+  listed in Global Search settings so you can look them up.
 
 To change anything, click the small gear button at the bottom of Global
 Search. Settings has pages for Favourites, Excluded folders, Folder aliases

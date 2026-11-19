@@ -137,7 +137,11 @@ public sealed class GlobalSearchControllerTests
                 quietWait ?? (_ => Task.CompletedTask),
                 // Same rule for the slow-engine resend (3 s in production).
                 slowEngineWait ?? (token => Task.Delay(Timeout.Infinite, token)));
+            Controller.OpenSnippets = () => SnippetsOpened++;
         }
+
+        /// <summary>How many times the "snippets" command opened its page.</summary>
+        public int SnippetsOpened { get; private set; }
 
         public void Dispose() => Controller.Dispose();
     }
@@ -2795,6 +2799,141 @@ public sealed class GlobalSearchControllerTests
         Assert.Equal(
             ListAliases.AddItemResult.Added,
             h.Lists.TryAddItem("myexe", @"C:\Tools\A.exe", h.Files.Contains, h.Existing.Contains));
+    }
+
+    // ---------------- command words (docs/Search-Commands-Logic.md) ----------------
+
+    [Fact]
+    public void ACommandWord_PaintsOneCommandsRowAboveTheSearch_AndHighlightsIt()
+    {
+        using var h = new Harness();
+        h.Controller.Open();
+
+        h.View.Type("mylists");
+
+        GlobalSearchSection section = Assert.Single(h.View.Sections);
+        Assert.Equal(GlobalSearchSectionKind.Commands, section.Kind);
+        Assert.Equal("Commands", section.HeaderText);
+        GlobalSearchRow row = Assert.Single(section.Rows);
+        Assert.Equal("My lists", row.Name);
+        Assert.Equal("Add, rename or remove saved lists and their items", row.Detail);
+        Assert.Equal("mylists", row.Path);
+        Assert.Equal(0, h.View.SelectedIndex);
+    }
+
+    [Fact]
+    public void ACommandWord_StillSendsTheOrdinarySearch()
+    {
+        using var h = new Harness();
+        h.Controller.Open();
+
+        h.View.Type("snippets");
+
+        // Rule 3: the command row sits on top, the normal search still runs.
+        Assert.Equal(1, h.Search.Calls);
+        Assert.Contains(
+            h.View.Sections, s => s.Kind == GlobalSearchSectionKind.Commands);
+    }
+
+    [Fact]
+    public async Task ARealFolderNamedLikeTheCommand_IsStillListedBelowIt()
+    {
+        using var h = new Harness();
+        h.Controller.Open();
+        h.View.Type("snippets");
+        h.Search.Complete(0, [FolderRow(@"C:\Notes\snippets")]);
+        await WaitFor(() => h.View.Paths.Contains(@"C:\Notes\snippets"));
+
+        // Row 8: two rows, command first; the folder is one Down away.
+        Assert.Equal(GlobalSearchSectionKind.Commands, h.View.Sections[0].Kind);
+        Assert.Equal("snippets", h.View.Paths[0]);
+        Assert.Contains(@"C:\Notes\snippets", h.View.Paths);
+        Assert.Equal(0, h.View.SelectedIndex);
+    }
+
+    [Theory]
+    [InlineData("snip")]
+    [InlineData("snippets gst")]
+    [InlineData("snippets~")]
+    [InlineData("@snippets")]
+    [InlineData("@mylists")]
+    public void AnythingButTheWholeWord_PaintsNoCommandRow(string typed)
+    {
+        using var h = new Harness();
+        h.Controller.Open();
+
+        h.View.Type(typed);
+
+        Assert.DoesNotContain(
+            h.View.Sections, s => s.Kind == GlobalSearchSectionKind.Commands);
+    }
+
+    [Fact]
+    public void EnterOnMyLists_OpensThePageInPlace_AndBackReturnsToTheList()
+    {
+        using var h = new Harness();
+        h.Controller.Open();
+        h.View.Type("mylists");
+
+        h.View.ActivateCommand("mylists");
+
+        Assert.True(h.View.ListsPageOpen);
+        Assert.False(h.View.SettingsOpen);
+
+        h.View.CloseLists();
+
+        Assert.False(h.View.ListsPageOpen);
+        // Rule 6: back to the list you typed in, never the settings page.
+        Assert.False(h.View.SettingsOpen);
+        Assert.Equal("mylists", h.View.Query);
+        Assert.Equal(GlobalSearchSectionKind.Commands, h.View.Sections[0].Kind);
+    }
+
+    [Fact]
+    public void BackFromAManageOpenedPage_StillReturnsToSettings()
+    {
+        // The gear's own doors keep today's behaviour: the command origin is
+        // the only one that returns to the list.
+        using var h = new Harness();
+        h.Controller.OpenSettings();
+        h.View.OpenLists();
+
+        h.View.CloseLists();
+
+        Assert.True(h.View.SettingsOpen);
+    }
+
+    [Fact]
+    public void EachOfTheFourPages_OpensOnItsWord()
+    {
+        AssertOpens("favourites", h => h.View.FavouritesPageOpen);
+        AssertOpens("myaliases", h => h.View.AliasesPageOpen);
+        AssertOpens("excluded", h => h.View.ExclusionsPageOpen);
+        AssertOpens("mylists", h => h.View.ListsPageOpen);
+
+        static void AssertOpens(string word, Func<Harness, bool> pageOpen)
+        {
+            using var h = new Harness();
+            h.Controller.Open();
+            h.View.Type(word);
+            h.View.ActivateCommand(word);
+            Assert.True(pageOpen(h));
+        }
+    }
+
+    [Fact]
+    public void EnterOnSnippets_ClosesGlobalSearch_ThenOpensThePage()
+    {
+        using var h = new Harness();
+        h.Controller.Open();
+        h.View.Type("snippets");
+
+        h.View.ActivateCommand("snippets");
+
+        Assert.False(h.View.IsVisible);
+        Assert.Equal(1, h.SnippetsOpened);
+        // The Snippets page owns the next focus, not the app the owner came from.
+        Assert.False(h.View.RestoreFocusWhenHidden);
     }
 
     // ---------------- helpers ----------------

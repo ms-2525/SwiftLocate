@@ -297,6 +297,14 @@ public interface IGlobalSearchView
     event Action<string>? ListSortRequested;
 
     /// <summary>
+    /// Raised when the highlighted row is a built-in command word row
+    /// (docs/Search-Commands-Logic.md). Carries the command word. A command
+    /// row is not a path, so it never raises <see cref="RowActivated"/> and
+    /// has no action menu.
+    /// </summary>
+    event Action<string>? CommandRequested;
+
+    /// <summary>
     /// Raised on Enter while no row is highlighted — the bare-alias jump
     /// (<c>@od</c> + Enter opens the folder). A highlighted row keeps opening
     /// through <see cref="RowActivated"/>; this event never fires then.

@@ -248,6 +248,7 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
 
     public event Action<string>? QueryChanged;
     public event Action<string, bool>? RowActivated;
+    public event Action<string>? CommandRequested;
     public event Action<string, bool>? RowMenuRequested;
     public event Action<int>? SelectionChanged;
     public event Action<GlobalSearchAction, string, bool>? RowActionRequested;
@@ -309,6 +310,8 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
         SelectionChanged?.Invoke(index);
     }
     public void Activate(string path, bool isFolder = true) => RowActivated?.Invoke(path, isFolder);
+    /// <summary>Simulates Enter/click on a command row.</summary>
+    public void ActivateCommand(string word) => CommandRequested?.Invoke(word);
     public void ActivateFile(string path) => RowActivated?.Invoke(path, false);
 
     public void ActivateFolder(string path) => RowActivated?.Invoke(path, true);

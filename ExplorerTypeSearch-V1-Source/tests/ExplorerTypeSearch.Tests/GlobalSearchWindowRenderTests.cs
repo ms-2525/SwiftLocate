@@ -1479,6 +1479,118 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
         });
     }
 
+    // ---- command words (docs/Search-Commands-Logic.md) ----
+
+    private static string TextOf(TextBlock block) =>
+        block.Inlines.Count == 0
+            ? block.Text.Replace("\u200B", string.Empty, StringComparison.Ordinal)
+            : string.Concat(block.Inlines
+                .OfType<System.Windows.Documents.Run>()
+                .Select(run => run.Text)).Replace("\u200B", string.Empty, StringComparison.Ordinal);
+
+    [Fact]
+    public void CommandRow_ShowsItsTitleAndOneLine_AndOpensFromEnterAndClick()
+    {
+        RunOnSta(window =>
+        {
+            var view = (IGlobalSearchView)window;
+            var words = new List<string>();
+            view.CommandRequested += words.Add;
+            var activated = new List<string>();
+            view.RowActivated += (path, _) => activated.Add(path);
+            view.Render(
+                [
+                    new GlobalSearchSection(
+                        GlobalSearchSectionKind.Commands, "Commands", "Commands",
+                        [new GlobalSearchRow(
+                            "snippets", GlobalSearchSectionKind.Commands,
+                            Name: "Snippets",
+                            Detail: "Add, edit, pause or delete saved snippets")]),
+                ],
+                0,
+                "snippets",
+                null,
+                "Ctrl Ctrl",
+                true,
+                null);
+
+            Border row = Assert.Single(RowBorders(window));
+            Assert.Equal("Add, edit, pause or delete saved snippets", row.ToolTip);
+            List<TextBlock> texts = Descendants<TextBlock>(row).ToList();
+            Assert.Contains(texts, t => TextOf(t) == "Snippets");
+            Assert.Contains(texts, t => TextOf(t) == "Add, edit, pause or delete saved snippets");
+            Assert.NotNull(HeaderLabel(window, "COMMANDS"));
+
+            // Rule 4: the gear button's outline, never a folder or file glyph.
+            System.Windows.Shapes.Path gear = Descendants<System.Windows.Shapes.Path>(row)
+                .First(p => p.Fill is null && p.Stroke is not null);
+            Assert.False(gear.Data!.Bounds.IsEmpty);
+
+            // Enter and a click both ask for the page; neither opens a path.
+            window.ActivateSelectedForTests();
+            ClickLeft(row);
+            Assert.Equal(["snippets", "snippets"], words);
+            Assert.Empty(activated);
+
+            // A command is not a path: its right-click opens no action menu.
+            var menus = 0;
+            view.RowMenuRequested += (_, _) => menus++;
+            ClickRight(row);
+            Assert.Equal(0, menus);
+        });
+    }
+
+    [Fact]
+    public void CommandRow_CountsAsOneRow_SoTheNoMatchCardStaysAway()
+    {
+        RunOnSta(window =>
+        {
+            var view = (IGlobalSearchView)window;
+            view.Render(
+                [
+                    new GlobalSearchSection(
+                        GlobalSearchSectionKind.Commands, "Commands", "Commands",
+                        [new GlobalSearchRow(
+                            "excluded", GlobalSearchSectionKind.Commands,
+                            Name: "Excluded folders",
+                            Detail: "Add or remove folders hidden from search")]),
+                ],
+                0,
+                "excluded",
+                null,
+                "Ctrl Ctrl",
+                true,
+                null);
+
+            Assert.Equal(
+                Visibility.Collapsed,
+                ((Border)window.FindName("EmptyCard")!).Visibility);
+            var count = (TextBlock)window.FindName("CountText")!;
+            Assert.Equal(Visibility.Visible, count.Visibility);
+            Assert.Equal("1 match", count.Text);
+        });
+    }
+
+    [Fact]
+    public void SettingsPage_ListsTheFiveCommandWords()
+    {
+        RunOnSta(window =>
+        {
+            var view = (IGlobalSearchView)window;
+            view.ShowSettings(
+                true, true, "Ctrl Ctrl", true, "folder:", "file:", null, 20, false);
+
+            var host = (StackPanel)window.FindName("SettingsHost")!;
+            GroupLabel(host, "TYPE A WORD TO OPEN A PAGE");
+            List<string> texts = Descendants<TextBlock>(host)
+                .Select(t => t.Text.Replace("\u200B", string.Empty, StringComparison.Ordinal))
+                .ToList();
+            foreach (SearchCommand command in SearchCommands.All)
+                Assert.Contains(command.Word, texts);
+            Assert.Contains("opens Snippets", texts);
+        });
+    }
+
     private static List<Border> RowBorders(GlobalSearchWindow window)
     {
         var host = (StackPanel)window.FindName("SectionsHost")!;

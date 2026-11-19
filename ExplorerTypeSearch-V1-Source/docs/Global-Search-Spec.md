@@ -264,6 +264,19 @@ The Global Search surface is its own module, not a mode bolted onto the Explorer
   inside), paths the owner already opened from Global Search come first, and any path
   already visible in Favourites/History is removed from Search results.
 - A newer keystroke cancels/supersedes the older disk request; stale rows never paint.
+- Command words (`docs/Search-Commands-Logic.md`): when the WHOLE box is one of
+  `snippets`, `mylists`, `myaliases`, `favourites` or `excluded` (capitals and
+  surrounding spaces ignored), one row paints in a `Commands` section above
+  everything, highlighted first, while the ordinary search still runs below
+  unchanged. The four Global Search pages open in place through their existing
+  open methods; `snippets` closes Global Search first and then opens the
+  Snippets window, which owns the next focus. Back returns to the search list
+  with the word still in the box (a Manage…-opened page still returns to
+  settings). The row is a row of the same list — counted in the `N matches`
+  line — but is not a search hit: it never enters Favourites/History/Recent,
+  adds no open count, is unfiltered by the keywords, and has no action menu.
+  Commands are built in (nothing saved, nothing reserved) and Global Search
+  only.
 - Pins and History are shown even when the disk query is still running or fails.
 - `@recent` as the first word is a closed list, not a search: Favourites and History are hidden,
   any in-flight disk answer is cancelled, and no disk query is sent (Everything may be stopped).

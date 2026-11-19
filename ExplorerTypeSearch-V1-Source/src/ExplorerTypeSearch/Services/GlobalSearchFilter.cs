@@ -13,6 +13,7 @@ public enum GlobalSearchSectionKind
     Recent,
     List,
     FolderAlias,
+    Commands,
     Results,
 }
 
@@ -26,11 +27,13 @@ public enum GlobalSearchSectionKind
 /// <see cref="Opens"/> is the saved Global Search run count (0 = no badge,
 /// docs/Run-Count-Badge-Logic.md). <see cref="Name"/> overrides the displayed
 /// last path segment — the folder-alias picker shows <c>@od</c> above the
-/// folder path (null keeps <c>NameOfPath</c>).
+/// folder path (null keeps <c>NameOfPath</c>). <see cref="Detail"/> replaces
+/// the second line with a sentence instead of the path — a command row says
+/// what its page is for (null keeps the path).
 /// </summary>
 public sealed record GlobalSearchRow(
     string Path, GlobalSearchSectionKind Kind, bool IsFolder = true, bool Exists = true,
-    int Opens = 0, string? Name = null);
+    int Opens = 0, string? Name = null, string? Detail = null);
 
 /// <summary>One visible section: header text plus its rows (empty sections are omitted).</summary>
 public sealed record GlobalSearchSection(
@@ -77,6 +80,12 @@ public static class GlobalSearchFilter
     public const string RecentTitle = "Recent";
     public const string FolderAliasesTitle = "Folder aliases";
     public const string ResultsTitle = "Search results";
+
+    /// <summary>
+    /// The one-row section above everything when the whole box is a built-in
+    /// command word (docs/Search-Commands-Logic.md).
+    /// </summary>
+    public const string CommandsTitle = "Commands";
 
     /// <summary>
     /// Divider over Stage 2's folder-path matches
