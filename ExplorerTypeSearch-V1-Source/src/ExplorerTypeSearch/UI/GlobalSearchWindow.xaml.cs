@@ -1117,8 +1117,14 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         else if (command)
         {
             // The second line tells what the page is for instead of a path.
-            pathText.Text = row.Detail ?? string.Empty;
+            // Through the parts API, like every other line: attaching the brush
+            // clears the rendered inlines (the Text value alone paints nothing),
+            // so the sentence must be set after it.
             HighlightPartsBehavior.SetGapBrush(pathText, AppTheme.Brush("SubPathForeground"));
+            HighlightPartsBehavior.SetParts(pathText, new[]
+            {
+                new MatchHighlighter.NamePart(row.Detail ?? string.Empty, false),
+            });
         }
         else
         {
@@ -1134,7 +1140,10 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
                 .ToList();
             HighlightPartsBehavior.SetParts(pathText, pathParts);
         }
-        System.Windows.Automation.AutomationProperties.SetName(pathText, row.Path);
+        // A command row's line is a sentence, not a path: it must read the
+        // same to a screen reader as it does on screen.
+        System.Windows.Automation.AutomationProperties.SetName(
+            pathText, command ? row.Detail ?? row.Path : row.Path);
 
         var text = new StackPanel();
         text.Children.Add(name);

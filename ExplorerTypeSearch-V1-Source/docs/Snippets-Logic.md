@@ -128,11 +128,13 @@ Expected outcomes are literals, so the domain test copies these exact rows.
 ## 7. Snippets Page (owner-facing spec for visual review)
 
 - One standalone window, dark theme, **the same size as Global Search** (1352 × 858 DIPs at 100%, shrunk to fit a smaller work area), centred horizontally and placed one-third of the way down the monitor under the mouse (the same placement and size as Global Search). Single instance, created lazily; Esc or × hides it and the next open reuses it.
-- **Header band (draggable):** title **Snippets**, count line **(3 snippets)**, the master switch pill **ON / OFF**, and a close **×** on the right.
+- **Page measure:** the header, body and footer share one content column capped at **1040** and centred, so a row's actions stay near the row's text on a wide monitor. The add/edit card is capped at **640**.
+- **Header band (draggable):** title **Snippets**, count line **(3 snippets)**, the master switch pill **ON / OFF**, and a close **×** on the right. The pill carries the app's secondary-button surface so OFF reads as a switch, not a status badge, and sits 16px clear of ×.
 - **× colour:** every × in the app — this close, a row delete, and a remove favourite/exclusion — is the shared **CloseGlyph red** (`#F87171`), brightening to `#FCA5A5` on hover.
 - **List toolbar:** **Saved snippets** on the left and **+ Add snippet** on the right. The add form is hidden until **+ Add snippet** is pressed (or a row's text is clicked to edit), so the list is the default view.
 - **Add / edit card (revealed on request):** a one-line **Trigger** box, a three-line **Expansion** box, the action button **Add** (becomes **Save** while editing), and **Cancel**, which closes the form in both modes. The card title reads **New snippet** or **Editing @gm@**. Esc closes the card before it closes the window.
 - **List:** one table, split into an **ON** group and a **PAUSED** group, each in saved order — the state is never mixed down the list. Column headings **TRIGGER · EXPANSION · ACTIONS** sit above the rows and thin rules separate them. Each row shows the trigger (highlight colour) with a one-line preview of the expansion beside it, then the **ON / PAUSE** chip and **▲ ▼ ×**. ▲ and ▼ reorder inside the row's own group and are dimmed at that group's first and last row. Clicking anywhere on the row opens it for editing; the chip and glyphs act on their own.
+- **Delete asks first (owner decision 2026-11-20):** the row's **×** arms that row instead of removing it — the chip and move arrows give way to **Delete** and **Keep**, and the row takes the danger hairline. **Delete** removes; **Keep**, Esc, a click on the row, or any controller repaint cancels. Nothing is ever deleted by one click.
 - **Empty list:** **No snippets yet. Use + Add snippet to create one.**
 - **Duplicate trigger:** typing a saved trigger (ignoring case) shows **That trigger is already used.** and dims the Add/Save button before it can be pressed; the save is still refused by the store.
 - **A folder alias's word:** typing an alias-shaped trigger that a saved alias owns shows **That word is a folder alias — pick a different trigger.** and dims Add the same way. The trigger box still types normally; the hint only refuses the save.
@@ -163,6 +165,7 @@ Expected outcomes are literals, so the domain test copies these exact rows.
 - **2026-11-13 — Instant expansion for every trigger.** The AI recommended firing instantly only for triggers ending in a symbol. The owner chose instant for all triggers; the mid-word consequence is a Bucket 2 warning, never a block.
 - **2026-11-13 — Expand everywhere except SwiftLocate's own windows.** The AI recommended skipping password managers and elevated apps. The owner chose a single exception (our own windows); password-field safety is Bucket 3.
 - **2026-11-13 — Chime on every expansion.** The owner supplied `assets/snippet expanded.mp3` and asked for a confirmation sound at Windows-notification level; it plays once per successful expansion and failure to play is silent.
+- **2026-11-20 — Delete asks on the row, and the page gets a reading measure.** A one-click red × could destroy a snippet used in client email; the row now asks Delete / Keep. The content column is capped at 1040 and the add/edit card at 640 so a row's actions stay near its text on a 1352-wide window.
 
 ---
 

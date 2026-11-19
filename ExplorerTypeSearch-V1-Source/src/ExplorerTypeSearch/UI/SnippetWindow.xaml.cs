@@ -56,6 +56,9 @@ public partial class SnippetWindow : Window, ISnippetView
     private string? _localWarning;
     // The controller's post-save note (shown while the form is closed).
     private string? _controllerWarning;
+    // The snippet whose delete is armed on its own row; null when nothing is
+    // armed. A render clears it (the list it pointed at is gone).
+    private string? _deleteArmed;
     private bool _visible;
     private bool _enabled;
 
@@ -135,6 +138,9 @@ public partial class SnippetWindow : Window, ISnippetView
             _aliasOwner = state.AliasOwner;
             _listOwner = state.ListOwner;
             _duplicateHint = false;
+            // A controller render is a fresh page: an armed delete never
+            // outlives the list it was armed on.
+            _deleteArmed = null;
             PaintEnabledPill();
             HeaderCount.Text = _items.Count == 1
                 ? "(1 snippet)"
@@ -147,12 +153,16 @@ public partial class SnippetWindow : Window, ISnippetView
             bool editing = state.EditingTrigger is not null;
             FormTitle.Text = editing ? "Editing " + state.EditingTrigger : "New snippet";
             SubmitLabel.Text = editing ? "Save" : "Add";
+            System.Windows.Automation.AutomationProperties.SetName(
+                SubmitButton, editing ? "Save snippet" : "Add snippet");
             // Cancel belongs to the whole form: it closes a new snippet too.
             CancelButton.Visibility = state.AddFormOpen ? Visibility.Visible : Visibility.Collapsed;
             AddCard.Visibility = state.AddFormOpen ? Visibility.Visible : Visibility.Collapsed;
+            // One primary at a time: the toolbar Add steps aside (its space is
+            // kept, so the list does not jump) while the form is open.
+            AddButton.Visibility = state.AddFormOpen ? Visibility.Hidden : Visibility.Visible;
 
-            SnippetList.Children.Clear();
-            PaintGroups();
+            RepaintList();
             EmptyText.Visibility = _items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             // The column headings describe rows; with none, the page stays quiet.
             TableHeader.Visibility = _items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -200,10 +210,14 @@ public partial class SnippetWindow : Window, ISnippetView
         try
         {
             EnabledPillText.Text = _enabled ? "ON" : "OFF";
+            // OFF used to sit on the header's own colour with a hairline
+            // border, which read as a status badge rather than a switch
+            // (critique 2026-11-19). It now wears the secondary-button
+            // surface, so it is visibly the one control in this band.
             EnabledPill.Background = AppTheme.Brush(
-                _enabled ? "BrandPillBackground" : "QueryBarBackground");
+                _enabled ? "BrandPillBackground" : "ButtonSecondaryBackground");
             EnabledPill.BorderBrush = AppTheme.Brush(
-                _enabled ? "MatchHighlight" : "PillBorder");
+                _enabled ? "MatchHighlight" : "ButtonSecondaryBorder");
             EnabledPillText.Foreground = AppTheme.Brush(
                 _enabled ? "MatchHighlight" : "SecondaryText");
             EnabledPill.ToolTip = _enabled
@@ -211,6 +225,23 @@ public partial class SnippetWindow : Window, ISnippetView
                 : "Snippets are off — click to turn on";
         }
         catch { }
+    }
+
+    private void EnabledPill_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        try
+        {
+            if (_enabled)
+                return;
+            EnabledPill.Background = AppTheme.Brush("ButtonSecondaryHover");
+            EnabledPillText.Foreground = AppTheme.Brush("PrimaryText");
+        }
+        catch { }
+    }
+
+    private void EnabledPill_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        try { PaintEnabledPill(); } catch { }
     }
 
     /// <summary>
@@ -275,6 +306,13 @@ public partial class SnippetWindow : Window, ISnippetView
     {
         AddGroup("On", "EngineStatusRunning");
         AddGroup("Paused", "MutedText");
+    }
+
+    /// <summary>Rebuilds the list in place (arming a delete repaints locally).</summary>
+    private void RepaintList()
+    {
+        SnippetList.Children.Clear();
+        PaintGroups();
     }
 
     private void AddGroup(string label, string brushToken)
@@ -345,6 +383,7 @@ public partial class SnippetWindow : Window, ISnippetView
         var state = BuildPauseChip(item);
         state.Margin = new Thickness(0, 0, 6, 0);
 
+        bool armed = string.Equals(item.Trigger, _deleteArmed, StringComparison.Ordinal);
         var actions = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -353,16 +392,33 @@ public partial class SnippetWindow : Window, ISnippetView
         System.Windows.Automation.AutomationProperties.SetAutomationId(
             actions, "ExplorerTypeSearch.SnippetRowActions");
         string actionTrigger = item.Trigger;
-        actions.Children.Add(state);
-        actions.Children.Add(BuildGlyphButton(
-            UpGeometry, "Move up", "Up", enabled: canUp,
-            () => MoveUpRequested?.Invoke(actionTrigger)));
-        actions.Children.Add(BuildGlyphButton(
-            DownGeometry, "Move down", "Down", enabled: canDown,
-            () => MoveDownRequested?.Invoke(actionTrigger)));
-        actions.Children.Add(BuildGlyphButton(
-            RemoveGeometry, "Delete snippet", "Remove", enabled: true,
-            () => RemoveRequested?.Invoke(actionTrigger), danger: true));
+        if (armed)
+        {
+            // Two-step delete (critique 2026-11-19): the first × arms the
+            // row, so nothing disappears on a stray click. The chip and the
+            // move arrows step aside; Delete and Keep are the only choices.
+            actions.Children.Add(BuildConfirmButton(
+                "Delete", "Delete this snippet", danger: true,
+                "ExplorerTypeSearch.SnippetRowConfirmDelete",
+                () => RemoveRequested?.Invoke(actionTrigger)));
+            actions.Children.Add(BuildConfirmButton(
+                "Keep", "Keep this snippet", danger: false,
+                "ExplorerTypeSearch.SnippetRowConfirmKeep",
+                () => ArmDelete(null)));
+        }
+        else
+        {
+            actions.Children.Add(state);
+            actions.Children.Add(BuildGlyphButton(
+                UpGeometry, "Move up", "Up", enabled: canUp,
+                () => MoveUpRequested?.Invoke(actionTrigger)));
+            actions.Children.Add(BuildGlyphButton(
+                DownGeometry, "Move down", "Down", enabled: canDown,
+                () => MoveDownRequested?.Invoke(actionTrigger)));
+            actions.Children.Add(BuildGlyphButton(
+                RemoveGeometry, "Delete snippet", "Remove", enabled: true,
+                () => ArmDelete(actionTrigger), danger: true));
+        }
 
         var content = new Grid();
         AddTableColumns(content);
@@ -393,16 +449,29 @@ public partial class SnippetWindow : Window, ISnippetView
             Padding = new Thickness(10, 5, 10, 5),
             CornerRadius = AppTheme.CornerRadius("RowCornerRadius", 9),
             Child = content,
-            ToolTip = item.Trigger,
+            ToolTip = armed ? "Delete this snippet? Choose Delete or Keep." : item.Trigger,
             SnapsToDevicePixels = true,
             Cursor = Cursors.Hand,
         };
+        if (armed)
+        {
+            // The armed row is the one thing that needs attention.
+            row.BorderThickness = new Thickness(1);
+            row.BorderBrush = AppTheme.Brush("ButtonDangerBorder");
+        }
         // The whole row is the edit target; the chips and glyphs handle their
         // own clicks first, and every list in the app shares this chrome.
         RowChrome.Wire(row);
         row.MouseLeftButtonDown += (_, e) =>
         {
             e.Handled = true;
+            // While armed, a click on the row means "never mind", not
+            // "open the editor".
+            if (armed)
+            {
+                ArmDelete(null);
+                return;
+            }
             EditRequested?.Invoke(actionTrigger);
         };
         System.Windows.Automation.AutomationProperties.SetName(row, item.Trigger);
@@ -511,6 +580,74 @@ public partial class SnippetWindow : Window, ISnippetView
             button.Background = Brushes.Transparent;
             if (danger)
                 glyph.Stroke = AppTheme.Brush("CloseGlyph");
+        };
+        return button;
+    }
+
+    /// <summary>
+    /// Arms (or clears, with null) one row's delete. Nothing is removed here:
+    /// the row asks Delete / Keep, so a stray click on the × cannot destroy a
+    /// snippet (critique 2026-11-19). Never throws.
+    /// </summary>
+    private void ArmDelete(string? trigger)
+    {
+        try
+        {
+            _deleteArmed = trigger;
+            RepaintList();
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// One answer on an armed row: Delete (solid red on hover) or Keep.
+    /// Same geometry as the row's chip, so the swap does not resize the row.
+    /// </summary>
+    private static Border BuildConfirmButton(
+        string label, string tooltip, bool danger, string automationId, Action onClick)
+    {
+        var text = new TextBlock
+        {
+            Text = label,
+            FontSize = AppTheme.FontSize("MetaFontSize", 10),
+            FontWeight = AppTheme.PillFontWeight(),
+            Foreground = AppTheme.Brush(danger ? "CloseGlyph" : "SecondaryText"),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var button = new Border
+        {
+            Height = 24,
+            Padding = new Thickness(9, 0, 9, 0),
+            CornerRadius = AppTheme.CornerRadius("ControlCornerRadius", 6),
+            BorderThickness = new Thickness(1),
+            Background = AppTheme.Brush(danger ? "ButtonDangerHover" : "ButtonSecondaryBackground"),
+            BorderBrush = AppTheme.Brush(danger ? "ButtonDangerBorder" : "ButtonSecondaryBorder"),
+            Child = text,
+            ToolTip = tooltip,
+            Cursor = Cursors.Hand,
+            Margin = new Thickness(2, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        System.Windows.Automation.AutomationProperties.SetAutomationId(button, automationId);
+        System.Windows.Automation.AutomationProperties.SetName(button, tooltip);
+        button.MouseLeftButtonDown += (_, e) =>
+        {
+            e.Handled = true;
+            onClick();
+        };
+        button.MouseEnter += (_, _) =>
+        {
+            button.Background = AppTheme.Brush(
+                danger ? "DangerButtonBackground" : "ButtonSecondaryHover");
+            text.Foreground = AppTheme.Brush(
+                danger ? "DangerButtonForeground" : "PrimaryText");
+        };
+        button.MouseLeave += (_, _) =>
+        {
+            button.Background = AppTheme.Brush(
+                danger ? "ButtonDangerHover" : "ButtonSecondaryBackground");
+            text.Foreground = AppTheme.Brush(danger ? "CloseGlyph" : "SecondaryText");
         };
         return button;
     }
@@ -676,7 +813,10 @@ public partial class SnippetWindow : Window, ISnippetView
             if (e.Key == Key.Escape)
             {
                 e.Handled = true;
-                if (AddCard.Visibility == Visibility.Visible)
+                // Innermost first: an armed delete, then the form, then the page.
+                if (_deleteArmed is not null)
+                    ArmDelete(null);
+                else if (AddCard.Visibility == Visibility.Visible)
                     EditCancelled?.Invoke(this, EventArgs.Empty);
                 else
                     DismissRequested?.Invoke(this, EventArgs.Empty);

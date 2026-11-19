@@ -10,9 +10,10 @@ namespace ExplorerTypeSearch.Services;
 /// work area's bottom-right. While the folder panel is on,
 /// <see cref="AlignDialogBesidePanel"/> is what moves the Open or Save
 /// window itself so its visible left edge is 5 DIP past the panel. The
-/// file window's rectangle is not an input to the search-list fit.
-/// Pure (every input shares one unit) so mixed-DPI conversion lives with
-/// the caller.
+/// file window's rectangle is not an input to the search-list fit. Every
+/// hover tooltip in the app uses <see cref="ComputeNearPointer"/>: below and
+/// to the right of the cursor, never under it. Pure (every input shares one
+/// unit) so mixed-DPI conversion lives with the caller.
 /// </summary>
 public static class PopupPlacement
 {
@@ -239,6 +240,67 @@ public static class PopupPlacement
         double x = left + Math.Max(0, (roomW - width) / 2.0);
         double y = top + Math.Max(0, (roomH - height) * bias);
         return (x, y, width, height);
+    }
+
+    /// <summary>
+    /// Gap from the pointer's hotspot to a tooltip's top-left corner, in
+    /// DIPs, so it scales with the cursor bitmap (the arrow is about 12×19
+    /// DIP, so these clear it). Not a spacing token: it is calibrated to the
+    /// Windows pointer, which is why it lives here rather than in
+    /// Tokens.xaml.
+    /// </summary>
+    public const double PointerGapXDip = 18;
+
+    /// <inheritdoc cref="PointerGapXDip"/>
+    public const double PointerGapYDip = 24;
+
+    /// <summary>
+    /// Where a hover tooltip sits: below-right of the pointer's hotspot, so
+    /// the pointer never covers the first word. Slides left (then up) to stay
+    /// inside the work area, and moves above the pointer when the room below
+    /// is shorter than the tooltip. Physical pixels in and out (the caller
+    /// reads the pointer, the tooltip window and the work area in that one
+    /// unit); only the gaps are DIPs, scaled by <paramref name="scale"/>.
+    /// A non-positive or non-finite scale is 100%. A non-finite work area
+    /// skips the clamping. Never resizes the tooltip.
+    /// </summary>
+    public static (double Left, double Top) ComputeNearPointer(
+        double pointerXPx,
+        double pointerYPx,
+        double widthPx,
+        double heightPx,
+        double workLeftPx,
+        double workTopPx,
+        double workRightPx,
+        double workBottomPx,
+        double scale)
+    {
+        if (!double.IsFinite(scale) || scale <= 0)
+            scale = 1.0;
+        double gapX = ScaleGap(PointerGapXDip, scale);
+        double gapY = ScaleGap(PointerGapYDip, scale);
+        double width = double.IsFinite(widthPx) && widthPx > 0 ? widthPx : 0;
+        double height = double.IsFinite(heightPx) && heightPx > 0 ? heightPx : 0;
+        double left = pointerXPx + gapX;
+        double top = pointerYPx + gapY;
+
+        if (!AllFinite(workLeftPx, workTopPx, workRightPx, workBottomPx))
+            return (left, top);
+
+        Order(workLeftPx, workTopPx, workRightPx, workBottomPx,
+            out double boxLeft, out double boxTop, out double boxRight, out double boxBottom);
+
+        if (left + width > boxRight)
+            left = pointerXPx - gapX - width;
+        // Math.Max last: a tooltip wider than the work area keeps its left
+        // edge visible rather than starting off-screen.
+        left = Math.Max(boxLeft, Math.Min(left, boxRight - width));
+
+        if (top + height > boxBottom)
+            top = pointerYPx - gapY - height;
+        top = Math.Max(boxTop, Math.Min(top, boxBottom - height));
+
+        return (left, top);
     }
 
     /// <summary>

@@ -499,6 +499,15 @@ public static class NativeMethods
     [StructLayout(LayoutKind.Sequential)]
     public struct POINT { public int X, Y; }
 
+    /// <summary>
+    /// Pointer hotspot in physical pixels (this is a PerMonitorV2 process, so
+    /// the value is not DPI-virtualised). The tooltip placement owner reads it
+    /// once per tooltip open; failure is the bool, never an exception.
+    /// </summary>
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetCursorPos(out POINT lpPoint);
+
     /// <summary>Child-window enumeration callback. Return true to continue.</summary>
     public delegate bool EnumChildProc(IntPtr hwnd, IntPtr lParam);
 

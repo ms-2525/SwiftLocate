@@ -76,7 +76,9 @@
          text at TooltipFontSize, one radius, no shadow. Implicit so every
          string tooltip in the app picks it up. It is its own layered popup
          window, so ClearType hints are required here; ContentTemplate (not a
-         TextBlock style) owns the wrapping. -->
+         TextBlock style) owns the wrapping. WHERE it opens is NOT set here:
+         UI/TooltipPlacement moves every tooltip below-right of the pointer, so
+         no Placement/PlacementMode setter belongs in this style. -->
     <Style TargetType="{x:Type ToolTip}">
         <Setter Property="Background" Value="{StaticResource QueryBarBackground}"/>
         <Setter Property="BorderBrush" Value="{StaticResource PopupBorder}"/>

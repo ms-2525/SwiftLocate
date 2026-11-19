@@ -1518,7 +1518,20 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
             Assert.Equal("Add, edit, pause or delete saved snippets", row.ToolTip);
             List<TextBlock> texts = Descendants<TextBlock>(row).ToList();
             Assert.Contains(texts, t => TextOf(t) == "Snippets");
-            Assert.Contains(texts, t => TextOf(t) == "Add, edit, pause or delete saved snippets");
+            // Rendered, not merely held in Text: attaching the row's brush
+            // clears the inlines, so a line that only sets Text paints blank
+            // (the owner saw exactly that on 20/11).
+            TextBlock detail = texts.Single(
+                t => TextOf(t) == "Add, edit, pause or delete saved snippets");
+            Assert.Equal(
+                "Add, edit, pause or delete saved snippets",
+                string.Concat(detail.Inlines
+                    .OfType<System.Windows.Documents.Run>()
+                    .Select(run => run.Text)));
+            // A screen reader must hear the sentence, not the typed word.
+            Assert.Equal(
+                "Add, edit, pause or delete saved snippets",
+                AutomationProperties.GetName(detail));
             Assert.NotNull(HeaderLabel(window, "COMMANDS"));
 
             // Rule 4: the gear button's outline, never a folder or file glyph.

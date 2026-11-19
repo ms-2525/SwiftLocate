@@ -70,6 +70,7 @@ public partial class App : System.Windows.Application
         };
 
         UI.TextCrispness.Register();
+        UI.TooltipPlacement.Register();
 
         try
         {

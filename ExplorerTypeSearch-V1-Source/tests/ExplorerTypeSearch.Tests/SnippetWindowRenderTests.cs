@@ -83,6 +83,60 @@ public sealed class SnippetWindowRenderTests : IDisposable
             .Opacity;
     }
 
+    private static Border ActionPart(Border row, string automationId) =>
+        ((Grid)row.Child).Children.OfType<StackPanel>().Single(
+            p => AutomationProperties.GetAutomationId(p) == "ExplorerTypeSearch.SnippetRowActions")
+        .Children.OfType<Border>().Single(
+            b => AutomationProperties.GetAutomationId(b) == automationId);
+
+    private static void ClickLeft(UIElement element) =>
+        element.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(
+            System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left)
+        {
+            RoutedEvent = UIElement.MouseLeftButtonDownEvent,
+        });
+
+    [Fact]
+    public void Delete_AsksOnTheRowBeforeRemoving()
+    {
+        RunOnSta(window =>
+        {
+            var view = (ISnippetView)window;
+            view.Render(new SnippetPageState(
+                true,
+                [new SnippetItem("@gm@", "gmail.com", true)],
+                null,
+                null,
+                null,
+                false));
+            string? removed = null;
+            window.RemoveRequested += trigger => removed = trigger;
+
+            ClickLeft(ActionPart(
+                Rows(window)[0], "ExplorerTypeSearch.SnippetRowRemove"));
+            // A stray × never removes anything: the row asks first.
+            Assert.Null(removed);
+            Assert.DoesNotContain(
+                Descendants<Border>(Rows(window)[0]),
+                b => AutomationProperties.GetAutomationId(b) ==
+                    "ExplorerTypeSearch.SnippetRowToggle");
+
+            // Keep puts the row back exactly as it was.
+            ClickLeft(ActionPart(
+                Rows(window)[0], "ExplorerTypeSearch.SnippetRowConfirmKeep"));
+            Assert.NotNull(ActionPart(
+                Rows(window)[0], "ExplorerTypeSearch.SnippetRowRemove"));
+            Assert.Null(removed);
+
+            // The second step is the one that removes.
+            ClickLeft(ActionPart(
+                Rows(window)[0], "ExplorerTypeSearch.SnippetRowRemove"));
+            ClickLeft(ActionPart(
+                Rows(window)[0], "ExplorerTypeSearch.SnippetRowConfirmDelete"));
+            Assert.Equal("@gm@", removed);
+        });
+    }
+
     [Fact]
     public void Render_DrawsEverySnippetAndTheMasterState()
     {

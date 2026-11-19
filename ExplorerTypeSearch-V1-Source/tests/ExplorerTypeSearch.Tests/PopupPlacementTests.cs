@@ -746,4 +746,93 @@ public sealed class PopupPlacementTests
         Assert.Equal(700d, pos.Width);
         Assert.Equal(500d, pos.Height);
     }
+
+    // Every hover tooltip: below and to the RIGHT of the pointer hotspot, never
+    // under it (owner report 2026-11-20: WPF's own Mouse placement opened LEFT
+    // of the cursor on this machine and overlapped the arrow at 150%).
+
+    [Fact]
+    public void NearPointer_SitsBelowRightOfTheHotspot()
+    {
+        var pos = PopupPlacement.ComputeNearPointer(
+            100, 100, 120, 30, 0, 0, 1920, 1080, 1.0);
+
+        Assert.Equal(100 + PopupPlacement.PointerGapXDip, pos.Left);
+        Assert.Equal(100 + PopupPlacement.PointerGapYDip, pos.Top);
+    }
+
+    [Fact]
+    public void NearPointer_GapsScaleWithTheMonitor()
+    {
+        // 150%: 18/24 DIP become 27/36 physical pixels, so the pointer box
+        // (which scales too) is still cleared.
+        var pos = PopupPlacement.ComputeNearPointer(
+            100, 100, 180, 45, 0, 0, 2880, 1620, 1.5);
+
+        Assert.Equal(127d, pos.Left);
+        Assert.Equal(136d, pos.Top);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    public void NearPointer_NonPositiveOrNonFiniteScale_Uses100Percent(double scale)
+    {
+        var pos = PopupPlacement.ComputeNearPointer(100, 100, 120, 30, 0, 0, 1920, 1080, scale);
+
+        Assert.Equal(118d, pos.Left);
+        Assert.Equal(124d, pos.Top);
+    }
+
+    [Fact]
+    public void NearPointer_NoRoomOnTheRight_OpensLeftOfThePointer_StillInside()
+    {
+        var pos = PopupPlacement.ComputeNearPointer(
+            1900, 100, 120, 30, 0, 0, 1920, 1080, 1.0);
+
+        Assert.Equal(1900 - 18 - 120, pos.Left);
+        Assert.Equal(124d, pos.Top);
+    }
+
+    [Fact]
+    public void NearPointer_NoRoomBelow_OpensAboveThePointer()
+    {
+        var pos = PopupPlacement.ComputeNearPointer(
+            500, 1070, 120, 30, 0, 0, 1920, 1080, 1.0);
+
+        Assert.Equal(518d, pos.Left);
+        Assert.Equal(1070 - 24 - 30, pos.Top);
+    }
+
+    [Fact]
+    public void NearPointer_TooltipWiderThanTheWorkArea_KeepsItsLeftEdgeVisible()
+    {
+        // The clamp can never put the tooltip left of the work area.
+        var pos = PopupPlacement.ComputeNearPointer(
+            50, 50, 400, 30, 0, 0, 100, 1080, 1.0);
+
+        Assert.Equal(0d, pos.Left);
+    }
+
+    [Fact]
+    public void NearPointer_NonFiniteWorkArea_KeepsThePlainBelowRightSpot()
+    {
+        var pos = PopupPlacement.ComputeNearPointer(
+            1800, 1000, 120, 30, double.NaN, double.NaN, double.NaN, double.NaN, 1.0);
+
+        Assert.Equal(1818d, pos.Left);
+        Assert.Equal(1024d, pos.Top);
+    }
+
+    [Fact]
+    public void NearPointer_InvertedWorkArea_UsesTheOrderedRect()
+    {
+        var pos = PopupPlacement.ComputeNearPointer(
+            1900, 1070, 120, 30, 1920, 1080, 0, 0, 1.0);
+
+        Assert.Equal(1900 - 18 - 120, pos.Left);
+        Assert.Equal(1070 - 24 - 30, pos.Top);
+    }
 }
