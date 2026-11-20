@@ -2,32 +2,32 @@
   "base": "main",
   "stateFile": "CURRENT_STATE.md",
   "claimsFile": ".ca/claims.md",
-  "source": ["src/**"],
-  "docs": ["AGENTS.md", "CURRENT_STATE.md", "AI_LEDGER.md", "docs/**/*.md", "specs/**/*.md"],
-  "aliases": { "@/": "src/" },
+  "source": ["app/**/*.cs"],
+  "tests": ["**/*Tests.cs"],
+  "docs": ["AGENTS.md", "CURRENT_STATE.md", "AI_LEDGER.md", "README.md", "LOGIC_SHEET.md", "EVALUATION.md", "docs/**/*.md"],
+  "aliases": {},
   "maxSliceFiles": 5,
   "maxFileLines": 400,
-  "layers": [
-    { "name": "domain", "root": "src/domain", "pure": true, "mayImport": [] },
-    { "name": "shared", "root": "src/shared", "mayImport": ["domain"] },
-    { "name": "features", "root": "src/features", "isolated": true, "mayImport": ["domain", "shared"] }
-  ],
-  "money": { "paths": ["src/domain/**"], "forbid": ["parseFloat(", ".toFixed("] },
+  "layers": [],
+  "layersReason": "One C# project with no import system. The pure seam is app/Geometry.cs (no Win32/UIA usings), proven by --selftest; the Win32/UIA owners are Native.cs, TrayBounds.cs and MirrorApp.cs. Enforced by review of the using directives plus the build script.",
   "logicSheet": { "path": "LOGIC_SHEET.md" },
   "duplication": { "window": 12, "baseline": "ca-baselines/duplication.json" },
   "reuse": { "registry": "AI_LEDGER.md" },
-  "parity": { "file": "parity.json", "required": true },
+  "parity": { "file": "parity.json", "required": false },
   "baselines": [],
   "visualMaps": [],
   "commands": [
-    { "name": "lint", "run": "npx eslint {files}" },
-    { "name": "types", "run": "npx tsc --noEmit" },
-    { "name": "tests", "run": "npx vitest run {tests}" }
+    { "name": "build+selftest", "run": "powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1", "minutes": 10 }
   ],
   "handover": {
     "commands": [
-      { "name": "all tests", "run": "npm test", "minutes": 20 },
-      { "name": "build", "run": "npm run build", "minutes": 20 }
+      { "name": "build+selftest", "run": "powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1", "minutes": 10 }
     ]
+  },
+  "skipStages": {
+    "architecture": "layers is empty by design (single project); layersReason names the native check",
+    "parity": "the app owns no shared UI token or formatter; it draws no UI of its own",
+    "money": "no money in this app",
+    "visual-map": "no database or ERD to map"
   }
 }

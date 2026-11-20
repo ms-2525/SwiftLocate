@@ -442,4 +442,11 @@ means **names only**.
 
 **Open (reported; the release items are closed by v13.0.0 above):** Home/End docs still promise first/last result while the code moves the caret; the all-settings outside-click exemption is deliberate but contradicts the spec; hidden rows can consume Global Search slots; the default OFF path cannot say "Showing the top N"; open-folder focus checks foreground immediately (no 120 ms poll); giant files (`GlobalSearchWindow` 3,628 lines); 529 empty catches; no user guide; OFL license text in the public zip; test gaps (exclusions surface, list ×, badge cross-surface, concurrency/live claims, focus verification, atomic save, snippet marker).
 
+## Traps (learned in a Milestone Audit, 20/11/2026)
+
+- Never cover a list that finishes in under ~200 ms with a loading skeleton: the flash and then the redraw read as "everything jumps". Build the frame before showing instead (`GlobalSearchWindow.Render` + `completeFrame`).
+- A heavy WPF window's FIRST `Show()` costs ~500 ms of cold layout. Pay it once at idle with an off-screen, `Opacity = 0`, `ShowActivated = false` show-and-hide (`IGlobalSearchView.Prepare`), and re-prove afterwards that the placement pin still lands the next real `Show` on the requested rect.
+- Measure before calling a screen change fixed: "no skeleton" alone would have made the first open *slower* (552 ms). The warm brought it to 153 ms. Use `globalsearch.open elapsedMs` / `shown showMs` as the proof, never the code alone.
+
+
 
