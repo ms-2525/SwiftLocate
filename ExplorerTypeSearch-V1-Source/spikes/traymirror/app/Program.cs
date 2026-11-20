@@ -12,6 +12,6 @@ internal static class Program
         }
         if (args.Contains("--selftest"))
             return GeometryTests.Run();
-        return MirrorApp.Run();
+        return MirrorApp.Run(args);
     }
 }
