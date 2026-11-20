@@ -1,8 +1,8 @@
 @echo off
 title SwiftLocate - rebuild
 rem Publishes the Release + Dev SwiftLocate copies into their publish folders,
-rem keeps only those two, and starts nothing. All logic lives in
-rem Rebuild-SwiftLocate.ps1 beside this file.
+rem keeps only those two, and starts the Release program at the end. All logic
+rem lives in Rebuild-SwiftLocate.ps1 beside this file.
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0Rebuild-SwiftLocate.ps1"
 set rc=%errorlevel%
 if errorlevel 1 (

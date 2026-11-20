@@ -7,7 +7,8 @@
 # the project folder (never an unrelated program), writes BOTH flat zips
 # (SwiftLocate-Release-v<version>-win-x64.zip and
 # SwiftLocate-Dev-v<version>-win-x64.zip; <version> is read from the csproj),
-# and starts NOTHING (owner request 2026-10-11 — publish only).
+# and finally starts the Release program (owner request 2026-11-20, replacing
+# the 2026-10-11 publish-only rule).
 #
 # The two publish FOLDERS stay complete: createdump.exe, the debug symbols and
 # the rest of the self-contained runtime must sit beside the exe the owner runs,
@@ -147,7 +148,7 @@ function Can-DeleteFolder([string]$dir) {
 
 # 1. Stop every running copy: a locked exe would keep the owner on the old
 #    program and block the publish.
-Write-Banner 'SwiftLocate - rebuild both programs' 'This builds the Release program you run and the Dev diagnostics copy, keeps only those two, and updates the zip. It starts nothing.'
+Write-Banner 'SwiftLocate - rebuild both programs' 'This builds the Release program you run and the Dev diagnostics copy, keeps only those two, updates the zip, and starts the Release program at the end.'
 
 Write-Step 1 'Close any running SwiftLocate copy' 'A running program locks its own file, so it must close before the new one can replace it.'
 $running = @(Get-Process -Name $runningNames -ErrorAction SilentlyContinue)
@@ -411,11 +412,12 @@ if (Test-Path -LiteralPath $legacyZip) {
     Write-Info 'Removed the old unversioned Release zip.'
 }
 
-# 7. Publish only — start NOTHING here (owner request 2026-10-11). The owner
-#    or an agent starts the Release exe deliberately when a run is wanted.
+# 7. Publish, then start the Release program (owner request 2026-11-20; this
+#    replaced the earlier publish-only rule). A failed start is reported and
+#    never fails the rebuild — the publish itself already succeeded.
 Write-Host ''
 Write-Host ('=' * 74) -ForegroundColor DarkCyan
-Write-Host '  Finished. Nothing was started.' -ForegroundColor Cyan
+Write-Host '  Finished. Both programs published.' -ForegroundColor Cyan
 Write-Host ('=' * 74) -ForegroundColor DarkCyan
 Write-Host ''
 Write-Host '  Release program (this is the one you run):' -ForegroundColor Yellow
@@ -440,5 +442,13 @@ else {
 }
 Write-Host ''
 Write-Host ("  Took {0:0} sec." -f ((Get-Date) - $startedAt).TotalSeconds) -ForegroundColor Gray
-Write-Host '  To start it: double-click the Release program above, or use your Start-on-login shortcut.' -ForegroundColor Gray
+Write-Host '  Starting the Release program now.' -ForegroundColor Cyan
+try {
+    Start-Process -FilePath $releaseExe
+    Write-Ok 'Release program started (its tray icon is now in the notification area).'
+}
+catch {
+    Write-Host ('  Could not start it: ' + $_.Exception.Message) -ForegroundColor Red
+    Write-Host '  Double-click the Release program above instead.' -ForegroundColor Yellow
+}
 Write-Host ''

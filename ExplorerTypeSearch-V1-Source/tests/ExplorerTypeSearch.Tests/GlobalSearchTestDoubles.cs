@@ -48,6 +48,9 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
     /// <summary>True while an alias scope was live (the query is green).</summary>
     public bool AliasScoped { get; private set; }
 
+    /// <summary>True when the paint asked for one finished frame (the open).</summary>
+    public bool CompleteFrame { get; private set; }
+
     public bool SettingsOpen { get; private set; }
     public bool RecorderOpen { get; private set; }
     public string? RecorderError { get; private set; }
@@ -94,7 +97,8 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
         string? notice,
         string? emptyText = null,
         bool aliasScoped = false,
-        int skeletonRows = 0)
+        int skeletonRows = 0,
+        bool completeFrame = false)
     {
         Calls.Add("render");
         RenderCount++;
@@ -107,12 +111,19 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
         EmptyText = emptyText;
         AliasScoped = aliasScoped;
         SkeletonRows = skeletonRows;
+        CompleteFrame = completeFrame;
     }
 
     /// <summary>Grey placeholder rows the controller asked the view to paint.</summary>
     public int SkeletonRows { get; private set; }
 
     public void FocusSearch() => FocusSearchCount++;
+
+    /// <summary>Warm-show requests, so a test can pin that Warm pays the
+    /// first-show bill once and never becomes visible.</summary>
+    public int PrepareCount { get; private set; }
+
+    public void Prepare() => PrepareCount++;
 
     public void ShowSettings(
         bool open,

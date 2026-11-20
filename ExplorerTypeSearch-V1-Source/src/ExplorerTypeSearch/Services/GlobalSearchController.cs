@@ -302,7 +302,17 @@ public sealed class GlobalSearchController : IDisposable
         {
             if (_disposed || !_settings.Enabled)
                 return;
-            EnsureView();
+            IGlobalSearchView view = EnsureView();
+            // Pay the row-builder bill at idle, not on the owner's first
+            // shortcut: a cold first open spent ~600 ms building the same
+            // ~40 rows it builds here (owner report 2026-11-20). The window
+            // is hidden, so nothing is visible, and Open() repaints fresh
+            // data anyway.
+            Paint(view, completeFrame: true);
+            // Then pay the first-show layout bill off-screen: the rows just
+            // painted are laid out once while nothing is on screen, so the
+            // owner's first shortcut skips ~500 ms of first-time layout.
+            view.Prepare();
         }
         catch (Exception ex)
         {
@@ -360,10 +370,11 @@ public sealed class GlobalSearchController : IDisposable
                 _settings.MaxResults, _recent.Count > 0);
             view.ShowFavouritesPage(false, Array.Empty<FavouriteEntry>(), null);
             // Paint BEFORE showing (owner report 2026-11-12: the window
-            // "sometimes flashes" when triggered). Rows built while hidden
-            // mean the first visible frame is already the finished list, not
-            // an empty window that fills in one frame later.
-            Paint(view);
+            // "sometimes flashes" when triggered). The OPEN builds its whole
+            // list in this one pass, so the first visible frame is already the
+            // finished list: no placeholder, no rows filling in afterwards
+            // and nothing jumps (owner report 2026-11-20).
+            Paint(view, completeFrame: true);
             ShowCentred(view, spot.Value);
             view.FocusSearch();
             AppLogger.GlobalSearchOpened(ElapsedMs(openStartedAt));
@@ -1434,7 +1445,7 @@ public sealed class GlobalSearchController : IDisposable
         _diskRequest++;
     }
 
-    private void Paint(IGlobalSearchView? view)
+    private void Paint(IGlobalSearchView? view, bool completeFrame = false)
     {
         if (view is null)
             return;
@@ -1561,7 +1572,8 @@ public sealed class GlobalSearchController : IDisposable
             null,
             emptyText,
             live || parsed.RecentOnly,
-            skeletonRows);
+            skeletonRows,
+            completeFrame);
         view.ShowSettings(
             _settingsOpen,
             _settings.Enabled,

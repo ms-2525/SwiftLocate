@@ -47,8 +47,12 @@ public interface IGlobalSearchView
     /// while an <c>@alias</c> scope is live. <paramref name="skeletonRows"/>
     /// paints grey placeholder rows after the real sections while a loading
     /// stage is pending (docs/Global-Search-Phased-Loading-Logic.md); they are
-    /// never rows — not selectable, not openable, not counted. Must run on the
-    /// UI thread. Never throws.
+    /// never rows — not selectable, not openable, not counted.
+    /// <paramref name="completeFrame"/> is the OPEN paint: the whole list is
+    /// built in that one pass, before the window is shown, so it opens already
+    /// complete and never fills in row by row (there is no loading placeholder
+    /// and no second layout). Typing leaves it false and keeps the instant
+    /// first screenful. Must run on the UI thread. Never throws.
     /// </summary>
     void Render(
         IReadOnlyList<GlobalSearchSection> sections,
@@ -60,10 +64,21 @@ public interface IGlobalSearchView
         string? notice,
         string? emptyText = null,
         bool aliasScoped = false,
-        int skeletonRows = 0);
+        int skeletonRows = 0,
+        bool completeFrame = false);
 
     /// <summary>Puts keyboard focus on the search box (window already shown).</summary>
     void FocusSearch();
+
+    /// <summary>
+    /// Pays the first-show bill while the window is still invisible: a
+    /// one-off off-screen, zero-opacity show-and-hide so the owner's first
+    /// shortcut does not wait for first-time WPF layout (~500 ms cold,
+    /// measured 2026-11-20). Never becomes visible to the owner and never
+    /// takes the foreground. Idempotent; the warm call is best-effort. Never
+    /// throws.
+    /// </summary>
+    void Prepare();
 
     /// <summary>
     /// Renders the settings page instead of the list.

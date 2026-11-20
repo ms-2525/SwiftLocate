@@ -61,10 +61,12 @@ ordinary typing does not fill the log with warnings.
 
 ## Where to find it
 
-The shipped exe writes `%LocalAppData%\SwiftLocate\log.md` (rotated as
-`log-1.md`, `log-2.md`, … once it reaches about 5 MB). Once `log.md` is full
-the live file is a numbered sibling, so read the **newest `log*.md` by
-last-write time** (the verification scripts do this), not always `log.md`.
+The shipped exe writes `%LocalAppData%\SwiftLocate\log.md`. Logs rotate as a
+3-file ring — `log.md` (live), `log-1.md` (previous), `log-2.md` (oldest) —
+and each file holds about 5 MB, so at most 15 MB is kept. When `log.md` is
+full the oldest file is deleted, the other two shift down one name, and a new
+`log.md` starts, so **`log.md` is always the newest** (the verification
+scripts read it directly).
 The Release exe logs Information and above, so a genuinely slow case is
 present as a **Warning**;
 the Dev exe also logs the Debug lines. Search the file for

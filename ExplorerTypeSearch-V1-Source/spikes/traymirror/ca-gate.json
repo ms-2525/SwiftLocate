@@ -1,0 +1,33 @@
+{
+  "base": "main",
+  "stateFile": "CURRENT_STATE.md",
+  "claimsFile": ".ca/claims.md",
+  "source": ["src/**"],
+  "docs": ["AGENTS.md", "CURRENT_STATE.md", "AI_LEDGER.md", "docs/**/*.md", "specs/**/*.md"],
+  "aliases": { "@/": "src/" },
+  "maxSliceFiles": 5,
+  "maxFileLines": 400,
+  "layers": [
+    { "name": "domain", "root": "src/domain", "pure": true, "mayImport": [] },
+    { "name": "shared", "root": "src/shared", "mayImport": ["domain"] },
+    { "name": "features", "root": "src/features", "isolated": true, "mayImport": ["domain", "shared"] }
+  ],
+  "money": { "paths": ["src/domain/**"], "forbid": ["parseFloat(", ".toFixed("] },
+  "logicSheet": { "path": "LOGIC_SHEET.md" },
+  "duplication": { "window": 12, "baseline": "ca-baselines/duplication.json" },
+  "reuse": { "registry": "AI_LEDGER.md" },
+  "parity": { "file": "parity.json", "required": true },
+  "baselines": [],
+  "visualMaps": [],
+  "commands": [
+    { "name": "lint", "run": "npx eslint {files}" },
+    { "name": "types", "run": "npx tsc --noEmit" },
+    { "name": "tests", "run": "npx vitest run {tests}" }
+  ],
+  "handover": {
+    "commands": [
+      { "name": "all tests", "run": "npm test", "minutes": 20 },
+      { "name": "build", "run": "npm run build", "minutes": 20 }
+    ]
+  }
+}

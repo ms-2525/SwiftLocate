@@ -76,7 +76,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         + "L 12.2,5.5 Z M 4.6,6.5 A 1.9,1.9 0 1,0 8.4,6.5 A 1.9,1.9 0 1,0 4.6,6.5 Z");
 
     private bool _visible;
-    private bool _rowsEntranced;
+    private bool _prepared;
     private bool _settingsOpen;
     private bool _recorderOpen;
     private bool _favouritesPageOpen;
@@ -651,6 +651,37 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         catch { }
     }
 
+    /// <summary>
+    /// The one-time warm show: the window is moved off every screen, made
+    /// fully transparent and shown without activation, then hidden again.
+    /// That runs WPF's first-time layout and render setup while the owner
+    /// sees nothing, so the first real shortcut opens without the ~500 ms
+    /// first-show bill (measured 2026-11-20). Never visible, never focused.
+    /// Never throws.
+    /// </summary>
+    void IGlobalSearchView.Prepare()
+    {
+        try
+        {
+            if (_prepared || _visible)
+                return;
+            _prepared = true;
+            bool topmost = Topmost;
+            bool activated = ShowActivated;
+            Topmost = false;
+            ShowActivated = false;
+            Left = -32000;
+            Top = -32000;
+            Opacity = 0;
+            Show();
+            Hide();
+            Opacity = 1;
+            ShowActivated = activated;
+            Topmost = topmost;
+        }
+        catch { }
+    }
+
     void IGlobalSearchView.Render(
         IReadOnlyList<GlobalSearchSection> sections,
         int selectedIndex,
@@ -663,7 +694,8 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         // IGlobalSearchView.Render is the declaration callers bind to.
         string? emptyText,
         bool aliasScoped,
-        int skeletonRows)
+        int skeletonRows,
+        bool completeFrame)
     {
         try
         {
@@ -691,13 +723,14 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             IReadOnlyList<string> words = GlobalSearchQuery.Parse(query).Words;
             int flat = 0;
             Border? selectedRow = null;
-            var paintedRows = new List<UIElement>();
             _visibleRows.Clear();
             // Only the first screenful (and the highlighted row) is laid out
             // now; the rest is queued below input priority. Laying out all 85
             // rows at once held the UI thread for 410-780 ms per paint, twice
             // per search, so keys typed meanwhile froze (measured 18/11/2026).
-            int buildNow = Math.Max(FirstPaintRows, selectedIndex + 1);
+            // The OPEN is the exception: no keys are waiting yet, so it builds
+            // the whole list before the window is shown and never fills in.
+            int buildNow = completeFrame ? int.MaxValue : Math.Max(FirstPaintRows, selectedIndex + 1);
             foreach (GlobalSearchSection section in sections ?? Array.Empty<GlobalSearchSection>())
             {
                 if (flat < buildNow)
@@ -717,18 +750,9 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
                     }
                     Border border = BuildRow(row, selected, at, words);
                     SectionsHost.Children.Add(border);
-                    paintedRows.Add(border);
                     if (selected)
                         selectedRow = border;
                 }
-            }
-            // First results of a session settle in order (capped at twelve by
-            // UI/Motion); later keystrokes repaint instantly, because a fade on
-            // every key would shimmer constantly.
-            if (!_rowsEntranced && paintedRows.Count > 0)
-            {
-                _rowsEntranced = true;
-                Motion.Stagger(paintedRows);
             }
             _selectedIndex = flat == 0 ? 0 : Math.Clamp(selectedIndex, 0, flat - 1);
 

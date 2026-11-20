@@ -44,7 +44,7 @@ Two publishes of the same program (owner split 2026-10-11):
 - **Release** — the exe you run, self-contained **folder**, Information-only logging: `scripts/Build-Release.ps1`.
 - **Dev** — the diagnostics copy, a Debug build that logs Debug: `scripts/Build-Dev.ps1`.
 
-`scripts/Rebuild-SwiftLocate.ps1` runs the non-live test gate, publishes both, keeps exactly those two publish folders, deletes every other exe under the project folder (stale `SwiftLocate*.exe` copies, plus the build-only `apphost.exe` / `createdump.exe` / `testhost.exe`), writes both repo-root zips (`SwiftLocate-Release-v<version>-win-x64.zip` and `SwiftLocate-Dev-v<version>-win-x64.zip`, version read from the csproj, `*.pdb` and any `log.md` / `settings.json` left out), and starts nothing.
+`scripts/Rebuild-SwiftLocate.ps1` runs the non-live test gate, publishes both, keeps exactly those two publish folders, deletes every other exe under the project folder (stale `SwiftLocate*.exe` copies, plus the build-only `apphost.exe` / `createdump.exe` / `testhost.exe`), writes both repo-root zips (`SwiftLocate-Release-v<version>-win-x64.zip` and `SwiftLocate-Dev-v<version>-win-x64.zip`, version read from the csproj, `*.pdb` and any `log.md` / `settings.json` left out), then starts the Release program.
 
 Single-file publish is banned: Release crashes at startup inside WPF HwndSubclass (`DllNotFoundException` in `SetWindowLongPtrWndProc`, proven 2026-09-10). `PublishSingleFile` is `false` in the csproj; do not pass `-p:PublishSingleFile=true`.
 

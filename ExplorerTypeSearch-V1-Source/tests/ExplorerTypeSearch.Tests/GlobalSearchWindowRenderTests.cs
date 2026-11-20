@@ -81,6 +81,39 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
     }
 
     [Fact]
+    public void OpenFrame_BuildsTheWholeListInOnePass_WithNoPlaceholderAndNoSecondLayout()
+    {
+        // Owner report 2026-11-20: the window opened, showed a loading
+        // skeleton for a split second, then repainted the rows - everything
+        // jumped. The open now builds the whole list in the paint that runs
+        // before Show, so the first visible frame is already the finished
+        // list: no bones, no queued batches, no later fill-in.
+        RunOnSta(window =>
+        {
+            var rows = new List<GlobalSearchRow>();
+            for (int i = 0; i < 30; i++)
+                rows.Add(new GlobalSearchRow($@"C:\Work\file{i}.txt", GlobalSearchSectionKind.Results));
+            ((IGlobalSearchView)window).Render(
+                [new GlobalSearchSection(GlobalSearchSectionKind.Results, "Search results", "Results", rows)],
+                0, string.Empty, null, "Ctrl", true, null, completeFrame: true);
+
+            var host = (StackPanel)window.FindName("SectionsHost")!;
+            int RowCount() => host.Children.OfType<Border>().Count(b => b.Tag is bool);
+
+            // Everything is in the tree before the window is shown, and no
+            // batch is left to append later.
+            Assert.Equal(30, RowCount());
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+            Assert.Equal(30, RowCount());
+            // No loading placeholder anywhere in the opened list.
+            Assert.DoesNotContain(
+                host.Children.OfType<Border>(),
+                b => AutomationProperties.GetAutomationId(b)
+                    == "ExplorerTypeSearch.GlobalSearchSkeleton");
+        });
+    }
+
+    [Fact]
     public void CuratedRows_KeepTheirDefinedColour_ResultsRowsUseTheRealExplorerIcon()
     {
         RunOnSta(window =>

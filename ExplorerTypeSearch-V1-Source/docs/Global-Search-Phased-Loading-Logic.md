@@ -172,6 +172,7 @@ flowchart TD
 
 ## 7. Note for the AI builder (you can skip this)
 
+- **Open paint (owner request 2026-11-20):** Rule 10's "no skeleton" for the empty box stays true. When the window OPENS with a long list (Favourites + History + Recent + aliases), the whole list is built in the paint that runs before the window is shown, and nothing is added afterwards — no loading placeholder, no second layout, nothing jumps. A brief skeleton was tried and rejected: it flashed and then the list redrew. Typing keeps today's instant first screenful. Pinned by `GlobalSearchWindowRenderTests.OpenFrame_*` and `GlobalSearchControllerTests.Open_PaintsTheRowsBeforeTheWindowIsShown`.
 - **Where this sheet lives:** `docs/Global-Search-Phased-Loading-Logic.md`; `CURRENT_STATE.md` carries `LOGIC_SHEET: docs/Global-Search-Phased-Loading-Logic.md` while this step is built.
 - **The tested rules:** a pure `GlobalSearchPhasePolicy` (name the file per the project's layout) with tests for:
   - the quiet wait: 150 milliseconds default, 0 allowed, a new key restarts it;

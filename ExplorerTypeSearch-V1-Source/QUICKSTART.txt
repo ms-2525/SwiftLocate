@@ -8,7 +8,7 @@
 5. Build (Release = the exe you run; Dev = diagnostics copy, logs Debug):
    powershell -ExecutionPolicy Bypass -File scripts\Build-Release.ps1
    powershell -ExecutionPolicy Bypass -File scripts\Build-Dev.ps1
-6. Run the published EXE (Release). To publish both and delete stale copies, double-click scripts\Rebuild-SwiftLocate.cmd — it starts nothing.
+6. Run the published EXE (Release). To publish both, delete stale copies, and start the program, double-click scripts\Rebuild-SwiftLocate.cmd.
 7. Follow TEST-PLAN.md.
 8. Do not claim production readiness until real Windows Explorer tests pass.
 

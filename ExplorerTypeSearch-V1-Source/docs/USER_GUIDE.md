@@ -61,6 +61,12 @@ If you move SwiftLocate to a new folder (for example, after unzipping a newer
 version), turn **Start on login** off and on again so it points at the new
 copy.
 
+When SwiftLocate starts, Windows shows one normal notification saying it is
+running and naming your Global Search shortcut, for example "SwiftLocate is
+running — Global Search: Ctrl Ctrl" (or "Global Search is off" when that
+feature is switched off). It is an ordinary Windows notification, so your
+notification and Focus assist settings decide whether it appears.
+
 ## Search in File Explorer
 
 1. Open any folder in File Explorer and click in the file list.

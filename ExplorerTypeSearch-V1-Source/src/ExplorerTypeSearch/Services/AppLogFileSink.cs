@@ -17,6 +17,14 @@ public sealed class AppLogFileSink : IAppLogSink, IDisposable
 {
     private const long MaxBytesPerFile = 5L * 1024 * 1024;
 
+    /// <summary>
+    /// 3-file ring (owner request 2026-11-20): <c>log.md</c> is the live file,
+    /// <c>log-1.md</c> the previous one, <c>log-2.md</c> the oldest. On
+    /// rotation the oldest is deleted, the other two shift down one name and
+    /// a fresh <c>log.md</c> starts — never more than 15 MB total.
+    /// </summary>
+    private const int MaxFiles = 3;
+
     /// <summary>Owner-facing log file name (app-data folder, beside the config). Do not rename without updating tests.</summary>
     public const string FileName = "log.md";
 
@@ -115,19 +123,44 @@ public sealed class AppLogFileSink : IAppLogSink, IDisposable
             TryOpen_NoThrow(_fallbackDirectory);
     }
 
-    /// <summary>One open attempt in one directory. Never throws.</summary>
+    /// <summary>
+    /// Ring rotation before a fresh open: an oversize <c>log.md</c> makes the
+    /// oldest file go, the rest shift down one name, and the caller then
+    /// opens a new <c>log.md</c>. Failures are swallowed (a file held open by
+    /// another program), which only means the oversize file keeps appending.
+    /// </summary>
+    private static void RollIfOversize_NoThrow(string directory, string path)
+    {
+        try
+        {
+            if (!File.Exists(path) || new FileInfo(path).Length <= MaxBytesPerFile)
+                return;
+
+            string Slot(int i) => Path.Combine(directory, $"log-{i}.md");
+
+            string oldest = Slot(MaxFiles - 1);
+            if (File.Exists(oldest))
+                File.Delete(oldest);
+            for (int i = MaxFiles - 1; i >= 2; i--)
+            {
+                if (File.Exists(Slot(i - 1)))
+                    File.Move(Slot(i - 1), Slot(i));
+            }
+            File.Move(path, Slot(1));
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// One open attempt in one directory. Never throws.
+    /// </summary>
     private bool TryOpen_NoThrow(string directory)
     {
         try
         {
             Directory.CreateDirectory(directory);
             string path = Path.Combine(directory, FileName);
-            int n = 1;
-            while (n < 100 && File.Exists(path) && new FileInfo(path).Length > MaxBytesPerFile)
-            {
-                path = Path.Combine(directory, $"log-{n}.md");
-                n++;
-            }
+            RollIfOversize_NoThrow(directory, path);
             bool fresh = !File.Exists(path) || new FileInfo(path).Length == 0;
             _writer = new StreamWriter(
                 new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read))

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Plain Win32 host: no WPF, no WinForms, no ASP.NET. The tray pixels are
+         rendered by DWM; this process only owns a borderless window. -->
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <AssemblyName>traymirror</AssemblyName>
+    <RootNamespace>TrayMirror</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <!-- Only for the UIAutomation managed client (System.Windows.Automation):
+         reading the tray boundary. No WPF window or renderer is ever created. -->
+    <UseWPF>true</UseWPF>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+
+</Project>

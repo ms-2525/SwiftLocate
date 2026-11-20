@@ -524,6 +524,53 @@ public sealed class AppLoggerTests : IDisposable
     }
 
     [Fact]
+    public void FileSink_Rotation_KeepsThreeFiles_RingOrder()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "ets-logring-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "log-1.md"), "middle");
+            File.WriteAllText(Path.Combine(dir, "log-2.md"), "oldest");
+            Oversize(Path.Combine(dir, AppLogFileSink.FileName));
+
+            for (int i = 0; i < 3; i++)
+            {
+                using (var fileSink = new AppLogFileSink(dir))
+                {
+                    fileSink.Emit(new AppLogEvent(
+                        DateTimeOffset.UtcNow, AppLogLevel.Information,
+                        AppLogCategories.App, AppLogEvents.AppStartup, null, null, $"v={i}"));
+                }
+
+                Assert.Equal(3, Directory.GetFiles(dir, "log*.md").Length);
+
+                if (i == 0)
+                {
+                    // log-1 moved down to log-2; the old log-2 ("oldest") is gone.
+                    Assert.Equal("middle", File.ReadAllText(Path.Combine(dir, "log-2.md")));
+                }
+
+                Oversize(Path.Combine(dir, AppLogFileSink.FileName));
+            }
+
+            Assert.Contains("v=2", File.ReadAllText(Path.Combine(dir, AppLogFileSink.FileName)));
+            Assert.Contains("v=1", File.ReadAllText(Path.Combine(dir, "log-1.md")));
+            Assert.Contains("v=0", File.ReadAllText(Path.Combine(dir, "log-2.md")));
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    private static void Oversize(string path)
+    {
+        using var fs = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read);
+        fs.Write(new byte[5L * 1024 * 1024 + 1]);
+    }
+
+    [Fact]
     public void FileSink_BlankDirectory_FallsBackWithoutThrowing_AndDisposeIsIdempotent()
     {
         var sink = new AppLogFileSink("   ");

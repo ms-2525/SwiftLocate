@@ -456,6 +456,9 @@ public sealed class GlobalSearchControllerTests
         Assert.DoesNotContain(@"E:\Compliance\GST Reconciliation", h.View.Paths);
         Assert.Empty(h.View.Paths);
         Assert.Equal(GlobalSearchPhasePolicy.SkeletonRowCount, h.View.SkeletonRows);
+        // Typing keeps the instant first screenful: only the open waits for
+        // the whole list.
+        Assert.False(h.View.CompleteFrame, "Typing must not wait for a complete frame");
     }
 
     [Fact]
@@ -676,6 +679,14 @@ public sealed class GlobalSearchControllerTests
         Assert.Equal(1, created);
         Assert.Equal(0, view.ShowCount);
         Assert.False(h.Controller.IsVisible);
+        // The warm paints the list once while hidden: the owner's first
+        // shortcut must not pay the cold row-build bill (owner report
+        // 2026-11-20: ~600 ms before the window appeared).
+        Assert.Equal(1, view.RenderCount);
+        // …and pays the first-show layout bill off-screen, so the first real
+        // show is a warm one. The window never reaches the screen here.
+        Assert.Equal(1, view.PrepareCount);
+        Assert.False(view.IsVisible);
 
         // The first shortcut reuses the warmed window, never builds a second.
         h.Controller.Open();
@@ -814,6 +825,9 @@ public sealed class GlobalSearchControllerTests
         Assert.True(
             painted < shown,
             "Paint must land before ShowAt, got: " + string.Join(",", h.View.Calls));
+        // The open paints one finished frame: the window must never show its
+        // rows filling in batch by batch (owner report 2026-11-20).
+        Assert.True(h.View.CompleteFrame, "The open must ask for a complete frame");
     }
 
     [Fact]

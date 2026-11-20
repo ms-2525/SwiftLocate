@@ -970,6 +970,30 @@ public sealed class AppController : IDisposable
         catch { }
     }
 
+    /// <summary>
+    /// One standard Windows notification when the app has started (owner
+    /// request 2026-11-20). It uses the tray icon's own balloon, so it lands in
+    /// the normal notification area/Action Center — no custom window — and
+    /// follows the owner's Windows notification settings. The shortcut line is
+    /// read from the saved settings, never hardcoded; the title carries no
+    /// version number (owner request 2026-11-20). Never throws.
+    /// </summary>
+    private void ShowStartedNotice()
+    {
+        try
+        {
+            GlobalSearchSettings search = _settings.GlobalSearch;
+            string body = search.Enabled
+                ? $"Global Search: {search.Gesture().ToDisplay()}. "
+                : "Global Search is off. ";
+            _tray.ShowBalloonTip(
+                5000, "SwiftLocate is running",
+                body + "Right-click the tray icon for its menu.",
+                ToolTipIcon.Info);
+        }
+        catch { }
+    }
+
     public void Start()
     {
         // Non-blocking dispatch by contract: the hook thread only enqueues
@@ -1111,6 +1135,8 @@ public sealed class AppController : IDisposable
             });
         }
         catch { }
+
+        ShowStartedNotice();
     }
 
     /// <summary>
@@ -1136,8 +1162,8 @@ public sealed class AppController : IDisposable
             try { ShellWindowLocator.Warmup(); } catch { }
             try { SystemFileIcons.Warmup(); } catch { }
             // Global Search's window is built lazily on its first shortcut;
-            // paying the XAML/JIT bill at idle keeps that first open instant.
-            // Warm() is inert while the component is off.
+            // paying the XAML/JIT and first list-build bill at idle keeps that
+            // first open instant. Warm() is inert while the component is off.
             try { _globalSearch?.Warm(); } catch { }
             // The window in front may already be File Explorer. It will not
             // send a "came to the front" signal for a window that was open

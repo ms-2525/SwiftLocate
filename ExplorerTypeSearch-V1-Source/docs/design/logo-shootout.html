@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SwiftLocate - 02 or 08?</title>
+<style>
+  :root {
+    --surface:#1E1E20; --field:#27272A; --divider:#FFFFFF14;
+    --primary:#F5F5F5; --md:#C7C7CC; --muted:#98989D;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:40px 44px 56px; background:var(--field); color:var(--primary);
+         font:14px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; }
+  ::selection { background:#72B4FF29; color:#fff; }
+  h1 { font:600 19px/1.3 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif; margin:0 0 6px; }
+  .lede { margin:0 0 36px; max-width:76ch; color:var(--muted); font-size:13px; }
+  .lede b { color:var(--md); font-weight:600; }
+  h2 { font:600 13px/1.3 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;
+       margin:44px 0 14px; }
+
+  .three { display:grid; grid-template-columns:repeat(3,1fr); gap:34px; max-width:900px; }
+  .cand { margin:0; }
+  .cand svg.big { width:176px; height:176px; display:block; margin:0 0 14px; }
+  .tag { display:inline-block; font:600 11px/1 "Segoe UI",sans-serif; letter-spacing:.08em;
+         color:var(--muted); vertical-align:2px; margin-right:8px; }
+  .cname { font:600 14px/1.3 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif; }
+  .cand p { margin:8px 0 0; font-size:12.5px; color:var(--muted); max-width:30ch; }
+  .cand p b { color:var(--md); font-weight:600; }
+
+  .bar { display:flex; align-items:center; gap:20px; padding:0 16px; border-radius:8px;
+         max-width:900px; margin-bottom:10px; }
+  .bar.dark  { background:#202020; border:1px solid #2E2E2E; }
+  .bar.light { background:#F3F3F3; border:1px solid #DCDCDC; }
+  .bar .lbl { font-size:11px; color:#909096; margin-left:auto; letter-spacing:.02em; }
+  .bar.light .lbl { color:#6A6A70; }
+  .bar svg { display:block; }
+  .cell { display:flex; align-items:center; justify-content:center; width:44px; height:44px; }
+
+  .pix { display:flex; gap:26px; align-items:flex-end; padding:16px; border-radius:8px;
+         background:var(--surface); border:1px solid var(--divider); max-width:900px; }
+  .pix .set { display:flex; flex-direction:column; align-items:center; gap:6px; }
+  .pix .set .row { display:flex; align-items:flex-end; gap:6px; }
+  .pix .set span { font-size:10px; color:var(--md); }
+
+  table { border-collapse:collapse; margin-top:14px; font-size:12.5px; max-width:900px; }
+  th, td { text-align:left; padding:9px 16px 9px 0; border-bottom:1px solid var(--divider);
+           vertical-align:top; }
+  th { color:var(--muted); font-weight:600; font-size:11.5px; letter-spacing:.04em; }
+  td { color:var(--md); }
+  td:first-child { color:var(--primary); white-space:nowrap; }
+  .note { margin-top:34px; max-width:76ch; color:var(--muted); font-size:12.5px; }
+  .note b { color:var(--md); font-weight:600; }
+</style>
+</head>
+<body>
+
+<h1>02 or 08 &mdash; decided by size, not by taste</h1>
+<p class="lede">The two are not just different drawings, they disagree on <b>layout</b> (lens inside the window vs. cut
+into it) and <b>weight</b> (open frame vs. solid mass). <b>C</b> is the hybrid: 08's weight in 02's layout, in case the
+weight is what you actually liked.</p>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+
+  <!-- A = 02  Lens in window -->
+  <symbol id="cA" viewBox="0 0 256 256">
+    <rect x="8" y="8" width="240" height="240" rx="54" fill="#1E1E20"
+          stroke="#FFFFFF1F" stroke-width="1" vector-effect="non-scaling-stroke"/>
+    <rect x="48" y="52" width="160" height="148" rx="30" fill="none"
+          stroke="#72B4FF" stroke-width="20"/>
+    <circle cx="126" cy="124" r="38" fill="none" stroke="#72B4FF" stroke-width="18"/>
+    <path d="M153,151 L176,174" stroke="#72B4FF" stroke-width="18" stroke-linecap="round"/>
+  </symbol>
+
+  <!-- B = 08  Lens engraved -->
+  <symbol id="cB" viewBox="0 0 256 256">
+    <rect x="8" y="8" width="240" height="240" rx="54" fill="#1E1E20"
+          stroke="#FFFFFF1F" stroke-width="1" vector-effect="non-scaling-stroke"/>
+    <mask id="cBm" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256">
+      <rect x="0" y="0" width="256" height="256" fill="#fff"/>
+      <circle cx="148" cy="148" r="46" fill="#000"/>
+      <circle cx="148" cy="148" r="28" fill="#fff"/>
+      <path d="M176,176 L218,218 L232,204 L190,162 Z" fill="#000"/>
+    </mask>
+    <rect x="44" y="44" width="168" height="168" rx="32" fill="#72B4FF" mask="url(#cBm)"/>
+  </symbol>
+
+  <!-- C = hybrid  solid window, engraved lens in its corner -->
+  <symbol id="cC" viewBox="0 0 256 256">
+    <rect x="8" y="8" width="240" height="240" rx="54" fill="#1E1E20"
+          stroke="#FFFFFF1F" stroke-width="1" vector-effect="non-scaling-stroke"/>
+    <mask id="cCm" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256">
+      <rect x="0" y="0" width="256" height="256" fill="#fff"/>
+      <circle cx="166" cy="158" r="36" fill="#000"/>
+      <circle cx="166" cy="158" r="20" fill="#fff"/>
+      <path d="M188,180 L214,206 L226,194 L200,168 Z" fill="#000"/>
+    </mask>
+    <rect x="40" y="48" width="168" height="152" rx="28" fill="#72B4FF" mask="url(#cCm)"/>
+  </symbol>
+
+</defs></svg>
+
+<div class="three">
+  <figure class="cand">
+    <svg class="big"><use href="#cA"/></svg>
+    <div class="cname"><span class="tag">A &middot; 02</span>Lens in window</div>
+    <p>Says <b>&ldquo;search inside a window&rdquo;</b>. Open, light, and the same line language Windows itself uses.</p>
+  </figure>
+  <figure class="cand">
+    <svg class="big"><use href="#cB"/></svg>
+    <div class="cname"><span class="tag">B &middot; 08</span>Lens engraved</div>
+    <p>Says <b>&ldquo;one solid object&rdquo;</b>. Maximum contrast, but the shape is still just a square.</p>
+  </figure>
+  <figure class="cand">
+    <svg class="big"><use href="#cC"/></svg>
+    <div class="cname"><span class="tag">C &middot; new</span>Solid window + lens</div>
+    <p>08's weight in 02's layout: a <b>solid window with the lens cut into its corner</b>.</p>
+  </figure>
+</div>
+
+<h2>On the taskbar, at 24 px</h2>
+<div class="bar dark">
+  <span class="cell"><svg width="24" height="24"><use href="#cA"/></svg></span>
+  <span class="cell"><svg width="24" height="24"><use href="#cB"/></svg></span>
+  <span class="cell"><svg width="24" height="24"><use href="#cC"/></svg></span>
+  <span class="lbl">A &nbsp;&nbsp;&nbsp; B &nbsp;&nbsp;&nbsp; C &nbsp;&nbsp;&nbsp;&mdash; dark taskbar</span>
+</div>
+<div class="bar light">
+  <span class="cell"><svg width="24" height="24"><use href="#cA"/></svg></span>
+  <span class="cell"><svg width="24" height="24"><use href="#cB"/></svg></span>
+  <span class="cell"><svg width="24" height="24"><use href="#cC"/></svg></span>
+  <span class="lbl">A &nbsp;&nbsp;&nbsp; B &nbsp;&nbsp;&nbsp; C &nbsp;&nbsp;&nbsp;&mdash; light taskbar</span>
+</div>
+
+<h2>At 16 px, the pixels you actually get</h2>
+<div class="pix">
+  <div class="set"><div class="row" id="pA"></div><span>A &middot; 02</span></div>
+  <div class="set"><div class="row" id="pB"></div><span>B &middot; 08</span></div>
+  <div class="set"><div class="row" id="pC"></div><span>C &middot; new</span></div>
+</div>
+
+<h2>What separates them</h2>
+<table>
+  <tr><th></th><th>A &middot; 02</th><th>B &middot; 08</th><th>C &middot; new</th></tr>
+  <tr><td>Survives 16 px as a lens</td><td>Yes &mdash; frame and glass stay separate</td><td>No &mdash; becomes a blue square with a speck</td><td>Partly &mdash; the cut is visible, the lens is not</td></tr>
+  <tr><td>Reads as &ldquo;inside Explorer&rdquo;</td><td>Yes, clearly</td><td>No &mdash; any solid tile reads the same</td><td>Yes, by proportion alone</td></tr>
+  <tr><td>Weight on a busy wallpaper</td><td>Light</td><td>Heavy, unmistakable</td><td>Heavy</td></tr>
+  <tr><td>Fits Windows' own icon language</td><td>Yes &mdash; line work, like Segoe Fluent</td><td>No &mdash; nothing in the shell is that solid</td><td>Partly</td></tr>
+  <tr><td>Risk</td><td>Can read as a camera or a checkbox</td><td>Loses meaning below 24 px</td><td>Tries to do both, masters neither</td></tr>
+</table>
+
+<p class="note"><b>My read:</b> A. It is the only one of the three that still means <i>search</i> at 16 px, which is
+where you meet it 90% of the time &mdash; the tray. B and C win on a poster and lose on the taskbar. If what you liked
+in 08 was the solidity, C is the honest version of it; if what you liked was the <i>square-in-a-square</i> firmness,
+then B is your answer and we accept it goes flat at tray size.</p>
+
+<script>
+  for (const [id, mark] of [['pA','cA'],['pB','cB'],['pC','cC']]) {
+    const row = document.getElementById(id);
+    for (const s of [32, 24, 16]) {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+      svg.setAttribute('width', s); svg.setAttribute('height', s);
+      const use = document.createElementNS('http://www.w3.org/2000/svg','use');
+      use.setAttribute('href','#'+mark);
+      svg.appendChild(use); row.appendChild(svg);
+    }
+  }
+</script>
+</body>
+</html>

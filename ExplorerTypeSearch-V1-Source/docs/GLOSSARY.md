@@ -39,7 +39,7 @@ One-line definitions used in code, tests, and owner-facing text.
 - **Snippet pause:** the per-snippet ON/OFF choice; a paused snippet stays in the list and never fires.
 - **Snippets page:** the standalone window opened from the tray row `Snippets…` — add, edit, pause, delete, reorder, and the master switch.
 - **Expansion moment:** a trigger fires the instant its last character is typed, with no Space or Enter needed (owner decision 2026-11-13).
-- **Expansion chime:** the bundled short sound (`assets/snippet expanded.mp3`) played once after each successful expansion; it peaks at −13.5 dBFS, the Windows notification chime level, so it plays at full system volume.
+- **Expansion chime:** the bundled short sound (`assets/snippet expanded.mp3`, 1.03 s) played once after each successful expansion; it peaks at −16.8 dBFS, just under the Windows notification chimes, so it plays at the Windows volume with no attenuation.
 - **Excluded folder (exclusion):** a folder in the one app-wide exclusion list. That folder and everything inside it is never returned as a search hit, in any search surface.
 - **Exclusions page:** the management page opened from Global Search settings → **Excluded folders** → **Manage…**; add a path, see every excluded path, remove one. Every action saves immediately.
 - **Search hit:** any row a typed query produces (Global Search Search results, Explorer popup rows, Open/Save dialog popup rows, file-picker rows). Favourites, History, Recent, and the folder panel's own lists are not search hits and are never filtered.
