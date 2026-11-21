@@ -69,9 +69,9 @@
     <InternalsVisibleTo Include="ExplorerTypeSearch.Tests" />
     <EmbeddedResource Include="..\..\assets\app.ico" LogicalName="SwiftLocate.assets.app.ico" />
     <Resource Include="Assets\Fonts\*.ttf" />
-    <!-- Expansion confirmation chime. Content (not Resource) so MediaPlayer
-         opens it from disk; publish copies it beside the exe in Assets\. -->
-    <Content Include="..\..\assets\snippet expanded.mp3" Link="Assets\snippet expanded.mp3">
+    <!-- Expansion confirmation chime. Content (not Resource) so SoundPlayer
+         loads it from disk; publish copies it beside the exe in Assets\. -->
+    <Content Include="..\..\assets\snippet expanded.wav" Link="Assets\snippet expanded.wav">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>

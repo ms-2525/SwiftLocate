@@ -1,61 +1,43 @@
 using System.IO;
-using System.Windows;
-using System.Windows.Media;
-using System.Windows.Threading;
+using System.Media;
 
 namespace ExplorerTypeSearch.Services;
 
 /// <summary>
 /// The confirmation chime for a successful snippet expansion. The bundled
-/// mp3 is 1.03 s and peaks at -16.8 dBFS, just under the Windows
+/// wav is 1.03 s and peaks at -16.8 dBFS, just under the Windows
 /// notification chimes (-9.8 to -12.2 dBFS), so it plays at full volume and
-/// needs no attenuation. Any audio failure is silent: the sound must never
-/// break an expansion.
+/// needs no attenuation.
 /// </summary>
 internal static class SnippetSound
 {
-    private const string RelativePath = @"Assets\snippet expanded.mp3";
+    private const string RelativePath = @"Assets\snippet expanded.wav";
 
-    private static MediaPlayer? _player;
+    // One pre-loaded SoundPlayer: WinMM's PlaySound starts in milliseconds.
+    // The old WPF MediaPlayer opened a fresh MP3 per chime and that open cost
+    // ~2 s (owner report 2026-11-21), so the sound landed after the expansion.
+    private static readonly Lazy<SoundPlayer?> Player = new(CreatePlayer);
 
     /// <summary>Plays the chime once. Safe from any thread; never throws.</summary>
     public static void Play()
     {
-        try
-        {
-            Dispatcher? dispatcher = System.Windows.Application.Current?.Dispatcher;
-            if (dispatcher is null || dispatcher.HasShutdownStarted)
-                return;
-            if (dispatcher.CheckAccess())
-                PlayOnUi();
-            else
-                dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(PlayOnUi));
-        }
-        catch { }
+        try { Player.Value?.Play(); } catch { }
     }
 
-    private static void PlayOnUi()
+    private static SoundPlayer? CreatePlayer()
     {
         try
         {
             string file = Path.Combine(AppContext.BaseDirectory, RelativePath);
             if (!File.Exists(file))
-                return;
-            // MediaPlayer takes seconds to replay a media it has already
-            // finished (or sat on idle), so every chime gets a fresh player.
-            Close();
-            MediaPlayer player = new() { Volume = 1.0 };
-            player.MediaFailed += (_, _) => { if (ReferenceEquals(_player, player)) Close(); };
-            _player = player;
-            player.Open(new Uri(file, UriKind.Absolute));
-            player.Play();
+                return null;
+            var player = new SoundPlayer(file);
+            player.Load();
+            return player;
         }
-        catch { }
-    }
-
-    private static void Close()
-    {
-        try { _player?.Close(); } catch { }
-        _player = null;
+        catch
+        {
+            return null;
+        }
     }
 }

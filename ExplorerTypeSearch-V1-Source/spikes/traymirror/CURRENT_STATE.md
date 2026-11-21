@@ -26,15 +26,27 @@ eyes on a second monitor.
 - `--demo`: the live strip rendered in a borderless window (chevron, OneDrive,
   notification, network, volume, battery 31 %) — DWM thumbnail confirmed, no
   capture loop.
+- `--check`: `crop 328x72 at 1421,0; mirrors 1`, exit 0 — mirror window created and
+  its DWM thumbnail registered.
+- Owner saw the strip on screen (21/11/2026).
 - Idle: **0.000 s CPU over 20 s**, 37 MB working set, 13 threads, 312 handles.
+
+## Exit
+
+Right-click the floating strip → **Exit**. Its own tray icon is added too, but
+Windows parks a new icon in the hidden-icons overflow (chevron), so the strip
+menu is the dependable way. `Shell_NotifyIcon(NIM_ADD)` returns true; the app
+prints it.
 
 ## Not done / open
 
+- **The expanded tray (hidden-icons flyout) is not mirrored.** It is a separate
+  window Windows opens on the primary monitor; mirroring it is a later step.
 - No second monitor is currently reported by Win32 on this laptop, so the
   placement beside a secondary clock has not been seen on screen yet. The rule is
   pinned by `--selftest`; the demo proves the rendering.
 - Not clickable (by design for this step).
-- No autostart, no settings, no tray icon of its own yet.
+- No autostart, no settings yet.
 - Gate gaps: `layers` is `[]` because this is one C# project with no import
   system; the pure seam is enforced by review plus `--selftest`. `reuse`/`parity`
   run against `AI_LEDGER.md` (this folder's own).

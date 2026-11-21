@@ -19,6 +19,8 @@ internal static class MirrorApp
     private static readonly List<Mirror> Mirrors = new();
     private static Native.WndProc? _wndProc;
     private static IntPtr _taskbar;
+    private static IntPtr _messageWindow;
+    private static bool _iconAdded;
     private static uint _taskbarCreated;
     private static bool _demo;
 
@@ -35,20 +37,91 @@ internal static class MirrorApp
         _taskbarCreated = Native.RegisterWindowMessage("TaskbarCreated");
         if (!RegisterClass())
             return 3;
+        _messageWindow = Native.CreateWindowEx(0, WindowClass, "traymirror-message", Native.WS_POPUP,
+            0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, Native.GetModuleHandle(null), IntPtr.Zero);
+        if (_messageWindow == IntPtr.Zero)
+            return 4;
         if (!Rebuild())
         {
             Console.WriteLine("No tray found (is Explorer running?).");
             return 2;
         }
+        AddIcon();
+        if (args.Contains("--check"))
+        {
+            IntPtr taskbar = Native.FindWindow("Shell_TrayWnd", null);
+            Native.GetWindowRect(taskbar, out Native.RECT tb);
+            _ = TrayBounds.TryRead(taskbar, out int left, out int right);
+            Rect crop = Geometry.Crop(new Rect(tb.Left, tb.Top, tb.Right, tb.Bottom), left, right);
+            Console.WriteLine($"check: crop {crop.Width}x{crop.Height} at {crop.Left},{crop.Top}; mirrors {Mirrors.Count}");
+            RemoveIcon();
+            foreach (Mirror mirror in Mirrors)
+            {
+                if (mirror.Thumbnail != IntPtr.Zero)
+                    _ = Native.DwmUnregisterThumbnail(mirror.Thumbnail);
+                _ = Native.DestroyWindow(mirror.Hwnd);
+            }
+            return Mirrors.Count > 0 ? 0 : 1;
+        }
         Console.WriteLine(_demo
-            ? $"demo mirror {Mirrors.Count} window(s); press Ctrl+C to stop"
-            : $"{Mirrors.Count} mirror window(s); press Ctrl+C to stop");
+            ? $"demo mirror {Mirrors.Count} window(s); right-click its tray icon - or the strip - and choose Exit"
+            : $"{Mirrors.Count} mirror window(s); right-click its tray icon - or the strip - and choose Exit");
         while (Native.GetMessage(out Native.MSG msg, IntPtr.Zero, 0, 0) > 0)
         {
             Native.TranslateMessage(ref msg);
             Native.DispatchMessage(ref msg);
         }
+        RemoveIcon();
         return 0;
+    }
+
+    /// <summary>Its own tray icon: the only way to stop the mirror, since it has no window chrome.</summary>
+    private static void AddIcon()
+    {
+        if (_iconAdded || _messageWindow == IntPtr.Zero)
+            return;
+        var data = new Native.NOTIFYICONDATA
+        {
+            cbSize = Marshal.SizeOf<Native.NOTIFYICONDATA>(),
+            hWnd = _messageWindow,
+            uID = 1,
+            uFlags = Native.NIF_MESSAGE | Native.NIF_ICON | Native.NIF_TIP,
+            uCallbackMessage = Native.WM_TRAY,
+            hIcon = Native.LoadIcon(IntPtr.Zero, Native.IDI_APPLICATION),
+            szTip = "traymirror - right-click, Exit",
+        };
+        _iconAdded = Native.Shell_NotifyIcon(Native.NIM_ADD, ref data);
+        Console.WriteLine(_iconAdded
+            ? "tray icon added (Windows may park it in the hidden-icons overflow)"
+            : "tray icon could not be added; right-click the strip for Exit");
+    }
+
+    private static void RemoveIcon()
+    {
+        if (!_iconAdded)
+            return;
+        var data = new Native.NOTIFYICONDATA
+        {
+            cbSize = Marshal.SizeOf<Native.NOTIFYICONDATA>(),
+            hWnd = _messageWindow,
+            uID = 1,
+        };
+        _ = Native.Shell_NotifyIcon(Native.NIM_DELETE, ref data);
+        _iconAdded = false;
+    }
+
+    private static void ShowMenu(IntPtr owner)
+    {
+        _ = Native.SetForegroundWindow(owner);
+        Native.GetCursorPos(out Native.POINT point);
+        IntPtr menu = Native.CreatePopupMenu();
+        _ = Native.AppendMenu(menu, Native.MF_STRING, (UIntPtr)1, "Exit");
+        int choice = Native.TrackPopupMenu(menu, Native.TPM_RIGHTBUTTON | Native.TPM_RETURNCMD,
+            point.X, point.Y, 0, owner, IntPtr.Zero);
+        _ = Native.DestroyMenu(menu);
+        _ = Native.PostMessage(owner, Native.WM_NULL, IntPtr.Zero, IntPtr.Zero);
+        if (choice == 1)
+            Native.PostQuitMessage(0);
     }
 
     private static bool Rebuild()
@@ -188,7 +261,20 @@ internal static class MirrorApp
     {
         if ((_taskbarCreated != 0 && msg == (int)_taskbarCreated) || msg == Native.WM_DISPLAYCHANGE)
         {
+            _iconAdded = false; // Explorer restarts forget the icon with it
             _ = Rebuild();
+            AddIcon();
+            return IntPtr.Zero;
+        }
+        if (msg == Native.WM_TRAY)
+        {
+            if ((int)lParam == Native.WM_RBUTTONUP || (int)lParam == Native.WM_CONTEXTMENU)
+                ShowMenu(hwnd);
+            return IntPtr.Zero;
+        }
+        if (msg == Native.WM_RBUTTONUP)
+        {
+            ShowMenu(hwnd);
             return IntPtr.Zero;
         }
         return Native.DefWindowProc(hwnd, msg, wParam, lParam);

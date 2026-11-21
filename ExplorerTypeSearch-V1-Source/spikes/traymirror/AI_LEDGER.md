@@ -9,7 +9,7 @@ It is not part of SwiftLocate.
 - `app/GeometryTests.cs` — literal proofs of R1/R2 from the measured taskbar.
 - `app/Native.cs`, `app/Native.Extensions.cs` — all P/Invoke (user32, dwmapi, ole32, shcore).
 - `app/TrayBounds.cs` — UIA boundary read + taskbar enumeration (R3).
-- `app/MirrorApp.cs` — mirror windows, DWM thumbnail registration, message rebuild (R4/R5).
+- `app/MirrorApp.cs` — mirror windows, DWM thumbnail registration, message rebuild (R4/R5), exit menu (R6), `--check` proof mode.
 - `app/Probe.cs` — window-tree dump (`--probe`).
 - `app/UiaProbe.cs` — UIA tree dump (`--probe`).
 - `app/Program.cs` — argument dispatch: `--probe`, `--selftest`, normal, `--demo`.

@@ -31,6 +31,11 @@ app\bin\Release\net10.0-windows\traymirror.exe --selftest   # pure-rule checks
 ## Limits of this step
 
 - Visible only, not clickable: clicking a mirrored icon does nothing yet.
+- The **expanded tray (hidden-icons flyout)** is not mirrored: it is a separate
+  window Windows opens on the primary monitor.
+- **To stop it:** right-click the floating strip → **Exit**. It also adds a tray
+  icon, but Windows usually parks a new icon in the hidden-icons overflow, so the
+  strip menu is the dependable way.
 - Requires .NET 10 (framework-dependent build). The leanest possible build is the
   same design in C++ (~5 MB); this machine has no MSVC C++ toolset, so the .NET
   host is used for the spike.

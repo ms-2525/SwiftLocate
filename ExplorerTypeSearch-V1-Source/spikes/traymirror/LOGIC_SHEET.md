@@ -32,6 +32,7 @@ other connected monitor, with no configuration and no visible window chrome.
 | R3 | Boundaries come from UI Automation class names (`SystemTray.OmniButtonLeft` = clock, `SystemTray.OmniButtonRight` = notifications, `SystemTray.*` = icons), which are not localized. | `app/TrayBounds.cs` |
 | R4 | The mirror is a borderless, topmost, no-activate tool window; the tray pixels are DWM's live thumbnail of `Shell_TrayWnd`, cropped by R1. | `app/MirrorApp.cs` |
 | R5 | Rebuild on `WM_DISPLAYCHANGE` and the shell's `TaskbarCreated` message only. No timers. | `app/MirrorApp.cs` `WndProc` |
+| R6 | The mirror has no window chrome, so it must have an exit: **right-click the floating strip → Exit**, and its own tray icon (Windows may park that icon in the hidden-icons overflow). | `app/MirrorApp.cs` `ShowMenu` |
 
 ## Walkthrough on the measured machine (21/11/2026)
 
@@ -49,6 +50,10 @@ other connected monitor, with no configuration and no visible window chrome.
 - **Visible only, not clickable.** Clicking a mirrored icon does nothing yet; a
   real click must be synthesized on the primary strip and its menu moved across.
   That is a separate, later step — not part of this MVP.
+- **The expanded tray (hidden-icons flyout) is not mirrored.** It is a separate
+  window Windows opens on the primary monitor; showing it on every monitor is a
+  later step. Our own tray icon usually lands in that overflow, which is why
+  right-clicking the strip is the dependable way to exit.
 - **This laptop currently reports one monitor** to Win32, so the per-secondary
   placement is proven by the pure rule and the demo window, not yet by eyes on a
   second screen.

@@ -18,6 +18,7 @@ no WPF window, no WinForms).
 - Build + self-test: `powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1`
   (must print `geometry: N passed`; non-zero exit is a failure).
 - Diagnostics: `app\bin\Release\net10.0-windows\traymirror.exe --probe`.
+- Proof mode (exits 0): `...\traymirror.exe --check` — prints the measured crop and the mirror count.
 - Demo (no second monitor needed): `...\traymirror.exe --demo`.
 - Gate: `node scripts/ca/checkpoint.mjs` then `node scripts/ca/gate.mjs` from this folder.
   Hand-over: `node scripts/ca/handover.mjs`.

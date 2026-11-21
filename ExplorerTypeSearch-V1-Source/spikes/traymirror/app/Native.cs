@@ -134,4 +134,51 @@ internal static partial class Native
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     internal static extern uint RegisterWindowMessage(string message);
     [DllImport("ole32.dll")] internal static extern int CoInitializeEx(IntPtr reserved, uint flags);
+
+    internal const uint NIM_ADD = 0;
+    internal const uint NIM_DELETE = 2;
+    internal const uint NIF_MESSAGE = 0x1;
+    internal const uint NIF_ICON = 0x2;
+    internal const uint NIF_TIP = 0x4;
+    internal const int WM_TRAY = 0x8000 + 1;
+    internal const int WM_RBUTTONUP = 0x0205;
+    internal const int WM_NULL = 0x0000;
+    internal const int WM_CONTEXTMENU = 0x007B;
+    internal const uint MF_STRING = 0x0000;
+    internal const uint TPM_RIGHTBUTTON = 0x0002;
+    internal const uint TPM_RETURNCMD = 0x0100;
+    internal static readonly IntPtr IDI_APPLICATION = new(32512);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    internal struct NOTIFYICONDATA
+    {
+        public int cbSize;
+        public IntPtr hWnd;
+        public uint uID;
+        public uint uFlags;
+        public uint uCallbackMessage;
+        public IntPtr hIcon;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string szTip;
+        public uint dwState;
+        public uint dwStateMask;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string szInfo;
+        public uint uVersion;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string szInfoTitle;
+        public uint dwInfoFlags;
+        public Guid guidItem;
+        public IntPtr hBalloonIcon;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    internal static extern bool Shell_NotifyIcon(uint message, ref NOTIFYICONDATA data);
+    [DllImport("user32.dll")] internal static extern IntPtr LoadIcon(IntPtr instance, IntPtr name);
+    [DllImport("user32.dll")] internal static extern IntPtr CreatePopupMenu();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    internal static extern bool AppendMenu(IntPtr menu, uint flags, UIntPtr id, string text);
+    [DllImport("user32.dll")] internal static extern bool DestroyMenu(IntPtr menu);
+    [DllImport("user32.dll")]
+    internal static extern int TrackPopupMenu(IntPtr menu, uint flags, int x, int y, int reserved, IntPtr hwnd, IntPtr rect);
+    [DllImport("user32.dll")] internal static extern bool GetCursorPos(out POINT point);
+    [DllImport("user32.dll")] internal static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] internal static extern bool PostMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
 }
