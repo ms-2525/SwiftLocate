@@ -53,9 +53,9 @@
 | **Fixed (release prep)** | `<Version>13.0.0</Version>` and `<FileVersion>13.0.0.0</FileVersion>` are now in the csproj; the binary can finally be identified. | `ExplorerTypeSearch.csproj` |
 | **Fixed (release prep)** | The rebuild now runs `dotnet test -p:Platform=x64 --filter Category!=Live`, writes both versioned zips, excludes `*.pdb`/`log.md`/`settings.json` from the zips, and removes the old unversioned zip. | `Rebuild-SwiftLocate.ps1` |
 | **Fixed (wording)** | The script intentionally stops the running copy first (a locked exe blocks the publish) and runs the non-live gate second; the v13.0.0 wording in `AGENTS.md` now states that order, so the doc and the script agree. | `Rebuild-SwiftLocate.ps1:148-200`, `AGENTS.md` |
-| **Major (open)** | `Build-Release.ps1`/`Build-Dev.ps1` still omit `-p:Platform=x64` on the **publish** line (the build line has it); the zip is still deleted before the new one is written (no temp/readback); the `.cmd` still swallows the exit code after `pause`; the trap still says “Nothing else was changed” after it killed the app. | Build scripts, `Rebuild-SwiftLocate.cmd` |
+| **Major (open)** | `Build-Release.ps1`/`Build-Dev.ps1` still omit `-p:Platform=x64` on the **publish** line (the build line has it); the zip is still deleted before the new one is written (no temp/readback); the trap still says “Nothing else was changed” after it killed the app. | Build scripts |
 
-**Recommendation (done 17/11/2026):** committed, tagged **v13.0.0**, rebuilt from the clean tree, and both zips published. Still open for a later pass: the publish-line `-p:Platform=x64`, atomic zip replacement, the `.cmd` exit code, the user guide, and the OFL text.
+**Recommendation (done 17/11/2026):** committed, tagged **v13.0.0**, rebuilt from the clean tree, and both zips published. Still open for a later pass: the publish-line `-p:Platform=x64`, atomic zip replacement, the user guide, and the OFL text. (The `.cmd` exit-code item is closed: the failure branch is fixed and verified 22/11/2026.)
 
 ---
 
@@ -411,7 +411,7 @@ This is the union of the ten track reports, including items compressed in the ma
 | H7 | Major | Trap says “Nothing else was changed” after the app was killed / files deleted. | `Rebuild-SwiftLocate.ps1:28-35,74,144` | Open |
 | H8 | Major | Corrupt settings silently reset; next save overwrites; no `.bak`/warning. | `SearchSettings` | Open |
 | H9 | Major | No user guide; card omits aliases/lists/exclusions and the other Bucket-3 notes. | Features card/README | Open |
-| H10 | Major | `.cmd` swallows the exit code after `pause`. | `Rebuild-SwiftLocate.cmd:7-15` | Open |
+| H10 | Major | `.cmd` always printed "The rebuild finished", even on failure: `set rc=%errorlevel%` zeroes ERRORLEVEL, so the following `if errorlevel 1` could never fire. (The exit code itself was never swallowed — `exit /b %rc%` already propagated it.) Fixed by branching on `%rc%`. | `Rebuild-SwiftLocate.cmd:7-16` | **Fixed 22/11/2026** (exit 0/1/7 verified) |
 | H11 | Major | Root-level stale duplicate docs (29/09 AI_LEDGER, 09/09-12/09 BRD/TDD/README, v2.0 docx); the v13 commit also **tracked** the empty `Program.cs`, `reports/`, and `research_notes/` instead of ignoring them. | Git root / commits `d8a23bd`, `4d9af73` | **Resolved** for the stray files (removed in `4d9af73`); root stale docs open |
 | H12 | Minor | PDB in public zip leaks `C:\Users\mayan\…`; OFL text missing. | Zip, THIRD-PARTY-NOTES | **Fixed (PDB excluded from zips)**; OFL open |
 | H13 | Doc drift | Global Search spec “navigate existing window”; TEST-PLAN Home/End + visual colors; Folder-Panel-Spec real icons/status; Folder-Aliases 5–50; README cleanup scope/test command; TDD build command; BRD recursive/path baseline; Features card History/Recent; Subfolder-Spec missing `UI/SubfolderTemplates.xaml`; Check doc v11/log.md/git checkout v4. | Docs | Open |

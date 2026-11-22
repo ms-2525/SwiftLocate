@@ -7,6 +7,14 @@
 
 **Next planned step:** build and check the search commands (sheet: `docs/Search-Commands-Logic.md`). **Global Search Step 2 — the reuse cache — is NOT started** and must not start until the Step 1 check passes; it needs its own Logic Sheet with its own exactness gates.
 
+## 2026-11-22 — Rebuild `.cmd` printed the wrong verdict (bug fix, verified)
+
+The owner asked whether `scripts\Rebuild-SwiftLocate.cmd` is correct. It was not: `set rc=%errorlevel%` resets `ERRORLEVEL` to 0, so the following `if errorlevel 1` never saw a failure and the window always said *"The rebuild finished"*, even after `Rebuild-SwiftLocate.ps1` exited 1 (audit item H10, previously mis-diagnosed as "swallows the exit code" — the code itself was already propagated by `exit /b %rc%`).
+
+- The branch now reads `if not "%rc%"=="0"`, so a failure prints *"The rebuild did not finish. The red line above says why."*
+- Proven empirically against the real file, not by reading it: a stub `.ps1` beside a copy of the `.cmd` exited 0, 1 and 7 — the branch printed finished / did-not-finish / did-not-finish and `%errorlevel%` came back 0 / 1 / 7 through `pause` and `exit /b`. A path containing spaces (`Search Windows Explorer`) and the `pause` step were both checked. File stayed ASCII, CRLF, no BOM.
+- Docs: H10 marked Fixed in `docs/Milestone-Audit-2026-11-17.md`. No app code and no build logic changed.
+
 ## 2026-11-19 — Type a word to open a page (built, waiting for your check)
 
 The owner approved `docs/Search-Commands-Logic.md` on 19/11/2026. Built to the frozen rules: typing one of five words as the whole Global Search box paints a `Commands` row above everything and Enter/click opens that existing page.
