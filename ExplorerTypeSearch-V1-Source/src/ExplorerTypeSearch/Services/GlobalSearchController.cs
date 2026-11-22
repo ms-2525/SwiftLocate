@@ -544,6 +544,64 @@ public sealed class GlobalSearchController : IDisposable
     }
 
     /// <summary>
+    /// Applies the whole-disk ordering (owner requirement 2026-11-22). The
+    /// setting is saved and the live query re-run, so the list the owner is
+    /// looking at already shows the new order. Never throws.
+    /// </summary>
+    public void SetOrder(GlobalSearchOrder order)
+    {
+        try
+        {
+            if (_settings.Order == order)
+                return;
+            _settings.Order = order;
+            Persist();
+            // A discrete pick (not a drag), so the page is rebuilt at once:
+            // the new pill, the row's own sentence, and the list behind it
+            // must all agree. The live query then re-runs in the new order.
+            if (_view is not null)
+            {
+                Paint(_view);
+                if (IsVisible)
+                    StartDiskQuery(_view);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("globalsearch", AppLogger.ErrorCategory(ex));
+        }
+    }
+
+    /// <summary>
+    /// Applies the Show hidden switch (owner requirement 2026-11-22). Off is
+    /// today's behaviour; ON lets Global Search keep a Hidden row such as
+    /// <c>C:\Users\&lt;name&gt;\AppData</c>. Saved, then the live query re-runs
+    /// so the list matches at once. Never throws.
+    /// </summary>
+    public void SetShowHidden(bool show)
+    {
+        try
+        {
+            if (_settings.ShowHidden == show)
+                return;
+            _settings.ShowHidden = show;
+            Persist();
+            // The pill and its sentence repaint from the saved value, then the
+            // live query re-runs so the list matches the switch at once.
+            if (_view is not null)
+            {
+                Paint(_view);
+                if (IsVisible)
+                    StartDiskQuery(_view);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Unexpected("globalsearch", AppLogger.ErrorCategory(ex));
+        }
+    }
+
+    /// <summary>
     /// Closes after the owner opened a row: the file or folder that was just
     /// launched is the window that must end up in front, so this close must
     /// not hand the foreground back to the app the owner came from.
@@ -1586,7 +1644,9 @@ public sealed class GlobalSearchController : IDisposable
             _recent.Count > 0,
             _exclusions.Count,
             _aliases.Count,
-            _lists.Count);
+            _lists.Count,
+            _settings.ShowHidden,
+            _settings.Order);
         IReadOnlyList<FavouriteEntry> entries = Array.Empty<FavouriteEntry>();
         try { entries = _favourites.DisplayEntries; } catch { }
         view.ShowFavouritesPage(_favouritesPageOpen, entries, _favouritesPageError);
@@ -3044,6 +3104,8 @@ public sealed class GlobalSearchController : IDisposable
         view.ShortcutResetRequested += (_, _) => OnShortcutReset(view);
         view.HistoryToggled += on => OnHistoryToggled(view, on);
         view.MaxResultsChanged += SetMaxResults;
+        view.OrderChanged += SetOrder;
+        view.ShowHiddenChanged += SetShowHidden;
         _view = view;
         return view;
     }

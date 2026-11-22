@@ -221,6 +221,60 @@ public sealed class GlobalSearchControllerTests
         Assert.Equal(before, h.PersistCalls.Count);
     }
 
+    // ------------- hidden items and the whole-disk order (2026-11-22) -------------
+
+    [Fact]
+    public void SettingsPage_PaintsTheHiddenSwitchAndTheOrder()
+    {
+        using var h = new Harness();
+        h.Settings.ShowHidden = true;
+        h.Settings.Order = GlobalSearchOrder.ShortestPath;
+
+        h.Controller.OpenSettings();
+
+        Assert.True(h.View.SettingsOpen);
+        Assert.True(h.View.ShowHiddenPainted);
+        Assert.Equal(GlobalSearchOrder.ShortestPath, h.View.OrderPainted);
+    }
+
+    [Fact]
+    public void PickShowHidden_Persists_AndIsTheSameValueOnlyOnce()
+    {
+        using var h = new Harness();
+        h.Controller.OpenSettings();
+
+        h.View.ToggleShowHidden(true);
+        Assert.True(h.Settings.ShowHidden);
+        int afterFirst = h.PersistCalls.Count;
+
+        h.View.ToggleShowHidden(true);
+        Assert.Equal(afterFirst, h.PersistCalls.Count);
+    }
+
+    [Fact]
+    public void PickOrder_PersistsTheChoice()
+    {
+        using var h = new Harness();
+        h.Controller.OpenSettings();
+
+        h.View.PickOrder(GlobalSearchOrder.ShortestPath);
+
+        Assert.Equal(GlobalSearchOrder.ShortestPath, h.Settings.Order);
+        Assert.Contains("save", h.PersistCalls);
+    }
+
+    [Fact]
+    public void PickOrder_SameValue_DoesNotPersist()
+    {
+        using var h = new Harness();
+        h.Controller.OpenSettings();
+        int before = h.PersistCalls.Count;
+
+        h.View.PickOrder(h.Settings.Order);
+
+        Assert.Equal(before, h.PersistCalls.Count);
+    }
+
     [Fact]
     public void GlobalSearchQuery_UsesItsOwnLimit_NotThePopupLimit()
     {

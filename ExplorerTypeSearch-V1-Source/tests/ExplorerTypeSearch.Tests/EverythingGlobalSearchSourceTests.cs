@@ -708,6 +708,101 @@ public sealed class EverythingGlobalSearchSourceTests
     }
 
     [Fact]
+    public async Task EveryVisibleSlotHidden_StillPaintsTheVisibleRowsBehindThem()
+    {
+        // Owner review 2026-11-22: if the cap ran BEFORE hidden rows were
+        // dropped, a pool whose first Max results rows are all hidden would
+        // paint ZERO rows although visible matches exist behind them. The
+        // pipeline ranks the whole pool, then filters, then caps — so the
+        // visible tail must survive. A regression here is a blank list.
+        string root = Path.Combine(
+            Path.GetTempPath(), "ets-hidden-cap-all-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var rows = new List<SearchResult>();
+        var hiddenFiles = new List<string>();
+        // Twenty exact-name matches (they rank first) that the owner never sees.
+        for (int i = 0; i < 20; i++)
+        {
+            string folder = Path.Combine(root, $"h{i:00}");
+            Directory.CreateDirectory(folder);
+            string hidden = Path.Combine(folder, "gst.txt");
+            System.IO.File.WriteAllText(hidden, "h");
+            System.IO.File.SetAttributes(hidden, System.IO.FileAttributes.Hidden);
+            hiddenFiles.Add(hidden);
+            rows.Add(File("gst.txt", hidden));
+        }
+        // Five visible contains-matches that rank below all twenty.
+        for (int i = 0; i < 5; i++)
+        {
+            string visible = Path.Combine(root, $"my-gst-{i:00}.txt");
+            System.IO.File.WriteAllText(visible, "v");
+            rows.Add(File($"my-gst-{i:00}.txt", visible));
+        }
+        try
+        {
+            IReadOnlyList<string> paths = await RunAsync(new RecordingSearch { Rows = rows }, "gst");
+
+            Assert.Equal(5, paths.Count);
+            Assert.DoesNotContain(paths, p => hiddenFiles.Contains(p));
+        }
+        finally
+        {
+            try
+            {
+                foreach (string hidden in hiddenFiles)
+                    System.IO.File.SetAttributes(hidden, System.IO.FileAttributes.Normal);
+                Directory.Delete(root, recursive: true);
+            }
+            catch { }
+        }
+    }
+
+    [Fact]
+    public async Task ShowHidden_KeepsTheHiddenRowsThatRankedFirst()
+    {
+        // The same fixture with Global Search's Show hidden switch ON: the
+        // twenty exact-name matches are now the answer, so the switch has to
+        // reach the shortlist filter (owner requirement 2026-11-22).
+        string root = Path.Combine(
+            Path.GetTempPath(), "ets-shown-hidden-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var rows = new List<SearchResult>();
+        var hiddenFiles = new List<string>();
+        for (int i = 0; i < 3; i++)
+        {
+            string folder = Path.Combine(root, $"h{i:00}");
+            Directory.CreateDirectory(folder);
+            string hidden = Path.Combine(folder, "gst.txt");
+            System.IO.File.WriteAllText(hidden, "h");
+            System.IO.File.SetAttributes(hidden, System.IO.FileAttributes.Hidden);
+            hiddenFiles.Add(hidden);
+            rows.Add(File("gst.txt", hidden));
+        }
+        try
+        {
+            var search = new RecordingSearch { Rows = rows };
+            var source = new EverythingGlobalSearchSource(
+                search, pathBandSettle: NoSettle, showHidden: () => true);
+
+            IReadOnlyList<SearchResult> answer = await source.SearchAsync(
+                "gst", 20, CancellationToken.None);
+
+            Assert.Equal(3, answer.Count);
+            Assert.All(answer, row => Assert.Contains(row.FullPath, hiddenFiles));
+        }
+        finally
+        {
+            try
+            {
+                foreach (string hidden in hiddenFiles)
+                    System.IO.File.SetAttributes(hidden, System.IO.FileAttributes.Normal);
+                Directory.Delete(root, recursive: true);
+            }
+            catch { }
+        }
+    }
+
+    [Fact]
     public async Task AFullRecentList_DoesNotSkipThePathBand()
     {
         // Audit 17/11/2026: every live Recent path joins the pool whether or

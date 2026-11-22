@@ -681,10 +681,16 @@ public sealed class AppController : IDisposable
                 (folder, parsed) =>
                 {
                     DirectFolderListing.FolderRead read =
-                        DirectFolderListing.ReadFolder(folder, parsed, DialogFileTypeFilter.ShowAll);
+                        DirectFolderListing.ReadFolder(
+                            folder, parsed, DialogFileTypeFilter.ShowAll,
+                            showHidden: settings.GlobalSearch.ShowHidden);
                     return new DirectFolderListing.FolderRead(
                         exclusions.Keep(read.Rows), read.Complete);
-                }),
+                },
+                // Both presentation choices are read live, so a change on the
+                // settings page orders the very next query.
+                order: () => settings.GlobalSearch.Order,
+                showHidden: () => settings.GlobalSearch.ShowHidden),
             panelHistory,
             panelFavourites,
             exclusions,

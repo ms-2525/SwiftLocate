@@ -92,7 +92,8 @@ public static class SearchResultRanker
 
     public static IReadOnlyList<SearchResult> Shape(
         IEnumerable<SearchResult> candidates, string normalizedQuery, int maxResults,
-        Func<string, int>? usageRank = null)
+        Func<string, int>? usageRank = null,
+        GlobalSearchOrder order = GlobalSearchOrder.Relevance)
     {
         if (candidates is null) throw new ArgumentNullException(nameof(candidates));
         if (string.IsNullOrEmpty(normalizedQuery))
@@ -103,24 +104,31 @@ public static class SearchResultRanker
         // One ranking owner: a single word is just a one-word phrase, so both
         // overloads can never drift into two different orders.
         return Shape(candidates, new[] { normalizedQuery }, SearchMatchMode.And, maxResults,
-            usageRank: usageRank);
+            usageRank: usageRank, order: order);
     }
 
     /// <summary>
     /// Kind word with no name: paths already opened from Global Search first
     /// (their Recent position), then alphabetical, already limited to that kind.
+    /// <paramref name="order"/> switches the second key to the total path
+    /// length (shortest first) for the owner's Shortest path option; the
+    /// usage lead is kept in both orders.
     /// </summary>
     public static IReadOnlyList<SearchResult> ShapeAll(
-        IEnumerable<SearchResult> candidates, int maxResults, Func<string, int>? usageRank = null)
+        IEnumerable<SearchResult> candidates, int maxResults, Func<string, int>? usageRank = null,
+        GlobalSearchOrder order = GlobalSearchOrder.Relevance)
     {
         if (candidates is null)
             throw new ArgumentNullException(nameof(candidates));
         if (maxResults <= 0)
             throw new ArgumentOutOfRangeException(nameof(maxResults), "Must be positive.");
 
-        return candidates
+        IOrderedEnumerable<SearchResult> ordered = candidates
             .Where(r => r is not null)
-            .OrderBy(r => UsageOf(usageRank, r.FullPath))
+            .OrderBy(r => UsageOf(usageRank, r.FullPath));
+        if (order == GlobalSearchOrder.ShortestPath)
+            ordered = ordered.ThenBy(r => PathLengthOf(r.FullPath));
+        return ordered
             .ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(r => r.Name, StringComparer.Ordinal)
             .Take(maxResults)
@@ -185,7 +193,8 @@ public static class SearchResultRanker
     /// </summary>
     public static IReadOnlyList<SearchResult> Shape(
         IEnumerable<SearchResult> candidates, IReadOnlyList<string> words, SearchMatchMode mode, int maxResults,
-        bool matchPath = false, Func<string, int>? usageRank = null)
+        bool matchPath = false, Func<string, int>? usageRank = null,
+        GlobalSearchOrder order = GlobalSearchOrder.Relevance)
     {
         if (candidates is null) throw new ArgumentNullException(nameof(candidates));
         if (words is null || words.Count == 0)
@@ -235,9 +244,18 @@ public static class SearchResultRanker
             // Then the earliest match wins: the file actually called X sits
             // above a file with X buried in the middle of its name (owner
             // report 2026-11-16: MonitorManager.exe under
-            // ..._monitormanager.exe_-_Everything.png). Only after that,
-            // alphabetical.
-            .ThenBy(t => t.Position)
+            // ..._monitormanager.exe_-_Everything.png).
+            .ThenBy(t => t.Position);
+        if (order == GlobalSearchOrder.ShortestPath)
+        {
+            // The owner's Shortest path option (2026-11-22): between equally
+            // good matches the shallowest total path comes first. It replaces
+            // only the alphabetical fallback, so no match-quality key above it
+            // is ever displaced.
+            ordered = ordered.ThenBy(t => PathLengthOf(t.Result.FullPath));
+        }
+        ordered = ordered
+            // Only after that, alphabetical.
             .ThenBy(t => t.Result.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(t => t.Result.Name, StringComparer.Ordinal);
         if (matchPath)
@@ -327,16 +345,32 @@ public static class SearchResultRanker
     }
 
     /// <summary>
-    /// How far the matched text sits from the row's own name: the number of
-    /// folder separators after it. 0 = the match is inside the name, 1 = in the
-    /// parent folder, and so on. This is the fzf <c>pathname</c> tiebreak —
-    /// inside one path tier the row whose match is nearest its name comes first
-    /// (owner report 2026-11-15: <c>…\ShareX\Screenshots</c> must beat
+    /// How far the matched text sits from the row's own name, counted as the
+    /// number of folder separators between the end of the match and the end of
+    /// the row's path. The ladder is exact:
+    /// <list type="bullet">
+    /// <item><b>0</b> — the match is inside the row's own name (this is also
+    /// what a folder row scores when the match IS its name).</item>
+    /// <item><b>1</b> — the match is in the immediate parent folder.</item>
+    /// <item><b>2</b> — the grandparent, and so on, one per level further
+    /// up: <c>…\Report\Sub\Deeper\file</c> scores 3.</item>
+    /// </list>
+    /// It measures the distance from the match to the NAME, not the absolute
+    /// depth of the row, so <c>C:\A\Report\file</c> and
+    /// <c>C:\A\B\C\Report\file</c> both score 1. A trailing separator is
+    /// ignored, so <c>…\Report\</c> and <c>…\Report</c> are the same row
+    /// (owner review 2026-11-22: the cosmetic backslash must not cost a rank).
+    /// This is the fzf <c>pathname</c> tiebreak — inside one path tier the row
+    /// whose match is nearest its name comes first (owner report 2026-11-15:
+    /// <c>…\ShareX\Screenshots</c> must beat
     /// <c>…\ShareX\Screenshots\2026-03</c>). Never throws.
     /// </summary>
-    private static int PathCloseness(string path, IReadOnlyList<string> words, string phrase)
+    internal static int PathCloseness(string path, IReadOnlyList<string> words, string phrase)
     {
         path ??= string.Empty;
+        // A trailing separator is cosmetic (a folder spelled with its slash):
+        // it must not add a level that the same row without it does not pay.
+        int limit = path.TrimEnd('\\', '/').Length;
         int end = -1;
         if (!NameMatcher.ContainsWildcard(phrase))
         {
@@ -360,10 +394,10 @@ public static class SearchResultRanker
                 end = from;
             }
         }
-        if (end < 0 || end >= path.Length)
+        if (end < 0 || end >= limit)
             return 0;
         int separators = 0;
-        for (int i = end; i < path.Length; i++)
+        for (int i = end; i < limit; i++)
         {
             if (path[i] is '\\' or '/')
                 separators++;
@@ -464,6 +498,20 @@ public static class SearchResultRanker
                 first = i;
         }
         return first;
+    }
+
+    /// <summary>
+    /// Total length of a row's full path, the key behind the owner's Shortest
+    /// path option (2026-11-22). A trailing separator is ignored so a folder
+    /// is not ranked one character deeper than the same path without it.
+    /// Never throws.
+    /// </summary>
+    private static int PathLengthOf(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+            return 0;
+        string trimmed = path.TrimEnd('\\', '/');
+        return trimmed.Length;
     }
 
     /// <summary>

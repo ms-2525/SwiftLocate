@@ -35,6 +35,21 @@ public sealed class GlobalSearchSettings
     public bool ShowHistory { get; set; } = true;
 
     /// <summary>
+    /// Include Hidden files and folders in Global Search's whole-disk results
+    /// (owner requirement 2026-11-22: <c>C:\Users\&lt;name&gt;\AppData</c>
+    /// never matched). Windows marks AppData Hidden, and every search surface
+    /// drops hidden rows, so it could not be found. Default OFF keeps today's
+    /// behaviour exactly; ON applies to Global Search only.
+    /// </summary>
+    public bool ShowHidden { get; set; }
+
+    /// <summary>
+    /// How the whole-disk <c>Search results</c> are ordered. Default
+    /// <see cref="GlobalSearchOrder.Relevance"/> is today's order.
+    /// </summary>
+    public GlobalSearchOrder Order { get; set; } = GlobalSearchOrder.Relevance;
+
+    /// <summary>
     /// Minimum whole-disk rows (owner decision: the same 5 the Explorer popup
     /// offers, so neither surface can be set to an unusable one-row list).
     /// </summary>
@@ -120,6 +135,21 @@ public sealed class GlobalSearchSettings
                 options.ShowHistory = hist.GetBoolean();
             }
 
+            if (node.TryGetProperty("showHidden", out JsonElement hidden) &&
+                (hidden.ValueKind == JsonValueKind.True || hidden.ValueKind == JsonValueKind.False))
+            {
+                options.ShowHidden = hidden.GetBoolean();
+            }
+
+            if (node.TryGetProperty("order", out JsonElement order) &&
+                order.ValueKind == JsonValueKind.String)
+            {
+                // Parse, not trust: an unknown word is the default order.
+                options.Order = order.GetString() == "shortestPath"
+                    ? GlobalSearchOrder.ShortestPath
+                    : GlobalSearchOrder.Relevance;
+            }
+
             if (node.TryGetProperty("maxResults", out JsonElement limit) &&
                 limit.ValueKind == JsonValueKind.Number &&
                 limit.TryGetInt32(out int saved))
@@ -147,6 +177,8 @@ public sealed class GlobalSearchSettings
             bool factory = options.Enabled
                 && options.Gesture().ToSaved() == ShortcutGesture.DefaultText
                 && options.ShowHistory
+                && !options.ShowHidden
+                && options.Order == GlobalSearchOrder.Relevance
                 && options.MaxResults == DefaultMaxResults;
             if (factory)
                 return settingsJson;
@@ -159,6 +191,10 @@ public sealed class GlobalSearchSettings
                 ["shortcut"] = options.Gesture().ToSaved(),
                 ["showHistory"] = options.ShowHistory,
             };
+            if (options.ShowHidden)
+                saved["showHidden"] = true;
+            if (options.Order == GlobalSearchOrder.ShortestPath)
+                saved["order"] = "shortestPath";
             if (options.MaxResults != DefaultMaxResults)
                 saved["maxResults"] = options.MaxResults;
             return SettingsJson.Append(settingsJson, "globalSearch", saved);

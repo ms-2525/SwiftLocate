@@ -25,8 +25,8 @@ public static class DirectFolderListing
 
     public static List<SearchResult> Read(
         string folder, ParsedSearch parsed, DialogFileTypeFilter type,
-        SearchMatchMode mode = SearchMatchMode.And) =>
-        ReadCore(folder, parsed, type, mode, out _);
+        SearchMatchMode mode = SearchMatchMode.And, bool showHidden = false) =>
+        ReadCore(folder, parsed, type, mode, showHidden, out _);
 
     /// <summary>
     /// The read, plus whether the WHOLE folder could be walked. False means
@@ -35,18 +35,23 @@ public static class DirectFolderListing
     /// use it. A wildcard word is reported false as well: the read adds
     /// nothing for it by design (Everything owns glob), so it is not an
     /// answer to the query at all.
+    /// <para>
+    /// <paramref name="showHidden"/> keeps a Hidden item (Global Search's own
+    /// opt-in, owner requirement 2026-11-22); the other surfaces leave it
+    /// false.
+    /// </para>
     /// </summary>
     public static FolderRead ReadFolder(
         string folder, ParsedSearch parsed, DialogFileTypeFilter type,
-        SearchMatchMode mode = SearchMatchMode.And)
+        SearchMatchMode mode = SearchMatchMode.And, bool showHidden = false)
     {
-        List<SearchResult> rows = ReadCore(folder, parsed, type, mode, out bool complete);
+        List<SearchResult> rows = ReadCore(folder, parsed, type, mode, showHidden, out bool complete);
         return new FolderRead(rows, complete);
     }
 
     private static List<SearchResult> ReadCore(
         string folder, ParsedSearch parsed, DialogFileTypeFilter type,
-        SearchMatchMode mode, out bool complete)
+        SearchMatchMode mode, bool showHidden, out bool complete)
     {
         complete = false;
         var rows = new List<SearchResult>();
@@ -75,7 +80,7 @@ public static class DirectFolderListing
         {
             foreach (FileSystemInfo info in dir.EnumerateFileSystemInfos())
             {
-                SearchResult? row = TryRow(info, parsed, type, mode);
+                SearchResult? row = TryRow(info, parsed, type, mode, showHidden);
                 if (row is not null)
                     rows.Add(row);
             }
@@ -154,7 +159,8 @@ public static class DirectFolderListing
     }
 
     private static SearchResult? TryRow(
-        FileSystemInfo info, ParsedSearch parsed, DialogFileTypeFilter type, SearchMatchMode mode)
+        FileSystemInfo info, ParsedSearch parsed, DialogFileTypeFilter type,
+        SearchMatchMode mode, bool showHidden)
     {
         bool isFolder;
         string name;
@@ -162,7 +168,7 @@ public static class DirectFolderListing
         try
         {
             FileAttributes attributes = info.Attributes;
-            if (IsHidden(attributes))
+            if (!showHidden && IsHidden(attributes))
                 return null;
             isFolder = (attributes & FileAttributes.Directory) != 0;
             name = info.Name;
@@ -248,21 +254,28 @@ public static class DirectFolderListing
     /// attributes request, so the whole answer is fetched without it and only
     /// the few dozen rows that could be painted are asked about here. An
     /// unreadable path is kept (fail-open, exactly like
-    /// <see cref="IsHiddenResult"/>). Never throws.
+    /// <see cref="IsHiddenResult"/>).
+    /// <para>
+    /// <paramref name="showHidden"/> is Global Search's own opt-in (owner
+    /// requirement 2026-11-22): true keeps a Hidden row, so a folder Windows
+    /// marks Hidden — <c>C:\Users\&lt;name&gt;\AppData</c> — can be found. The
+    /// Explorer popup and dialog searches leave it false and stay exactly as
+    /// they were. Never throws.
+    /// </para>
     /// </summary>
     public static IReadOnlyList<SearchResult> KeepVisible(
-        IReadOnlyList<SearchResult>? ranked, int cap)
+        IReadOnlyList<SearchResult>? ranked, int cap, bool showHidden = false)
     {
         if (ranked is null || ranked.Count == 0 || cap <= 0)
             return Array.Empty<SearchResult>();
-        if (ranked.Count <= cap && !AnyHidden(ranked, cap))
+        if (ranked.Count <= cap && (showHidden || !AnyHidden(ranked, cap)))
             return ranked;
         var kept = new List<SearchResult>(Math.Min(cap, ranked.Count));
         foreach (SearchResult row in ranked)
         {
             if (row is null)
                 continue;
-            if (IsHiddenResult(0, row.FullPath))
+            if (!showHidden && IsHiddenResult(0, row.FullPath))
                 continue;
             kept.Add(row);
             if (kept.Count >= cap)

@@ -55,7 +55,19 @@ behaviour unchanged.
    phrase → same order → any order, and then the match **nearest the row's own
    name** wins (fzf's `pathname` tiebreak: `…\ShareX\Screenshots` beats
    `…\ShareX\Screenshots\2026-03`), then the earliest match position, then
-   alphabetical with a full-path tiebreak. The path band is fetched as the
+   alphabetical with a full-path tiebreak. **Closeness is a numeric ladder**
+   (owner definition 2026-11-22), the count of folder separators between the
+   end of the matched text and the end of the row's path:
+   **0** = the match is inside the row's own name (also what a folder row
+   scores when the match IS its name), **1** = the immediate parent folder,
+   **2** = the grandparent, and one more per level further up
+   (`…\Report\Sub\Deeper\file` scores 3). It measures the distance from the
+   match to the NAME, not the absolute depth of the row, so `C:\A\Report\file`
+   and `C:\A\B\C\Report\file` both score 1; the extra folders sit before the
+   match and are not counted. A trailing separator is ignored, so
+   `…\Report\` and `…\Report` are the same row and the cosmetic backslash never
+   costs a rank. A multi-word match is graded by the LAST word found. The path
+   band is fetched as the
    engine's **whole answer** (the same 50,000-row ceiling as the name band), not
    a multiple of the visible rows: Everything returns it name-sorted, so a
    smaller cut can end before the nearest-to-name row (owner report 2026-11-17:

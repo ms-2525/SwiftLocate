@@ -137,7 +137,9 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
         bool hasRecentItems,
         int exclusionCount = 0,
         int aliasCount = 0,
-        int listCount = 0)
+        int listCount = 0,
+        bool showHidden = false,
+        GlobalSearchOrder order = GlobalSearchOrder.Relevance)
     {
         SettingsOpen = open;
         GlobalSearchHistory = showHistory;
@@ -149,8 +151,16 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
         ExclusionCount = exclusionCount;
         AliasCount = aliasCount;
         ListCount = listCount;
+        ShowHiddenPainted = showHidden;
+        OrderPainted = order;
         SettingsPaintCount++;
     }
+
+    /// <summary>Show hidden switch as last painted on the settings page.</summary>
+    public bool ShowHiddenPainted { get; private set; }
+
+    /// <summary>Whole-disk order as last painted on the settings page.</summary>
+    public GlobalSearchOrder OrderPainted { get; private set; } = GlobalSearchOrder.Relevance;
 
     /// <summary>Live sizes the settings page was told to show.</summary>
     public int ExclusionCount { get; private set; }
@@ -305,6 +315,8 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
     public event EventHandler? ShortcutResetRequested;
     public event Action<bool>? HistoryToggled;
     public event Action<int>? MaxResultsChanged;
+    public event Action<GlobalSearchOrder>? OrderChanged;
+    public event Action<bool>? ShowHiddenChanged;
 
     public bool ContainsPhysicalPoint(int x, int y) => IsVisible;
     public IntPtr Handle => new(0x1234);
@@ -382,6 +394,12 @@ internal sealed class FakeGlobalSearchView : IGlobalSearchView
 
     /// <summary>Moves the settings page's Max results control (owner pick).</summary>
     public void PickMaxResults(int value) => MaxResultsChanged?.Invoke(value);
+
+    /// <summary>Picks a whole-disk order on the settings page (owner pick).</summary>
+    public void PickOrder(GlobalSearchOrder order) => OrderChanged?.Invoke(order);
+
+    /// <summary>Flips the Show hidden switch on the settings page.</summary>
+    public void ToggleShowHidden(bool on) => ShowHiddenChanged?.Invoke(on);
 }
 
 /// <summary>

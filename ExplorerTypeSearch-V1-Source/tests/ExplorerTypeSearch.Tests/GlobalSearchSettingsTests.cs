@@ -134,6 +134,62 @@ public sealed class GlobalSearchSettingsTests
         Assert.False(loaded.ShowHistory);
     }
 
+    // ---- hidden items and the whole-disk order (owner requirement 2026-11-22) ----
+
+    [Fact]
+    public void ShowHidden_IsOff_AndOrderIsBestMatch_ByDefault()
+    {
+        var settings = new GlobalSearchSettings();
+        Assert.False(settings.ShowHidden);
+        Assert.Equal(GlobalSearchOrder.Relevance, settings.Order);
+    }
+
+    [Fact]
+    public void ShowHiddenAndOrder_AreReadBack()
+    {
+        GlobalSearchSettings settings = GlobalSearchSettings.Read(
+            Parse("""{"globalSearch":{"showHidden":true,"order":"shortestPath"}}"""));
+        Assert.True(settings.ShowHidden);
+        Assert.Equal(GlobalSearchOrder.ShortestPath, settings.Order);
+    }
+
+    [Fact]
+    public void UnknownOrder_ReadsAsBestMatch()
+    {
+        GlobalSearchSettings settings = GlobalSearchSettings.Read(
+            Parse("""{"globalSearch":{"order":"banana"}}"""));
+        Assert.Equal(GlobalSearchOrder.Relevance, settings.Order);
+    }
+
+    [Fact]
+    public void FactoryDefaults_LeaveBothNewKeysOut()
+    {
+        const string original = """{"matchMode":"and","maxResults":20,"popupScale":1}""";
+        var settings = new GlobalSearchSettings();
+        string merged = GlobalSearchSettings.MergeSavedJson(original, settings);
+        Assert.Equal(original, merged);
+        Assert.DoesNotContain("showHidden", merged);
+        Assert.DoesNotContain("order", merged);
+    }
+
+    [Fact]
+    public void NonDefaultHiddenAndOrder_AreSaved_AndRoundTrip()
+    {
+        const string original = """{"matchMode":"and"}""";
+        var saved = new GlobalSearchSettings
+        {
+            ShowHidden = true,
+            Order = GlobalSearchOrder.ShortestPath,
+        };
+        string merged = GlobalSearchSettings.MergeSavedJson(original, saved);
+        Assert.Contains("\"showHidden\":true", merged);
+        Assert.Contains("\"order\":\"shortestPath\"", merged);
+
+        GlobalSearchSettings loaded = GlobalSearchSettings.Read(Parse(merged));
+        Assert.True(loaded.ShowHidden);
+        Assert.Equal(GlobalSearchOrder.ShortestPath, loaded.Order);
+    }
+
     // ---- the separate whole-disk result limit ----
 
     [Fact]

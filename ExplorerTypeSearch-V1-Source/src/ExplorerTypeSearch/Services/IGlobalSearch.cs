@@ -83,7 +83,9 @@ public interface IGlobalSearchView
     /// <summary>
     /// Renders the settings page instead of the list.
     /// <paramref name="hasRecentItems"/> decides the Clear recent row's
-    /// sentence and whether its button is enabled. The three counts are the
+    /// sentence and whether its button is enabled. <paramref name="showHidden"/>
+    /// and <paramref name="order"/> are the whole-disk presentation choices
+    /// (owner requirement 2026-11-22). The three counts are the
     /// live sizes of the Excluded folders, Folder aliases and My lists
     /// sections, shown once in each section title.
     /// </summary>
@@ -99,7 +101,9 @@ public interface IGlobalSearchView
         bool hasRecentItems,
         int exclusionCount = 0,
         int aliasCount = 0,
-        int listCount = 0);
+        int listCount = 0,
+        bool showHidden = false,
+        GlobalSearchOrder order = GlobalSearchOrder.Relevance);
 
     /// <summary>
     /// Opens the row action menu (Ctrl+K / right-click) for the already
@@ -328,6 +332,19 @@ public interface IGlobalSearchView
 
     /// <summary>Raised when the settings page's Max results control moves.</summary>
     event Action<int>? MaxResultsChanged;
+
+    /// <summary>
+    /// Raised when the settings page's whole-disk order choice changes
+    /// (owner requirement 2026-11-22). The controller saves it and re-runs the
+    /// live query.
+    /// </summary>
+    event Action<GlobalSearchOrder>? OrderChanged;
+
+    /// <summary>
+    /// Raised when the settings page's Show hidden switch is flipped. The
+    /// controller saves it and re-runs the live query.
+    /// </summary>
+    event Action<bool>? ShowHiddenChanged;
 
     /// <summary>Raised by the gear button (opens the settings page).</summary>
     event EventHandler? SettingsRequested;

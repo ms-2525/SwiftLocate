@@ -660,4 +660,167 @@ public sealed class SearchResultRankerTests
         Assert.Equal(legacy, and);
         Assert.Equal(legacy, or);
     }
+
+    // ---- the owner's Shortest path order (requirement 2026-11-22) ----
+
+    private static SearchResult At(string fullPath) =>
+        new(Path.GetFileName(fullPath), fullPath, IsFolder: false);
+
+    [Fact]
+    public void ShortestPath_BreaksTiesByPathLength_ShortestFirst()
+    {
+        // Same name tier ("report" contained), same position: only the total
+        // path length separates them. Alphabetically "C:\a\very ..." would
+        // come first ('a' < 'b'); the shallowest path must win.
+        var deep = At(@"C:\a\deeper\folder\report.txt");
+        var shallow = At(@"C:\b\report.txt");
+        var middle = At(@"C:\b\x\report.txt");
+
+        var relevance = SearchResultRanker.Shape(
+            [deep, shallow, middle], ["report"], SearchMatchMode.And, 12);
+        var shortest = SearchResultRanker.Shape(
+            [deep, shallow, middle], ["report"], SearchMatchMode.And, 12,
+            order: GlobalSearchOrder.ShortestPath);
+
+        // Relevance keeps A→Z on the name, then the full path when matching
+        // over paths is off, so the deep "a" folder still leads.
+        Assert.Equal(
+            [@"C:\a\deeper\folder\report.txt", @"C:\b\report.txt"],
+            relevance.Take(2).Select(r => r.FullPath));
+
+        // Shortest path puts both shallow rows first, deep one last.
+        Assert.Equal(
+            [@"C:\b\report.txt", @"C:\b\x\report.txt", @"C:\a\deeper\folder\report.txt"],
+            shortest.Select(r => r.FullPath));
+    }
+
+    [Fact]
+    public void ShortestPath_NeverLiftsAPathOnlyRowAboveANameMatch()
+    {
+        // A very short path that only matches through its folder must stay
+        // below a long name match: the band rule outranks path length.
+        var nameMatch = At(@"C:\a\really\deep\tree\report.txt");
+        var pathOnly = new SearchResult(
+            "notes.txt", @"C:\report\notes.txt", IsFolder: false);
+
+        var shortest = SearchResultRanker.Shape(
+            [pathOnly, nameMatch], ["report"], SearchMatchMode.And, 12,
+            matchPath: true, order: GlobalSearchOrder.ShortestPath);
+
+        Assert.Equal("report.txt", shortest[0].Name);
+        Assert.Equal("notes.txt", shortest[1].Name);
+    }
+
+    [Fact]
+    public void ShortestPath_KeepsTheExactNameTierOnTop()
+    {
+        // Match quality stays first: an exact name wins even when another row
+        // has a shorter path.
+        var exact = At(@"C:\a\really\deep\tree\gst");
+        var prefix = At(@"C:\gst-notes.txt");
+
+        var shortest = SearchResultRanker.Shape(
+            [prefix, exact], ["gst"], SearchMatchMode.And, 12,
+            order: GlobalSearchOrder.ShortestPath);
+
+        Assert.Equal("gst", shortest[0].Name);
+    }
+
+    [Fact]
+    public void ShortestPath_ShapeAll_OrdersByPathLength()
+    {
+        var rows = new[]
+        {
+            At(@"C:\a\b\c\d\one.txt"),
+            At(@"C:\a\two.txt"),
+            At(@"C:\a\b\three.txt"),
+        };
+        var shortest = SearchResultRanker.ShapeAll(
+            rows, 12, order: GlobalSearchOrder.ShortestPath);
+        Assert.Equal(
+            [@"C:\a\two.txt", @"C:\a\b\three.txt", @"C:\a\b\c\d\one.txt"],
+            shortest.Select(r => r.FullPath));
+    }
+
+    [Fact]
+    public void Relevance_IsTheDefaultOrder_Unchanged()
+    {
+        var rows = new[]
+        {
+            At(@"C:\a\b\c\d\one.txt"),
+            At(@"C:\a\two.txt"),
+        };
+        var defaultOrder = SearchResultRanker.ShapeAll(rows, 12);
+        var explicitRelevance = SearchResultRanker.ShapeAll(
+            rows, 12, order: GlobalSearchOrder.Relevance);
+        Assert.Equal(defaultOrder.Select(r => r.FullPath), explicitRelevance.Select(r => r.FullPath));
+        // Alphabetical on the name, not on the length.
+        Assert.Equal(@"C:\a\b\c\d\one.txt", defaultOrder[0].FullPath);
+    }
+
+    // ---- the closeness ladder (owner definition 2026-11-22) ----
+    //
+    // 0 = the match is inside the row's own name
+    // 1 = the immediate parent folder
+    // 2 = the grandparent, one more per level further up
+
+    [Theory]
+    // match inside the row's own name, and a folder row named for the match
+    [InlineData(@"C:\Projects\Report\Report.txt", 0)]
+    [InlineData(@"C:\Projects\Report", 0)]
+    // immediate parent
+    [InlineData(@"C:\Projects\Report\file.txt", 1)]
+    // one level further up per folder
+    [InlineData(@"C:\Projects\Report\Sub\file.txt", 2)]
+    [InlineData(@"C:\Projects\Report\Sub\Deeper\file.txt", 3)]
+    public void PathCloseness_CountsFoldersBetweenTheMatchAndTheName(
+        string path, int expected)
+    {
+        Assert.Equal(expected, DirectFileCloseness(path, "Report"));
+    }
+
+    [Fact]
+    public void PathCloseness_IsDistanceFromTheMatch_NotAbsoluteDepth()
+    {
+        // Same shape, different roots: the extra folders sit BEFORE the match,
+        // so neither row pays for them.
+        Assert.Equal(
+            DirectFileCloseness(@"C:\Report\file.txt", "Report"),
+            DirectFileCloseness(@"C:\A\B\C\D\Report\file.txt", "Report"));
+    }
+
+    [Fact]
+    public void PathCloseness_ATrailingSeparatorCostsNothing()
+    {
+        // Owner review 2026-11-22: the same folder spelled with its slash must
+        // not score one level worse than without it.
+        Assert.Equal(
+            DirectFileCloseness(@"C:\Projects\Report", "Report"),
+            DirectFileCloseness(@"C:\Projects\Report\", "Report"));
+        Assert.Equal(
+            DirectFileCloseness(@"C:\Projects\Report\file.txt", "Report"),
+            DirectFileCloseness(@"C:\Projects\Report\file.txt\", "Report"));
+    }
+
+    [Fact]
+    public void Closeness_TiebreakOrdersTheParentAboveTheDeeperFolder()
+    {
+        // Owner report 2026-11-15: the folder itself beats its own subfolder.
+        var shallower = new SearchResult(
+            "Screenshots", @"C:\ShareX\Screenshots", IsFolder: true);
+        var deeper = new SearchResult(
+            "2026-03", @"C:\ShareX\Screenshots\2026-03", IsFolder: true);
+
+        var shaped = SearchResultRanker.Shape(
+            [deeper, shallower], ["sharex"], SearchMatchMode.And, 12, matchPath: true);
+
+        Assert.Equal(@"C:\ShareX\Screenshots", shaped[0].FullPath);
+    }
+
+    /// <summary>
+    /// The closeness number for one word, reached through the ranker's own
+    /// internal metric so the test pins the ladder rather than a copy of it.
+    /// </summary>
+    private static int DirectFileCloseness(string path, string word) =>
+        SearchResultRanker.PathCloseness(path, [word], word);
 }

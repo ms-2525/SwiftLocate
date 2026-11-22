@@ -65,6 +65,12 @@ public sealed class EverythingGlobalSearchSource : IGlobalSearchSource, IPartial
     private readonly Func<string, ParsedSearch, DirectFolderListing.FolderRead>? _folderRead;
     private readonly Func<CancellationToken, Task> _pathBandSettle;
 
+    // The owner's two live presentation choices (owner requirement 2026-11-22).
+    // Both are read per query, so a change on the settings page applies to the
+    // very next search without rebuilding the source.
+    private readonly Func<GlobalSearchOrder> _order;
+    private readonly Func<bool> _showHidden;
+
     // The Recent store asks "is this path still there?" once per entry per
     // keystroke. A burst repeats the same 50 paths thousands of times, and on
     // a disconnected network share one Directory.Exists can block for the SMB
@@ -102,7 +108,9 @@ public sealed class EverythingGlobalSearchSource : IGlobalSearchSource, IPartial
         GlobalSearchRecent? usage = null,
         Func<string, bool, bool>? exists = null,
         Func<string, ParsedSearch, DirectFolderListing.FolderRead>? folderRead = null,
-        Func<CancellationToken, Task>? pathBandSettle = null)
+        Func<CancellationToken, Task>? pathBandSettle = null,
+        Func<GlobalSearchOrder>? order = null,
+        Func<bool>? showHidden = null)
     {
         _search = search ?? throw new ArgumentNullException(nameof(search));
         _aliases = aliases;
@@ -110,6 +118,8 @@ public sealed class EverythingGlobalSearchSource : IGlobalSearchSource, IPartial
         _exists = exists;
         _folderRead = folderRead;
         _pathBandSettle = pathBandSettle ?? DefaultPathBandSettle;
+        _order = order ?? (() => GlobalSearchOrder.Relevance);
+        _showHidden = showHidden ?? (() => false);
     }
 
     private static Task DefaultPathBandSettle(CancellationToken token) =>
@@ -287,7 +297,9 @@ public sealed class EverythingGlobalSearchSource : IGlobalSearchSource, IPartial
                         nameOnly.Add(row);
                 }
                 stage = Stopwatch.GetTimestamp();
-                early = RankAndKeep(nameOnly, parsed, rankMatchPath, maxResults, usage, out _);
+                early = RankAndKeep(
+                    nameOnly, parsed, rankMatchPath, maxResults, usage, out _,
+                    _order(), _showHidden());
                 partialMs = ElapsedMs(stage);
                 if (onPartial is not null && early.Count != 0)
                 {
@@ -389,7 +401,8 @@ public sealed class EverythingGlobalSearchSource : IGlobalSearchSource, IPartial
         // a visible row's slot.
         long finalStartedAt = Stopwatch.GetTimestamp();
         IReadOnlyList<SearchResult> result =
-            RankAndKeep(kept, parsed, rankMatchPath, maxResults, usage, out keepMs);
+            RankAndKeep(kept, parsed, rankMatchPath, maxResults, usage, out keepMs,
+                _order(), _showHidden());
         finalMs = ElapsedMs(finalStartedAt);
         AppLogger.GlobalSearchStages(
             ElapsedMs(totalStartedAt), nameMs, nameRows, knownMs,
@@ -444,18 +457,20 @@ public sealed class EverythingGlobalSearchSource : IGlobalSearchSource, IPartial
     /// </summary>
     private static IReadOnlyList<SearchResult> RankAndKeep(
         IReadOnlyList<SearchResult> kept, GlobalSearchQuery.ParsedQuery parsed,
-        bool rankMatchPath, int maxResults, Func<string, int>? usage, out long keepMs)
+        bool rankMatchPath, int maxResults, Func<string, int>? usage, out long keepMs,
+        GlobalSearchOrder order = GlobalSearchOrder.Relevance, bool showHidden = false)
     {
         // Rank the whole pool and let KeepVisible apply the cap: capping here
         // first let hidden rows use up visible slots (audit 17/11/2026, A2).
         int rankCap = Math.Max(maxResults, kept.Count);
         IReadOnlyList<SearchResult> ranked = parsed.Words.Count == 0
-            ? SearchResultRanker.ShapeAll(kept, rankCap, usage)
+            ? SearchResultRanker.ShapeAll(kept, rankCap, usage, order)
             : SearchResultRanker.Shape(
                 kept, parsed.Words, SearchMatchMode.And, rankCap,
-                matchPath: rankMatchPath, usageRank: usage);
+                matchPath: rankMatchPath, usageRank: usage, order: order);
         long keepStartedAt = Stopwatch.GetTimestamp();
-        IReadOnlyList<SearchResult> visible = DirectFolderListing.KeepVisible(ranked, maxResults);
+        IReadOnlyList<SearchResult> visible =
+            DirectFolderListing.KeepVisible(ranked, maxResults, showHidden);
         keepMs = ElapsedMs(keepStartedAt);
         return visible;
     }

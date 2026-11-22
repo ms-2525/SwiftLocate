@@ -199,6 +199,41 @@ public sealed class DirectFolderListingTests : IDisposable
     }
 
     [Fact]
+    public void Read_ShowHidden_KeepsTheHiddenFolder()
+    {
+        // Owner requirement 2026-11-22: C:\Users\<name>\AppData is marked
+        // Hidden by Windows, so Global Search needs a way to list it.
+        string hiddenFolder = Path.Combine(_root, "AppData");
+        Directory.CreateDirectory(hiddenFolder);
+        File.SetAttributes(hiddenFolder, FileAttributes.Directory | FileAttributes.Hidden);
+
+        ParsedSearch parsed = EverythingQueryBuilder.Parse("appd");
+
+        var normal = DirectFolderListing.Read(_root, parsed, DialogFileTypeFilter.ShowAll);
+        Assert.DoesNotContain(normal, row => row.Name == "AppData");
+
+        var shown = DirectFolderListing.Read(
+            _root, parsed, DialogFileTypeFilter.ShowAll, showHidden: true);
+        Assert.Contains(shown, row => row.Name == "AppData");
+    }
+
+    [Fact]
+    public void KeepVisible_ShowHidden_KeepsTheHiddenRow()
+    {
+        string hidden = Path.Combine(_root, "AppData");
+        Directory.CreateDirectory(hidden);
+        File.SetAttributes(hidden, FileAttributes.Directory | FileAttributes.Hidden);
+
+        var ranked = new List<SearchResult>
+        {
+            new("AppData", hidden, IsFolder: true),
+        };
+
+        Assert.Empty(DirectFolderListing.KeepVisible(ranked, 5));
+        Assert.Single(DirectFolderListing.KeepVisible(ranked, 5, showHidden: true));
+    }
+
+    [Fact]
     public void IsHiddenResult_ZeroAttributes_ReadsThePath()
     {
         string hidden = Path.Combine(_root, "kept-aside.txt");

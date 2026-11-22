@@ -87,6 +87,28 @@ public sealed class GlobalShortcutServiceTests
     }
 
     [Fact]
+    public void RepairingTheLiveShortcut_KeepsItArmedWithoutSpuriousTriggers()
+    {
+        // The service now runs a one-second hook repair (Windows silently drops
+        // a late low-level hook and leaves the handle non-zero, so nothing else
+        // can notice). Repair is that timer's action: it must never downgrade a
+        // live shortcut, and re-arming must not fake a press.
+        int triggers = 0;
+        using var service = new GlobalShortcutService(() => triggers++);
+        Assert.Null(service.Apply(ShortcutGesture.Default, enabled: true));
+        Assert.True(service.IsActive);
+
+        service.Repair();
+        service.Repair();
+        service.Repair();
+
+        Assert.True(service.IsActive);
+        Assert.Equal(ShortcutGesture.DefaultText, service.Gesture.ToSaved());
+        Assert.Null(service.LastError);
+        Assert.Equal(0, triggers);
+    }
+
+    [Fact]
     public void SwitchingShape_TearsDownThePreviousOne()
     {
         using var service = new GlobalShortcutService(() => { });

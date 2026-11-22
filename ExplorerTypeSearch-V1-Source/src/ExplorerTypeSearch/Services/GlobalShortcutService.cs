@@ -26,10 +26,23 @@ public sealed class GlobalShortcutService : IDisposable
 {
     private const int WmHotkey = 0x0312;
 
+    /// <summary>
+    /// How often the double-tap hook is put back. Windows silently removes a
+    /// low-level hook whose callback misses LowLevelHooksTimeout and leaves the
+    /// old handle looking live, so nothing can notice the loss — a busy box
+    /// (the Release log carries 0.8-5.0 s key.dispatch stalls) drops the hook
+    /// and the hotkey then does nothing until the next resume/unlock re-armed
+    /// it. The keyboard and snippet listeners already re-install every second
+    /// for exactly this reason (<see cref="FileWindowListener"/>, 
+    /// <see cref="SnippetExpander"/>); this is the same rule, same interval.
+    /// </summary>
+    private const int RepairIntervalMs = 1000;
+
     private readonly ListenerThread _thread;
     private readonly bool _ownsThread;
     private readonly Action _onTrigger;
     private DoubleTapHook? _hook;
+    private System.Threading.Timer? _repair;
     private HwndSource? _source;
     private short _hotkeyId;
     private ShortcutGesture _gesture = ShortcutGesture.Default;
@@ -118,6 +131,7 @@ public sealed class GlobalShortcutService : IDisposable
     {
         try
         {
+            StopRepair();
             if (_hotkeyId != 0 && _source is not null)
             {
                 try { Native.UnregisterHotKey(_source.Handle, _hotkeyId); } catch { }
@@ -202,6 +216,7 @@ public sealed class GlobalShortcutService : IDisposable
                 _thread.Start();
             _hook = new DoubleTapHook(_gesture.DoubleTapModifier, () => Trigger());
             _hook.Start(_thread!);
+            StartRepair();
             _active = true;
             LastError = null;
             AppLogger.GlobalSearchShortcutArmed("hook");
@@ -209,6 +224,7 @@ public sealed class GlobalShortcutService : IDisposable
         }
         catch (Exception ex)
         {
+            StopRepair();
             StopHook();
             LastError = "The shortcut listener could not start.";
             AppLogger.GlobalSearchShortcutSetFailed("hook", 0);
@@ -225,6 +241,59 @@ public sealed class GlobalShortcutService : IDisposable
         }
         catch { }
         _hook = null;
+    }
+
+    /// <summary>
+    /// Arms the one-second hook repair (the double-tap shape only; a chord is a
+    /// RegisterHotKey registration that Windows does not drop). Idempotent.
+    /// Never throws.
+    /// </summary>
+    private void StartRepair()
+    {
+        if (_repair is not null)
+            return;
+        try
+        {
+            _repair = new System.Threading.Timer(
+                _ =>
+                {
+                    try
+                    {
+                        // Re-install on the listener thread that owns the hook,
+                        // exactly like FileWindowListener/SnippetExpander: a
+                        // Restart from the wrong thread would move the hook and
+                        // let a busy screen drop it again.
+                        _thread.Post(RepairHook);
+                    }
+                    catch { }
+                },
+                null,
+                RepairIntervalMs,
+                RepairIntervalMs);
+        }
+        catch { }
+    }
+
+    private void StopRepair()
+    {
+        try
+        {
+            _repair?.Dispose();
+        }
+        catch { }
+        _repair = null;
+    }
+
+    /// <summary>
+    /// Puts a silently dropped double-tap hook back. Windows keeps the old
+    /// handle non-zero, so this is the only way to notice the loss. Never throws.
+    /// </summary>
+    private void RepairHook()
+    {
+        if (_disposed || !_active)
+            return;
+        try { _hook?.Restart(); }
+        catch (Exception ex) { AppLogger.HookInstallFailed(AppLogger.ErrorCategory(ex)); }
     }
 
     private void Trigger()

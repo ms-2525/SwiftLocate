@@ -109,6 +109,9 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     // Whole-disk row limit as last drawn, so the slider can repaint this page
     // on its own and the pill can never disagree with the saved value.
     private int _maxResults = GlobalSearchSettings.DefaultMaxResults;
+    // The two whole-disk presentation choices (owner requirement 2026-11-22).
+    private bool _showHidden;
+    private GlobalSearchOrder _order = GlobalSearchOrder.Relevance;
     // True while the Max results slider is moved programmatically: its
     // ValueChanged must not echo back as an owner pick.
     private bool _suppressMaxResultsEcho;
@@ -1444,7 +1447,8 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         bool showHistory,
         string folderKeyword, string fileKeyword, string? keywordError,
         int maxResults, bool hasRecentItems,
-        int exclusionCount, int aliasCount, int listCount)
+        int exclusionCount, int aliasCount, int listCount,
+        bool showHidden, GlobalSearchOrder order)
     {
         try
         {
@@ -1463,6 +1467,10 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             _aliasCount = Math.Max(0, aliasCount);
             _listCount = Math.Max(0, listCount);
             _maxResults = GlobalSearchSettings.ClampMaxResults(maxResults);
+            _showHidden = showHidden;
+            _order = order == GlobalSearchOrder.ShortestPath
+                ? GlobalSearchOrder.ShortestPath
+                : GlobalSearchOrder.Relevance;
             SettingsPage.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
             if (!open)
                 return;
@@ -1530,6 +1538,18 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
                     + GlobalSearchSettings.MaxMaxResults
                     + ". Separate from the Explorer popup's own limit.",
                 BuildMaxResultsControl()));
+            SettingsHost.Children.Add(SettingsRow(
+                "Order",
+                _order == GlobalSearchOrder.ShortestPath
+                    ? "Shortest path first — closest match and shallowest folder above deeper copies."
+                    : "Best match first — name matches above folder-path matches, then A to Z.",
+                BuildOrderControl()));
+            SettingsHost.Children.Add(SettingsRow(
+                "Show hidden files and folders",
+                _showHidden
+                    ? "Hidden items are listed — for example C:\\Users\\<you>\\AppData."
+                    : "Windows hides AppData and similar from this list. Global Search only.",
+                ToggleButton(_showHidden, on => ShowHiddenChanged?.Invoke(on))));
 
             SettingsHost.Children.Add(SettingsGroup("Excluded folders", "CloseGlyph", _exclusionCount));
             Border manageExclusions = ActionButton(
@@ -1947,6 +1967,68 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     }
 
     /// <summary>
+    /// The Order control on the settings page: two pills, one per whole-disk
+    /// order (owner requirement 2026-11-22). Picking one raises
+    /// <see cref="OrderChanged"/> (the controller saves and re-runs the
+    /// query); this page only paints, exactly like the Max results control.
+    /// </summary>
+    private UIElement BuildOrderControl()
+    {
+        var row = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        row.Children.Add(OrderPill(
+            "Best match", "ExplorerTypeSearch.GlobalSearchOrderRelevance",
+            GlobalSearchOrder.Relevance));
+        Border shortest = OrderPill(
+            "Shortest path", "ExplorerTypeSearch.GlobalSearchOrderShortestPath",
+            GlobalSearchOrder.ShortestPath);
+        shortest.Margin = new Thickness(8, 0, 0, 0);
+        row.Children.Add(shortest);
+        return row;
+    }
+
+    /// <summary>One selected/unselected pill of the Order control.</summary>
+    private Border OrderPill(string text, string automationId, GlobalSearchOrder value)
+    {
+        bool on = _order == value;
+        var pill = new Border
+        {
+            Height = 26,
+            Padding = new Thickness(12, 0, 12, 0),
+            CornerRadius = AppTheme.CornerRadius("ControlCornerRadius", 6),
+            BorderThickness = new Thickness(1),
+            Background = on ? AppTheme.Brush("BrandPillBackground") : AppTheme.Brush("QueryBarBackground"),
+            BorderBrush = on ? AppTheme.Brush("MatchHighlight") : AppTheme.Brush("PillBorder"),
+            Cursor = Cursors.Hand,
+            Child = new TextBlock
+            {
+                Text = text,
+                FontSize = AppTheme.FontSize("StatusFontSize", 11),
+                FontWeight = AppTheme.PillFontWeight(),
+                Foreground = on ? AppTheme.Brush("MatchHighlight") : AppTheme.Brush("SecondaryText"),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            },
+        };
+        System.Windows.Automation.AutomationProperties.SetAutomationId(pill, automationId);
+        System.Windows.Automation.AutomationProperties.SetName(pill, text);
+        pill.MouseLeftButtonDown += (_, e) =>
+        {
+            e.Handled = true;
+            if (_order == value)
+                return;
+            // The controller saves the pick and repaints the page (both pills
+            // and the row's sentence) in its own Paint, exactly like the
+            // History switch; this view never re-enters ShowSettings itself.
+            OrderChanged?.Invoke(value);
+        };
+        return pill;
+    }
+
+    /// <summary>
     /// One settings group heading. A group that owns a list kind carries the
     /// same colour as that list's section header and rows (owner decision
     /// 2026-11-17); neutral groups keep <c>HintText</c>. Never throws.
@@ -2184,7 +2266,9 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             _hasRecentItems,
             _exclusionCount,
             _aliasCount,
-            _listCount);
+            _listCount,
+            _showHidden,
+            _order);
     }
 
     private Border ToggleButton(bool on, Action<bool> changed)
@@ -3952,6 +4036,8 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     public event EventHandler? ShortcutResetRequested;
     public event Action<bool>? HistoryToggled;
     public event Action<int>? MaxResultsChanged;
+    public event Action<GlobalSearchOrder>? OrderChanged;
+    public event Action<bool>? ShowHiddenChanged;
 
     bool IGlobalSearchView.ContainsPhysicalPoint(int x, int y)
     {
