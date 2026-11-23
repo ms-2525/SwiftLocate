@@ -217,6 +217,7 @@ public static class NativeMethods
     public const int CBN_EDITCHANGE = 5;
     public const int VK_RETURN = 0x0D;
     public const int VK_MENU = 0x12;
+    public const int VK_CONTROL = 0x11;
     public const uint MAPVK_VK_TO_VSC = 0;
     public const int IDOK = 1;
     public const int IDCANCEL = 2;

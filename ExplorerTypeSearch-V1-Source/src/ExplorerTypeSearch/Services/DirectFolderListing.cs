@@ -165,10 +165,12 @@ public static class DirectFolderListing
         bool isFolder;
         string name;
         string full;
+        bool hidden;
         try
         {
             FileAttributes attributes = info.Attributes;
-            if (!showHidden && IsHidden(attributes))
+            hidden = IsHidden(attributes);
+            if (!showHidden && hidden)
                 return null;
             isFolder = (attributes & FileAttributes.Directory) != 0;
             name = info.Name;
@@ -190,7 +192,9 @@ public static class DirectFolderListing
         if (!WordsMatch(name, parsed, mode))
             return null;
 
-        return new SearchResult(name, full, isFolder);
+        // The attributes were already read above, so carrying the answer to
+        // the row costs nothing — the view needs it to mark the row.
+        return new SearchResult(name, full, isFolder) { IsHidden = hidden };
     }
 
     /// <summary>
@@ -262,22 +266,33 @@ public static class DirectFolderListing
     /// Explorer popup and dialog searches leave it false and stay exactly as
     /// they were. Never throws.
     /// </para>
+    /// <para>
+    /// A kept row carries the answer in <see cref="SearchResult.IsHidden"/>, so
+    /// the view can mark it without asking the disk a second time (owner
+    /// request 2026-11-23). One read, one owner: this is the only place the
+    /// shortlist's attributes are asked for. The caller's own list instance is
+    /// still returned when nothing is hidden and nothing is dropped.
+    /// </para>
     /// </summary>
     public static IReadOnlyList<SearchResult> KeepVisible(
         IReadOnlyList<SearchResult>? ranked, int cap, bool showHidden = false)
     {
         if (ranked is null || ranked.Count == 0 || cap <= 0)
             return Array.Empty<SearchResult>();
-        if (ranked.Count <= cap && (showHidden || !AnyHidden(ranked, cap)))
+        if (!showHidden && ranked.Count <= cap && !AnyHidden(ranked, cap))
             return ranked;
         var kept = new List<SearchResult>(Math.Min(cap, ranked.Count));
         foreach (SearchResult row in ranked)
         {
             if (row is null)
                 continue;
-            if (!showHidden && IsHiddenResult(0, row.FullPath))
+            bool hidden = IsHiddenResult(0, row.FullPath);
+            if (hidden && !showHidden)
                 continue;
-            kept.Add(row);
+            // Only a kept hidden row needs a new instance: that flag is the one
+            // thing the two lists can disagree about, and every visible row is
+            // passed through untouched.
+            kept.Add(hidden ? row with { IsHidden = true } : row);
             if (kept.Count >= cap)
                 break;
         }

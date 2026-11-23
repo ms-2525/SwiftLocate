@@ -135,7 +135,7 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
 {
     // Address-bar expand after Alt+D is async; poll this long then give up.
     // Idle-path only, never the hook.
-    private const int AddressExpandTimeoutMs = 2000;
+    internal const int AddressExpandTimeoutMs = 2000;
 
     // One in-flight steer per HWND: a second Task.Run from a later
     // foreground flicker must not post another Enter (Save As would
@@ -236,7 +236,7 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
                 return false;
             string before = AddressFingerprint(dialogHwnd);
 
-            IntPtr edit = EnsureAddressFocused(dialogHwnd);
+            IntPtr edit = EnsureAddressFocused(dialogHwnd, out AddressChord? chord, preferred: null);
             if (edit == IntPtr.Zero)
                 return false;
             if (!SetEditText(dialogHwnd, edit, folder))
@@ -245,8 +245,10 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
             NotifyAddressChanged(dialogHwnd, edit);
             // SETTEXT / CBN_EDITCHANGE can collapse the band or bounce
             // focus back to the filename box. Re-expand before Enter;
-            // never send Enter while the filename box is focused.
-            edit = EnsureAddressFocused(dialogHwnd);
+            // never send Enter while the filename box is focused. Reuse the
+            // chord that won the first expand so a dead Alt+D is never probed
+            // twice in one jump.
+            edit = EnsureAddressFocused(dialogHwnd, out _, preferred: chord);
             if (edit == IntPtr.Zero)
                 return false;
             // Park IDOK on Cancel BEFORE posting Enter, and keep it there
@@ -388,10 +390,14 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
         dialogHwnd != IntPtr.Zero && NativeMethods.IsWindow(dialogHwnd);
 
     // Long confirmation ceiling: loaded machines (and busy host apps like
-    // Excel) navigate seconds after the Enter is processed. Shorter ceilings
-    // re-fire while navigation is still legitimately in flight. Pool thread
-    // only (see caller contract); the dispatcher never waits.
+    // Excel) navigate seconds after the Enter is processed. The FIRST moments
+    // are polled tightly because a normal picker lands in well under a
+    // second, and a jump that reports as done 600 ms sooner is felt as
+    // instant; the later part backs off so a slow host costs no more than it
+    // did before (owner report 2026-11-23: "very very slow").
     private const int AddressMoveTimeoutMs = 8000;
+    private const int AddressMoveFastPhaseMs = 800;
+    private const int AddressMoveFastPollMs = 40;
     private const int AddressMovePollMs = 150;
 
     // Bounded confirmation poll for the address band: true as soon as its
@@ -404,6 +410,7 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
         try
         {
             var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+            var fastUntil = DateTime.UtcNow.AddMilliseconds(AddressMoveFastPhaseMs);
             while (true)
             {
                 if (!NativeMethods.IsWindow(dialogHwnd))
@@ -413,7 +420,7 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
                     return true;
                 if (DateTime.UtcNow >= deadline)
                     return false;
-                Thread.Sleep(AddressMovePollMs);
+                Thread.Sleep(DateTime.UtcNow < fastUntil ? AddressMoveFastPollMs : AddressMovePollMs);
             }
         }
         catch
@@ -459,33 +466,133 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
     private static IntPtr FindAddressEdit(IntPtr dialogHwnd) =>
         FindChild(dialogHwnd, NativeMethods.DialogAddressEditId, "Edit");
 
-    // Alt+D only when the address edit does not already have real keyboard
-    // focus. Posting it while focused fights the expanded band; skipping it
-    // while the filename box has focus makes Enter hit Save.
-    private static IntPtr EnsureAddressFocused(IntPtr dialogHwnd)
+    // Only send a chord when the address edit does not already have real
+    // keyboard focus. Posting one while focused fights the expanded band;
+    // skipping it while the filename box has focus makes Enter hit Save.
+    //
+    // Ctrl+L is tried FIRST (owner decision 2026-11-23): it is the
+    // keyboard-map chord every common-item Explorer window binds, and because
+    // it goes out as real input it works even on a host that owns its Alt menu
+    // accelerators — measured live on Marqora 1.0.37 (2026-11-23), where
+    // posted Alt+D, posted Ctrl+L, keybd_event Alt+D and SendKeys %d all left
+    // focus on 1152 for the whole wait while a REAL Ctrl+L expanded the band at
+    // once. Alt+D (the localized menu mnemonic, posted at the picker HWND) is
+    // the FALLBACK for any picker that does not answer Ctrl+L.
+    //
+    // Both chords are only trusted once the address edit is BOTH focused and
+    // on screen: a collapsed band can hold focus, and an Enter there is
+    // answered by the dialog itself (measured live — it closed the picker),
+    // so a hidden band must never reach the Enter.
+    private static IntPtr EnsureAddressFocused(
+        IntPtr dialogHwnd, out AddressChord? used, AddressChord? preferred = null)
     {
+        used = null;
         if (!PickerStillSafe(dialogHwnd))
             return IntPtr.Zero;
-        IntPtr edit = FindAddressEdit(dialogHwnd);
-        if (edit != IntPtr.Zero && IsAddressFocused(dialogHwnd, edit))
-            return edit;
-        SendAddressBarChord(dialogHwnd);
-        return WaitForAddressEditFocused(dialogHwnd);
+        if (IsAddressEditShownAndFocused(dialogHwnd))
+            return FindAddressEdit(dialogHwnd);
+        var deadline = DateTime.UtcNow.AddMilliseconds(AddressExpandTimeoutMs);
+        IReadOnlyList<AddressChord> order = AddressChordOrder();
+        // Re-expand after SETTEXT: try the chord that ALREADY won this dialog
+        // first. On a host whose Alt menu swallows Alt+D the band can collapse
+        // when a path is programmed, and without this the re-expand would pay
+        // the dead-chord probe slice again on the one path the owner feels
+        // most (a jump that already worked once).
+        if (preferred is not null && order.Count > 1)
+            order = PreferredFirst(order, preferred.Value);
+        for (int i = 0; i < order.Count; i++)
+        {
+            SendAddressBarChord(dialogHwnd, order[i]);
+            // The last chord waits out the whole ceiling; an earlier one only
+            // gets a short slice, because the next chord does the same job and
+            // a picker that answers it does so in milliseconds. This is what
+            // keeps a jump quick when the leading chord is ignored: a dead
+            // chord never burns the full two seconds before the fallback is
+            // tried (jumps took 4-7 s live before this, 2026-11-23).
+            DateTime until = i == order.Count - 1
+                ? deadline
+                : Min(deadline, DateTime.UtcNow.AddMilliseconds(AddressChordProbeMs));
+            IntPtr focused = WaitForAddressEditFocused(dialogHwnd, until);
+            if (focused != IntPtr.Zero)
+            {
+                used = order[i];
+                return focused;
+            }
+            if (!PickerStillSafe(dialogHwnd))
+                return IntPtr.Zero;
+        }
+        return IntPtr.Zero;
     }
 
-    private static IntPtr WaitForAddressEditFocused(IntPtr dialogHwnd)
+    private static DateTime Min(DateTime a, DateTime b) => a <= b ? a : b;
+
+    /// <summary>
+    /// The chord order with <paramref name="first"/> moved to the front. Pure
+    /// so a jump's re-expand order is pinned without a live dialog. Never throws.
+    /// </summary>
+    internal static IReadOnlyList<AddressChord> PreferredFirst(
+        IReadOnlyList<AddressChord> order, AddressChord first)
     {
-        var deadline = DateTime.UtcNow.AddMilliseconds(AddressExpandTimeoutMs);
+        var result = new List<AddressChord>(order.Count) { first };
+        for (int i = 0; i < order.Count; i++)
+        {
+            if (order[i] != first)
+                result.Add(order[i]);
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// How long an earlier chord may take before the next one is tried. A
+    /// picker that binds the chord expands the band in tens of milliseconds,
+    /// so this is generous for the working case and short enough that the
+    /// fallback does not make a jump feel broken. Never user-visible text.
+    /// </summary>
+    internal const int AddressChordProbeMs = 250;
+
+    /// <summary>
+    /// The chords to try, in order. Pure so the fallback order is pinned
+    /// without a live dialog. Owner decision 2026-11-23: Ctrl+L first (real
+    /// input, works on every host including a WinUI picker that swallows the
+    /// Alt menu), then the posted Alt+D mnemonic as the fallback. Never throws.
+    /// </summary>
+    internal static IReadOnlyList<AddressChord> AddressChordOrder() =>
+        new[] { AddressChord.ControlL, AddressChord.Accelerator };
+
+    /// <summary>
+    /// True only when the expanded address edit exists, is on screen, and the
+    /// dialog thread's focus is inside it — the three facts an Enter needs.
+    /// Never throws.
+    /// </summary>
+    private static bool IsAddressEditShownAndFocused(IntPtr dialogHwnd)
+    {
+        try
+        {
+            IntPtr edit = FindAddressEdit(dialogHwnd);
+            if (edit == IntPtr.Zero || !NativeMethods.IsWindowVisible(edit))
+                return false;
+            return IsAddressFocused(dialogHwnd, edit);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static IntPtr WaitForAddressEditFocused(IntPtr dialogHwnd, DateTime deadline)
+    {
         while (true)
         {
             if (!PickerStillSafe(dialogHwnd))
                 return IntPtr.Zero;
-            IntPtr edit = FindAddressEdit(dialogHwnd);
-            if (edit != IntPtr.Zero && IsAddressFocused(dialogHwnd, edit))
-                return edit;
+            // Focus alone is not enough: a collapsed band can still hold it,
+            // and an Enter there is answered by the dialog (it closed a live
+            // picker on 2026-11-23). Demand the expanded band on screen too.
+            if (IsAddressEditShownAndFocused(dialogHwnd))
+                return FindAddressEdit(dialogHwnd);
             if (DateTime.UtcNow >= deadline)
                 return IntPtr.Zero;
-            Thread.Sleep(25);
+            Thread.Sleep(15);
         }
     }
 
@@ -680,17 +787,57 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
 
     private static char _addressBarAccelerator;
 
-    // Alt+D posted at the picker (ThioJoe uses Send() because a bare
-    // PostMessage without the SYSKEY context bit is ignored). Targeted at
-    // this HWND so it cannot land in another window. Re-checks picker
-    // kind + address band first — a "Save changes?" box must never see
-    // the chord.
-    private static void SendAddressBarChord(IntPtr dialogHwnd)
+    /// <summary>
+    /// The two chords a common-item Explorer window binds for "put the
+    /// keyboard in the address band". <see cref="ControlL"/> is the
+    /// keyboard-map chord, sent as real input; <see cref="Accelerator"/> is
+    /// the localized Alt+D menu mnemonic, posted at the picker HWND. Owner
+    /// decision 2026-11-23: Ctrl+L is tried FIRST (the mechanism that works on
+    /// every host, WinUI included) and Alt+D is the fallback.
+    /// </summary>
+    internal enum AddressChord
+    {
+        Accelerator,
+        ControlL,
+    }
+
+    // Both chords re-check picker kind + address band first — a "Save
+    // changes?" box must never see either one.
+    //
+    // Ctrl+L goes out as REAL input (SendInput) because a host that owns the
+    // Alt menu routes the band through its accelerator table, which reads live
+    // key state a posted message never sets — only real input reaches it.
+    // Alt+D is posted at the picker HWND (ThioJoe uses Send() because a bare
+    // PostMessage without the SYSKEY context bit is ignored); it is targeted at
+    // this HWND so it cannot land in another window, and it is the FALLBACK
+    // now that Ctrl+L leads.
+    private static void SendAddressBarChord(
+        IntPtr dialogHwnd, AddressChord chord = AddressChord.ControlL)
     {
         try
         {
             if (!PickerStillSafe(dialogHwnd))
                 return;
+            if (chord == AddressChord.ControlL)
+            {
+                // Ctrl+L must reach THE PICKER and nothing else. SendInput has
+                // no HWND parameter — it is delivered to whatever owns the
+                // keyboard focus — and Ctrl+L expands the address bar in a
+                // normal Explorer window too (owner requirement 2026-11-23),
+                // so a stray chord would hijack the owner's Explorer. Two
+                // gates, re-checked here at the last instant, are the only way
+                // to target it: the picker must be the FOREGROUND window AND
+                // its own thread's keyboard focus must be inside the picker.
+                // Together they mean the injected chord is routed into this
+                // dialog, never another window. Never throws; fail closed.
+                if (!IsForeground(dialogHwnd))
+                    return;
+                if (!FocusIsInsideDialog(dialogHwnd))
+                    return;
+                SnippetInjector.SendChord(
+                    (ushort)NativeMethods.VK_CONTROL, 'L');
+                return;
+            }
             uint vk = (uint)AddressBarAccelerator();
             uint scanAlt = NativeMethods.MapVirtualKey(
                 NativeMethods.VK_MENU, NativeMethods.MAPVK_VK_TO_VSC);
@@ -1667,6 +1814,36 @@ public sealed class FileDialogNavigator : IFileDialogNavigator
     private static bool IsForeground(IntPtr dialogHwnd) =>
         dialogHwnd != IntPtr.Zero
         && ExplorerContextService.GetForegroundRoot(NativeMethods.GetForegroundWindow()) == dialogHwnd;
+
+    /// <summary>
+    /// True when the keyboard focus of the dialog's OWN thread is a child of
+    /// this dialog. This is the second gate that lets a real Ctrl+L be
+    /// targeted: <c>SendInput</c> has no HWND, so the chord goes wherever the
+    /// focused window routes it, and Ctrl+L expands the address bar in a plain
+    /// Explorer window too. Requiring the picker's thread to hold focus INSIDE
+    /// the picker — combined with it being the foreground window in
+    /// <see cref="SendAddressBarChord"/> — means the injected chord can only be
+    /// seen by this dialog and not by the owner's Explorer or another app.
+    /// Fail closed (false) on any unreadable state. Never throws.
+    /// </summary>
+    internal static bool FocusIsInsideDialog(IntPtr dialogHwnd)
+    {
+        try
+        {
+            if (dialogHwnd == IntPtr.Zero || !NativeMethods.IsWindow(dialogHwnd))
+                return false;
+            IntPtr focus = ReadGuiFocus(dialogHwnd);
+            if (focus == IntPtr.Zero)
+                return false;
+            // The picker itself, or any of its child controls (the file list,
+            // the folder box, the address edit) all count as "inside".
+            return focus == dialogHwnd || NativeMethods.IsChild(dialogHwnd, focus);
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     private static bool LastInstant(IntPtr dialogHwnd, FileDialogKind expected)
     {

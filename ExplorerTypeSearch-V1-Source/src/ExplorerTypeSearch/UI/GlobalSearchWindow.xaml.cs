@@ -52,6 +52,14 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     private static readonly Geometry UpGeometry = Freeze("M1,6.5 L5,2.5 L9,6.5");
     private static readonly Geometry DownGeometry = Freeze("M1,1.5 L5,5.5 L9,1.5");
     private static readonly Geometry RemoveGeometry = Freeze("M1.5,1.5 L8.5,8.5 M8.5,1.5 L1.5,8.5");
+    // The hidden-row mark: a CLOSED eye — the almond outline with a slash
+    // through it (owner request 2026-11-23). An open eye reads as "visible",
+    // which is the opposite of what the row is, and a bare text label would
+    // compete with the name. Drawn in MutedText at the icon column's size so
+    // it sits as metadata, not an alert.
+    private static readonly Geometry ClosedEyeGeometry = Freeze(
+        "M1.6,8c1.6-2.5 3.8-3.9 6.4-3.9s4.8 1.4 6.4 3.9c-1.6 2.5-3.8 3.9-6.4 3.9S3.2 10.5 1.6 8Z "
+        + "M3.4,12.6 L12.6,3.4");
     // Reset = an open circular arrow, swept clockwise with the arrowhead on
     // the open end at the top right (the usual refresh/reset read). The
     // previous 9px arc closed almost to a full ring and its arrowhead
@@ -1054,6 +1062,42 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     };
 
     /// <summary>
+    /// The closed-eye mark that flags a Hidden row (owner request 2026-11-23).
+    /// Shown only while the <c>Show hidden</c> switch is ON — when it is OFF the
+    /// row is not painted at all, so a mark would have nothing to mark.
+    /// <para>
+    /// It is deliberately quiet: <see cref="AppTheme.Brush"/>'s MutedText at the
+    /// same 1.2 stroke the command row's gear uses, so it reads as metadata
+    /// beside the name instead of an alert. The Automation name carries the
+    /// meaning for a screen reader, which a glyph cannot.
+    /// </para>
+    /// </summary>
+    private static Border BuildHiddenMark()
+    {
+        var mark = new Border
+        {
+            Child = new System.Windows.Shapes.Path
+            {
+                Data = ClosedEyeGeometry,
+                Stroke = AppTheme.Brush("MutedText"),
+                StrokeThickness = 1.2,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round,
+                Width = 12,
+                Height = 12,
+                Stretch = Stretch.Uniform,
+            },
+            Margin = new Thickness(6, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = "Hidden in Explorer",
+            IsHitTestVisible = false,
+        };
+        System.Windows.Automation.AutomationProperties.SetName(mark, "Hidden in Explorer");
+        return mark;
+    }
+
+    /// <summary>
     /// One grey placeholder row for a loading stage
     /// (docs/Global-Search-Phased-Loading-Logic.md). Never a result: no bool
     /// Tag (the selection helpers only read those), no hit testing, no icon
@@ -1173,7 +1217,22 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             pathText, command ? row.Detail ?? row.Path : row.Path);
 
         var text = new StackPanel();
-        text.Children.Add(name);
+        // The name line carries the hidden mark beside the name (owner request
+        // 2026-11-23). A Grid, not a horizontal StackPanel: the name keeps its
+        // own ellipsis and the mark keeps its slot.
+        var nameLine = new Grid();
+        nameLine.ColumnDefinitions.Add(
+            new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        nameLine.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(name, 0);
+        nameLine.Children.Add(name);
+        if (row.IsHidden)
+        {
+            Border mark = BuildHiddenMark();
+            Grid.SetColumn(mark, 1);
+            nameLine.Children.Add(mark);
+        }
+        text.Children.Add(nameLine);
         text.Children.Add(pathText);
 
         string rowPath = row.Path;

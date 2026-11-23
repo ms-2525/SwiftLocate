@@ -322,6 +322,21 @@ public sealed record SearchResult(string Name, string FullPath, bool IsFolder)
     /// every row while subfolder search is off.
     /// </summary>
     public string RelativeDir { get; init; } = "";
+
+    /// <summary>
+    /// The item carries <see cref="FileAttributes.Hidden"/> — the same answer
+    /// <see cref="DirectFolderListing.IsHiddenResult"/> gives. Set where the
+    /// attributes were ALREADY read (the shortlist filter and the folder
+    /// read), never by a second disk call: the engine charges ~85 µs per row
+    /// for an attribute request, so a row must not pay for it twice.
+    /// <para>
+    /// False is the safe answer: a row nobody could ask about is treated as
+    /// ordinary, never as hidden. Global Search paints a closed-eye mark from
+    /// this flag (owner request 2026-11-23) so a Hidden row that
+    /// <c>Show hidden</c> let through can never be mistaken for a normal one.
+    /// </para>
+    /// </summary>
+    public bool IsHidden { get; init; }
 }
 
 /// <summary>

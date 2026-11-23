@@ -2,7 +2,10 @@
 <!--
   PROTOTYPE — throwaway. Not the real app.
   Global Search for SwiftLocate (owner request 2026-11-11).
-  Visual tokens copied from src/ExplorerTypeSearch/App.xaml.
+  Visual tokens copied from src/ExplorerTypeSearch/UI/Design/Tokens.xaml,
+  which is the ONE owner of every design value (App.xaml is a merge list
+  only, no tokens). Row/header geometry mirrors GlobalSearchWindow.xaml.cs
+  and RowChrome.cs. Panel is the real 1352x858.
   Question this answers: does a centred Raycast-style Global Search with
   Favourites / Recent / whole-disk results feel right before WPF build?
 -->
@@ -13,48 +16,74 @@
 <title>PROTOTYPE — Global Search</title>
 <style>
   :root{
-    /* SwiftLocate tokens (App.xaml) */
-    --popup-bg-1:#282828; --popup-bg-2:#1B1B1B;
-    --popup-border:rgba(255,255,255,0.141);
-    --primary:#F5F5F5; --query:#FFFFFF; --secondary:#B9B9B9; --muted:#858585; --hint:#777777;
-    --selected:#333333; --hover:#2B2B2B;
-    --querybar-bg:#292929; --querybar-border:rgba(255,255,255,0.141);
-    --subpath:#8DA2B8; --match:#72B4FF;
-    --brand-bg:rgba(114,180,255,0.16);
-    --pill-border:rgba(255,255,255,0.078);
-    --keycap-bg:#292929; --keycap-border:#454545; --keycap-text:#999999;
-    --thumb:#454545; --thumb-hover:#555555;
+    /* SwiftLocate tokens — copied verbatim from UI/Design/Tokens.xaml.
+       Every value below is the app's, not an approximation. */
+    --popup-bg:#1E1E20;
+    --popup-border:rgba(255,255,255,0.1216);      /* #1FFFFFFF */
+    --divider:rgba(255,255,255,0.0784);           /* #14FFFFFF */
+    --inner-sheen:rgba(255,255,255,0.0510);        /* #0DFFFFFF */
+    --primary:#F5F5F5; --query:#FFFFFF; --secondary:#C7C7CC; --muted:#98989D; --hint:#77777E;
+    --subpath:#8A8A91;
+    --selected:rgba(255,255,255,0.0627);          /* #10FFFFFF  white wash, never blue */
+    --selected-bar:rgba(245,245,247,0.5020);      /* #80F5F5F7 */
+    --hover:rgba(255,255,255,0.0510);             /* #0DFFFFFF */
+    --pressed:rgba(255,255,255,0.0863);           /* #16FFFFFF */
+    --querybar-bg:#27272A; --querybar-border:rgba(255,255,255,0.1216);
+    --match:#72B4FF;
+    --brand-bg:#2972B4FF;
+    --pill-border:rgba(255,255,255,0.0784);        /* #14FFFFFF */
+    --keycap-bg:rgba(255,255,255,0.0706);         /* #12FFFFFF */
+    --keycap-border:rgba(255,255,255,0.1020);     /* #1AFFFFFF */
+    --keycap-text:#A8A8AE;
+    --thumb:rgba(255,255,255,0.2000);             /* #33FFFFFF */
+    --thumb-hover:rgba(255,255,255,0.3020);       /* #4DFFFFFF */
     --danger:#FF7777;
-    /* feature colours (same as the folder panel) */
+    --close-glyph:#F87171;
+    /* one colour per curated list kind (owner decision 2026-11-17) */
     --folder-favourite:#F579B4;
     --folder-history:#9AA0A6;
+    --folder-recent:#FBBF24;
+    --folder-list:#C084FC;
+    --folder-alias:#5EE58B;
     --folder-open:#F6D35A;
-    --folder-search:#72B4FF;
-    --radius:10px; --bar-radius:11px; --small-radius:9px; --keycap-radius:4px;
+    /* neutral badge = PillOtherBackground / PillOtherForeground */
+    --badge-bg:rgba(156,163,175,0.141);           /* #249CA3AF */
+    --badge-text:#B9BEC7;
+    --button-secondary:rgba(255,255,255,0.0706);  /* #12FFFFFF */
+    /* radii: Chip 4 / Control 6 / Row 9 / Panel 12 */
+    --radius:12px; --small-radius:9px;
+    --control-radius:6px; --keycap-radius:4px;
     --font:"JetBrains Mono","Cascadia Mono",Consolas,"Segoe UI",system-ui,sans-serif;
   }
   *{box-sizing:border-box;margin:0;padding:0}
   html,body{min-height:100%}
   body{background:#0b0c0e;color:var(--secondary);font-family:var(--font);padding:18px 18px 46px}
 
-  .page-note{max-width:1240px;margin:0 auto 12px;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
-  .page-note .badge{background:#3b2f10;color:#F6D35A;border:1px solid #6b571d;border-radius:5px;
-    font-size:10px;font-weight:700;letter-spacing:.5px;padding:3px 8px;text-transform:uppercase}
-  .page-note .title{color:var(--primary);font-size:15px;font-weight:700}
-  .page-note .sub{font-size:11.5px;color:var(--hint)}
+  .page-note{max-width:1180px;margin:0 auto 12px;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+  /* the app's own warning/pill pair, not an invented amber */
+  .page-note .badge{background:rgba(246,211,90,.16);color:var(--folder-open);
+    border:1px solid rgba(246,211,90,.38);border-radius:var(--keycap-radius);
+    font-size:10px;font-weight:600;letter-spacing:.2px;padding:3px 7px;text-transform:uppercase}
+  .page-note .title{color:var(--primary);font-size:14px;font-weight:600}
+  .page-note .sub{font-size:11px;color:var(--hint)}
   .page-note .spacer{flex:1}
-  .chip{background:transparent;border:1px solid #34373c;color:var(--secondary);font:inherit;font-size:11px;
-    border-radius:7px;padding:5px 10px;cursor:pointer;user-select:none}
-  .chip:hover{border-color:#5a5e66;color:var(--primary)}
-  .chip.on{background:rgba(114,180,255,.12);border-color:#3b6f9e;color:#A9D3FF}
+  .chip{background:transparent;border:1px solid var(--pill-border);color:var(--secondary);font:inherit;
+    font-size:11px;border-radius:var(--control-radius);padding:5px 10px;cursor:pointer;user-select:none}
+  .chip:hover{background:var(--hover);color:var(--primary)}
+  .chip.on{background:var(--brand-bg);border-color:var(--pill-border);color:var(--match)}
+  .chip-group{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border:1px solid var(--divider);
+    border-radius:var(--small-radius);background:var(--button-secondary)}
+  .chip-group .glabel{font-size:10px;letter-spacing:.2px;text-transform:uppercase;color:var(--hint);
+    margin-right:2px;white-space:nowrap}
+  .chip-group .chip{padding:3px 8px;font-size:10.5px;border-radius:var(--keycap-radius)}
 
   /* ================= mock desktop ================= */
-  .screen{position:relative;width:1240px;height:780px;margin:0 auto;border-radius:12px;overflow:hidden;
+  .screen{position:relative;width:1180px;height:800px;margin:0 auto;border-radius:12px;overflow:hidden;
     background:radial-gradient(1100px 600px at 68% 12%,#1a2740 0%,#111722 46%,#090c11 100%);
     box-shadow:0 26px 80px rgba(0,0,0,.65);border:1px solid #1d222c}
 
-  .mock-app{position:absolute;top:44px;left:80px;width:800px;height:520px;background:#F7F7F7;color:#1b1b1b;
-    border:1px solid #D5D5D5;border-radius:8px;box-shadow:0 24px 60px rgba(0,0,0,.5);overflow:hidden;user-select:none}
+  .mock-app{position:absolute;top:120px;left:0;width:1180px;height:520px;background:#F7F7F7;color:#1b1b1b;
+    border:1px solid #D5D5D5;box-shadow:0 24px 60px rgba(0,0,0,.5);overflow:hidden;user-select:none}
   .mock-title{height:34px;background:#F1F1F1;border-bottom:1px solid #E3E3E3;display:flex;align-items:center;
     gap:10px;padding:0 12px;font-size:12px;color:#444}
   .mock-title .tag{font-size:9px;color:#9a9a9a;border:1px solid #ddd;border-radius:4px;padding:1px 6px}
@@ -73,79 +102,106 @@
     display:flex;align-items:center;justify-content:center;gap:9px}
   .taskbar .dot{width:24px;height:24px;border-radius:6px;background:#2a2e35}
   .taskbar .clock{position:absolute;right:14px;font-size:10px;color:#aab;text-align:right;line-height:1.4}
-  .dim{position:absolute;inset:0;background:rgba(4,6,10,.62);backdrop-filter:blur(2px);transition:opacity .2s}
+  .dim{position:absolute;inset:0;background:rgba(10,11,14,.82);transition:opacity .2s}
   .dim.gone{opacity:0;pointer-events:none}
 
-  /* ================= Global Search ================= */
-  .search{position:absolute;left:50%;top:86px;transform:translateX(-50%);width:640px;height:520px;
-    background:linear-gradient(135deg,var(--popup-bg-1),var(--popup-bg-2));
+  /* Real panel size: GlobalSearchController.BaseWidth 1352 x BaseHeight 858,
+     dead-centred horizontally, one third down. Laid out at TRUE size and
+     scaled 0.82 so it fits the mock monitor without changing any token. */
+  .search{position:absolute;left:50%;top:14px;width:1352px;height:858px;
+    transform:translateX(-50%) scale(.82);transform-origin:top center;
+    background:var(--popup-bg);
     border:1px solid var(--popup-border);border-radius:var(--radius);
-    box-shadow:0 34px 90px rgba(0,0,0,.72),0 2px 0 rgba(255,255,255,.04) inset;
+    box-shadow:0 34px 90px rgba(0,0,0,.72),0 1px 0 var(--inner-sheen) inset;
     display:flex;flex-direction:column;color:var(--primary);user-select:none;overflow:hidden;
     transition:opacity .16s,transform .16s}
-  .search.closed{opacity:0;transform:translateX(-50%) translateY(-8px) scale(.985);pointer-events:none}
-  .search::before{content:"";position:absolute;left:0;right:0;top:0;height:1px;
-    background:linear-gradient(90deg,transparent,rgba(255,255,255,.16),transparent)}
+  .search.closed{opacity:0;
+    transform:translateX(-50%) scale(.82) translateY(-8px) scale(.985);pointer-events:none}
 
-  /* search bar */
-  .search{flex:none;height:56px;display:flex;align-items:center;gap:10px;padding:0 16px;
-    border-bottom:1px solid var(--querybar-border);background:rgba(255,255,255,.012)}
-  .search .lens{flex:none;color:var(--muted)}
-  .search input{flex:1;height:100%;background:transparent;border:none;outline:none;color:var(--query);
-    font-family:var(--font);font-size:15px;caret-color:var(--match)}
-  .search input::placeholder{color:var(--hint)}
-  .search .hotkey{flex:none;display:flex;align-items:center;gap:3px}
-  .search .hotkey .kc{min-width:24px;height:19px;padding:0 6px;background:var(--keycap-bg);
-    border:1px solid var(--keycap-border);border-radius:var(--keycap-radius);color:var(--keycap-text);
-    display:inline-flex;align-items:center;justify-content:center;font-size:9px}
-  .search .hotkey .plus{color:#5f636a;font-size:9px;margin:0 1px}
+  /* ===== search bar: QueryBarBackground #27272A, 56px, top radius only ===== */
+  .querybar{flex:none;height:56px;display:flex;align-items:center;padding:0 16px;
+    background:var(--querybar-bg);border-bottom:1px solid var(--querybar-border);
+    border-radius:var(--radius) var(--radius) 0 0}
+  .querybar .lens{flex:none;color:var(--muted);margin-right:10px}
+  .querybar input{flex:1;height:100%;background:transparent;border:none;outline:none;color:var(--query);
+    font-family:var(--font);font-size:19px;caret-color:var(--match)}
+  .querybar input::placeholder{color:var(--hint)}
+  .querybar .hotkey{flex:none;display:flex;align-items:center;gap:3px;margin-left:12px}
 
-  /* body */
+  /* ===== body: the list sits in an 8,4,8,2 inset ===== */
   .body{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:4px 8px 2px 8px;
     scrollbar-width:thin;scrollbar-color:var(--thumb) transparent}
-  .body::-webkit-scrollbar{width:9px}
+  .body::-webkit-scrollbar{width:8px}
   .body::-webkit-scrollbar-track{background:transparent}
-  .body::-webkit-scrollbar-thumb{background:var(--thumb);border-radius:9px;border:2px solid transparent;
-    background-clip:content-box}
-  .body::-webkit-scrollbar-thumb:hover{background:var(--thumb-hover);background-clip:content-box}
+  .body::-webkit-scrollbar-thumb{background:var(--thumb);border-radius:9px}
 
-  .sec-head{display:flex;align-items:center;gap:10px;margin:10px 8px 3px 8px;height:20px}
+  /* ===== section header: rules left+right, uppercase Meta 10, kind colour ===== */
+  .sec-head{display:flex;align-items:center;margin:10px 8px 3px 8px;height:20px}
   .sec-head .rule{flex:1;height:1px;background:var(--querybar-border)}
-  .sec-head .label{font-size:10px;color:var(--hint);letter-spacing:.35px;text-transform:uppercase;white-space:nowrap}
-  .sec-head .label b{color:#9a9a9a;font-weight:700}
-  .sec-head .star{flex:none;width:24px;height:20px;display:inline-flex;align-items:center;justify-content:center;
-    background:transparent;border:1px solid var(--pill-border);border-radius:var(--small-radius);
-    color:var(--muted);cursor:pointer}
-  .sec-head .star:hover{color:var(--folder-favourite);background:var(--hover);border-color:var(--querybar-border)}
-  .sec-head .star:active{background:var(--selected)}
+  .sec-head .label{font-size:10px;font-weight:500;color:var(--hint);letter-spacing:.2px;
+    text-transform:uppercase;white-space:nowrap;margin:0 10px}
+  .sec-fav .label{color:var(--folder-favourite)}
+  .sec-recent .label{color:var(--folder-recent)}
+  .sec-search .label{color:var(--hint)}
+  /* BuildFavouritesManageButton: 26x20, PillBorder, three lines + three knobs */
+  .sec-head .manage{flex:none;width:26px;height:20px;display:inline-flex;align-items:center;
+    justify-content:center;background:transparent;border:1px solid var(--pill-border);
+    border-radius:var(--control-radius);color:var(--muted);cursor:pointer}
+  .sec-head .manage:hover{background:var(--hover);color:var(--primary)}
 
-  .row{display:flex;align-items:center;gap:0;min-height:44px;padding:5px 10px;border-radius:var(--small-radius);
-    cursor:pointer;position:relative}
+  /* ===== row: MinHeight 44, RowContentMargin 10,3, RowCornerRadius 9 =====
+     Selection is a WHITE WASH (#10FFFFFF) with a 2px white bar, never blue. */
+  .row{display:flex;align-items:center;gap:0;min-height:44px;padding:3px 10px;
+    border-radius:var(--small-radius);cursor:pointer;position:relative}
   .row:hover{background:var(--hover)}
   .row.selected{background:var(--selected)}
-  .row.selected::before{content:"";position:absolute;left:3px;top:9px;bottom:9px;width:2px;border-radius:2px;
-    background:var(--match)}
-  .row-icon{flex:none;width:32px;display:flex;align-items:center;justify-content:flex-start}
+  .row.selected::before{content:"";position:absolute;left:0;top:50%;transform:translateY(-50%);
+    width:2px;height:20px;border-radius:2px;background:var(--selected-bar)}
+  .row-icon{flex:none;width:36px;display:flex;align-items:center;justify-content:flex-start;
+    margin-right:12px}
   .sec-fav .row-icon{color:var(--folder-favourite)}
-  .sec-recent .row-icon{color:var(--folder-history)}
-  .sec-search .row-icon{color:var(--folder-search)}
+  .sec-recent .row-icon{color:var(--folder-recent)}
+  .sec-search .row-icon{color:var(--muted)}
+  /* Name 14 at PrimaryText. The path is SubPathForeground 12 — and it is
+     UPRIGHT: Tokens.xaml sets EmphasisFontStyle to Normal, so no italics. */
   .row-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
-  .row-name{font-size:13.5px;color:var(--primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-    line-height:1.35}
-  .row-name mark{background:rgba(114,180,255,.22);color:#CFE6FF;border-radius:2px;padding:0 1px}
-  .row-path{font-size:11.5px;font-style:italic;color:var(--subpath);line-height:1.45;word-break:break-word}
+  .row-name{display:flex;align-items:center;font-size:14px;color:var(--primary);line-height:1.3}
+  .row-name .nm{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row-name mark{background:transparent;color:var(--match);border-radius:0;padding:0}
+  .row-path{font-size:12px;font-style:normal;color:var(--subpath);line-height:1.45;word-break:break-word}
   .row-path.missing{color:var(--danger);font-style:normal}
-  .row-actions{flex:none;display:flex;align-items:center;gap:2px;margin-left:8px}
+  .row-actions{flex:none;display:flex;align-items:center;gap:0;margin-left:8px}
+  /* BuildGlyphButton: 22x20 (26x20 filled), ControlCornerRadius 6, 9px glyph */
   .icon-btn{width:22px;height:20px;display:inline-flex;align-items:center;justify-content:center;
-    background:transparent;border:1px solid transparent;border-radius:6px;cursor:pointer;color:var(--muted)}
-  .icon-btn:hover:not(:disabled){color:var(--primary);background:#3a3a3a;border-color:var(--pill-border)}
-  .icon-btn:active:not(:disabled){background:#414141}
-  .icon-btn:disabled{opacity:.22;cursor:default}
-  .icon-btn.remove:hover:not(:disabled){color:var(--danger)}
+    background:transparent;border:1px solid transparent;border-radius:var(--control-radius);
+    cursor:pointer;color:var(--muted)}
+  .icon-btn:hover:not(:disabled){color:var(--primary);background:var(--hover)}
+  .icon-btn:active:not(:disabled){background:var(--pressed)}
+  .icon-btn:disabled{opacity:.38;cursor:default}
+  .icon-btn.remove{color:var(--close-glyph)}
 
-  .empty-wrap{display:flex;align-items:center;justify-content:center;height:100%;padding:24px}
-  .empty-card{max-width:420px;padding:14px 22px;background:var(--querybar-bg);border:1px solid var(--querybar-border);
-    border-radius:var(--bar-radius);color:var(--hint);font-size:12.5px;text-align:center;line-height:1.6}
+  /* ================= hidden row indicators =================
+     Every option uses only real tokens: no invented hues. */
+  .row.hid-dim .row-name,.row.hid-dim .row-path,.row.hid-dim .row-icon{opacity:.55}
+  .row.hid-dim.selected .row-name,.row.hid-dim.selected .row-path,
+  .row.hid-dim.selected .row-icon,
+  .row.hid-dim:hover .row-name,.row.hid-dim:hover .row-path,
+  .row.hid-dim:hover .row-icon{opacity:1}
+  .row.hid-rail::after{content:"";position:absolute;left:0;top:50%;transform:translateY(-50%);
+    width:2px;height:20px;border-radius:2px;background:var(--muted)}
+  .row.hid-rail.selected::after{background:var(--selected-bar)}
+  .hid-eye{flex:none;display:inline-flex;align-items:center;margin-left:6px;color:var(--muted)}
+  /* The neutral PillOther badge, Meta 10, Chip radius 4 */
+  .hid-badge{flex:none;font-size:10px;font-weight:600;letter-spacing:.2px;text-transform:uppercase;
+    color:var(--badge-text);background:var(--badge-bg);border:1px solid var(--pill-border);
+    border-radius:var(--keycap-radius);padding:0 5px;margin-left:6px;line-height:14px}
+  .row.hid-path .row-path::after{content:" · hidden";color:var(--muted);font-style:normal}
+
+  /* AppEmptyState: NO card, no border — one muted centred line (owner rule).
+     A box around "nothing here" is furniture nobody reads. */
+  .empty-wrap{display:flex;align-items:center;justify-content:center;height:100%;padding:20px 12px}
+  .empty-card{max-width:420px;min-width:200px;color:var(--muted);font-size:13px;text-align:center;
+    line-height:1.6}
   .empty-card b{color:var(--secondary);font-weight:600}
   .empty-card .big{font-size:13px;color:var(--secondary);display:block;margin-bottom:4px}
 
@@ -153,75 +209,91 @@
   .fav-editor{margin:3px 10px 5px 10px;border:1px solid var(--querybar-border);background:var(--querybar-bg);
     border-radius:var(--small-radius);padding:7px 10px 6px 10px}
   .fav-editor input{width:100%;height:24px;background:transparent;border:none;outline:none;color:var(--query);
-    font-family:var(--font);font-size:12.5px;caret-color:var(--match)}
+    font-family:var(--font);font-size:12px;caret-color:var(--match)}
   .fav-editor input::placeholder{color:var(--hint)}
-  .fav-editor .hint{font-size:10.5px;color:var(--hint);margin-top:2px}
+  .fav-editor .hint{font-size:10px;color:var(--hint);margin-top:2px}
   .fav-editor .hint.error{color:var(--danger)}
 
-  /* footer */
+  /* Footer band: 38px, CountText Status 11 HintText, hint caps 18x18 */
   .footer{flex:none;height:38px;display:flex;align-items:center;gap:12px;padding:0 16px;
-    border-top:1px solid rgba(255,255,255,.05);margin-top:2px}
-  .footer .count{font-size:10.5px;color:var(--hint);white-space:nowrap}
-  .footer .count b{font-size:11px;color:#9a9a9a;font-weight:700}
-  .footer .toast{font-size:10.5px;color:var(--secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .footer .hints{margin-left:auto;display:flex;align-items:center;gap:12px}
+    margin-top:2px}
+  .footer .count{font-size:11px;color:var(--hint);white-space:nowrap}
+  .footer .count b{font-size:11px;color:var(--secondary);font-weight:700}
+  .footer .toast{font-size:11px;color:var(--primary);white-space:nowrap;overflow:hidden;
+    text-overflow:ellipsis}
+  .footer .hints{margin-left:auto;display:flex;align-items:center;gap:13px}
   .hint-group{display:flex;align-items:center;gap:5px}
-  .hint-label{font-size:10px;color:var(--hint)}
-  .kc{min-width:20px;height:16px;padding:0 5px;background:var(--keycap-bg);border:1px solid var(--keycap-border);
+  .hint-label{font-size:11px;color:var(--hint)}
+  /* KeyCap: borderless chip, KeyCapBackground, 1px BOTTOM border only, Chip radius 4 */
+  .kc{min-width:18px;height:18px;padding:0 5px;background:var(--keycap-bg);
+    border:0;border-bottom:1px solid var(--keycap-border);
     border-radius:var(--keycap-radius);color:var(--keycap-text);display:inline-flex;align-items:center;
     justify-content:center;font-size:9px}
-  .brand{height:20px;padding:0 9px;background:var(--brand-bg);border:1px solid var(--pill-border);
-    border-radius:var(--small-radius);color:var(--match);font-size:9.5px;font-weight:700;
-    display:inline-flex;align-items:center;letter-spacing:.3px}
+  .hotkey .kc{min-width:24px;height:19px;padding:0 6px;font-size:9px}
+  .hotkey .plus{color:var(--hint);font-size:9px;margin:0 1px}
+  /* Brand pill: PillMinWidth 48 / PillHeight 20, MatchHighlight label */
+  .brand{height:20px;min-width:48px;padding:0 9px;background:var(--brand-bg);
+    border:1px solid var(--pill-border);border-radius:var(--small-radius);color:var(--match);
+    font-size:11px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;
+    letter-spacing:.3px}
   .gear{flex:none;width:26px;height:22px;display:inline-flex;align-items:center;justify-content:center;
-    background:transparent;border:1px solid transparent;border-radius:6px;color:var(--muted);cursor:pointer}
-  .gear:hover{color:var(--primary);background:var(--hover);border-color:var(--pill-border)}
+    background:transparent;border:1px solid transparent;border-radius:var(--small-radius);
+    color:var(--muted);cursor:pointer;margin-left:4px}
+  .gear:hover{color:var(--primary);background:var(--hover)}
 
-  /* ================= settings view ================= */
-  .settings{position:absolute;inset:0;background:linear-gradient(135deg,var(--popup-bg-1),var(--popup-bg-2));
+  /* ================= settings view (AppPanelSheet: same flat panel) ================= */
+  .settings{position:absolute;inset:0;background:var(--popup-bg);border-radius:var(--radius);
     display:flex;flex-direction:column}
   .settings[hidden]{display:none}
   .set-head{flex:none;height:56px;display:flex;align-items:center;gap:12px;padding:0 16px;
-    border-bottom:1px solid var(--querybar-border)}
+    background:var(--querybar-bg);border-bottom:1px solid var(--querybar-border);
+    border-radius:var(--radius) var(--radius) 0 0}
   .back{width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;background:transparent;
-    border:1px solid var(--pill-border);border-radius:7px;color:var(--secondary);cursor:pointer}
+    border:1px solid var(--pill-border);border-radius:var(--control-radius);color:var(--secondary);cursor:pointer}
   .back:hover{background:var(--hover);color:var(--primary)}
-  .set-head h2{font-size:13px;font-weight:700;color:var(--primary);letter-spacing:.2px}
+  .set-head h2{font-size:13px;font-weight:600;color:var(--primary);letter-spacing:.2px}
   .set-head .sub{margin-left:auto;font-size:10px;color:var(--hint)}
   .set-body{flex:1;overflow-y:auto;padding:10px 18px 14px 18px;scrollbar-width:thin;
     scrollbar-color:var(--thumb) transparent}
-  .set-group{font-size:9.5px;letter-spacing:.6px;color:var(--hint);text-transform:uppercase;margin:16px 2px 6px 2px}
+  .set-group{font-size:10px;font-weight:500;letter-spacing:.2px;color:var(--hint);
+    text-transform:uppercase;margin:16px 2px 6px 2px}
   .set-row{display:flex;align-items:center;gap:14px;padding:11px 12px;border-radius:var(--small-radius);
-    background:rgba(255,255,255,.018);border:1px solid rgba(255,255,255,.045);margin-bottom:6px}
+    background:var(--button-secondary);border:1px solid var(--divider);margin-bottom:6px}
   .set-row .txt{flex:1;min-width:0}
-  .set-row .name{font-size:12px;color:var(--primary)}
-  .set-row .desc{font-size:10.5px;color:var(--hint);margin-top:2px;line-height:1.45}
+  .set-row .name{font-size:13px;color:var(--primary)}
+  .set-row .desc{font-size:11px;color:var(--hint);margin-top:2px;line-height:1.45}
   .set-row .desc b{color:var(--secondary);font-weight:600}
-  .pillbtn{flex:none;min-width:52px;height:24px;padding:0 10px;border-radius:7px;border:1px solid var(--pill-border);
-    background:#303030;color:var(--secondary);font-family:var(--font);font-size:9.5px;font-weight:700;
-    letter-spacing:.5px;cursor:pointer}
-  .pillbtn.on{background:rgba(114,180,255,.16);border-color:#3b6f9e;color:#A9D3FF}
-  .pillbtn:hover{filter:brightness(1.15)}
-  .set-action{height:30px;padding:0 12px;border-radius:7px;border:1px solid var(--pill-border);background:#2e2e2e;
-    color:var(--secondary);font-family:var(--font);font-size:10.5px;cursor:pointer}
-  .set-action:hover{background:#383838;color:var(--primary)}
+  /* AppButtonBase: ControlCornerRadius 6, secondary wash, Medium label */
+  .pillbtn{flex:none;min-width:48px;height:24px;padding:0 10px;border-radius:var(--control-radius);
+    border:1px solid var(--pill-border);background:var(--keycap-bg);color:var(--secondary);
+    font-family:var(--font);font-size:11px;font-weight:500;cursor:pointer}
+  .pillbtn.on{background:var(--brand-bg);border-color:var(--pill-border);color:var(--match)}
+  .pillbtn:hover{background:var(--hover)}
+  .set-action{height:30px;padding:0 12px;border-radius:var(--control-radius);
+    border:1px solid var(--pill-border);background:var(--keycap-bg);
+    color:var(--primary);font-family:var(--font);font-size:13px;font-weight:500;cursor:pointer}
+  .set-action:hover{background:var(--hover)}
   .set-note{font-size:10px;color:var(--hint);line-height:1.6;margin:12px 2px 0 2px}
   .set-note b{color:var(--secondary);font-weight:600}
 
-  /* ================= shortcut recorder ================= */
-  .recorder{position:absolute;inset:0;background:rgba(10,11,14,.82);display:flex;flex-direction:column;
-    align-items:center;justify-content:center;gap:12px;z-index:5;padding:30px}
+  /* ================= shortcut recorder =================
+     ScrimBackground #D20A0B0E over the same flat panel. */
+  .recorder{position:absolute;inset:0;background:rgba(10,11,14,.8235);display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:12px;z-index:5;padding:30px;
+    border-radius:var(--radius)}
   .recorder[hidden]{display:none}
-  .recorder h3{font-size:13px;color:var(--primary);font-weight:700}
+  .recorder h3{font-size:13px;color:var(--primary);font-weight:600}
   .rec-keys{display:flex;align-items:center;gap:8px;min-height:52px}
-  .rec-keys .bigkc{min-width:52px;height:46px;padding:0 14px;background:#2c2c2c;border:1px solid #4a4a4a;
-    border-bottom-width:3px;border-radius:9px;color:var(--primary);font-size:15px;font-weight:700;
+  .rec-keys .bigkc{min-width:52px;height:46px;padding:0 14px;background:var(--keycap-bg);
+    border:1px solid var(--keycap-border);border-bottom-width:2px;border-radius:var(--small-radius);
+    color:var(--primary);font-size:19px;font-weight:600;
     display:inline-flex;align-items:center;justify-content:center}
-  .rec-keys .plus{color:#5f636a;font-size:14px}
-  .rec-hint{font-size:10.5px;color:var(--hint);text-align:center;max-width:420px;line-height:1.6}
-  .rec-error{font-size:10.5px;color:var(--danger);min-height:15px;text-align:center}
-  .rec-cancel{height:28px;padding:0 14px;border-radius:7px;border:1px solid var(--pill-border);
-    background:transparent;color:var(--secondary);font-family:var(--font);font-size:10.5px;cursor:pointer}
+  .rec-keys .plus{color:var(--hint);font-size:14px}
+  .rec-hint{font-size:11px;color:var(--hint);text-align:center;max-width:420px;line-height:1.6}
+  .rec-error{font-size:11px;color:var(--danger);min-height:15px;text-align:center}
+  .rec-cancel{height:28px;padding:0 14px;border-radius:var(--control-radius);
+    border:1px solid var(--pill-border);background:var(--keycap-bg);color:var(--primary);
+    font-family:var(--font);font-size:13px;font-weight:500;cursor:pointer}
   .rec-cancel:hover{background:var(--hover);color:var(--primary)}
 
   /* ================= closed hint + toast ================= */
@@ -238,12 +310,13 @@
   .desk-toast.show{opacity:1}
 
   /* page help */
-  .try{max-width:1240px;margin:16px auto 0;display:grid;grid-template-columns:1.15fr 1fr;gap:18px}
-  .try h3{color:var(--primary);font-size:11.5px;letter-spacing:.5px;text-transform:uppercase;margin-bottom:8px}
-  .try ol{margin-left:17px;font-size:11.5px;line-height:1.9;color:var(--secondary)}
-  .try .legend{font-size:11.5px;line-height:2;color:var(--secondary)}
+  .try{max-width:1180px;margin:16px auto 0;display:grid;grid-template-columns:1.15fr 1fr;gap:18px}
+  .try h3{color:var(--primary);font-size:11px;letter-spacing:.2px;text-transform:uppercase;margin-bottom:8px}
+  .try ol{margin-left:17px;font-size:11px;line-height:1.9;color:var(--secondary)}
+  .try .legend{font-size:11px;line-height:2;color:var(--secondary)}
   .try .legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:7px;vertical-align:-1px}
-  .try code{background:#181a1e;border:1px solid #2c2f35;border-radius:4px;padding:1px 5px;font-size:10.5px;color:#cfd6df}
+  .try code{background:var(--querybar-bg);border:1px solid var(--divider);border-radius:var(--keycap-radius);
+    padding:1px 5px;font-size:10.5px;color:var(--secondary)}
   .try .note{font-size:10.5px;color:var(--hint);line-height:1.7;margin-top:10px}
 </style>
 </head>
@@ -258,6 +331,20 @@
   <button class="chip" id="chipEmpty">Empty lists</button>
   <button class="chip" id="chipExplorer">No Explorer window</button>
   <button class="chip" onclick="location.reload()">Reset</button>
+</div>
+
+<div class="page-note" style="margin-top:8px">
+  <span class="chip-group">
+    <span class="glabel">Hidden row indicator</span>
+    <button class="chip on" data-hid="eye">Closed eye (Recommended)</button>
+    <button class="chip" data-hid="badge">HIDDEN badge</button>
+    <button class="chip" data-hid="dim">Dimmed row</button>
+    <button class="chip" data-hid="rail">Left rail</button>
+    <button class="chip" data-hid="path">Path suffix</button>
+    <button class="chip" data-hid="none">None</button>
+  </span>
+  <button class="chip on" id="chipShowHidden">Show hidden: ON</button>
+  <span class="sub">Four demo rows are marked hidden — flip “Show hidden” to watch them drop out</span>
 </div>
 
 <div class="screen" id="screen">
@@ -301,7 +388,7 @@
   <!-- ================= GLOBAL SEARCH ================= -->
   <div class="search" id="search">
 
-    <div class="search">
+    <div class="querybar">
       <svg class="lens" width="17" height="17" viewBox="0 0 17 17" fill="none" aria-hidden="true">
         <circle cx="7.3" cy="7.3" r="4.4" stroke="currentColor" stroke-width="1.7"/>
         <path d="M10.6 10.6 L14.6 14.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
@@ -353,33 +440,31 @@
           <button class="set-action" id="changeShortcut">Change…</button>
         </div>
 
-        <div class="set-group">Show in the Open/Save folder panel</div>
+        <div class="set-group">Show History in Global Search</div>
         <div class="set-row">
-          <div class="txt"><div class="name">Pinned folders</div>
-            <div class="desc">The same pinned list, shown inside Open and Save windows.</div></div>
-          <button class="pillbtn on" id="panelFav">ON</button>
-        </div>
-        <div class="set-row">
-          <div class="txt"><div class="name">Recent folders</div>
-            <div class="desc">The same history list, shown inside Open and Save windows.</div></div>
-          <button class="pillbtn on" id="panelHist">ON</button>
-        </div>
-
-        <div class="set-group">Show in Global Search</div>
-        <div class="set-row">
-          <div class="txt"><div class="name">Pinned folders</div>
-            <div class="desc">Pink folder rows, always first.</div></div>
-          <button class="pillbtn on" id="searchFav">ON</button>
-        </div>
-        <div class="set-row">
-          <div class="txt"><div class="name">Recent folders</div>
-            <div class="desc">Grey folder rows, newest first, capped at 20.</div></div>
+          <div class="txt"><div class="name">History</div>
+            <div class="desc">Grey folder rows, newest first, capped at 20. The Open/Save folder panel always shows History.</div></div>
           <button class="pillbtn on" id="searchHist">ON</button>
         </div>
 
+        <div class="set-group">Recent</div>
+        <div class="set-row">
+          <div class="txt"><div class="name">Clear recent</div>
+            <div class="desc">Forget the files and folders remembered by @recent. History stays.</div></div>
+          <button class="set-action" id="clearRecent">Clear</button>
+        </div>
+
+        <div class="set-group">Search results</div>
+        <div class="set-row">
+          <div class="txt"><div class="name">Show hidden files and folders</div>
+            <div class="desc" id="hiddenDesc">Hidden items are listed — for example C:\Users\&lt;you&gt;\AppData.</div></div>
+          <button class="pillbtn on" id="searchHidden">ON</button>
+        </div>
+
         <div class="set-note">
-          The pinned and recent lists are <b>shared</b> by both surfaces. Turning Global Search off removes
-          its shortcut and window; the lists stay saved. <b>Reset shortcut</b> returns to Ctrl Ctrl.
+          Hidden rows carry an indicator so they can never be mistaken for ordinary folders.
+          Turning Global Search off removes its shortcut and window; every list stays saved.
+          <b>Reset shortcut</b> returns to Ctrl Ctrl.
         </div>
         <div style="margin-top:10px"><button class="set-action" id="resetShortcut">Reset shortcut to Ctrl Ctrl</button></div>
       </div>
@@ -406,8 +491,9 @@
       <li>Click Global Search box and type <code>gst</code> — pins and recents filter, then whole-disk results appear below.</li>
       <li>Press <code>↑</code>/<code>↓</code> and <code>Enter</code> — the folder opens, jumps to the top of Recent, and Global Search closes.</li>
       <li>Close Global Search, then tap <code>Ctrl</code> twice to reopen it. Try <code>Ctrl+C</code> twice — it must not trigger.</li>
-      <li>Click <code>★</code> to pin a folder, then use <code>▲</code>/<code>▼</code>/<code>×</code> on the pink rows.</li>
-      <li>Open the gear, change the shortcut, and flip the four “show here” switches.</li>
+      <li>Click the <b>sliders</b> button on the Favourites header, then use <code>▲</code>/<code>▼</code>/<code>×</code> on the pink rows.</li>
+      <li>Open the gear: History, Clear recent and Show hidden are the real settings rows; change the shortcut too.</li>
+      <li>Pick a hidden-row indicator at the top, then click <code>Show hidden: ON/OFF</code> — the marked rows must drop out and come back.</li>
     </ol>
     <div class="note">
       Folder names come from a fixed demo index. Pinning accepts existing demo paths only, so
@@ -416,9 +502,10 @@
   </div>
   <div class="legend">
     <div><i style="background:#F579B4"></i><b>Favourites</b> — your pinned folders, in your order</div>
-    <div><i style="background:#9AA0A6"></i><b>Recent</b> — Explorer visits and Global Search opens, newest first, cap 20</div>
-    <div><i style="background:#72B4FF"></i><b>Search results</b> — every folder on the PC through Everything</div>
-    <div style="margin-top:10px;color:#777">Full path under every name · one shared list for Global Search and the Open/Save panel</div>
+    <div><i style="background:#FBBF24"></i><b>Recent</b> — Explorer visits and Global Search opens, newest first, cap 20</div>
+    <div><i style="background:#98989D"></i><b>Search results</b> — every folder on the PC through Everything (real Explorer icons, neutral)</div>
+    <div style="margin-top:10px"><i style="background:#98989D"></i><b>Hidden</b> — a <b>closed</b> (crossed-out) eye marks AppData, Temp and other hidden folders; the badge, dim, rail and path-suffix styles are the other options</div>
+    <div style="margin-top:10px;color:#77777E">Full path under every name · one shared list for Global Search and the Open/Save panel</div>
   </div>
 </div>
 
@@ -443,8 +530,18 @@
     "D:\\Clients\\Zed Traders\\GST",
     "E:\\Compliance\\Income Tax\\AIS 2025-26",
     "F:\\Archive\\Audit Reports",
+    "C:\\Users\\mayan\\AppData\\Roaming",
+    "C:\\Users\\mayan\\AppData\\Local\\Temp",
+    "D:\\Work\\.vs",
+    "F:\\$RECYCLE.BIN",
   ];
   const EXISTS = new Set(DEMO_PATHS.map(p => p.toLowerCase()));
+  const HIDDEN_PATHS = new Set([
+    "C:\\Users\\mayan\\AppData\\Roaming",
+    "C:\\Users\\mayan\\AppData\\Local\\Temp",
+    "D:\\Work\\.vs",
+    "F:\\$RECYCLE.BIN",
+  ].map(p => p.toLowerCase()));
 
   const state = {
     enabled: true,
@@ -454,14 +551,16 @@
     everythingOff: false,
     emptyLists: false,
     noExplorer: false,
+    hidStyle: "eye",
+    showHidden: true,
     pins: ["D:\\Work\\Clients", "D:\\Work\\GST Returns", "D:\\Work\\Invoices 2026-27"],
     recents: ["D:\\Work\\Audit FY25-26", "D:\\Work\\GST Audit 2025-26", "E:\\Compliance\\GST Notices",
-              "D:\\Work\\Clients", "F:\\Archive\\GST Returns 2025"],
+              "C:\\Users\\mayan\\AppData\\Roaming", "D:\\Work\\.vs"],
     query: "",
     selected: 0,
     disk: [],
     diskLoading: false,
-    show: { panelFav: true, panelHist: true, searchFav: true, searchHist: true },
+    show: { searchHist: true },
     shortcut: { kind: "double", mod: "ctrl" },
     editor: null,          // {value,error} while adding a favourite
     footer: null,          // transient sentence
@@ -530,10 +629,11 @@
       '<path d="M2 5.2c0-1 .8-1.8 1.8-1.8h4.4l1.9 2h7.9c1 0 1.8.8 1.8 1.8v7.6c0 1-.8 1.8-1.8 1.8H3.8c-1 0-1.8-.8-1.8-1.8V5.2Z" fill="currentColor"/>' +
       '</svg>';
   }
-
   function rowHtml(row, index) {
     const isPin = row.kind === "fav";
     const missing = isPin && !EXISTS.has(lower(row.path));
+    const hidden = HIDDEN_PATHS.has(lower(row.path));
+    const hid = hidden ? state.hidStyle : "none";
     const actions = isPin ? (
       '<span class="row-actions">' +
         '<button class="icon-btn up" data-act="up" data-path="' + esc(row.path) + '" title="Move up" ' +
@@ -543,16 +643,30 @@
         '<button class="icon-btn remove" data-act="remove" data-path="' + esc(row.path) + '" title="Remove from favourites">' +
           svgX() + '</button>' +
       '</span>') : "";
-    const cls = ["row"];
+    const cls = ["row", "sec-" + row.kind];
+    if (hidden && hid !== "none") cls.push("hid-" + hid);
     if (index === state.selected) cls.push("selected");
     const pathCls = missing ? "row-path missing" : "row-path";
     const shownPath = missing ? "Folder not found" : pathHtml(row.path);
     return '<div class="' + cls.join(" ") + '" data-i="' + index + '" data-path="' + esc(row.path) + '">' +
       '<span class="row-icon">' + icon(row.kind) + '</span>' +
       '<span class="row-text">' +
-        '<span class="row-name">' + highlight(nameOf(row.path), state.query) + '</span>' +
+        '<span class="row-name"><span class="nm">' + highlight(nameOf(row.path), state.query) + '</span>' +
+          (hidden ? hiddenMark(hid) : "") + '</span>' +
         '<span class="' + pathCls + '">' + shownPath + '</span>' +
       '</span>' + actions + '</div>';
+  }
+
+  function hiddenMark(style) {
+    if (style === "eye") {
+      // Closed eye (eye-off): the almond outline with a slash across it.
+      // An OPEN eye would read as "visible", the opposite of this row.
+      return '<span class="hid-eye" title="Hidden in Explorer"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">' +
+        '<path d="M1.6 8c1.6-2.5 3.8-3.9 6.4-3.9s4.8 1.4 6.4 3.9c-1.6 2.5-3.8 3.9-6.4 3.9S3.2 10.5 1.6 8Z" stroke="currentColor" stroke-width="1.3"/>' +
+        '<path d="M3.4 12.6 L12.6 3.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></span>';
+    }
+    if (style === "badge") return '<span class="hid-badge">hidden</span>';
+    return "";
   }
 
   function svgArrow(dir) {
@@ -569,23 +683,27 @@
     const label = state.query && total !== undefined && total !== count
       ? title + " · " + count + " of " + total
       : title + " · " + count;
-    return '<div class="sec-head"><span class="rule"></span>' +
+    return '<div class="sec-head sec-' + kind + '"><span class="rule"></span>' +
       '<span class="label">' + label + '</span><span class="rule"></span>' +
-      (withStar ? '<button class="star" id="addPin" title="Add a favourite folder">' +
-        '<svg width="12" height="12" viewBox="0 0 24 22" fill="currentColor"><path d="M12,1.6 L15,8.2 L22.2,9 L16.8,13.9 L18.3,21 L12,17.4 L5.7,21 L7.2,13.9 L1.8,9 L9,8.2 Z"/></svg>' +
+      (withStar ? '<button class="manage" id="addPin" title="Manage favourites">' +
+        '<svg width="13" height="13" viewBox="0 0 14 14" fill="none">' +
+          '<path d="M1,3.2 L12,3.2 M1,7 L12,7 M1,10.8 L12,10.8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>' +
+          '<circle cx="4" cy="3.2" r="1.3" fill="currentColor"/><circle cx="8.5" cy="7" r="1.3" fill="currentColor"/>' +
+          '<circle cx="5.5" cy="10.8" r="1.3" fill="currentColor"/></svg>' +
         '</button>' : "") +
       '</div>';
   }
 
   function buildRows() {
     const q = state.query;
-    const pinsAll = state.emptyLists ? [] : state.pins;
-    const recAll = state.emptyLists ? [] : state.recents;
-    const pins = state.show.searchFav ? pinsAll.filter(p => matches(p, q)) : [];
+    const visibleToOwner = p => state.showHidden || !HIDDEN_PATHS.has(lower(p));
+    const pinsAll = state.emptyLists ? [] : state.pins.filter(visibleToOwner);
+    const recAll = state.emptyLists ? [] : state.recents.filter(visibleToOwner);
+    const pins = pinsAll.filter(p => matches(p, q));
     const recs = state.show.searchHist ? recAll.filter(p => matches(p, q)) : [];
 
     const visiblePaths = new Set([...pins, ...recs].map(lower));
-    const disk = state.disk.filter(p => !visiblePaths.has(lower(p)));
+    const disk = state.disk.filter(p => visibleToOwner(p) && !visiblePaths.has(lower(p)));
 
     const flat = [];
     pins.forEach(p => flat.push({ kind: "fav", path: p, pinIndex: state.pins.indexOf(p) }));
@@ -593,13 +711,13 @@
     disk.forEach(p => flat.push({ kind: "search", path: p }));
 
     let html = "";
-    if (state.show.searchFav && (pins.length || !q)) {
-      html += sectionHead("fav", "Favourites", pins.length, state.pins.length, true);
+    if (pins.length || !q) {
+      html += sectionHead("fav", "Favourites", pins.length, pinsAll.length, true);
       if (state.editor) html += editorHtml();
       pins.forEach((p, i) => { html += rowHtml({ kind: "fav", path: p, pinIndex: state.pins.indexOf(p) }, i); });
     }
     if (recs.length) {
-      html += sectionHead("recent", "Recent", recs.length, state.recents.length, false);
+      html += sectionHead("recent", "Recent", recs.length, recAll.length, false);
       recs.forEach((p, i) => { html += rowHtml({ kind: "recent", path: p }, pins.length + i); });
     }
     if (q) {
@@ -693,11 +811,15 @@
       ? 'On · opens anywhere with <b>' + esc(shortcutText()) + '</b>'
       : 'Off · no shortcut, no window, no search. The lists stay saved.';
     $("shortcutDesc").textContent = shortcutSubtitle();
-    for (const key of ["panelFav", "panelHist", "searchFav", "searchHist"]) {
+    for (const key of ["searchHist", "searchHidden"]) {
       const btn = $(key);
-      btn.textContent = state.show[key] ? "ON" : "OFF";
-      btn.classList.toggle("on", state.show[key]);
+      const on = key === "searchHidden" ? state.showHidden : state.show[key];
+      btn.textContent = on ? "ON" : "OFF";
+      btn.classList.toggle("on", on);
     }
+    $("hiddenDesc").innerHTML = state.showHidden
+      ? "Hidden items are listed — for example C:\\Users\\&lt;you&gt;\\AppData."
+      : "Windows hides AppData and similar from this list. Global Search only.";
   }
 
   function renderAll() {
@@ -1060,13 +1182,27 @@
     flashFooter("Shortcut reset to Ctrl Ctrl.");
   });
 
-  for (const key of ["panelFav", "panelHist", "searchFav", "searchHist"]) {
+  for (const key of ["searchHist"]) {
     $(key).addEventListener("click", () => {
       state.show[key] = !state.show[key];
       renderSettings();
       buildRows();
     });
   }
+
+  $("searchHidden").addEventListener("click", () => {
+    state.showHidden = !state.showHidden;
+    $("chipShowHidden").textContent = "Show hidden: " + (state.showHidden ? "ON" : "OFF");
+    $("chipShowHidden").classList.toggle("on", state.showHidden);
+    renderSettings();
+    state.selected = 0;
+    buildRows();
+  });
+
+  $("clearRecent").addEventListener("click", () => {
+    state.recents = [];
+    flashFooter("Recent cleared. History stays.");
+  });
 
   $("dim").addEventListener("click", () => {
     if (!state.settings) closeSearch();
@@ -1096,6 +1232,22 @@
   $("chipExplorer").addEventListener("click", () => {
     state.noExplorer = !state.noExplorer;
     $("chipExplorer").classList.toggle("on", state.noExplorer);
+  });
+
+  for (const chip of document.querySelectorAll("[data-hid]")) {
+    chip.addEventListener("click", () => {
+      state.hidStyle = chip.dataset.hid;
+      document.querySelectorAll("[data-hid]").forEach(c => c.classList.toggle("on", c === chip));
+      buildRows();
+    });
+  }
+
+  $("chipShowHidden").addEventListener("click", () => {
+    state.showHidden = !state.showHidden;
+    $("chipShowHidden").textContent = "Show hidden: " + (state.showHidden ? "ON" : "OFF");
+    $("chipShowHidden").classList.toggle("on", state.showHidden);
+    state.selected = 0;
+    buildRows();
   });
 
   function closeSearch() {

@@ -208,6 +208,53 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
     }
 
     [Fact]
+    public void HiddenRow_CarriesTheMark_AndAnOrdinaryRowDoesNot()
+    {
+        // Owner request 2026-11-23: a row Windows marks Hidden must never look
+        // like an ordinary folder once `Show hidden` lets it through. The mark
+        // is a closed eye beside the name, and it must land on THAT row only -
+        // a row without the flag keeps the exact shape it had before.
+        RunOnSta(window =>
+        {
+            var view = (IGlobalSearchView)window;
+            view.Render(
+                [
+                    new GlobalSearchSection(
+                        GlobalSearchSectionKind.Results, "Search results", "Search results · 2",
+                        [
+                            new GlobalSearchRow(
+                                @"C:\Users\me\AppData\Local", GlobalSearchSectionKind.Results,
+                                IsHidden: true),
+                            new GlobalSearchRow(
+                                @"D:\Work\GST Returns", GlobalSearchSectionKind.Results),
+                        ]),
+                ],
+                0,
+                "",
+                null,
+                "Ctrl Ctrl",
+                true,
+                null,
+                skeletonRows: 0,
+                completeFrame: true);
+
+            List<Border> rows = RowBorders(window);
+            Assert.Equal(2, rows.Count);
+
+            // The mark is the only 12px stroked Path a row draws besides its
+            // 24px icon slot; find it by its Automation name, which is what a
+            // screen reader announces.
+            Border? mark = Descendants<Border>(rows[0])
+                .FirstOrDefault(b => AutomationProperties.GetName(b) == "Hidden in Explorer");
+            Assert.NotNull(mark);
+            Assert.Same(AppTheme.Brush("MutedText"), ((System.Windows.Shapes.Path)mark!.Child).Stroke);
+            Assert.DoesNotContain(
+                Descendants<Border>(rows[1]),
+                b => AutomationProperties.GetName(b) == "Hidden in Explorer");
+        });
+    }
+
+    [Fact]
     public void FolderAliasRow_ShowsTheAliasName_AndClickingItFillsTheBox()
     {
         RunOnSta(window =>

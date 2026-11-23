@@ -107,6 +107,94 @@ public sealed class FileDialogNavigatorTests
     }
 
     /// <summary>
+    /// Order is the contract (owner decision 2026-11-23): Ctrl+L is tried
+    /// FIRST and the posted Alt+D mnemonic is the FALLBACK. Ctrl+L goes out as
+    /// real input, so it works even on a WinUI picker that swallows its Alt
+    /// menu (measured live on Marqora 1.0.37), while Alt+D stays the safe
+    /// posted chord for any picker that does not answer Ctrl+L. Pinned without
+    /// a live dialog because the order IS the safety property.
+    /// </summary>
+    [Fact]
+    public void AddressChordOrder_TriesControlLFirst_ThenTheMnemonic()
+    {
+        var order = FileDialogNavigator.AddressChordOrder();
+
+        Assert.Equal(2, order.Count);
+        Assert.Equal(FileDialogNavigator.AddressChord.ControlL, order[0]);
+        Assert.Equal(FileDialogNavigator.AddressChord.Accelerator, order[1]);
+    }
+
+    /// <summary>
+    /// The leading chord (Ctrl+L) is keyboard input, so it must stay
+    /// unreachable on anything that is not a live picker: the presence gate
+    /// (<see cref="FileDialogNavigator.HasAddressBand"/>) fails closed there,
+    /// so <see cref="FileDialogNavigator.AddressChordOrder"/> is only ever
+    /// walked inside a common-item dialog. A "Save changes?" box therefore
+    /// never sees a chord — the existing console case proves the gate.
+    /// </summary>
+    [Fact]
+    public void AddressChordOrder_IsOnlyReachableInsideAPicker()
+    {
+        Assert.False(FileDialogNavigator.HasAddressBand(IntPtr.Zero));
+        Assert.False(FileDialogNavigator.HasAddressBand(new IntPtr(0x7FFF0001)));
+    }
+
+    /// <summary>
+    /// Speed contract: a chord the picker ignores must not consume the whole
+    /// expand ceiling before the next is tried. The probe slice is shorter
+    /// than the ceiling, and the total hop cost stays at one ceiling — never
+    /// two — so a dead leading chord cannot double a jump.
+    /// Pinned as numbers because "feels slow" is exactly this constant.
+    /// </summary>
+    [Fact]
+    public void ChordProbeSlice_IsShortEnoughToKeepJumpsQuick()
+    {
+        Assert.True(FileDialogNavigator.AddressChordProbeMs > 0);
+        Assert.True(FileDialogNavigator.AddressChordProbeMs <= 500);
+        Assert.True(FileDialogNavigator.AddressExpandTimeoutMs >= 1000);
+    }
+
+    /// <summary>
+    /// The re-expand after SETTEXT reuses the chord that already won the first
+    /// expand, so a host whose Alt menu swallows Alt+D never pays that dead
+    /// probe twice in a single jump. Order is otherwise preserved, so a
+    /// picker that answers the preferred chord still sees exactly one chord
+    /// first and falls back only if it refuses.
+    /// </summary>
+    [Fact]
+    public void PreferredFirst_MovesTheWinningChordToTheFront_KeepingTheRest()
+    {
+        var baseOrder = FileDialogNavigator.AddressChordOrder();
+
+        var ctrlFirst = FileDialogNavigator.PreferredFirst(
+            baseOrder, FileDialogNavigator.AddressChord.ControlL);
+        Assert.Equal(FileDialogNavigator.AddressChord.ControlL, ctrlFirst[0]);
+        Assert.Equal(FileDialogNavigator.AddressChord.Accelerator, ctrlFirst[1]);
+
+        // Preferring the chord already first is a no-op, never a duplicate.
+        var altFirst = FileDialogNavigator.PreferredFirst(
+            baseOrder, FileDialogNavigator.AddressChord.Accelerator);
+        Assert.Equal(baseOrder.Count, altFirst.Count);
+        Assert.Equal(FileDialogNavigator.AddressChord.Accelerator, altFirst[0]);
+        Assert.Equal(FileDialogNavigator.AddressChord.ControlL, altFirst[1]);
+    }
+
+    /// <summary>
+    /// The Ctrl+L targeting gate is the safety property that keeps a real
+    /// chord out of the owner's Explorer (Ctrl+L expands ITS address bar too),
+    /// so it must fail closed on every unreadable window. The positive side —
+    /// focus actually inside a live picker — cannot be proven headless; the
+    /// owner's live click-through covers it. Pinned here: no window means no
+    /// chord, ever.
+    /// </summary>
+    [Fact]
+    public void FocusIsInsideDialog_UnreadableWindow_FailsClosed()
+    {
+        Assert.False(FileDialogNavigator.FocusIsInsideDialog(IntPtr.Zero));
+        Assert.False(FileDialogNavigator.FocusIsInsideDialog(new IntPtr(0x7FFF0001)));
+    }
+
+    /// <summary>
     /// Cheap Enter gate (see <see cref="FileDialogNavigator.AddressBarOwnsFocus"/>):
     /// only the expanded address band (41477) may receive Enter. Filename
     /// and IDOK/Save never pass — that Enter would commit a file.

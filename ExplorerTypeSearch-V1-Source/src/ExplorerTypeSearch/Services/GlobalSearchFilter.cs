@@ -30,10 +30,19 @@ public enum GlobalSearchSectionKind
 /// folder path (null keeps <c>NameOfPath</c>). <see cref="Detail"/> replaces
 /// the second line with a sentence instead of the path — a command row says
 /// what its page is for (null keeps the path).
+/// <para>
+/// <see cref="IsHidden"/> is the row's own <see cref="FileAttributes.Hidden"/>
+/// answer, carried from <see cref="SearchResult.IsHidden"/> so the view can
+/// mark the row without a second disk read (owner request 2026-11-23). It is
+/// only ever known for whole-disk rows, where the shortlist filter already
+/// read the attributes; a curated list row (Favourites, History, Recent, My
+/// lists) leaves it false, because asking the disk per row per keystroke is
+/// not a cost this surface pays.
+/// </para>
 /// </summary>
 public sealed record GlobalSearchRow(
     string Path, GlobalSearchSectionKind Kind, bool IsFolder = true, bool Exists = true,
-    int Opens = 0, string? Name = null, string? Detail = null);
+    int Opens = 0, string? Name = null, string? Detail = null, bool IsHidden = false);
 
 /// <summary>One visible section: header text plus its rows (empty sections are omitted).</summary>
 public sealed record GlobalSearchSection(
@@ -284,7 +293,8 @@ public static class GlobalSearchFilter
                             continue;
                         made.Add(new GlobalSearchRow(
                             hit.FullPath, GlobalSearchSectionKind.Results, hit.IsFolder,
-                            Opens: RunCountOf(runCount, hit.FullPath)));
+                            Opens: RunCountOf(runCount, hit.FullPath),
+                            IsHidden: hit.IsHidden));
                     }
                     return made;
                 }

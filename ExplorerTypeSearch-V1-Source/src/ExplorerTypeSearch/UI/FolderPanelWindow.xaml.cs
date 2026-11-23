@@ -22,6 +22,12 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
     private double _basePanelHeight = 473;
     private bool _panelVisible;
     private double _lastMonitorScale = 1.0;
+    // Set on a hidden→shown transition and consumed by the FIRST render that
+    // follows, so the freshly shown list starts at the very top. Doing the
+    // reset after the children are (re)built is what makes it stick: the
+    // scroller holds the offset from the previous session, and a later
+    // rebuild can leave the queued reset pointing at stale content.
+    private bool _resetScrollOnNextRender;
     // Shared top-border resize (same owner as the search popup's grip):
     // rubber-band ghost while dragging, one real resize on release.
     private readonly TopBorderResizer _resizer;
@@ -319,6 +325,18 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
     {
         try
         {
+            // A plain re-render rebuilds every row, so remember where the
+            // owner had scrolled and put it back afterwards. Without this a
+            // history reorder or an Explorer visit that repaints while the
+            // owner sits mid-list left them somewhere else (owner report
+            // 2026-11-23: "it jumps again as an item gets updated"). A fresh
+            // show is the one exception — it starts at the top instead.
+            bool keepOwnerScroll = !_resetScrollOnNextRender;
+            double keepOffset = 0;
+            if (keepOwnerScroll)
+            {
+                try { keepOffset = FolderScroller.VerticalOffset; } catch { keepOffset = 0; }
+            }
             SectionsHost.Children.Clear();
             int flat = 0;
             Border? selectedRow = null;
@@ -362,7 +380,40 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
                     : (visibleCount == 1 ? " folder" : " folders");
             }
 
-            try { selectedRow?.BringIntoView(); } catch { }
+            // A freshly shown panel starts at the TOP of the list. The window
+            // is hidden, never destroyed, so the scroller kept the offset of
+            // the previous session and the panel opened part-way down. Reset
+            // here — after the children are rebuilt — on the first render that
+            // follows a hidden→shown transition, never on a plain re-render
+            // (typing, a jump, a history refresh) which must leave the owner's
+            // scroll position untouched (owner report 2026-11-23). Rebuilding
+            // the children first is what makes the queued reset land on the
+            // fresh content instead of a half-torn-down list.
+            if (!keepOwnerScroll)
+            {
+                _resetScrollOnNextRender = false;
+                try
+                {
+                    FolderScroller.ScrollToVerticalOffset(0);
+                    FolderScroller.ScrollToHorizontalOffset(0);
+                }
+                catch { }
+            }
+            // Reveal the highlight ONLY while the panel owns the keyboard (the
+            // owner is arrowing through rows and must see where they are).
+            // Every other render — a jump's history reorder, an Explorer visit,
+            // a background refresh — must leave the owner's scroll position
+            // exactly where it was; revealing on those scrolled the list away
+            // from under the pointer (owner report 2026-11-23).
+            else if (_filterActive)
+            {
+                try { selectedRow?.BringIntoView(); } catch { }
+            }
+            else if (keepOffset > 0)
+            {
+                // Plain re-render: put the owner back exactly where they were.
+                try { FolderScroller.ScrollToVerticalOffset(keepOffset); } catch { }
+            }
         }
         catch { }
     }
@@ -1012,6 +1063,15 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
                 try { Show(); } catch { return; }
                 Motion.Intro(this);
                 _panelVisible = true;
+                // A fresh show starts at the TOP of the list. The window is
+                // hidden, never destroyed, so the scroller keeps the offset
+                // the owner last scrolled to in the previous session — the
+                // panel then opened part-way down with the first rows off
+                // screen (owner report 2026-11-23). The flag is consumed by
+                // the first render that follows (see RenderSections), which
+                // runs AFTER the children are rebuilt: scrolling here, before
+                // layout, would be clobbered by the very next rebuild.
+                _resetScrollOnNextRender = true;
             }
             _placementPin.Pin(left, top, width, height);
             WindowPlacementPin.MovePhysical(

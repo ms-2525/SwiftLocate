@@ -134,6 +134,97 @@ public static class SnippetInjector
         catch { return text.Length; }
     }
 
+    /// <summary>
+    /// Sends one held-modifier chord as REAL keyboard input (e.g. Ctrl+L).
+    /// A real chord is required, not a posted message: a dialog's accelerator
+    /// table reads live key state via <c>GetKeyState</c>, which a PostMessage
+    /// never sets, so a posted chord is silently ignored by hosts that route
+    /// the band through <c>TranslateAccelerator</c> (measured live on a WinUI
+    /// folder pick, 2026-11-23). Returns false when Windows refuses the input
+    /// (UIPI, elevation) or anything throws. Never throws.
+    /// </summary>
+    public static bool SendChord(ushort modifier, ushort virtualKey)
+    {
+        try
+        {
+            var inputs = new INPUT[4];
+            inputs[0] = Keyboard(modifier, 0);
+            inputs[1] = Keyboard(virtualKey, 0);
+            inputs[2] = Keyboard(virtualKey, KeyUp);
+            inputs[3] = Keyboard(modifier, KeyUp);
+            uint sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
+            return sent == inputs.Length;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Types <paramref name="text"/> as REAL Unicode keyboard input (no
+    /// clipboard, no layout dependency). Returns false when Windows refuses
+    /// the input or anything throws. Never throws.
+    /// </summary>
+    public static bool SendText(string? text)
+    {
+        try
+        {
+            var plan = new List<InjectionKey>();
+            string value = text ?? string.Empty;
+            for (int i = 0; i < value.Length; i++)
+            {
+                char c = value[i];
+                if (char.IsControl(c))
+                    continue;
+                AddUnicode(plan, c);
+                AddUnicodeUp(plan, c);
+            }
+            if (plan.Count == 0)
+                return true;
+            var inputs = new INPUT[plan.Count];
+            for (int i = 0; i < plan.Count; i++)
+            {
+                inputs[i] = new INPUT
+                {
+                    type = InputKeyboard,
+                    U = new InputUnion
+                    {
+                        ki = new KEYBDINPUT
+                        {
+                            wVk = plan[i].VirtualKey,
+                            wScan = plan[i].ScanCode,
+                            dwFlags = plan[i].Flags,
+                            dwExtraInfo = Marker,
+                        },
+                    },
+                };
+            }
+            uint sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
+            return sent == inputs.Length;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static INPUT Keyboard(ushort virtualKey, uint flags) =>
+        new()
+        {
+            type = InputKeyboard,
+            U = new InputUnion
+            {
+                ki = new KEYBDINPUT
+                {
+                    wVk = virtualKey,
+                    wScan = 0,
+                    dwFlags = flags,
+                    dwExtraInfo = Marker,
+                },
+            },
+        };
+
     private static void AddKey(List<InjectionKey> plan, ushort vk) =>
         plan.Add(new InjectionKey(vk, 0, 0));
 

@@ -234,6 +234,52 @@ public sealed class DirectFolderListingTests : IDisposable
     }
 
     [Fact]
+    public void KeepVisible_ShowHidden_MarksTheKeptRow()
+    {
+        // Owner request 2026-11-23: the view paints a closed eye from the row's
+        // own IsHidden answer, so KeepVisible must CARRY the result of the
+        // attribute read it already performs rather than dropping it.
+        string hidden = Path.Combine(_root, "AppData");
+        Directory.CreateDirectory(hidden);
+        File.SetAttributes(hidden, FileAttributes.Directory | FileAttributes.Hidden);
+
+        var ranked = new List<SearchResult>
+        {
+            new("AppData", hidden, IsFolder: true),
+        };
+
+        SearchResult kept = Assert.Single(
+            DirectFolderListing.KeepVisible(ranked, 5, showHidden: true));
+        Assert.True(kept.IsHidden);
+
+        // An ordinary row is passed through as the very same instance: the
+        // property is the only per-row change, so nothing else may be copied.
+        var plain = new List<SearchResult>
+        {
+            new("live.txt", Path.Combine(_root, "live.txt"), false),
+        };
+        Assert.Same(plain, DirectFolderListing.KeepVisible(plain, 5));
+        Assert.False(DirectFolderListing.KeepVisible(plain, 5)[0].IsHidden);
+    }
+
+    [Fact]
+    public void Read_ShowHidden_CarriesTheHiddenFlagToTheRow()
+    {
+        // The folder read already has the attributes in hand, so the row it
+        // builds must say so; a hidden row must never look ordinary.
+        string hiddenFolder = Path.Combine(_root, "AppData");
+        Directory.CreateDirectory(hiddenFolder);
+        File.SetAttributes(hiddenFolder, FileAttributes.Directory | FileAttributes.Hidden);
+
+        ParsedSearch parsed = EverythingQueryBuilder.Parse("appd");
+
+        SearchResult row = Assert.Single(DirectFolderListing.Read(
+            _root, parsed, DialogFileTypeFilter.ShowAll, showHidden: true),
+            r => r.Name == "AppData");
+        Assert.True(row.IsHidden);
+    }
+
+    [Fact]
     public void IsHiddenResult_ZeroAttributes_ReadsThePath()
     {
         string hidden = Path.Combine(_root, "kept-aside.txt");

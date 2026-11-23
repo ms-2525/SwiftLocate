@@ -669,6 +669,64 @@ public sealed class FolderPanelWindowRenderTests : IDisposable
         Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
     }
 
+    /// <summary>
+    /// Scroll contract (owner report 2026-11-23): a freshly shown panel starts
+    /// at the TOP even though the hidden window kept the offset from the
+    /// previous session, while every plain re-render (typing, a jump, a
+    /// history refresh) leaves the owner's scroll position untouched. The
+    /// reset is consumed by the first render after a hidden→shown transition,
+    /// never by a re-render.
+    /// </summary>
+    [Fact]
+    public void ShowAt_ResetsScrollToTop_ButReRenderKeepsTheOwnerPosition()
+    {
+        RunPanelCase(panel =>
+        {
+            var view = (IFolderPanelView)panel;
+            var scroller = (ScrollViewer)panel.FindName("FolderScroller")!;
+            var many = FolderPanelFilter.Apply(
+                Enumerable.Range(0, 40).Select(i => $@"C:\Many\Folder{i:00}").ToArray(),
+                Array.Empty<string>(),
+                Array.Empty<string>(),
+                "");
+
+            // Small enough that 40 rows overflow: the offset can actually move.
+            panel.Left = -8000;
+            panel.Top = -8000;
+            view.ShowAt(-8000, -8000, 448, 220, 1.0);
+            view.RenderSections(many.Sections, 0, null, "", many.VisibleCount);
+            Settle();
+            if (scroller.ScrollableHeight <= 0)
+                throw new InvalidOperationException($"not scrollable={scroller.ScrollableHeight}");
+
+            // The owner scrolls down; a plain re-render must keep that spot.
+            scroller.ScrollToVerticalOffset(scroller.ScrollableHeight);
+            Settle();
+            double scrolled = scroller.VerticalOffset;
+            if (scrolled <= 0)
+                throw new InvalidOperationException($"did not scroll={scrolled}");
+            view.RenderSections(many.Sections, 5, null, "", many.VisibleCount);
+            Settle();
+            if (scroller.VerticalOffset != scrolled)
+                throw new InvalidOperationException(
+                    $"re-render moved scroll {scrolled}->{scroller.VerticalOffset}");
+
+            // Hide, then show again: the fresh session starts at the TOP.
+            view.Hide();
+            view.ShowAt(-8000, -8000, 448, 220, 1.0);
+            view.RenderSections(many.Sections, 0, null, "", many.VisibleCount);
+            Settle();
+            if (scroller.VerticalOffset != 0)
+                throw new InvalidOperationException($"fresh show not at top={scroller.VerticalOffset}");
+            view.Hide();
+        }, out var error, out var diag);
+        Assert.True(error is null, $"diag=[{diag}] error=[{error}]");
+    }
+
+    /// <summary>Runs one WPF layout turn so a queued scroll offset lands.</summary>
+    private static void Settle() =>
+        Dispatcher.CurrentDispatcher.Invoke(static () => { }, DispatcherPriority.Loaded);
+
     private static void CollectTexts(DependencyObject node, List<string> texts)
     {
         foreach (object child in LogicalTreeHelper.GetChildren(node))

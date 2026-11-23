@@ -394,6 +394,26 @@ public sealed class GlobalSearchFilterTests
     }
 
     [Fact]
+    public void DiskRow_CarriesTheHiddenFlagFromTheSource()
+    {
+        // Owner request 2026-11-23: the source already knows which shortlist
+        // rows are Hidden (it read the attributes while filtering), so the row
+        // must carry that answer to the view. The filter is the only step in
+        // between and must never drop it.
+        SearchResult[] disk =
+        [
+            new(@"C:\Users\me\AppData\Local", @"C:\Users\me\AppData\Local", true) { IsHidden = true },
+            Folder(@"E:\Compliance\GST Reconciliation"),
+        ];
+
+        GlobalSearchResult result = Apply("appd", disk, kind: SearchKind.Folders);
+
+        Assert.Equal(2, result.Sections[0].Rows.Count);
+        Assert.True(result.Sections[0].Rows[0].IsHidden);
+        Assert.False(result.Sections[0].Rows[1].IsHidden);
+    }
+
+    [Fact]
     public void FolderKeyword_KeepsBothFolderLists_AndOnlyFolders()
     {
         SearchResult[] disk =
