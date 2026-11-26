@@ -26,8 +26,8 @@ These four are checked separately. Matching one of them does not prove the other
 | Name in this guide | What it actually is for SwiftLocate |
 |---|---|
 | Latest save | The newest stored snapshot on the `main` line. On 26 September 2026 that save is `5b0af8f`. |
-| Version label | A name stuck to one save, such as `v13.0.0`. A label does not move by itself when a newer save is made. |
-| GitHub download | The zip files people download, `SwiftLocate-Release-v13.0.0-win-x64.zip` (the program to run) and `SwiftLocate-Dev-v13.0.0-win-x64.zip` (the diagnostics copy). Uploading a new save does not replace this file. |
+| Version label | A name stuck to one save, such as `v13.2.0`. A label does not move by itself when a newer save is made. |
+| GitHub download | The zip files people download, `SwiftLocate-Release-v13.2.0-win-x64.zip` (the program to run) and `SwiftLocate-Dev-v13.2.0-win-x64.zip` (the diagnostics copy). Uploading a new save does not replace this file. |
 | Program on this PC | The running copy in the Release `publish` folder. Building it does not upload it, and uploading it does not change the files on this PC. |
 
 A save, a label, a download, and the program on this PC can each point at a different moment. This guide shows how to see which moment each one is on.
@@ -78,7 +78,7 @@ Until those are all checked, do not treat “latest save”, “v4”, and “th
 
 **Tag, called a label.** A sticky name on one exact save. `v5.0.0` is a label. Making a new save does not move the label. Someone has to move it on purpose.
 
-**GitHub Release, called the download page.** The page that offers the zip. SwiftLocate v13 is that page: https://github.com/ms-2525/SwiftLocate/releases/tag/v13.0.0 . The page and the zip are not the same as the newest save unless the label points at that save and the zip was built from it.
+**GitHub Release, called the download page.** The page that offers the zip. SwiftLocate v13 is that page: https://github.com/ms-2525/SwiftLocate/releases/tag/v13.2.0 . The page and the zip are not the same as the newest save unless the label points at that save and the zip was built from it.
 
 **Published app.** The zip, and the folder you get after unzipping it. SwiftLocate is not a single program file. `SwiftLocate_Release.exe` must stay in the folder with the other files, including `Everything64.dll`. A one-file copy crashes as soon as it starts. There is no installer and no separate app store.
 
@@ -103,7 +103,7 @@ Until those are all checked, do not treat “latest save”, “v4”, and “th
 ```text
 program on this PC
     is built from one save
-        that save is named by a label, such as v13.0.0
+        that save is named by a label, such as v13.2.0
             that label is what the GitHub download page uses
                 the page offers one zip
                     the zip’s checksum proves it is the intended file
@@ -195,7 +195,7 @@ What it does: lists unsaved edits that are not staged, with how many lines chang
 
 ### The version number inside the project
 
-The public version is the GitHub label (`v13.0.0`; the next one will be `v13.1.0`). The same number is kept in the program project file `<Version>`, which the rebuild script reads to name the zips.
+The public version is the GitHub label (`v13.2.0`; the next one will be `v13.3.0`). The same number is kept in the program project file `<Version>`, which the rebuild script reads to name the zips.
 
 The built program’s own number stays `1.0.0`. After the `+` sign, a build adds the save id that was current at the moment of the build. Section 7 shows how to read it. That id is evidence about the build. It is not the public version, and it can name an older save if the build included files that had not been stored yet.
 
@@ -278,20 +278,20 @@ What it does: lists labels on GitHub and the save id each label is stuck to.
 Example shape:
 
 ```text
-325cc3666d91cb81805ca8cb33d8f6f8bc984bc0    refs/tags/v13.0.0
+ea8943d6d98c8ac7c1ce94e8723ed10801b28465    refs/tags/v13.2.0
 ```
 
-The long id must be identical to `origin/main` if that label is meant to mean “the latest save.” Older labels were removed on 17/11/2026, so `v13.0.0` is the only label. When a newer one is published, the older label and its zips are removed in the same way.
+The long id must be identical to `origin/main` if that label is meant to mean “the latest save.” Older labels were removed on 17/11/2026 and again on 26/11/2026, so `v13.2.0` is the only label. When a newer one is published, the older label and its zips are removed in the same way.
 
 ### How far a label is behind the newest save
 
 ```powershell
-git log --oneline v13.0.0..origin/main
+git log --oneline v13.2.0..origin/main
 ```
 
-What it does: saves that are on GitHub’s `main` but are not the save named `v13.0.0`.
+What it does: saves that are on GitHub’s `main` but are not the save named `v13.2.0`.
 
-No output means the label is on the newest save. Each printed line is one save the label does not include. Replace `v13.0.0` with whatever `gh release list` shows as the latest label.
+No output means the label is on the newest save. Each printed line is one save the label does not include. Replace `v13.2.0` with whatever `gh release list` shows as the latest label.
 
 ---
 
@@ -326,7 +326,7 @@ These are different situations that can look similar:
 
 - Porcelain is empty, but `HEAD` and `origin/main` differ. The folder is sitting on another save. Compare the two hashes from section 3 and section 4.
 - Porcelain has lines, but a quick look at the app “seems the same.” The unsaved lines are still a real difference. Read `git diff --stat`.
-- The hashes match, but the label `v13.0.0` points somewhere else. The folder and GitHub’s code match each other. The download label does not. That is section 6, not a failure of this section.
+- The hashes match, but the label `v13.2.0` points somewhere else. The folder and GitHub’s code match each other. The download label does not. That is section 6, not a failure of this section.
 
 Pushing and pulling are how the two sides are made the same. This document does not tell you to push or pull on your own during a check. A check only reports the numbers. Updating is a separate decision.
 
@@ -349,17 +349,17 @@ On 26 September 2026 the first line was SwiftLocate v4, label `v4.0.0`. On 28 Se
 Details of that page:
 
 ```powershell
-gh release view v13.0.0 --repo ms-2525/SwiftLocate --json tagName,targetCommitish,assets
+gh release view v13.2.0 --repo ms-2525/SwiftLocate --json tagName,targetCommitish,assets
 ```
 
 What to look at:
 
-- `tagName` is the label, `v13.0.0`.
+- `tagName` is the label, `v13.2.0`.
 - `targetCommitish` is often the word `main`. That only means “whatever `main` was when you look,” if the label was later moved onto `main`. Do not stop there. Resolve the label itself:
 
 ```powershell
 git fetch origin --tags
-git log -1 --format="hash %H%ndate %ci%nsubject %s" v13.0.0
+git log -1 --format="hash %H%ndate %ci%nsubject %s" v13.2.0
 ```
 
 That hash is the save the label points at. Compare it, character for character, with `origin/main` from section 4.
@@ -367,7 +367,7 @@ That hash is the save the label points at. Compare it, character for character, 
 | Comparison | Meaning |
 |---|---|
 | The two hashes are identical | The download label points at the newest save. |
-| `git log --oneline v13.0.0..origin/main` prints rows | The label is behind. Those rows are the saves missing from the label. The zip was not rebuilt just because those saves exist. |
+| `git log --oneline v13.2.0..origin/main` prints rows | The label is behind. Those rows are the saves missing from the label. The zip was not rebuilt just because those saves exist. |
 | The label hash is newer than you expected | Someone moved the label forward. Confirm the zip checksum in section 7 still belongs to that save. |
 
 ### Does the page contain the intended code?
@@ -384,7 +384,7 @@ A label moved onto a later save does not change the bytes inside the zip. Sectio
 
 ## 7. The program and the zip
 
-SwiftLocate’s published form is a folder inside a zip. The GitHub file is `SwiftLocate-Release-v13.0.0-win-x64.zip` (the next one will be `SwiftLocate-Release-v13.1.0-win-x64.zip`, same pattern `SwiftLocate-Release-v<version>-win-x64.zip`; a `SwiftLocate-Dev-v<version>-win-x64.zip` goes with it). After unzip, `SwiftLocate_Release.exe` stays in that folder with every other file. Moving only the exe out of the folder produces a program that will not run.
+SwiftLocate’s published form is a folder inside a zip. The GitHub file is `SwiftLocate-Release-v13.2.0-win-x64.zip` (the next one will be `SwiftLocate-Release-v13.3.0-win-x64.zip`, same pattern `SwiftLocate-Release-v<version>-win-x64.zip`; a `SwiftLocate-Dev-v<version>-win-x64.zip` goes with it). After unzip, `SwiftLocate_Release.exe` stays in that folder with every other file. Moving only the exe out of the folder produces a program that will not run.
 
 The copy on this PC that matches the finished v13 release is:
 
@@ -418,27 +418,27 @@ The checksum is a fingerprint of the whole zip. If the fingerprint matches, the 
 GitHub’s fingerprint for the current download:
 
 ```powershell
-gh release view v13.0.0 --repo ms-2525/SwiftLocate --json assets --jq ".assets[] | {name,size,digest}"
+gh release view v13.2.0 --repo ms-2525/SwiftLocate --json assets --jq ".assets[] | {name,size,digest}"
 ```
 
-On 17 November 2026 the recorded files are:
+On 26 November 2026 the recorded files are:
 
 | Item | Value |
 |---|---|
-| File | `SwiftLocate-Release-v13.0.0-win-x64.zip` |
-| Size | `90420823` bytes |
-| Fingerprint | `sha256:c0ab853091acbb211bdc00c4b4247f699652a7df7b83db4b97f2890cc6d772b3` |
-| File | `SwiftLocate-Dev-v13.0.0-win-x64.zip` |
-| Size | `90465365` bytes |
-| Fingerprint | `sha256:c59bb4b0a384eed2fb5770fc129be995290ede907423ac9bc60b94edc3881304` |
+| File | `SwiftLocate-Release-v13.2.0-win-x64.zip` |
+| Size | `90740016` bytes |
+| Fingerprint | `sha256:08304ce83b67dd5a52cdefbc05f03cf3c277bac4e3156ab2de1315fef5b6e077` |
+| File | `SwiftLocate-Dev-v13.2.0-win-x64.zip` |
+| Size | `90786975` bytes |
+| Fingerprint | `sha256:713fc344fd150bad6f9e78037c770653c2cf4938bd30ee973c04897522c47323` |
 
 To check a zip you already have:
 
 ```powershell
-Get-FileHash "C:\path\to\SwiftLocate-Release-v13.0.0-win-x64.zip" -Algorithm SHA256
+Get-FileHash "C:\path\to\SwiftLocate-Release-v13.2.0-win-x64.zip" -Algorithm SHA256
 ```
 
-Ignore capital letters. The fingerprint must match `c0ab853091acbb211bdc00c4b4247f699652a7df7b83db4b97f2890cc6d772b3` for this v13 Release file. Any other fingerprint is a different zip, even if the name is the same. The older fingerprints are in the snapshots below.
+Ignore capital letters. The fingerprint must match `08304ce83b67dd5a52cdefbc05f03cf3c277bac4e3156ab2de1315fef5b6e077` for this v13.2.0 Release file. Any other fingerprint is a different zip, even if the name is the same. The older fingerprints are in the snapshots below.
 
 ### What was true for the v4 zip
 
@@ -548,7 +548,7 @@ Before calling a download finished, record one row:
 | Field | Where it comes from |
 |---|---|
 | Public version | The label, such as `v4.0.0` |
-| Save id the label points at | `git log -1 --format=%H v13.0.0` |
+| Save id the label points at | `git log -1 --format=%H v13.2.0` |
 | Save message and date | the same command as section 3 |
 | Zip file name and size | `gh release view` |
 | Zip fingerprint | the `sha256` from that command, confirmed with `Get-FileHash` on the file that was uploaded |
@@ -564,7 +564,7 @@ Recommended order for the next upload, so the id inside the program matches the 
 2. Build the Release folder only after that save exists.
 3. Read the id inside `SwiftLocate.dll` and confirm it is that save.
 4. Zip the publish folder. Do not zip a lone exe. (`log.md` no longer lands beside the exe — single home `%LocalAppData%\SwiftLocate\log.md` — so there is nothing to leave out.)
-5. Upload the zips to the next label (`v13.0.0` is the current one; the next will be `v13.1.0`). Point the label at that same save. `v13.0.0` is the current download.
+5. Upload the zips to the next label (`v13.2.0` is the current one; the next will be `v13.3.0`). Point the label at that same save. `v13.2.0` is the current download.
 6. Remove the previous zip from the download page so only one download remains.
 7. Write the checksum row before deleting the local copy of the zip.
 
@@ -629,7 +629,7 @@ Use one chain and do not skip a link:
 ```text
 zip checksum
   → download page (SwiftLocate v13)
-    → label (v13.0.0)
+    → label (v13.2.0)
       → one save id
         → the files in that save
 ```
@@ -637,7 +637,7 @@ zip checksum
 Rules that keep the chain true:
 
 - One download page is the latest. The previous zip is removed when a new one is published, so an old file cannot be mistaken for the new one.
-- The current public version is v13 (`v13.0.0`); the next one will be `v13.1.0`, with zips named `SwiftLocate-Release-v13.1.0-win-x64.zip` and `SwiftLocate-Dev-v13.1.0-win-x64.zip`. `v13.0.0` is the current download.
+- The current public version is v13 (`v13.2.0`); the next one will be `v13.3.0`, with zips named `SwiftLocate-Release-v13.3.0-win-x64.zip` and `SwiftLocate-Dev-v13.3.0-win-x64.zip`. `v13.2.0` is the current download.
 - The label is moved only onto the save that was built, or onto a later save that changed notes and not program files. If program files change, build again and then move the label.
 - The checksum is written down in section 7 at upload time.
 - Pushing `main` does not publish a zip. Building a folder does not publish a zip. The zip is a separate upload.
@@ -695,7 +695,7 @@ The first hash and `origin/main` must match. The first line of `git status -sb` 
 7. Only if you deliberately need an old download’s source, check out that label. This changes the files to the older save. Skip this step for normal work.
 
 ```powershell
-git checkout v13.0.0
+git checkout v13.2.0
 ```
 
 To return to the newest line afterwards:
@@ -801,8 +801,8 @@ The first list is only on GitHub. The second list is only on this PC. Stop here 
 
 ```powershell
 gh release list --repo ms-2525/SwiftLocate
-git log -1 --format="hash %H%ndate %ci%nsubject %s" v13.0.0
-git log --oneline v13.0.0..origin/main
+git log -1 --format="hash %H%ndate %ci%nsubject %s" v13.2.0
+git log --oneline v13.2.0..origin/main
 ```
 
 Pass: the list shows one current download, and the label hash is the save named in the current section 7 row. If the last command prints rows, those saves are not inside the zip. Notes in this guide do not by themselves make the zip stale. A program file in those saves does.
@@ -810,7 +810,7 @@ Pass: the list shows one current download, and the label hash is the save named 
 7. Read the zip fingerprint from GitHub and compare it with the row in section 7, or with `Get-FileHash` of the zip file you still have.
 
 ```powershell
-gh release view v13.0.0 --repo ms-2525/SwiftLocate --json assets --jq ".assets[] | {name,size,digest}"
+gh release view v13.2.0 --repo ms-2525/SwiftLocate --json assets --jq ".assets[] | {name,size,digest}"
 ```
 
 Pass: one zip, and the fingerprint is the one recorded for that label.

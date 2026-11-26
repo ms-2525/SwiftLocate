@@ -1,11 +1,24 @@
 # CURRENT_STATE
 
-**Updated:** 2026-11-19
+**Updated:** 2026-11-26
 **LANE:** feature
 **LOGIC_SHEET:** docs/Search-Commands-Logic.md
 **Status:** **Search commands approved 19/11/2026** (five typed words open an existing page in Global Search), build in this lane. The UI redesign is built, published and waiting for your screen check (see the 2026-11-18 entry). The Global Search Step 1 phased-loading check from 2026-11-17 is still open, and the redesign changed appearance only, not its rules. The list-colour/folder-alias work, list aliases and run-count badge remain built and awaiting a screen check. Nothing is pushed.
 
 **Next planned step:** build and check the search commands (sheet: `docs/Search-Commands-Logic.md`). **Global Search Step 2 — the reuse cache — is NOT started** and must not start until the Step 1 check passes; it needs its own Logic Sheet with its own exactness gates.
+
+## 2026-11-26 — v13.2.0 release (shipped)
+
+**Status:** shipped. Commit `ea8943d6d98c8ac7c1ce94e8723ed10801b28465`, tag `v13.2.0` pushed to origin. The owner's previous `v13.1.0` zips were built at 12:10 from `e29c0f8`, before HEAD `7f6d7de` (12:21), so the version was incremented to 13.2.0 (FileVersion 13.2.0.0), committed, then rebuilt through `scripts\Rebuild-SwiftLocate.ps1` from the clean tree so the binaries and zip names carry the new version. Non-live gate **3251 passed, 0 failed**; both publishes rebuilt, Start-on-login retargeted, both v13.2.0 zips written, the Release program started at the end. GitHub: the `v13.1.0` release page and tag were deleted; `v13.2.0` is now the only release page and the only tag, with both assets uploaded.
+
+| Artifact | Bytes | SHA256 |
+|---|---|---|
+| `SwiftLocate_Release.exe` | 176,128 | `58f4afc90ffd60c44818413450e57ca08fd97d924dc38195ae728e0dc1bca851` |
+| `SwiftLocate_Dev.exe` | 176,128 | `aa6b40b3d90ec7d2714c22ca2fbbbf98bd922c4cf536d394826d3c04b6dcd04a` |
+| `SwiftLocate-Release-v13.2.0-win-x64.zip` (479 entries) | 90,740,016 | `08304ce83b67dd5a52cdefbc05f03cf3c277bac4e3156ab2de1315fef5b6e077` |
+| `SwiftLocate-Dev-v13.2.0-win-x64.zip` (479 entries) | 90,786,975 | `713fc344fd150bad6f9e78037c770653c2cf4938bd30ee973c04897522c47323` |
+
+Both exes: `ProductVersion 13.2.0+ea8943d6d98c8ac7c1ce94e8723ed10801b28465`, `FileVersion 13.2.0.0`. Both publish folders hold 480 files. GitHub's recorded asset digests match these SHA256 values byte-for-byte. Release page: https://github.com/ms-2525/SwiftLocate/releases/tag/v13.2.0
 
 ## 2026-11-22 — Rebuild `.cmd` printed the wrong verdict (bug fix, verified)
 

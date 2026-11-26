@@ -437,6 +437,19 @@ means **names only**.
 
 **Release:** `scripts\Rebuild-SwiftLocate.ps1` republished Release + Dev, retargeted the Start-on-login shortcut, deleted stale exes, rewrote `SwiftLocate-Release-win-x64.zip` (90,491,317 bytes, 477 files). Nothing was started. Live `Category=Live` not run (needs the owner's Everything index + screen).
 
+## Last verified: 2026-11-26 (release v13.2.0 — increment, rebuild, republish)
+
+**Release v13.2.0 (26/11/2026):** the previous `v13.1.0` zips were built at 12:10 from save `e29c0f8`, before HEAD `7f6d7de` (12:21), so the version was incremented to 13.2.0 and committed as `ea8943d6d98c8ac7c1ce94e8723ed10801b28465` (the commit the rebuild embedded). `scripts\Rebuild-SwiftLocate.ps1` ran from the clean tree: non-live gate **3251 passed, 0 failed**, both publishes rebuilt, Start-on-login retargeted, both zips written, the Release program started at the end. Both exes are `13.2.0+ea8943d6d98c8ac7c1ce94e8723ed10801b28465`, `FileVersion 13.2.0.0`; each publish folder has 480 files, each zip 479 entries, flat, `/` separators, no `.pdb`, no `log.md`/`settings.json`. GitHub: the `v13.1.0` release page and tag were deleted on owner request; `v13.2.0` is the only release page and the only tag, both assets uploaded with digests matching the local files. `docs\Check-Local-GitHub-and-the-Download.md` now names v13.2.0 as the current download (next v13.3.0) and its section 7 row carries the v13.2.0 digests.
+
+| Artifact | Bytes | SHA256 |
+|---|---|---|
+| `SwiftLocate_Release.exe` | 176,128 | `58f4afc90ffd60c44818413450e57ca08fd97d924dc38195ae728e0dc1bca851` |
+| `SwiftLocate_Dev.exe` | 176,128 | `aa6b40b3d90ec7d2714c22ca2fbbbf98bd922c4cf536d394826d3c04b6dcd04a` |
+| `SwiftLocate-Release-v13.2.0-win-x64.zip` | 90,740,016 | `08304ce83b67dd5a52cdefbc05f03cf3c277bac4e3156ab2de1315fef5b6e077` |
+| `SwiftLocate-Dev-v13.2.0-win-x64.zip` | 90,786,975 | `713fc344fd150bad6f9e78037c770653c2cf4938bd30ee973c04897522c47323` |
+
+Live `Category=Live` not run (needs the owner's Everything index + screen).
+
 ## Last verified: 2026-11-17 (Milestone Audit — whole app, ten independent tracks)
 
 **Full report:** `docs/Milestone-Audit-2026-11-17.md` (all findings, fixed items, mutation proofs, owner checklist).
