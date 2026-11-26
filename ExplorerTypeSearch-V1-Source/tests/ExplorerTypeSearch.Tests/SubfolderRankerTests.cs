@@ -188,6 +188,46 @@ public sealed class SubfolderRankerTests
         Assert.Equal(1, merged.Count(r => r.FullPath.EndsWith("finder.pdf", StringComparison.OrdinalIgnoreCase)));
     }
 
+    [Fact]
+    public void DeeperList_HonoursTheShortestPathOrder_LikeGlobalSearch()
+    {
+        // Owner requirement 2026-11-25: "the subfolder should have the exact
+        // same search and ordering as Global Search". Both rows are equal
+        // name matches in the same relative folder, so only the order key
+        // separates them.
+        var deep = new SearchResult("report.pdf", Folder + @"\recent\a\b\c\report.pdf", false);
+        var shallow = new SearchResult("report.pdf", Folder + @"\recent\report.pdf", false);
+
+        var best = Rank("report", SearchMatchMode.And, deep, shallow);
+        var shortest = SubfolderRanker.Shape(
+            [deep, shallow], Folder, EverythingQueryBuilder.Tokenize("report"),
+            SearchMatchMode.And, 20, GlobalSearchOrder.ShortestPath);
+
+        // Best match keeps the full path A→Z; the deeper relative path wins.
+        Assert.Equal(deep.FullPath, best[0].FullPath);
+        // Shortest path puts the shallower one first.
+        Assert.Equal(shallow.FullPath, shortest[0].FullPath);
+    }
+
+    [Fact]
+    public void DeeperList_PrefersTheCleanName_LikeGlobalSearch()
+    {
+        // The same clean-name key Global Search got on 2026-11-25 applies to
+        // deeper rows too, so a copy suffix cannot outrank the real folder.
+        var noise = new SearchResult(
+            "financialstatementsapp-01a84ce0",
+            Folder + @"\financialstatementsapp-01a84ce0\financialstatementsapp-01a84ce0",
+            true);
+        var real = new SearchResult(
+            "FinancialStatementsApp",
+            Folder + @"\financialstatementsapp\FinancialStatementsApp",
+            true);
+
+        var rows = Rank("financialstatement", SearchMatchMode.And, noise, real);
+
+        Assert.Equal("FinancialStatementsApp", rows[0].Name);
+    }
+
     private static SearchResult Finder() =>
         new("finder.pdf", Folder + @"\recent\new\finder.pdf", false);
 

@@ -18,14 +18,19 @@ public sealed class SubfolderSearchDecorator : ISearchService
     }
 
     public Task<IReadOnlyList<SearchResult>> SearchAsync(
-        string folder, string text, int maxResults, CancellationToken cancellationToken)
+        string folder, string text, int maxResults, CancellationToken cancellationToken) =>
+        SearchAsync(folder, text, maxResults, GlobalSearchOrder.Relevance, cancellationToken);
+
+    public Task<IReadOnlyList<SearchResult>> SearchAsync(
+        string folder, string text, int maxResults, GlobalSearchOrder order,
+        CancellationToken cancellationToken)
     {
         ParsedSearch parsed = EverythingQueryBuilder.Parse(text);
         if (parsed.IsConflict)
             return Task.FromResult<IReadOnlyList<SearchResult>>(Array.Empty<SearchResult>());
         if (!_options.IncludeSubfolders)
-            return Kinded(_inner.SearchAsync(folder, text, maxResults, cancellationToken), parsed);
-        return SearchIncludingDeeperAsync(folder, text, maxResults, parsed, cancellationToken);
+            return Kinded(_inner.SearchAsync(folder, text, maxResults, order, cancellationToken), parsed);
+        return SearchIncludingDeeperAsync(folder, text, maxResults, parsed, order, cancellationToken);
     }
 
     /// <summary>
@@ -33,25 +38,36 @@ public sealed class SubfolderSearchDecorator : ISearchService
     /// search uses this. Explorer search does not.
     /// </summary>
     public Task<IReadOnlyList<SearchResult>> SearchDirectAsync(
-        string folder, string text, int maxResults, CancellationToken cancellationToken)
+        string folder, string text, int maxResults, CancellationToken cancellationToken) =>
+        SearchDirectAsync(folder, text, maxResults, GlobalSearchOrder.Relevance, cancellationToken);
+
+    public Task<IReadOnlyList<SearchResult>> SearchDirectAsync(
+        string folder, string text, int maxResults, GlobalSearchOrder order,
+        CancellationToken cancellationToken)
     {
         ParsedSearch parsed = EverythingQueryBuilder.Parse(text);
         if (parsed.IsConflict)
             return Task.FromResult<IReadOnlyList<SearchResult>>(Array.Empty<SearchResult>());
-        return Kinded(_inner.SearchAsync(folder, text, maxResults, cancellationToken), parsed);
+        return Kinded(_inner.SearchAsync(folder, text, maxResults, order, cancellationToken), parsed);
     }
 
     /// <summary>
     /// Direct children of one file type. Does not search subfolders.
     /// </summary>
     public Task<IReadOnlyList<SearchResult>> SearchDirectTypedAsync(
-        string folder, string text, int maxResults, string fileTypeGroup, CancellationToken cancellationToken)
+        string folder, string text, int maxResults, string fileTypeGroup, CancellationToken cancellationToken) =>
+        SearchDirectTypedAsync(
+            folder, text, maxResults, fileTypeGroup, GlobalSearchOrder.Relevance, cancellationToken);
+
+    public Task<IReadOnlyList<SearchResult>> SearchDirectTypedAsync(
+        string folder, string text, int maxResults, string fileTypeGroup,
+        GlobalSearchOrder order, CancellationToken cancellationToken)
     {
         ParsedSearch parsed = EverythingQueryBuilder.Parse(text);
         if (parsed.IsConflict)
             return Task.FromResult<IReadOnlyList<SearchResult>>(Array.Empty<SearchResult>());
         return Kinded(
-            _inner.SearchInFolderAsync(folder, text, maxResults, fileTypeGroup, cancellationToken),
+            _inner.SearchInFolderAsync(folder, text, maxResults, fileTypeGroup, order, cancellationToken),
             parsed);
     }
 
@@ -67,17 +83,18 @@ public sealed class SubfolderSearchDecorator : ISearchService
         _inner.QueryCandidatesAsync(preparedQuery, fetchLimit, matchPath, cancellationToken);
 
     private async Task<IReadOnlyList<SearchResult>> SearchIncludingDeeperAsync(
-        string folder, string text, int maxResults, ParsedSearch parsed, CancellationToken cancellationToken)
+        string folder, string text, int maxResults, ParsedSearch parsed,
+        GlobalSearchOrder order, CancellationToken cancellationToken)
     {
         // Blank text must fail the way today's search fails, not as a new error.
         // A kind word alone is a real search (every folder, or every file).
         if (!parsed.CanSearch)
-            return await _inner.SearchAsync(folder, text, maxResults, cancellationToken)
+            return await _inner.SearchAsync(folder, text, maxResults, order, cancellationToken)
                 .ConfigureAwait(false);
 
         var reserved = SubfolderSearchOptions.Split(maxResults, _options.SubfolderShare, 0);
         var direct = await Kinded(
-            _inner.SearchAsync(folder, text, reserved.DirectCap, cancellationToken),
+            _inner.SearchAsync(folder, text, reserved.DirectCap, order, cancellationToken),
             parsed).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -102,9 +119,9 @@ public sealed class SubfolderSearchDecorator : ISearchService
             // a hidden deeper row can never take a visible row's place (the
             // candidate query no longer asks the engine for attributes).
             var deeper = words.Count == 0
-                ? SubfolderRanker.ShapeAll(limited, folder, int.MaxValue)
+                ? SubfolderRanker.ShapeAll(limited, folder, int.MaxValue, order)
                 : SubfolderRanker.Shape(
-                    limited, folder, words, SearchMatchMode.And, int.MaxValue);
+                    limited, folder, words, SearchMatchMode.And, int.MaxValue, order);
             deeper = DirectFolderListing.KeepVisible(deeper, final.SubCap);
             cancellationToken.ThrowIfCancellationRequested();
             return Combine(direct, deeper);

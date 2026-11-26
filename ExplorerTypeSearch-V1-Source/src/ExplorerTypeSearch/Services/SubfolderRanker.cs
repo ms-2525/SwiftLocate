@@ -48,7 +48,8 @@ public static class SubfolderRanker
         string folder,
         IReadOnlyList<string> words,
         SearchMatchMode mode,
-        int maxResults)
+        int maxResults,
+        GlobalSearchOrder order = GlobalSearchOrder.Relevance)
     {
         if (candidates is null)
             throw new ArgumentNullException(nameof(candidates));
@@ -59,7 +60,7 @@ public static class SubfolderRanker
 
         string phrase = string.Join(" ", words);
         bool orMode = mode == SearchMatchMode.Or && words.Count > 1;
-        var scored = new List<(SearchResult Result, int Tier, int Position)>();
+        var scored = new List<SearchResultRanker.RankedRow>();
         foreach (var row in candidates)
         {
             if (row is null || string.IsNullOrEmpty(row.FullPath))
@@ -79,18 +80,26 @@ public static class SubfolderRanker
             // anchor in the name, relative tiers in the relative path + name.
             // One owner: SearchResultRanker.MatchPosition.
             string haystack = tier <= 5 ? row.Name : relative + row.Name;
-            scored.Add((tagged, tier, SearchResultRanker.MatchPosition(haystack, words, phrase)));
+            scored.Add(new SearchResultRanker.RankedRow(
+                tagged,
+                tier,
+                SearchResultRanker.NameWordsMatched(row.Name, words),
+                // Same closeness ladder as the whole-disk ranker, measured in
+                // the relative path: 0 = in the row's own name, 1 = its
+                // immediate parent folder, one more per level up.
+                tier <= 5 ? 0 : SearchResultRanker.PathCloseness(haystack, words, phrase),
+                SearchResultRanker.MatchPosition(haystack, words, phrase),
+                // No usage lead here: the popup ranks on match quality only
+                // (docs/Recent-Logic.md rule 17).
+                int.MaxValue));
         }
 
-        return scored
-            .OrderBy(t => t.Tier)
-            .ThenBy(t => t.Position)
-            .ThenBy(t => t.Result.Name, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(t => t.Result.Name, StringComparer.Ordinal)
-            .ThenBy(t => t.Result.FullPath, StringComparer.OrdinalIgnoreCase)
-            .Take(maxResults)
-            .Select(t => t.Result)
-            .ToList();
+        // THE ordering chain, shared with Global Search (owner requirement
+        // 2026-11-25): the deeper list now uses the same band, matched-words,
+        // closeness, clean-name and Best match / Shortest path keys. Tier 6 is
+        // this ranker's first relative-path tier (5 is its last name tier).
+        return SearchResultRanker.OrderRows(scored, maxResults, matchPath: true,
+            order: order, pathBandStart: 6);
     }
 
     /// <summary>
@@ -98,7 +107,8 @@ public static class SubfolderRanker
     /// children stay out, same as <see cref="Shape"/>.
     /// </summary>
     public static IReadOnlyList<SearchResult> ShapeAll(
-        IEnumerable<SearchResult> candidates, string folder, int maxResults)
+        IEnumerable<SearchResult> candidates, string folder, int maxResults,
+        GlobalSearchOrder order = GlobalSearchOrder.Relevance)
     {
         if (candidates is null)
             throw new ArgumentNullException(nameof(candidates));
@@ -120,13 +130,24 @@ public static class SubfolderRanker
                 : row);
         }
 
-        return scored
-            .OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(r => r.Name, StringComparer.Ordinal)
+        IOrderedEnumerable<SearchResult> ordered = order == GlobalSearchOrder.ShortestPath
+            ? scored.OrderBy(PathLengthOf)
+            : scored.OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase);
+        return ordered
+            .ThenBy(r => order == GlobalSearchOrder.ShortestPath ? string.Empty : r.Name,
+                StringComparer.Ordinal)
             .ThenBy(r => r.FullPath, StringComparer.OrdinalIgnoreCase)
             .Take(maxResults)
             .ToList();
     }
+
+    /// <summary>
+    /// Total length of a path, trailing separator ignored — the same key the
+    /// whole-disk ranker uses for the owner's Shortest path option, so a
+    /// kind-only deeper list and a kind-only Global Search list agree.
+    /// </summary>
+    private static int PathLengthOf(SearchResult row) =>
+        (row.FullPath ?? string.Empty).TrimEnd('\\', '/').Length;
 
     /// <summary>
     /// OR fan-out already searched one word at a time. Put every direct
@@ -136,7 +157,8 @@ public static class SubfolderRanker
         IReadOnlyList<IReadOnlyList<SearchResult>> perWord,
         IReadOnlyList<string> words,
         double share,
-        int maxResults)
+        int maxResults,
+        GlobalSearchOrder order = GlobalSearchOrder.Relevance)
     {
         if (perWord is null)
             throw new ArgumentNullException(nameof(perWord));
@@ -175,8 +197,9 @@ public static class SubfolderRanker
         IReadOnlyList<SearchResult> rankedDirect = directs.Count == 0 || words is null || words.Count == 0
             ? directs
             : words.Count == 1
-                ? SearchResultRanker.Shape(directs, words[0], Math.Max(split.DirectCap, 1))
-                : SearchResultRanker.Shape(directs, words, SearchMatchMode.Or, Math.Max(split.DirectCap, 1));
+                ? SearchResultRanker.Shape(directs, words[0], Math.Max(split.DirectCap, 1), order: order)
+                : SearchResultRanker.Shape(directs, words, SearchMatchMode.Or,
+                    Math.Max(split.DirectCap, 1), order: order);
         if (split.DirectCap <= 0)
             rankedDirect = Array.Empty<SearchResult>();
         else if (rankedDirect.Count > split.DirectCap)
@@ -184,7 +207,7 @@ public static class SubfolderRanker
 
         var rankedSub = words is null || words.Count == 0
             ? (IReadOnlyList<SearchResult>)Array.Empty<SearchResult>()
-            : Shape(subs, "", words, SearchMatchMode.Or, split.SubCap);
+            : Shape(subs, "", words, SearchMatchMode.Or, split.SubCap, order);
 
         var merged = new List<SearchResult>(rankedDirect.Count + rankedSub.Count);
         merged.AddRange(rankedDirect);

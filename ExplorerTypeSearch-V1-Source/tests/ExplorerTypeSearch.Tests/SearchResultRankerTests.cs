@@ -267,6 +267,25 @@ public sealed class SearchResultRankerTests
     }
 
     [Fact]
+    public void NoUsageRank_KeepsMatchQualityOrder_ForTheExplorerPopup()
+    {
+        // Owner decision 2026-11-25 (docs/Recent-Logic.md rule 17): the
+        // Explorer popup, the Open/Save dialog search, the file-picker search
+        // and the subfolder block rank on match quality ONLY. They pass no
+        // usageRank, so a row opened a hundred times from Global Search must
+        // not rise above a better match in the popup — the same two rows in
+        // the same order whether or not a Recent store exists.
+        var candidates = new[] { File("apple.txt"), File("apricot.txt") };
+
+        var popup = SearchResultRanker.Shape(candidates, "ap", 12);
+        Assert.Equal(["apple.txt", "apricot.txt"], popup.Select(r => r.Name));
+
+        var globalSearch = SearchResultRanker.Shape(
+            candidates, "ap", 12, usageRank: Usage(@"C:\Top\apricot.txt"));
+        Assert.Equal(["apricot.txt", "apple.txt"], globalSearch.Select(r => r.Name));
+    }
+
+    [Fact]
     public void Usage_LiftsAPrefixNameMatchAboveAnUnusedExactName()
     {
         // Owner report 2026-11-15: typing "publish" listed every folder named
@@ -724,6 +743,75 @@ public sealed class SearchResultRankerTests
             order: GlobalSearchOrder.ShortestPath);
 
         Assert.Equal("gst", shortest[0].Name);
+    }
+
+    [Fact]
+    public void CleanName_BeatsACopySuffix_OwnerCase()
+    {
+        // Owner report 2026-11-25: searching `financialstatement` painted the
+        // agent workspace copy `.grok\…\financialstatementsapp-01a84ce0`
+        // above the real project folder `FinancialStatementsApp`. Both are
+        // prefix matches at position 0 and neither was ever opened, so the
+        // names differed only by the `-01a84ce0` suffix. The clean name leads
+        // in BOTH orders — Best match (alphabetical) and Shortest path (path
+        // length), because this key sits before the path key.
+        var noise = new SearchResult(
+            "financialstatementsapp-01a84ce0",
+            @"C:\Users\mayan\.grok\memory-v2\workspaces\financialstatementsapp-01a84ce0",
+            IsFolder: true);
+        var real = new SearchResult(
+            "FinancialStatementsApp",
+            @"C:\Users\mayan\Documents\Papa Office\mayank work\VSR\2025-26\FinancialStatementsApp",
+            IsFolder: true);
+
+        var relevance = SearchResultRanker.Shape([noise, real], "financialstatement", 12);
+        var shortest = SearchResultRanker.Shape(
+            [noise, real], "financialstatement", 12, order: GlobalSearchOrder.ShortestPath);
+
+        Assert.Equal("FinancialStatementsApp", relevance[0].Name);
+        Assert.Equal("FinancialStatementsApp", shortest[0].Name);
+    }
+
+    [Fact]
+    public void CleanName_NeverReordersUnrelatedNames()
+    {
+        // The key must fire ONLY on a prefix chain. Raw name length fired on
+        // every tie and made these wrong: `Publishing` beat the owner's own
+        // `publish.cmd`, and the documented GST tables reordered. Unrelated
+        // names keep plain alphabetical order.
+        var shaped = SearchResultRanker.Shape(
+            [
+                new SearchResult("Publishing", @"C:\Program Files\Publishing", IsFolder: true),
+                new SearchResult("publish.cmd", @"C:\Work\Visual Studio\publish.cmd", IsFolder: false),
+            ],
+            "publish", 12);
+
+        // Alphabetically "Program Files\Publishing" < "Work\Visual Studio",
+        // but the path key is off, so A→Z on the NAME decides: "publish.cmd"
+        // < "Publishing" ignoring case, and CleanName leaves both at 0.
+        Assert.Equal(["publish.cmd", "Publishing"], shaped.Select(r => r.Name));
+    }
+
+    [Fact]
+    public void ShapeParsed_HonoursTheShortestPathOrder_ForTheExplorerPopup()
+    {
+        // Owner decision 2026-11-25: the Best match / Shortest path choice is
+        // a SORTING preference and applies wherever the same ranking is used,
+        // so the Explorer popup can no longer disagree with Global Search.
+        // Both rows are equal-name matches (same tier, same position, same
+        // clean-name), so only the chosen order key separates them.
+        var deep = new SearchResult("report.txt", @"C:\a\deeper\folder\report.txt", IsFolder: false);
+        var shallow = new SearchResult("report.txt", @"C:\b\report.txt", IsFolder: false);
+        ParsedSearch parsed = EverythingQueryBuilder.Parse("report");
+
+        var best = SearchResultRanker.ShapeParsed([deep, shallow], parsed, 12);
+        var shortest = SearchResultRanker.ShapeParsed(
+            [deep, shallow], parsed, 12, GlobalSearchOrder.ShortestPath);
+
+        // Best match falls back to the full path (A→Z): C:\a\ before C:\b\.
+        Assert.Equal(@"C:\a\deeper\folder\report.txt", best[0].FullPath);
+        // Shortest path puts the shallower one first.
+        Assert.Equal(@"C:\b\report.txt", shortest[0].FullPath);
     }
 
     [Fact]

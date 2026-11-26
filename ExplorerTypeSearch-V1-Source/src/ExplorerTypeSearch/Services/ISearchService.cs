@@ -15,6 +15,17 @@ public interface ISearchService
         string folder, string text, int maxResults, CancellationToken cancellationToken);
 
     /// <summary>
+    /// <see cref="SearchAsync(string,string,int,CancellationToken)"/> with the
+    /// owner's Best match / Shortest path choice (owner decision 2026-11-25).
+    /// The default ignores it, so every existing fake and decorator stays
+    /// valid and simply behaves as before; the production engine honours it.
+    /// </summary>
+    Task<IReadOnlyList<SearchResult>> SearchAsync(
+        string folder, string text, int maxResults, GlobalSearchOrder order,
+        CancellationToken cancellationToken) =>
+        SearchAsync(folder, text, maxResults, cancellationToken);
+
+    /// <summary>
     /// Same as <see cref="SearchAsync"/>, plus a file-type group from
     /// <see cref="DialogFileTypeFilter"/>. The default ignores the group
     /// so existing fakes stay valid; the orchestrator still drops rows
@@ -24,6 +35,12 @@ public interface ISearchService
     Task<IReadOnlyList<SearchResult>> SearchInFolderAsync(
         string folder, string text, int maxResults, string fileTypeGroup, CancellationToken cancellationToken)
         => SearchAsync(folder, text, maxResults, cancellationToken);
+
+    /// <summary>Folder-scoped, order-aware <see cref="SearchInFolderAsync"/>.</summary>
+    Task<IReadOnlyList<SearchResult>> SearchInFolderAsync(
+        string folder, string text, int maxResults, string fileTypeGroup,
+        GlobalSearchOrder order, CancellationToken cancellationToken)
+        => SearchInFolderAsync(folder, text, maxResults, fileTypeGroup, cancellationToken);
 
     // SUBFOLDER-EXT: start — delete with the Subfolder feature
     /// <summary>

@@ -106,6 +106,47 @@ Everything to be running.
   visited recently). Click a folder to jump the window there. Click the
   search box in the panel to filter it.
 
+## How results are ordered (plain English)
+
+Two things decide what sits at the top of a list. They are separate, and the
+first one always wins.
+
+**1. How well the name matches** — this happens automatically, always:
+
+| Your typing | What ranks first |
+|---|---|
+| `gst` | a folder called exactly `gst`, then `gst-notes`, `gst returns`, then anything with `gst` in the middle |
+| `gst returns` | a name holding both words, then one holding only one |
+| either | a name match always beats a folder-path match (`D:\Work\GST\x` never outranks a file called `GST`) |
+| `publish` | `publish.cmd` beats a folder called `Publishing` — a copy suffix like `…-01a84ce0` also loses to the clean name |
+
+**2. The Order setting** — only when two results match equally well:
+
+- **Best match** (default) — the shorter name in alphabetical order wins.
+- **Shortest path** — the result higher up the disk wins. `C:\Work\x` beats
+  `C:\Work\a\b\c\x`.
+
+This setting is a *sorting* preference, so it applies in **both** Global
+Search and the Explorer popup. Change it once; both follow.
+
+### The two switches people mix up
+
+| Switch | Where | What it does |
+|---|---|---|
+| **Order** → Best match / Shortest path | Global Search settings | Only settles ties. Never lifts a worse match above a better one. |
+| **Match all words / Match any word** | Popup lens menu (top-right of the search list) | Changes *which results appear*. "All words" needs every word; "any word" needs just one. |
+
+**Your open counts are separate again.** Items you opened from Global Search
+come first *there*, because that list answers "what do I use most". The
+Explorer popup ignores them and answers "what in this folder matches what I
+typed" — so an item you open daily does not jump to the top of the popup.
+
+### One special case
+
+If you type a `*` or `?`, Everything itself decides what matches, and the app
+can no longer re-score those rows. Adding one `*` can therefore reorder a list
+even though the text looks nearly the same. This is expected.
+
 ## Global Search
 
 Tap the **Ctrl** key twice, quickly, to open Global Search. Type to search.

@@ -72,14 +72,32 @@ public sealed class EverythingSearchService : ISearchService
 
     public Task<IReadOnlyList<SearchResult>> SearchAsync(
         string folder, string text, int maxResults, CancellationToken cancellationToken) =>
-        SearchCore(folder, text, maxResults, null, cancellationToken);
+        SearchCore(folder, text, maxResults, null, GlobalSearchOrder.Relevance, cancellationToken);
 
     public Task<IReadOnlyList<SearchResult>> SearchInFolderAsync(
         string folder, string text, int maxResults, string fileTypeGroup, CancellationToken cancellationToken) =>
-        SearchCore(folder, text, maxResults, fileTypeGroup, cancellationToken);
+        SearchCore(folder, text, maxResults, fileTypeGroup, GlobalSearchOrder.Relevance, cancellationToken);
+
+    /// <summary>
+    /// The same search with the owner's Best match / Shortest path choice
+    /// (owner decision 2026-11-25). The popup ranks through this overload, so
+    /// the setting applies wherever the same ranking is used and no surface
+    /// disagrees with Global Search about two equally good rows.
+    /// </summary>
+    public Task<IReadOnlyList<SearchResult>> SearchAsync(
+        string folder, string text, int maxResults, GlobalSearchOrder order,
+        CancellationToken cancellationToken) =>
+        SearchCore(folder, text, maxResults, null, order, cancellationToken);
+
+    /// <summary>Folder-scoped <see cref="SearchAsync(string,string,int,GlobalSearchOrder,CancellationToken)"/>.</summary>
+    public Task<IReadOnlyList<SearchResult>> SearchInFolderAsync(
+        string folder, string text, int maxResults, string fileTypeGroup,
+        GlobalSearchOrder order, CancellationToken cancellationToken) =>
+        SearchCore(folder, text, maxResults, fileTypeGroup, order, cancellationToken);
 
     private Task<IReadOnlyList<SearchResult>> SearchCore(
-        string folder, string text, int maxResults, string? fileTypeGroup, CancellationToken cancellationToken)
+        string folder, string text, int maxResults, string? fileTypeGroup,
+        GlobalSearchOrder order, CancellationToken cancellationToken)
     {
         return Task.Run(async () =>
         {
@@ -113,7 +131,7 @@ public sealed class EverythingSearchService : ISearchService
                 IReadOnlyList<SearchResult> fromDisk = _exclusions is null
                     ? disk
                     : _exclusions.Keep(disk);
-                return SearchResultRanker.ShapeParsed(fromDisk, parsed, maxResults);
+                return SearchResultRanker.ShapeParsed(fromDisk, parsed, maxResults, order);
             }
 
             await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -144,7 +162,7 @@ public sealed class EverythingSearchService : ISearchService
                 // above (one single-word call per word) and re-ranked there,
                 // so this service never needs to know the user's mode.
                 // A kind word alone has no name word: alphabetical of that kind.
-                return SearchResultRanker.ShapeParsed(candidates, parsed, maxResults);
+                return SearchResultRanker.ShapeParsed(candidates, parsed, maxResults, order);
             }
             finally
             {

@@ -998,16 +998,33 @@ public sealed class SearchOrchestrator : IDisposable
     /// Mode-correct shaping shared by the optimistic paint: single words
     /// take the legacy path, multi-word AND/OR their ranked path — the same
     /// branch the engine dispatch takes, so the instant set agrees with the
-    /// authoritative ground truth on every row it shows.
+    /// authoritative ground truth on every row it shows. The owner's
+    /// Best match / Shortest path choice travels here too (owner decision
+    /// 2026-11-25): a sorting preference applies to every surface that ranks
+    /// the same rows, so the popup and Global Search cannot disagree.
     /// </summary>
-    private static IReadOnlyList<SearchResult> ShapeForMode(
+    private IReadOnlyList<SearchResult> ShapeForMode(
         IEnumerable<SearchResult> candidates, IReadOnlyList<string> words,
         SearchMatchMode mode, int maxResults) =>
         (mode == SearchMatchMode.Or && words.Count > 1)
-            ? SearchResultRanker.Shape(candidates, words, SearchMatchMode.Or, maxResults)
+            ? SearchResultRanker.Shape(candidates, words, SearchMatchMode.Or, maxResults,
+                order: OrderPreference())
             : words.Count == 1
-                ? SearchResultRanker.Shape(candidates, words[0], maxResults)
-                : SearchResultRanker.Shape(candidates, words, SearchMatchMode.And, maxResults);
+                ? SearchResultRanker.Shape(candidates, words[0], maxResults,
+                    order: OrderPreference())
+                : SearchResultRanker.Shape(candidates, words, SearchMatchMode.And, maxResults,
+                    order: OrderPreference());
+
+    /// <summary>
+    /// The owner's Best match / Shortest path choice, read live so a change
+    /// on the settings page applies to the next keystroke. Relevance when the
+    /// caller supplied no settings (tests, pre-feature files).
+    /// </summary>
+    private GlobalSearchOrder OrderPreference()
+    {
+        try { return _settings.GlobalSearch.Order; }
+        catch { return GlobalSearchOrder.Relevance; }
+    }
 
     /// <summary>Per-word fetch budget for OR fan-out: matches the service's
     /// internal over-fetch, so merged global ranking loses nothing the
@@ -1028,22 +1045,23 @@ public sealed class SearchOrchestrator : IDisposable
             return Array.Empty<SearchResult>();
 
         Task<IReadOnlyList<SearchResult>> pending;
+        GlobalSearchOrder order = OrderPreference();
         if (_kindRaw == (int)SearchSessionKind.FilePicker
             && _search is SubfolderSearchDecorator picker)
         {
             pending = filter.Restricts
                 ? picker.SearchDirectTypedAsync(
-                    folder, text, maxResults, filter.QueryGroup!, cancellationToken)
-                : picker.SearchDirectAsync(folder, text, maxResults, cancellationToken);
+                    folder, text, maxResults, filter.QueryGroup!, order, cancellationToken)
+                : picker.SearchDirectAsync(folder, text, maxResults, order, cancellationToken);
         }
         else if (filter.Restricts)
         {
             pending = _search.SearchInFolderAsync(
-                folder, text, maxResults, filter.QueryGroup!, cancellationToken);
+                folder, text, maxResults, filter.QueryGroup!, order, cancellationToken);
         }
         else
         {
-            pending = _search.SearchAsync(folder, text, maxResults, cancellationToken);
+            pending = _search.SearchAsync(folder, text, maxResults, order, cancellationToken);
         }
 
         var rows = await pending.ConfigureAwait(false);
@@ -1095,7 +1113,7 @@ public sealed class SearchOrchestrator : IDisposable
         }
 
         IReadOnlyList<SearchResult> shaped = parsed.Words.Count == 0
-            ? SearchResultRanker.ShapeParsed(raw, parsed, EffectiveMaxResults)
+            ? SearchResultRanker.ShapeParsed(raw, parsed, EffectiveMaxResults, OrderPreference())
             : ShapeForMode(raw, parsed.Words, _settings.MatchMode, EffectiveMaxResults);
         var (shown, truncated) = SearchResultRanker.Cap(shaped, DispatchShownCap);
         fetchSw.Stop();
@@ -1146,7 +1164,7 @@ public sealed class SearchOrchestrator : IDisposable
             return;
 
         IReadOnlyList<SearchResult> direct = parsed.Words.Count == 0
-            ? SearchResultRanker.ShapeParsed(raw, parsed, EffectiveMaxResults)
+            ? SearchResultRanker.ShapeParsed(raw, parsed, EffectiveMaxResults, OrderPreference())
             : ShapeForMode(raw, parsed.Words, _settings.MatchMode, EffectiveMaxResults);
 
         SearchResult? top = null;
@@ -1156,7 +1174,7 @@ public sealed class SearchOrchestrator : IDisposable
                 return false;
             IEnumerable<SearchResult> deeper = _lastRows.Where(row => !string.IsNullOrEmpty(row.RelativeDir));
             IReadOnlyList<SearchResult> previous = parsed.Words.Count == 0
-                ? SearchResultRanker.ShapeParsed(deeper, parsed, DispatchShownCap)
+                ? SearchResultRanker.ShapeParsed(deeper, parsed, DispatchShownCap, OrderPreference())
                 : ShapeForMode(deeper, parsed.Words, _settings.MatchMode, DispatchShownCap);
             IReadOnlyList<SearchResult>? composed = EarlyDiskPaint.Compose(
                 direct, previous, _authoritativeRequestId == requestId, wildcard: false);
@@ -1205,7 +1223,7 @@ public sealed class SearchOrchestrator : IDisposable
                 {
                     return SubfolderRanker.MergeFanOut(
                         perWord, words, _settings.Subfolders.SubfolderShare,
-                        DispatchFetchCount);
+                        DispatchFetchCount, OrderPreference());
                 }
                 // SUBFOLDER-EXT: end — delete with the Subfolder feature
                 // A wildcard word is not a substring. Ranking must use
@@ -1219,7 +1237,7 @@ public sealed class SearchOrchestrator : IDisposable
                 }
                 return SearchResultRanker.Shape(
                     MergeDistinct(perWord), words, SearchMatchMode.Or,
-                    DispatchFetchCount);
+                    DispatchFetchCount, order: OrderPreference());
             },
             query, hwnd, sessionId, requestId, sw, token, filter.Key);
 

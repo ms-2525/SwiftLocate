@@ -60,6 +60,118 @@ public static class SearchResultRanker
     /// </summary>
     public const int VisibleCap = 50;
 
+    /// <summary>
+    /// The "clean name" tiebreak (owner report 2026-11-25): when one row's
+    /// name is another's name plus trailing noise, the clean one leads. The
+    /// owner's real folder <c>FinancialStatementsApp</c> was painted under
+    /// <c>.grok\…\financialstatementsapp-01a84ce0</c>; the two names are a
+    /// prefix chain, so the shorter is the match and the longer is the match
+    /// plus a copy/guid suffix.
+    /// <para>
+    /// Raw name length was tried first and is wrong: it fires on EVERY tie,
+    /// so <c>Publishing</c> beat <c>publish.cmd</c> (the 2026-11-15 owner
+    /// report this ranker exists for), the documented GST walkthrough tables
+    /// reordered, and a wildcard query lost the glob order Everything owns.
+    /// Here two unrelated names compare equal and fall through to the next
+    /// key, so every pair that is not a prefix chain keeps its old order.
+    /// </para>
+    /// Never throws.
+    /// </summary>
+    private static readonly IComparer<string> CleanName = Comparer<string>.Create(
+        static (left, right) =>
+        {
+            left ??= string.Empty;
+            right ??= string.Empty;
+            if (left.Length == right.Length)
+                return 0;
+            bool leftLonger = left.Length > right.Length;
+            string longer = leftLonger ? left : right;
+            string shorter = leftLonger ? right : left;
+            // Only a genuine chain separates the two; anything else is a tie.
+            if (!longer.StartsWith(shorter, StringComparison.OrdinalIgnoreCase))
+                return 0;
+            return left.Length.CompareTo(right.Length);
+        });
+
+    /// <summary>
+    /// One scored row, before ordering. Both rankers produce these, so the
+    /// whole-disk list and the deeper (subfolder) list are ordered by the
+    /// SAME code and can never disagree about two equally good rows
+    /// (owner requirement 2026-11-25: "the subfolder should have the exact
+    /// same search and ordering as Global Search").
+    /// </summary>
+    internal readonly record struct RankedRow(
+        SearchResult Result, int Tier, int MatchedWords, int Closeness, int Position, int Usage);
+
+    /// <summary>
+    /// THE ordering chain — one owner for every ranked surface. Keys, first
+    /// wins: band (name above path) → usage → tier → matched words → closeness
+    /// → position → clean name → [Shortest-path total length] → name A→Z →
+    /// full path (when <paramref name="matchPath"/>). Never throws.
+    /// </summary>
+    internal static IReadOnlyList<SearchResult> OrderRows(
+        IEnumerable<RankedRow> scored, int maxResults, bool matchPath,
+        GlobalSearchOrder order = GlobalSearchOrder.Relevance,
+        int pathBandStart = PathPhrase)
+    {
+        if (scored is null) throw new ArgumentNullException(nameof(scored));
+        if (maxResults <= 0)
+            throw new ArgumentOutOfRangeException(nameof(maxResults), "Must be positive.");
+
+        IOrderedEnumerable<RankedRow> ordered = scored
+            // Band first: every name match (the OR partials included) stays
+            // above every path-only row. <paramref name="pathBandStart"/> is
+            // the first tier that counts as a path-only match; the whole-disk
+            // ranker uses PathPhrase, the deeper (subfolder) ranker its own
+            // first relative-path tier, so each keeps its vocabulary and both
+            // still get one chain.
+            .OrderBy(t => t.Tier < pathBandStart ? 0 : 1)
+            // INSIDE the band the owner's own opens lead, in Recent order
+            // (rule 16): a name match he uses must never be buried under
+            // hundreds of identical names he never opened. A path-only row
+            // still cannot rise above a name match — the band key above holds.
+            .ThenBy(t => t.Usage)
+            .ThenBy(t => t.Tier)
+            .ThenByDescending(t => t.MatchedWords)
+            .ThenBy(t => t.Closeness)
+            // Then the earliest match wins: the file actually called X sits
+            // above a file with X buried in the middle of its name (owner
+            // report 2026-11-16: MonitorManager.exe under
+            // ..._monitormanager.exe_-_Everything.png).
+            .ThenBy(t => t.Position)
+            // Then the CLEAN name: when one name is the other plus trailing
+            // noise, the clean one leads (owner report 2026-11-25:
+            // `FinancialStatementsApp` painted under
+            // `.grok\...\financialstatementsapp-01a84ce0`). Raw name length
+            // was tried first and reordered documented tables (`Publishing`
+            // beat `publish.cmd`) because it fires on every tie; this key only
+            // fires on a prefix chain. Path-only rows score empty, so the path
+            // band is never reordered.
+            .ThenBy(t => t.Tier < pathBandStart ? t.Result.Name : string.Empty, CleanName);
+        if (order == GlobalSearchOrder.ShortestPath)
+        {
+            // The owner's Shortest path option (2026-11-22): between equally
+            // good matches the shallowest total path comes first. It replaces
+            // only the alphabetical fallback, so no match-quality key above it
+            // is ever displaced.
+            ordered = ordered.ThenBy(t => PathLengthOf(t.Result.FullPath));
+        }
+        ordered = ordered
+            // Only after that, alphabetical.
+            .ThenBy(t => t.Result.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(t => t.Result.Name, StringComparer.Ordinal);
+        if (matchPath)
+        {
+            ordered = ordered
+                .ThenBy(t => t.Result.FullPath, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(t => t.Result.FullPath, StringComparer.Ordinal);
+        }
+        return ordered
+            .Take(maxResults)
+            .Select(t => t.Result)
+            .ToList();
+    }
+
     // One ordered vocabulary for the whole app (see the class table). Lower
     // ranks first; a name match is ALWAYS a lower rank than any path-only one.
     private const int NameExact = 0;
@@ -138,12 +250,16 @@ public static class SearchResultRanker
     /// <summary>
     /// Name rank after the kind word has dropped the other kind.
     /// A conflict lists nothing. A kind word alone is alphabetical.
+    /// <paramref name="order"/> is the owner's Best match / Shortest path
+    /// choice. It reaches the Explorer popup too (owner decision 2026-11-25):
+    /// the preference is a sorting preference, so it applies wherever the same
+    /// ranking is used — Global Search and the popup can no longer disagree.
     /// </summary>
     public static IReadOnlyList<SearchResult> ShapeParsed(
-        IEnumerable<SearchResult> candidates, ParsedSearch parsed, int maxResults)
+        IEnumerable<SearchResult> candidates, ParsedSearch parsed, int maxResults,
+        GlobalSearchOrder order = GlobalSearchOrder.Relevance)
     {
-        if (candidates is null)
-            throw new ArgumentNullException(nameof(candidates));
+        if (candidates is null) throw new ArgumentNullException(nameof(candidates));
         if (parsed.IsConflict)
             return Array.Empty<SearchResult>();
 
@@ -163,11 +279,11 @@ public static class SearchResultRanker
         {
             if (parsed.Kind == SearchKind.Any)
                 throw new ArgumentException("Query text must be non-empty.", nameof(parsed));
-            return ShapeAll(kept, maxResults);
+            return ShapeAll(kept, maxResults, order: order);
         }
         if (parsed.Words.Count == 1)
-            return Shape(kept, parsed.Words[0], maxResults);
-        return Shape(kept, parsed.Words, SearchMatchMode.And, maxResults);
+            return Shape(kept, parsed.Words[0], maxResults, order: order);
+        return Shape(kept, parsed.Words, SearchMatchMode.And, maxResults, order: order);
     }
 
     /// <summary>
@@ -207,7 +323,7 @@ public static class SearchResultRanker
         // tiers below are unreachable when only one word exists.
         bool orMode = mode == SearchMatchMode.Or && words.Count > 1;
 
-        var scored = new List<(SearchResult Result, int Tier, int MatchedWords, int Closeness, int Position, int Usage)>();
+        var scored = new List<RankedRow>();
         foreach (var r in candidates)
         {
             if (r is null)
@@ -224,50 +340,13 @@ public static class SearchResultRanker
                     closeness = PathCloseness(r.FullPath, words, phrase);
             }
             if (tier >= 0)
-                scored.Add((r, tier, matchedWords, closeness,
+                scored.Add(new RankedRow(r, tier, matchedWords, closeness,
                     MatchPosition(tier < PathPhrase ? r.Name : r.FullPath, words, phrase),
                     UsageOf(usageRank, r.FullPath)));
         }
 
-        IOrderedEnumerable<(SearchResult Result, int Tier, int MatchedWords, int Closeness, int Position, int Usage)> ordered = scored
-            // Band first: every name match (the OR partials included) stays
-            // above every path-only row.
-            .OrderBy(t => t.Tier < PathPhrase ? 0 : 1)
-            // INSIDE the band the owner's own opens lead, in Recent order
-            // (rule 16): a name match he uses must never be buried under
-            // hundreds of identical names he never opened. A path-only row
-            // still cannot rise above a name match — the band key above holds.
-            .ThenBy(t => t.Usage)
-            .ThenBy(t => t.Tier)
-            .ThenByDescending(t => t.MatchedWords)
-            .ThenBy(t => t.Closeness)
-            // Then the earliest match wins: the file actually called X sits
-            // above a file with X buried in the middle of its name (owner
-            // report 2026-11-16: MonitorManager.exe under
-            // ..._monitormanager.exe_-_Everything.png).
-            .ThenBy(t => t.Position);
-        if (order == GlobalSearchOrder.ShortestPath)
-        {
-            // The owner's Shortest path option (2026-11-22): between equally
-            // good matches the shallowest total path comes first. It replaces
-            // only the alphabetical fallback, so no match-quality key above it
-            // is ever displaced.
-            ordered = ordered.ThenBy(t => PathLengthOf(t.Result.FullPath));
-        }
-        ordered = ordered
-            // Only after that, alphabetical.
-            .ThenBy(t => t.Result.Name, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(t => t.Result.Name, StringComparer.Ordinal);
-        if (matchPath)
-        {
-            ordered = ordered
-                .ThenBy(t => t.Result.FullPath, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(t => t.Result.FullPath, StringComparer.Ordinal);
-        }
-        return ordered
-            .Take(maxResults)
-            .Select(t => t.Result)
-            .ToList();
+        // One ordering owner for every surface.
+        return OrderRows(scored, maxResults, matchPath, order);
     }
 
     /// <summary>
@@ -461,7 +540,7 @@ public static class SearchResultRanker
     }
 
     /// <summary>How many typed words this name contains (wildcards count as a hit).</summary>
-    private static int NameWordsMatched(string? name, IReadOnlyList<string> words)
+    internal static int NameWordsMatched(string? name, IReadOnlyList<string> words)
     {
         int count = 0;
         foreach (string word in words)

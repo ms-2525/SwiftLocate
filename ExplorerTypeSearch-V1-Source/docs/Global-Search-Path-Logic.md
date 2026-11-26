@@ -50,7 +50,15 @@ behaviour unchanged.
    `Rebuild-SwiftLocate.cmd`). Inside one tier the **earliest match
    wins**: the file actually called `X` sits above a file with `X` buried in
    the middle of its name (owner report 2026-11-16: `MonitorManager.exe` was
-   painted under `…_Everything_monitormanager.exe_-_Everything.png`), and only
+   painted under `…_Everything_monitormanager.exe_-_Everything.png`), then the
+   **clean name**: when one name is the other plus trailing noise, the short
+   one leads — the real folder `FinancialStatementsApp` above
+   `.grok\…\financialstatementsapp-01a84ce0` (owner report 2026-11-25). That
+   key fires **only** on a prefix chain, so unrelated names keep plain
+   alphabetical order (raw name *length* was rejected: it reorders
+   `publish.cmd` under `Publishing` and the documented GST tables). For
+   `globalSearch.order` = `shortestPath`, the total path length then replaces
+   the alphabetical fallback; and only
    then alphabetical. Inside the path band the order is
    phrase → same order → any order, and then the match **nearest the row's own
    name** wins (fzf's `pathname` tiebreak: `…\ShareX\Screenshots` beats

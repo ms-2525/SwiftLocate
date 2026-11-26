@@ -476,6 +476,14 @@ file-name matches only (ground truth regardless of SDK path-matching),
 names starting with the query first, then alphabetical
 (case-insensitive, ordinal tiebreak), capped at the requested count.
 
+The Explorer popup therefore ranks on **match quality alone**. Recent usage
+(Global Search's `usageRank` lead, `docs/Recent-Logic.md` rule 16) is
+intentionally **not** applied on any popup surface — Explorer type-to-search,
+Open/Save dialog search, file-picker search, or the subfolder block (owner
+decision 2026-11-25). The popup answers "what in this folder matches what I
+typed"; Global Search answers "what do I use most, across the disk". A row's
+open-count badge is display only and never re-sorts.
+
 ## 9.2 Query configuration
 
 V1:
