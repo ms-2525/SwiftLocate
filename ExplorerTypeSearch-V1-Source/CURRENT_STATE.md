@@ -18,7 +18,7 @@
 | `SwiftLocate-Release-v13.2.0-win-x64.zip` (479 entries) | 90,740,016 | `08304ce83b67dd5a52cdefbc05f03cf3c277bac4e3156ab2de1315fef5b6e077` |
 | `SwiftLocate-Dev-v13.2.0-win-x64.zip` (479 entries) | 90,786,975 | `713fc344fd150bad6f9e78037c770653c2cf4938bd30ee973c04897522c47323` |
 
-Both exes: `ProductVersion 13.2.0+ea8943d6d98c8ac7c1ce94e8723ed10801b28465`, `FileVersion 13.2.0.0`. Both publish folders hold 480 files. GitHub's recorded asset digests match these SHA256 values byte-for-byte. Release page: https://github.com/ms-2525/SwiftLocate/releases/tag/v13.2.0
+Both exes: `ProductVersion 13.2.0+ea8943d6d98c8ac7c1ce94e8723ed10801b28465`, `FileVersion 13.2.0.0`. Both publish folders hold 480 files. GitHub's recorded asset digests match these SHA256 values byte-for-byte. Release page: https://github.com/ms-2525/SwiftLocate/releases/tag/v13.2.0. The `v13.2.0` tag was moved forward to the notes-only save that records this release, so the tag and `origin/main` point at the same save; the program files are unchanged from the build commit `ea8943d`.
 
 ## 2026-11-22 — Rebuild `.cmd` printed the wrong verdict (bug fix, verified)
 

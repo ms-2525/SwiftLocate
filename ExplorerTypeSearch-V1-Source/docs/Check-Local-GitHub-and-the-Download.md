@@ -275,13 +275,13 @@ git ls-remote --tags origin
 
 What it does: lists labels on GitHub and the save id each label is stuck to.
 
-Example shape:
+Example shape (the id is whatever save the label is stuck to; for this project it must equal `origin/main`):
 
 ```text
-ea8943d6d98c8ac7c1ce94e8723ed10801b28465    refs/tags/v13.2.0
+this save id must equal origin/main    refs/tags/v13.2.0
 ```
 
-The long id must be identical to `origin/main` if that label is meant to mean “the latest save.” Older labels were removed on 17/11/2026 and again on 26/11/2026, so `v13.2.0` is the only label. When a newer one is published, the older label and its zips are removed in the same way.
+The long id must be identical to `origin/main` if that label is meant to mean “the latest save.” Older labels were removed on 17/11/2026 and again on 26/11/2026, so `v13.2.0` is the only label. When a newer one is published, the older label and its zips are removed in the same way. The `v13.2.0` label was moved forward onto the notes-only save that follows the build commit `ea8943d`, so `git log --oneline v13.2.0..origin/main` now prints nothing. (Moving a label is allowed only onto the built save or a later save that changed notes and not program files.)
 
 ### How far a label is behind the newest save
 
