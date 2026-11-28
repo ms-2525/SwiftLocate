@@ -66,8 +66,40 @@ public partial class SnippetWindow : Window, ISnippetView
     {
         InitializeComponent();
         PanelDepth.Attach((Grid)Content, RootBorder);
-        TableHeader.Child = BuildTableHeader();
         TriggerBox.Focusable = true;
+        TriggerBox.GotKeyboardFocus += (_, _) => PaintField(TriggerField, true);
+        TriggerBox.LostKeyboardFocus += (_, _) => PaintField(TriggerField, false);
+        ExpansionBox.GotKeyboardFocus += (_, _) => PaintField(ExpansionField, true);
+        ExpansionBox.LostKeyboardFocus += (_, _) => PaintField(ExpansionField, false);
+        AddButton.MouseEnter += (_, _) => PaintPrimary(AddButton, true);
+        AddButton.MouseLeave += (_, _) => PaintPrimary(AddButton, false);
+        SubmitButton.MouseEnter += (_, _) => PaintPrimary(SubmitButton, true);
+        SubmitButton.MouseLeave += (_, _) => PaintPrimary(SubmitButton, false);
+        CancelButton.MouseEnter += (_, _) => CancelButton.Background = AppTheme.Brush("ButtonSecondaryHover");
+        CancelButton.MouseLeave += (_, _) => CancelButton.Background = AppTheme.Brush("ButtonSecondaryBackground");
+    }
+
+    private static void PaintField(Border field, bool focused)
+    {
+        try
+        {
+            if (field is null)
+                return;
+            field.BorderBrush = AppTheme.Brush(focused ? "MatchHighlight" : "QueryBarBorder");
+        }
+        catch { }
+    }
+
+    private static void PaintPrimary(Border button, bool hover)
+    {
+        try
+        {
+            if (button is null)
+                return;
+            button.Background = AppTheme.Brush(hover ? "ButtonPrimaryHover" : "ButtonPrimaryBackground");
+            button.BorderBrush = AppTheme.Brush(hover ? "ButtonPrimaryHover" : "ButtonPrimaryBackground");
+        }
+        catch { }
     }
 
     private static Geometry Freeze(string data)
@@ -148,7 +180,9 @@ public partial class SnippetWindow : Window, ISnippetView
             StatusLine.Text = state.Enabled
                 ? "Type a trigger anywhere."
                 : "Snippets are off. Nothing expands.";
-            StatusLine.Foreground = AppTheme.Brush(state.Enabled ? "SecondaryText" : "MutedText");
+            // OFF is an attention state, so it takes the warm amber the app
+            // already uses for warnings; ON stays a quiet secondary line.
+            StatusLine.Foreground = AppTheme.Brush(state.Enabled ? "SecondaryText" : "FolderOpenForeground");
 
             bool editing = state.EditingTrigger is not null;
             FormTitle.Text = editing ? "Editing " + state.EditingTrigger : "New snippet";
@@ -164,8 +198,6 @@ public partial class SnippetWindow : Window, ISnippetView
 
             RepaintList();
             EmptyText.Visibility = _items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            // The column headings describe rows; with none, the page stays quiet.
-            TableHeader.Visibility = _items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
 
             ErrorText.Text = state.Error ?? string.Empty;
             ErrorText.Visibility = string.IsNullOrEmpty(state.Error)
@@ -176,6 +208,7 @@ public partial class SnippetWindow : Window, ISnippetView
             // §7), and the controller's post-save note covers the closed form.
             _controllerWarning = state.Warning;
             RefreshWarning(_controllerWarning);
+            RefreshDatePreview();
         }
         catch { }
     }
@@ -232,7 +265,10 @@ public partial class SnippetWindow : Window, ISnippetView
         try
         {
             if (_enabled)
+            {
+                EnabledPill.Background = AppTheme.Brush("ButtonSecondaryHover");
                 return;
+            }
             EnabledPill.Background = AppTheme.Brush("ButtonSecondaryHover");
             EnabledPillText.Foreground = AppTheme.Brush("PrimaryText");
         }
@@ -245,56 +281,18 @@ public partial class SnippetWindow : Window, ISnippetView
     }
 
     /// <summary>
-    /// The three columns every table row and the one column-heading row share.
-    /// Declared once: a heading can never drift off its column. State is not a
-    /// column: the group heading already names it, and the ON / PAUSE chip is
-    /// one of the row's actions.
+    /// The three columns every table row shares. State is not a column: the
+    /// group heading already names it, and the ON / PAUSE chip is one of the
+    /// row's actions.
     /// </summary>
-    private static readonly double TriggerColumnWidth = 300;
-    private static readonly double ActionsColumnWidth = 118;
+    private static readonly double TriggerColumnWidth = 260;
+    private static readonly double ActionsColumnWidth = 196;
 
     private static void AddTableColumns(Grid grid)
     {
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(TriggerColumnWidth) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ActionsColumnWidth) });
-    }
-
-    private static TextBlock ColumnHeading(string text)
-    {
-        return new TextBlock
-        {
-            Text = text,
-            FontSize = AppTheme.FontSize("MetaFontSize", 10),
-            FontWeight = FontWeights.Medium,
-            Foreground = AppTheme.Brush("HintText"),
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-    }
-
-    /// <summary>
-    /// The sticky heading row above the scrolling list (TRIGGER · EXPANSION ·
-    /// STATE · ACTIONS), built from the same columns as every row.
-    /// </summary>
-    private static Grid BuildTableHeader()
-    {
-        var grid = new Grid();
-        AddTableColumns(grid);
-        for (int column = 0; column < 3; column++)
-        {
-            TextBlock heading = ColumnHeading(column switch
-            {
-                0 => "TRIGGER",
-                1 => "EXPANSION",
-                _ => "ACTIONS",
-            });
-            // Keep the headings off the chip and glyphs, like the row content.
-            if (column < 2)
-                heading.Margin = new Thickness(0, 0, 16, 0);
-            Grid.SetColumn(heading, column);
-            grid.Children.Add(heading);
-        }
-        return grid;
     }
 
     /// <summary>
@@ -331,25 +329,53 @@ public partial class SnippetWindow : Window, ISnippetView
     }
 
     /// <summary>
-    /// One group caption: the list-section label the design system already
-    /// names (meta, caps, its own colour), aligned to the trigger column. No
-    /// rules around it — the table already draws a rule above, and a second
-    /// pair turned the top of the list into hatching.
+    /// One group caption: a status dot in the group's own colour, the name in
+    /// secondary and the count muted. Aligned to the trigger column. No rules
+    /// around it — the table already draws a rule above, and a second pair
+    /// turned the top of the list into hatching.
     /// </summary>
     private static Border BuildGroupHeader(string label, string brushToken, int count)
     {
-        var text = new TextBlock
+        var dot = new Border
         {
-            Text = $"{label.ToUpperInvariant()} · {count}",
+            Width = 8,
+            Height = 8,
+            CornerRadius = AppTheme.CornerRadius("ChipCornerRadius", 4),
+            Background = AppTheme.Brush(brushToken),
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false,
+        };
+        var name = new TextBlock
+        {
+            Text = label,
             FontSize = AppTheme.FontSize("MetaFontSize", 10),
-            FontWeight = FontWeights.Medium,
-            Foreground = AppTheme.Brush(brushToken),
+            FontWeight = FontWeights.SemiBold,
+            Foreground = AppTheme.Brush("SecondaryText"),
             VerticalAlignment = VerticalAlignment.Center,
         };
+        var tally = new TextBlock
+        {
+            Text = count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            FontSize = AppTheme.FontSize("MetaFontSize", 10),
+            Foreground = AppTheme.Brush("MutedText"),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(6, 0, 0, 0),
+        };
+        var row = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 0, 0),
+        };
+        row.Children.Add(dot);
+        // Gap between the dot and the label, then the label and its count.
+        name.Margin = new Thickness(8, 0, 0, 0);
+        row.Children.Add(name);
+        row.Children.Add(tally);
         var host = new Border
         {
-            Margin = new Thickness(10, 16, 10, 2),
-            Child = text,
+            Margin = new Thickness(12, 18, 12, 6),
+            Child = row,
         };
         System.Windows.Automation.AutomationProperties.SetName(host, $"{label}, {count}");
         System.Windows.Automation.AutomationProperties.SetAutomationId(
@@ -362,26 +388,28 @@ public partial class SnippetWindow : Window, ISnippetView
         var trigger = new TextBlock
         {
             Text = item.Trigger,
-            FontSize = AppTheme.FontSize("ResultNameFontSize", 14),
+            FontSize = AppTheme.FontSize("BodyFontSize", 13),
             FontWeight = AppTheme.PillFontWeight(),
             Foreground = AppTheme.Brush("MatchHighlight"),
             TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center,
             // 32 characters is the longest trigger; the gap keeps it off the preview.
             Margin = new Thickness(0, 0, 16, 0),
+            ToolTip = item.Trigger,
         };
         var preview = new TextBlock
         {
             Text = PreviewOf(item.Text),
-            FontSize = AppTheme.FontSize("SubPathFontSize", 12),
+            FontSize = AppTheme.FontSize("PathFontSize", 12),
             Foreground = AppTheme.Brush("SecondaryText"),
             TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 16, 0),
+            Margin = new Thickness(0, 1, 16, 0),
+            ToolTip = PreviewOf(item.Text),
         };
 
         var state = BuildPauseChip(item);
-        state.Margin = new Thickness(0, 0, 6, 0);
+        state.Margin = new Thickness(0, 0, 4, 0);
 
         bool armed = string.Equals(item.Trigger, _deleteArmed, StringComparison.Ordinal);
         var actions = new StackPanel
@@ -428,28 +456,14 @@ public partial class SnippetWindow : Window, ISnippetView
         content.Children.Add(trigger);
         content.Children.Add(preview);
         content.Children.Add(actions);
-        if (!lastInGroup)
-        {
-            // A hairline between rows, not a gap: the list reads as one table.
-            var divider = new Border
-            {
-                Height = 1,
-                Background = AppTheme.Brush("DividerBrush"),
-                VerticalAlignment = VerticalAlignment.Bottom,
-                Margin = new Thickness(-10, 0, -10, 0),
-                IsHitTestVisible = false,
-            };
-            Grid.SetColumnSpan(divider, 3);
-            content.Children.Add(divider);
-        }
 
         var row = new Border
         {
-            MinHeight = 44,
-            Padding = new Thickness(10, 5, 10, 5),
+            MinHeight = 56,
+            Padding = new Thickness(12, 8, 8, 8),
             CornerRadius = AppTheme.CornerRadius("RowCornerRadius", 9),
             Child = content,
-            ToolTip = armed ? "Delete this snippet? Choose Delete or Keep." : item.Trigger,
+            ToolTip = armed ? "Delete this snippet? Choose Delete or Keep." : "Click to edit " + item.Trigger,
             SnapsToDevicePixels = true,
             Cursor = Cursors.Hand,
         };
@@ -495,12 +509,13 @@ public partial class SnippetWindow : Window, ISnippetView
         };
         var chip = new Border
         {
-            Height = 20,
-            Padding = new Thickness(7, 0, 7, 0),
+            Height = 24,
+            MinWidth = 58,
+            Padding = new Thickness(10, 0, 10, 0),
             CornerRadius = AppTheme.CornerRadius("ControlCornerRadius", 6),
             BorderThickness = new Thickness(1),
-            Background = AppTheme.Brush(on ? "BrandPillBackground" : "QueryBarBackground"),
-            BorderBrush = AppTheme.Brush(on ? "MatchHighlight" : "PillBorder"),
+            Background = AppTheme.Brush(on ? "BrandPillBackground" : "ButtonSecondaryBackground"),
+            BorderBrush = AppTheme.Brush(on ? "MatchHighlight" : "ButtonSecondaryBorder"),
             Child = label,
             Cursor = Cursors.Hand,
             ToolTip = on
@@ -530,8 +545,8 @@ public partial class SnippetWindow : Window, ISnippetView
         var glyph = new Path
         {
             Data = geometry,
-            Width = 9,
-            Height = 9,
+            Width = 10,
+            Height = 10,
             Stretch = Stretch.Uniform,
             Stroke = AppTheme.Brush(danger ? "CloseGlyph" : "MutedText"),
             StrokeThickness = 1.5,
@@ -543,8 +558,8 @@ public partial class SnippetWindow : Window, ISnippetView
         };
         var button = new Border
         {
-            Width = 22,
-            Height = 20,
+            Width = 28,
+            Height = 28,
             CornerRadius = AppTheme.CornerRadius("ControlCornerRadius", 6),
             BorderThickness = new Thickness(1),
             BorderBrush = Brushes.Transparent,
@@ -600,8 +615,8 @@ public partial class SnippetWindow : Window, ISnippetView
     }
 
     /// <summary>
-    /// One answer on an armed row: Delete (solid red on hover) or Keep.
-    /// Same geometry as the row's chip, so the swap does not resize the row.
+    /// One answer on an armed row: Delete (solid red) or Keep (secondary).
+    /// Same height as the row's chip, so the swap does not resize the row.
     /// </summary>
     private static Border BuildConfirmButton(
         string label, string tooltip, bool danger, string automationId, Action onClick)
@@ -611,18 +626,18 @@ public partial class SnippetWindow : Window, ISnippetView
             Text = label,
             FontSize = AppTheme.FontSize("MetaFontSize", 10),
             FontWeight = AppTheme.PillFontWeight(),
-            Foreground = AppTheme.Brush(danger ? "CloseGlyph" : "SecondaryText"),
+            Foreground = AppTheme.Brush(danger ? "DangerButtonForeground" : "SecondaryText"),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
         var button = new Border
         {
-            Height = 24,
-            Padding = new Thickness(9, 0, 9, 0),
+            Height = 28,
+            Padding = new Thickness(12, 0, 12, 0),
             CornerRadius = AppTheme.CornerRadius("ControlCornerRadius", 6),
             BorderThickness = new Thickness(1),
-            Background = AppTheme.Brush(danger ? "ButtonDangerHover" : "ButtonSecondaryBackground"),
-            BorderBrush = AppTheme.Brush(danger ? "ButtonDangerBorder" : "ButtonSecondaryBorder"),
+            Background = AppTheme.Brush(danger ? "DangerButtonBackground" : "ButtonSecondaryBackground"),
+            BorderBrush = AppTheme.Brush(danger ? "DangerButtonBackground" : "ButtonSecondaryBorder"),
             Child = text,
             ToolTip = tooltip,
             Cursor = Cursors.Hand,
@@ -639,15 +654,16 @@ public partial class SnippetWindow : Window, ISnippetView
         button.MouseEnter += (_, _) =>
         {
             button.Background = AppTheme.Brush(
-                danger ? "DangerButtonBackground" : "ButtonSecondaryHover");
-            text.Foreground = AppTheme.Brush(
-                danger ? "DangerButtonForeground" : "PrimaryText");
+                danger ? "DangerButtonHover" : "ButtonSecondaryHover");
+            if (!danger)
+                text.Foreground = AppTheme.Brush("PrimaryText");
         };
         button.MouseLeave += (_, _) =>
         {
             button.Background = AppTheme.Brush(
-                danger ? "ButtonDangerHover" : "ButtonSecondaryBackground");
-            text.Foreground = AppTheme.Brush(danger ? "CloseGlyph" : "SecondaryText");
+                danger ? "DangerButtonBackground" : "ButtonSecondaryBackground");
+            if (!danger)
+                text.Foreground = AppTheme.Brush("SecondaryText");
         };
         return button;
     }
@@ -688,12 +704,22 @@ public partial class SnippetWindow : Window, ISnippetView
     /// </summary>
     private void CloseHotspot_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
     {
-        try { CloseGlyphIcon.Stroke = AppTheme.Brush("CloseGlyphHover"); } catch { }
+        try
+        {
+            CloseGlyphIcon.Stroke = AppTheme.Brush("CloseGlyphHover");
+            CloseHotspot.Background = AppTheme.Brush("ButtonDangerHover");
+        }
+        catch { }
     }
 
     private void CloseHotspot_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
     {
-        try { CloseGlyphIcon.Stroke = AppTheme.Brush("CloseGlyph"); } catch { }
+        try
+        {
+            CloseGlyphIcon.Stroke = AppTheme.Brush("CloseGlyph");
+            CloseHotspot.Background = System.Windows.Media.Brushes.Transparent;
+        }
+        catch { }
     }
 
     private void EnabledPill_Click(object sender, MouseButtonEventArgs e)
@@ -731,6 +757,7 @@ public partial class SnippetWindow : Window, ISnippetView
                 ? Visibility.Visible
                 : Visibility.Collapsed;
             RefreshDraftState();
+            RefreshDatePreview();
         }
         catch { }
     }
@@ -806,6 +833,57 @@ public partial class SnippetWindow : Window, ISnippetView
         catch { }
     }
 
+    /// <summary>
+    /// Live date/time preview (docs/Snippets-Logic.md rule 15): while the
+    /// expansion holds a {date}/{time} variable, the line under the box shows
+    /// what typing it right now would produce. View-local, like the duplicate
+    /// hint — the controller never sees it. Never throws.
+    /// </summary>
+    private void RefreshDatePreview()
+    {
+        try
+        {
+            if (DatePreview is null || DateHelpCard is null)
+                return;
+            if (AddCard.Visibility != Visibility.Visible)
+            {
+                DatePreview.Visibility = Visibility.Collapsed;
+                DateHelpCard.Visibility = Visibility.Collapsed;
+                return;
+            }
+            string text = ExpansionBox.Text ?? string.Empty;
+            if (!SnippetDateTime.HasVariable(text))
+            {
+                DatePreview.Visibility = Visibility.Collapsed;
+                return;
+            }
+            string resolved;
+            try
+            {
+                resolved = SnippetDateTime.Resolve(text, DateTime.Now);
+            }
+            catch
+            {
+                resolved = text;
+            }
+            DatePreview.Text = "Will type: " + PreviewOf(resolved);
+            DatePreview.Visibility = Visibility.Visible;
+        }
+        catch { }
+    }
+
+    private void Info_Click(object sender, MouseButtonEventArgs e)
+    {
+        try
+        {
+            e.Handled = true;
+            DateHelpCard.Visibility = DateHelpCard.Visibility == Visibility.Visible
+                ? Visibility.Collapsed
+                : Visibility.Visible;
+        }
+        catch { }
+    }
+
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         try
@@ -813,9 +891,12 @@ public partial class SnippetWindow : Window, ISnippetView
             if (e.Key == Key.Escape)
             {
                 e.Handled = true;
-                // Innermost first: an armed delete, then the form, then the page.
+                // Innermost first: an armed delete, the format help, then the
+                // form, then the page.
                 if (_deleteArmed is not null)
                     ArmDelete(null);
+                else if (DateHelpCard.Visibility == Visibility.Visible)
+                    DateHelpCard.Visibility = Visibility.Collapsed;
                 else if (AddCard.Visibility == Visibility.Visible)
                     EditCancelled?.Invoke(this, EventArgs.Empty);
                 else

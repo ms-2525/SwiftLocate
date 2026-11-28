@@ -168,12 +168,9 @@
                 </ScrollViewer>
                 <Border x:Name="PanelEmptyState"
                         AutomationProperties.AutomationId="ExplorerTypeSearch.FolderPanelEmptyState"
-                        Style="{StaticResource AppEmptyState}"
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Center">
+                        Style="{StaticResource AppEmptyState}">
                     <TextBlock x:Name="PanelEmptyText"
                                Text="No folders yet"
-                               FontSize="{StaticResource PathFontSize}"
                                Style="{StaticResource AppEmptyStateText}"/>
                 </Border>
             </Grid>
@@ -258,7 +255,6 @@
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <Border Grid.Column="0"
                                 Width="26" Height="26"
@@ -286,11 +282,6 @@
                                    Foreground="{StaticResource FolderFavouriteForeground}"
                                    VerticalAlignment="Center"
                                    Margin="10,0,0,0"/>
-                        <TextBlock x:Name="FavouritesPageCount"
-                                   Grid.Column="3"
-                                   FontSize="{StaticResource StatusCountFontSize}"
-                                   Foreground="{StaticResource HintText}"
-                                   VerticalAlignment="Center"/>
                     </Grid>
                 </Border>
 
@@ -324,7 +315,7 @@
                                               Padding="0,0,8,0">
                                     <Grid VerticalAlignment="Center">
                                         <Border x:Name="FavouriteAddSelection"
-                                                Height="{StaticResource QueryFontSize}"
+                                                Height="{StaticResource PathFontSize}"
                                                 HorizontalAlignment="Left"
                                                 VerticalAlignment="Center"
                                                 Background="{StaticResource MatchHighlight}"
@@ -337,7 +328,7 @@
                                                  Background="Transparent"
                                                  BorderThickness="0"
                                                  Foreground="{StaticResource QueryTextForeground}"
-                                                 FontSize="{StaticResource QueryFontSize}"
+                                                 FontSize="{StaticResource PathFontSize}"
                                                  VerticalAlignment="Center"
                                                  VerticalContentAlignment="Center"
                                                  HorizontalAlignment="Left"
@@ -351,7 +342,7 @@
                                         <ui:InsertionCaret x:Name="FavouriteAddCaret"
                                                            AutomationProperties.AutomationId="ExplorerTypeSearch.FolderPanelFavouriteAddCaret"
                                                            Fill="{StaticResource MatchHighlight}"
-                                                           Height="{StaticResource QueryFontSize}"
+                                                           Height="{StaticResource PathFontSize}"
                                                            VerticalAlignment="Center"
                                                            HorizontalAlignment="Left"
                                                            Visibility="Collapsed"
@@ -360,7 +351,7 @@
                                 </ScrollViewer>
                                 <TextBlock x:Name="FavouriteAddPlaceholder"
                                            Text="Type or paste a folder path"
-                                           FontSize="{StaticResource QueryFontSize}"
+                                           FontSize="{StaticResource PathFontSize}"
                                            Foreground="{StaticResource HintText}"
                                            IsHitTestVisible="False"
                                            VerticalAlignment="Center"/>

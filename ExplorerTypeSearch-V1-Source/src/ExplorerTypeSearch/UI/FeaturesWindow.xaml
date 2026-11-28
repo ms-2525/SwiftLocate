@@ -27,7 +27,6 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
-                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             <DockPanel Grid.Row="0"
                        Margin="4,2,4,8"
@@ -94,7 +93,7 @@
                           VerticalScrollBarVisibility="Auto"
                           Focusable="False">
                 <!-- Hint BELOW the ScrollViewer clip (a clip alone disables
-                     ClearType) — the root Border hint covers title/footer. -->
+                     ClearType) — the root Border hint covers the title. -->
                 <StackPanel RenderOptions.ClearTypeHint="Enabled">
                     <TextBlock Text="1 · Search the current folder"
                                FontSize="{StaticResource ResultNameFontSize}"
@@ -146,7 +145,7 @@
                                Foreground="{StaticResource PrimaryText}"
                                TextWrapping="Wrap"/>
                     <TextBlock x:Name="FeaturesBody4"
-                               Text="Press Ctrl twice anywhere to open Global Search. It shows your favourite folders, then recent ones, then matches from the whole PC. Type a name to filter; every word also matches the folders in a row's path. Put ~ anywhere in the box to match names only. folder: lists only folders and file: lists only files. Enter opens the highlighted row — a folder jumps to it, a file opens in its usual program. If that folder is already showing in a normal single-tab Explorer window, that window comes to the front instead of a second one; a window with two or more tabs always opens a new window. Ctrl+Enter shows the folder that contains the row, Ctrl+K (or right-click) opens the action menu, Ctrl+C copies the path (or the selected text), Ctrl+Shift+C copies the path in quotes, and Alt+Enter shows Windows Properties. Esc closes it, and clicking outside it closes it too. Type @recent as the first word to see the files and folders you have opened from Global Search, most-opened first; more words narrow that list, and it starts empty. Rows you have opened before show a small circle with the number of times (99+ once it passes 99); rows you never opened show nothing, and only opens made from Global Search count. Clear recent in settings forgets that list only, with no undo. Both words are yours to rename in Global Search settings, and the same words work in the Explorer search box. Type snippets, mylists, myaliases, favourites or excluded on its own and a row at the top opens that page; your matching files and folders still show below it, and the same five words are listed in settings."
+                               Text="Press Ctrl twice anywhere to open Global Search. It shows your favourite folders, then recent ones, then matches from the whole PC. Type a name to filter; every word also matches the folders in a row's path. Put ~ anywhere in the box to match names only. folder: lists only folders and file: lists only files. Enter opens the highlighted row — a folder jumps to it, a file opens in its usual program. If that folder is already showing in a normal single-tab Explorer window, that window comes to the front instead of a second one; a window with two or more tabs always opens a new window. Ctrl+Enter shows the folder that contains the row, Ctrl+K (or right-click) opens the action menu, Ctrl+C copies the path (or the selected text), Ctrl+Shift+C copies the path in quotes, and Alt+Enter shows Windows Properties. Esc closes it, and clicking outside it closes it too. Type @recent as the first word to see the files and folders you have opened from Global Search, most-opened first; more words narrow that list, and it starts empty. Rows you have opened before show a small circle with the number of times (99+ once it passes 99); rows you never opened show nothing, and only opens made from Global Search count. Clear recent in settings forgets that list only, with no undo. Both words are yours to rename in Global Search settings, and the same words work in the Explorer search box. Type snippets, mylists, myaliases, favourites, excluded or settings on its own and a row at the top opens that page; your matching files and folders still show below it, and the same six words are listed in settings."
                                FontSize="{StaticResource StatusFontSize}"
                                Foreground="{StaticResource SecondaryText}"
                                TextWrapping="Wrap"
@@ -176,12 +175,6 @@
                                Margin="0,2,0,4"/>
                 </StackPanel>
             </ScrollViewer>
-            <TextBlock Grid.Row="2"
-                       Text="{StaticResource ProductDisplayName}"
-                       FontSize="{StaticResource PillFontSize}"
-                       Foreground="{StaticResource HintText}"
-                       HorizontalAlignment="Center"
-                       Margin="0,8,0,0"/>
         </Grid>
     </Border>
 </Window>

@@ -2097,10 +2097,13 @@ public sealed class GlobalSearchController : IDisposable
 
     /// <summary>
     /// A command row's Enter/click (docs/Search-Commands-Logic.md rule 5): the
-    /// four Global Search pages open right here through their existing open
+    /// five Global Search pages open right here through their existing open
     /// methods; "snippets" closes Global Search first because the Snippets page
     /// is its own focused window. The origin flag is set AFTER the open, so the
-    /// page's Back knows where it came from (rule 6).
+    /// page's Back knows where it came from (rule 6). "settings" opens the
+    /// settings page itself, so Back already returns to the list and the
+    /// origin flag stays cleared (a Manage… opened from there still returns
+    /// to settings).
     /// Never throws.
     /// </summary>
     private void OnCommandRequested(IGlobalSearchView view, string word)
@@ -2118,6 +2121,24 @@ public sealed class GlobalSearchController : IDisposable
                 // focus, never the app the owner came from.
                 CloseAfterOpening();
                 try { OpenSnippets?.Invoke(); } catch { }
+                return;
+            }
+            if (command.Page == SearchCommandPage.Settings)
+            {
+                _settingsOpen = true;
+                _favouritesPageOpen = false;
+                _favouritesPageError = null;
+                _exclusionsPageOpen = false;
+                _exclusionsPageError = null;
+                _aliasesPageOpen = false;
+                _aliasesPageError = null;
+                _listsPageOpen = false;
+                _listsPageError = null;
+                _listItemsAlias = null;
+                _listItemsError = null;
+                _commandPage = false;
+                view.SetRecorder(false, null, null);
+                Paint(view);
                 return;
             }
             switch (command.Page)

@@ -108,19 +108,24 @@ public sealed class DiagnosticsToggleTests : IDisposable
                     throw new InvalidOperationException("Diagnostics row must stay open on click");
 
                 var menu = ((Button)popup.FindName("ModeButton")!).ContextMenu;
-                int folderAt = -1, diagAt = -1;
+                int folderAt = -1, diagAt = -1, featuresAt = -1;
                 for (int i = 0; i < menu.Items.Count; i++)
                 {
                     if (menu.Items[i] is MenuItem item)
                     {
                         if (item.Name == "FolderPanelItem")
                             folderAt = i;
+                        if (item.Name == "FeaturesItem")
+                            featuresAt = i;
                         if (item.Name == "DiagnosticsItem")
                             diagAt = i;
                     }
                 }
-                diag = $"folderAt={folderAt} diagAt={diagAt}";
-                if (folderAt < 0 || diagAt != folderAt + 1)
+                diag = $"folderAt={folderAt} featuresAt={featuresAt} diagAt={diagAt}";
+                // Display group (Folder panel) leads; Diagnostics opens the
+                // System group after a divider following Features.
+                if (folderAt < 0 || featuresAt < 0 || diagAt != featuresAt + 2
+                    || menu.Items[featuresAt + 1] is not System.Windows.Controls.Separator)
                     throw new InvalidOperationException(diag);
 
                 int raises = 0;

@@ -96,7 +96,7 @@ public sealed class ControlStyleTests
         Assert.Equal(
             ((SolidColorBrush)AppTheme.Brush("PopupBorder")).Color,
             ((SolidColorBrush)SetterValue(style, Control.BorderBrushProperty)!).Color);
-        Assert.Equal(10.5, SetterValue(style, Control.FontSizeProperty));
+        Assert.Equal(11.0, SetterValue(style, Control.FontSizeProperty));
         Assert.Equal(new Thickness(8, 6, 8, 6), SetterValue(style, Control.PaddingProperty));
         Assert.Equal(false, SetterValue(style, ToolTip.HasDropShadowProperty));
     });

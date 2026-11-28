@@ -131,7 +131,7 @@ public static class SubfolderRanker
         }
 
         IOrderedEnumerable<SearchResult> ordered = order == GlobalSearchOrder.ShortestPath
-            ? scored.OrderBy(PathLengthOf)
+            ? scored.OrderBy(r => SearchResultRanker.PathLengthOf(r.FullPath))
             : scored.OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase);
         return ordered
             .ThenBy(r => order == GlobalSearchOrder.ShortestPath ? string.Empty : r.Name,
@@ -140,14 +140,6 @@ public static class SubfolderRanker
             .Take(maxResults)
             .ToList();
     }
-
-    /// <summary>
-    /// Total length of a path, trailing separator ignored — the same key the
-    /// whole-disk ranker uses for the owner's Shortest path option, so a
-    /// kind-only deeper list and a kind-only Global Search list agree.
-    /// </summary>
-    private static int PathLengthOf(SearchResult row) =>
-        (row.FullPath ?? string.Empty).TrimEnd('\\', '/').Length;
 
     /// <summary>
     /// OR fan-out already searched one word at a time. Put every direct

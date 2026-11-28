@@ -277,7 +277,8 @@ public sealed class FolderPanelWindowRenderTests : IDisposable
                 if (!row.StaysOpenOnClick)
                     throw new InvalidOperationException("Folder-panel row must stay open on click");
 
-                // Order: directly after Include subfolders.
+                // Order: Search group (Mode, Max results, Subfolders), a divider,
+                // then the Display group led by the Folder-panel row.
                 var menu = ((Button)popup.FindName("ModeButton")!).ContextMenu;
                 int subfoldersAt = -1, folderAt = -1;
                 for (int i = 0; i < menu.Items.Count; i++)
@@ -291,7 +292,8 @@ public sealed class FolderPanelWindowRenderTests : IDisposable
                     }
                 }
                 diag = $"subfoldersAt={subfoldersAt} folderAt={folderAt}";
-                if (subfoldersAt < 0 || folderAt != subfoldersAt + 1)
+                if (subfoldersAt < 0 || folderAt != subfoldersAt + 2
+                    || menu.Items[subfoldersAt + 1] is not System.Windows.Controls.Separator)
                     throw new InvalidOperationException(diag);
 
                 // Paint path (controller-driven, never raises).

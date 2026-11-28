@@ -192,7 +192,7 @@
                                            ui:HighlightPartsBehavior.GapBrush="{StaticResource SubPathForeground}"
                                            ui:HighlightPartsBehavior.Parts="{Binding PathParts}"/>
                                 <!-- SUBFOLDER-EXT: end — delete with the Subfolder feature -->
-                            </StackPanel>
+                             </StackPanel>
                             <!-- Extension pill (preview.html .extension): the
                                  category colors resolve from App.xaml
                                  Pill*Background/Pill*Foreground tokens via
@@ -481,54 +481,6 @@
                                         </Grid>
                                     </MenuItem.Header>
                                 </MenuItem>
-                                <!-- Same two-line + pill chrome as the match-mode
-                                     row: this MenuItem template has no check glyph,
-                                     so ON/OFF is the visible tick. -->
-                                <MenuItem x:Name="StartOnLoginItem"
-                                          AutomationProperties.AutomationId="ExplorerTypeSearch.StartOnLogin"
-                                          AutomationProperties.Name="Start on login"
-                                          StaysOpenOnClick="True"
-                                          Click="StartOnLoginItem_Click">
-                                    <MenuItem.Header>
-                                        <Grid MinWidth="{StaticResource MenuRowMinWidth}">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel Grid.Column="0"
-                                                        VerticalAlignment="Center">
-                                                <TextBlock x:Name="StartOnLoginTitle"
-                                                           Text="Start on login"
-                                                           FontSize="{StaticResource ResultNameFontSize}"
-                                                           FontWeight="{StaticResource TitleFontWeight}"
-                                                           Foreground="{StaticResource PrimaryText}"/>
-                                                <TextBlock x:Name="StartOnLoginSubtitle"
-                                                           Text="OFF · Click to turn on"
-                                                           FontSize="{StaticResource StatusFontSize}"
-                                                           Foreground="{StaticResource HintText}"
-                                                           Margin="{StaticResource MenuRowSubtitleMargin}"/>
-                                            </StackPanel>
-                                            <Border Grid.Column="1"
-                                                    MinWidth="{StaticResource PillMinWidth}"
-                                                    Height="{StaticResource PillHeight}"
-                                                    Padding="{StaticResource PillPadding}"
-                                                    Margin="{StaticResource MenuRowPillMargin}"
-                                                    Background="{StaticResource SelectedBackground}"
-                                                    BorderBrush="{StaticResource QueryBarBorder}"
-                                                    BorderThickness="1"
-                                                    CornerRadius="{StaticResource SmallCornerRadius}"
-                                                    VerticalAlignment="Center">
-                                                <TextBlock x:Name="StartOnLoginPillText"
-                                                           Text="OFF"
-                                                           FontSize="{StaticResource PillFontSize}"
-                                                           FontWeight="{StaticResource PillFontWeight}"
-                                                           Foreground="{StaticResource PrimaryText}"
-                                                           HorizontalAlignment="Center"
-                                                           VerticalAlignment="Center"/>
-                                            </Border>
-                                        </Grid>
-                                    </MenuItem.Header>
-                                </MenuItem>
                                 <!-- Same two-line + pill chrome as the siblings above:
                                       title + subtitle on the left, value pill on
                                       the right. The slider below (with −/+ steppers)
@@ -741,7 +693,8 @@
                                     </MenuItem.Header>
                                 </MenuItem>
                                 <!-- SUBFOLDER-EXT: end — delete with the Subfolder feature -->
-                                <MenuItem x:Name="FolderPanelItem"
+                                <Separator Background="{StaticResource DividerBrush}" Margin="10,4"/>
+                                 <MenuItem x:Name="FolderPanelItem"
                                           AutomationProperties.AutomationId="ExplorerTypeSearch.FolderPanelMenu"
                                           AutomationProperties.Name="Folder panel"
                                           StaysOpenOnClick="True"
@@ -782,111 +735,6 @@
                                                            HorizontalAlignment="Center"
                                                            VerticalAlignment="Center"
                                                            AutomationProperties.AutomationId="ExplorerTypeSearch.FolderPanelToggle"/>
-                                            </Border>
-                                        </Grid>
-                                    </MenuItem.Header>
-                                </MenuItem>
-                                <!-- Diagnostics (session-only log-level switch):
-                                      same two-line + pill toggle chrome as the
-                                      rows above. ON lifts the live log level
-                                      to Debug so per-keystroke classification
-                                      reaches log.md while a flaky window is
-                                      reproduced; OFF (or any restart) drops
-                                      back to Information. Pure view. -->
-                                <MenuItem x:Name="DiagnosticsItem"
-                                          AutomationProperties.AutomationId="ExplorerTypeSearch.DiagnosticsMenu"
-                                          AutomationProperties.Name="Diagnostics"
-                                          StaysOpenOnClick="True"
-                                          Click="DiagnosticsItem_Click">
-                                    <MenuItem.Header>
-                                        <Grid MinWidth="{StaticResource MenuRowMinWidth}">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                                <TextBlock x:Name="DiagnosticsTitle"
-                                                           Text="Diagnostics"
-                                                           FontSize="{StaticResource ResultNameFontSize}"
-                                                           FontWeight="{StaticResource TitleFontWeight}"
-                                                           Foreground="{StaticResource PrimaryText}"/>
-                                                <TextBlock x:Name="DiagnosticsSubtitle"
-                                                           Text="OFF · Turn on to log"
-                                                           FontSize="{StaticResource StatusFontSize}"
-                                                           Foreground="{StaticResource HintText}"
-                                                           Margin="{StaticResource MenuRowSubtitleMargin}"/>
-                                            </StackPanel>
-                                            <Border Grid.Column="1"
-                                                    MinWidth="{StaticResource PillMinWidth}"
-                                                    Height="{StaticResource PillHeight}"
-                                                    Padding="{StaticResource PillPadding}"
-                                                    Margin="{StaticResource MenuRowPillMargin}"
-                                                    Background="{StaticResource SelectedBackground}"
-                                                    BorderBrush="{StaticResource QueryBarBorder}"
-                                                    BorderThickness="1"
-                                                    CornerRadius="{StaticResource SmallCornerRadius}"
-                                                    VerticalAlignment="Center">
-                                                <TextBlock x:Name="DiagnosticsPillText"
-                                                           Text="OFF"
-                                                           FontSize="{StaticResource PillFontSize}"
-                                                           FontWeight="{StaticResource PillFontWeight}"
-                                                           Foreground="{StaticResource PrimaryText}"
-                                                           HorizontalAlignment="Center"
-                                                           VerticalAlignment="Center"
-                                                            AutomationProperties.AutomationId="ExplorerTypeSearch.DiagnosticsToggle"/>
-                                            </Border>
-                                        </Grid>
-                                    </MenuItem.Header>
-                                </MenuItem>
-                                <!-- Global Search (separate component):
-                                      one master ON/OFF. OFF removes its shortcut
-                                      and window; the shared Favourites and History
-                                      lists stay saved. Opens its settings page.
-                                      AFTER Diagnostics on purpose: the documented
-                                      Folder-panel → Diagnostics adjacency stays
-                                      untouched. -->
-                                <MenuItem x:Name="GlobalSearchItem"
-                                          AutomationProperties.AutomationId="ExplorerTypeSearch.GlobalSearchMenu"
-                                          AutomationProperties.Name="Global Search"
-                                          Click="GlobalSearchItem_Click">
-                                    <MenuItem.Header>
-                                        <Grid MinWidth="{StaticResource MenuRowMinWidth}">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                                <TextBlock x:Name="GlobalSearchTitle"
-                                                           Text="Global Search"
-                                                           FontSize="{StaticResource ResultNameFontSize}"
-                                                           FontWeight="{StaticResource TitleFontWeight}"
-                                                           Foreground="{StaticResource PrimaryText}"/>
-                                                <TextBlock x:Name="GlobalSearchSubtitle"
-                                                           Text="OFF · Click to open its settings"
-                                                           FontSize="{StaticResource StatusFontSize}"
-                                                           Foreground="{StaticResource HintText}"
-                                                           Margin="{StaticResource MenuRowSubtitleMargin}"/>
-                                            </StackPanel>
-                                            <Border Grid.Column="1"
-                                                    MinWidth="{StaticResource PillMinWidth}"
-                                                    Height="{StaticResource PillHeight}"
-                                                    Padding="{StaticResource PillPadding}"
-                                                    Margin="{StaticResource MenuRowPillMargin}"
-                                                    Background="{StaticResource SelectedBackground}"
-                                                    BorderBrush="{StaticResource QueryBarBorder}"
-                                                    BorderThickness="1"
-                                                    CornerRadius="{StaticResource SmallCornerRadius}"
-                                                    VerticalAlignment="Center"
-                                                    AutomationProperties.AutomationId="ExplorerTypeSearch.GlobalSearchToggle">
-                                                <Path Width="11" Height="11"
-                                                      Stretch="Uniform"
-                                                      Stroke="{StaticResource PrimaryText}"
-                                                      StrokeThickness="1.4"
-                                                      StrokeStartLineCap="Round"
-                                                      StrokeEndLineCap="Round"
-                                                      HorizontalAlignment="Center"
-                                                      VerticalAlignment="Center"
-                                                      Data="M 6.4,3.8 A 2.6,2.6 0 1,0 6.4,9 A 2.6,2.6 0 1,0 6.4,3.8 Z M 6.4,0.6 L 6.4,2 M 6.4,10.8 L 6.4,12.2 M 0.6,6.4 L 2,6.4 M 10.8,6.4 L 12.2,6.4 M 2.3,2.3 L 3.3,3.3 M 9.5,9.5 L 10.5,10.5 M 10.5,2.3 L 9.5,3.3 M 3.3,9.5 L 2.3,10.5"/>
                                             </Border>
                                         </Grid>
                                     </MenuItem.Header>
@@ -1097,6 +945,61 @@
                                         </StackPanel>
                                     </MenuItem.Header>
                                 </MenuItem>
+                                <Separator Background="{StaticResource DividerBrush}" Margin="10,4"/>
+                                <!-- Global Search (separate component):
+                                      one master ON/OFF. OFF removes its shortcut
+                                      and window; the shared Favourites and History
+                                      lists stay saved. Opens its settings page.
+                                      AFTER Diagnostics on purpose: the documented
+                                      Folder-panel → Diagnostics adjacency stays
+                                      untouched. -->
+                                <MenuItem x:Name="GlobalSearchItem"
+                                          AutomationProperties.AutomationId="ExplorerTypeSearch.GlobalSearchMenu"
+                                          AutomationProperties.Name="Global Search"
+                                          Click="GlobalSearchItem_Click">
+                                    <MenuItem.Header>
+                                        <Grid MinWidth="{StaticResource MenuRowMinWidth}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <TextBlock x:Name="GlobalSearchTitle"
+                                                           Text="Global Search"
+                                                           FontSize="{StaticResource ResultNameFontSize}"
+                                                           FontWeight="{StaticResource TitleFontWeight}"
+                                                           Foreground="{StaticResource PrimaryText}"/>
+                                                <TextBlock x:Name="GlobalSearchSubtitle"
+                                                           Text="OFF · Click to open its settings"
+                                                           FontSize="{StaticResource StatusFontSize}"
+                                                           Foreground="{StaticResource HintText}"
+                                                           Margin="{StaticResource MenuRowSubtitleMargin}"/>
+                                            </StackPanel>
+                                            <Border Grid.Column="1"
+                                                    MinWidth="{StaticResource PillMinWidth}"
+                                                    Height="{StaticResource PillHeight}"
+                                                    Padding="{StaticResource PillPadding}"
+                                                    Margin="{StaticResource MenuRowPillMargin}"
+                                                    Background="{StaticResource SelectedBackground}"
+                                                    BorderBrush="{StaticResource QueryBarBorder}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="{StaticResource SmallCornerRadius}"
+                                                    VerticalAlignment="Center"
+                                                    AutomationProperties.AutomationId="ExplorerTypeSearch.GlobalSearchToggle">
+                                                <Path Width="11" Height="11"
+                                                      Stretch="Uniform"
+                                                      Stroke="{StaticResource PrimaryText}"
+                                                      StrokeThickness="1.4"
+                                                      StrokeStartLineCap="Round"
+                                                      StrokeEndLineCap="Round"
+                                                      HorizontalAlignment="Center"
+                                                      VerticalAlignment="Center"
+                                                      Data="M 6.4,3.8 A 2.6,2.6 0 1,0 6.4,9 A 2.6,2.6 0 1,0 6.4,3.8 Z M 6.4,0.6 L 6.4,2 M 6.4,10.8 L 6.4,12.2 M 0.6,6.4 L 2,6.4 M 10.8,6.4 L 12.2,6.4 M 2.3,2.3 L 3.3,3.3 M 9.5,9.5 L 10.5,10.5 M 10.5,2.3 L 9.5,3.3 M 3.3,9.5 L 2.3,10.5"/>
+                                            </Border>
+                                        </Grid>
+                                    </MenuItem.Header>
+                                </MenuItem>
+                                
                                 <!-- Features readme (owner request): same two-line
                                       layout as the siblings; the "i" pill is
                                       the info affordance. CLICKABLE (unlike
@@ -1152,7 +1055,108 @@
                                         </Grid>
                                     </MenuItem.Header>
                                 </MenuItem>
-                                <!-- Everything status + start/restart action
+                                <Separator Background="{StaticResource DividerBrush}" Margin="10,4"/>
+                                <!-- Diagnostics (session-only log-level switch):
+                                      same two-line + pill toggle chrome as the
+                                      rows above. ON lifts the live log level
+                                      to Debug so per-keystroke classification
+                                      reaches log.md while a flaky window is
+                                      reproduced; OFF (or any restart) drops
+                                      back to Information. Pure view. -->
+                                <MenuItem x:Name="DiagnosticsItem"
+                                          AutomationProperties.AutomationId="ExplorerTypeSearch.DiagnosticsMenu"
+                                          AutomationProperties.Name="Diagnostics"
+                                          StaysOpenOnClick="True"
+                                          Click="DiagnosticsItem_Click">
+                                    <MenuItem.Header>
+                                        <Grid MinWidth="{StaticResource MenuRowMinWidth}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <TextBlock x:Name="DiagnosticsTitle"
+                                                           Text="Diagnostics"
+                                                           FontSize="{StaticResource ResultNameFontSize}"
+                                                           FontWeight="{StaticResource TitleFontWeight}"
+                                                           Foreground="{StaticResource PrimaryText}"/>
+                                                <TextBlock x:Name="DiagnosticsSubtitle"
+                                                           Text="OFF · Turn on to log"
+                                                           FontSize="{StaticResource StatusFontSize}"
+                                                           Foreground="{StaticResource HintText}"
+                                                           Margin="{StaticResource MenuRowSubtitleMargin}"/>
+                                            </StackPanel>
+                                            <Border Grid.Column="1"
+                                                    MinWidth="{StaticResource PillMinWidth}"
+                                                    Height="{StaticResource PillHeight}"
+                                                    Padding="{StaticResource PillPadding}"
+                                                    Margin="{StaticResource MenuRowPillMargin}"
+                                                    Background="{StaticResource SelectedBackground}"
+                                                    BorderBrush="{StaticResource QueryBarBorder}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="{StaticResource SmallCornerRadius}"
+                                                    VerticalAlignment="Center">
+                                                <TextBlock x:Name="DiagnosticsPillText"
+                                                           Text="OFF"
+                                                           FontSize="{StaticResource PillFontSize}"
+                                                           FontWeight="{StaticResource PillFontWeight}"
+                                                           Foreground="{StaticResource PrimaryText}"
+                                                           HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center"
+                                                            AutomationProperties.AutomationId="ExplorerTypeSearch.DiagnosticsToggle"/>
+                                            </Border>
+                                        </Grid>
+                                    </MenuItem.Header>
+                                </MenuItem>
+                                <!-- Same two-line + pill chrome as the match-mode
+                                     row: this MenuItem template has no check glyph,
+                                     so ON/OFF is the visible tick. -->
+                                <MenuItem x:Name="StartOnLoginItem"
+                                          AutomationProperties.AutomationId="ExplorerTypeSearch.StartOnLogin"
+                                          AutomationProperties.Name="Start on login"
+                                          StaysOpenOnClick="True"
+                                          Click="StartOnLoginItem_Click">
+                                    <MenuItem.Header>
+                                        <Grid MinWidth="{StaticResource MenuRowMinWidth}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0"
+                                                        VerticalAlignment="Center">
+                                                <TextBlock x:Name="StartOnLoginTitle"
+                                                           Text="Start on login"
+                                                           FontSize="{StaticResource ResultNameFontSize}"
+                                                           FontWeight="{StaticResource TitleFontWeight}"
+                                                           Foreground="{StaticResource PrimaryText}"/>
+                                                <TextBlock x:Name="StartOnLoginSubtitle"
+                                                           Text="OFF ┬╖ Click to turn on"
+                                                           FontSize="{StaticResource StatusFontSize}"
+                                                           Foreground="{StaticResource HintText}"
+                                                           Margin="{StaticResource MenuRowSubtitleMargin}"/>
+                                            </StackPanel>
+                                            <Border Grid.Column="1"
+                                                    MinWidth="{StaticResource PillMinWidth}"
+                                                    Height="{StaticResource PillHeight}"
+                                                    Padding="{StaticResource PillPadding}"
+                                                    Margin="{StaticResource MenuRowPillMargin}"
+                                                    Background="{StaticResource SelectedBackground}"
+                                                    BorderBrush="{StaticResource QueryBarBorder}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="{StaticResource SmallCornerRadius}"
+                                                    VerticalAlignment="Center">
+                                                <TextBlock x:Name="StartOnLoginPillText"
+                                                           Text="OFF"
+                                                           FontSize="{StaticResource PillFontSize}"
+                                                           FontWeight="{StaticResource PillFontWeight}"
+                                                           Foreground="{StaticResource PrimaryText}"
+                                                           HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center"/>
+                                            </Border>
+                                        </Grid>
+                                    </MenuItem.Header>
+                                </MenuItem>
+<!-- Everything status + start/restart action
                                      (owner decisions 2026-09-15/16: the row
                                      is CLICKABLE — quietly restarts a
                                      running Everything so a stalled index

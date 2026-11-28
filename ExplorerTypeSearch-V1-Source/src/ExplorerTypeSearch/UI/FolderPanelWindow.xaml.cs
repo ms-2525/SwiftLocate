@@ -542,6 +542,7 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
         {
             Text = FolderPanelFilter.NameOfPath(row.Path),
             FontSize = AppTheme.FontSize("ResultNameFontSize", 14),
+            FontWeight = AppTheme.TitleFontWeight(),
             Foreground = AppTheme.Brush("PrimaryText"),
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
@@ -591,34 +592,6 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
         };
         return rowBorder;
     }
-
-    private static bool IsRowSelected(Border row)
-    {
-        try { return row.Tag is true; }
-        catch { return false; }
-    }
-
-    /// <summary>
-    /// Row tint. The selected row shows the activated colour only while the
-    /// panel owns the keyboard — the same active-only rule the drawn caret
-    /// follows — so an idle panel paints every row plain and only hover (or
-    /// an active selection) tints a row. Never throws.
-    /// </summary>
-    private System.Windows.Media.Brush RowBackground(bool selected)
-    {
-        try
-        {
-            return selected && _filterActive
-                ? AppTheme.Brush("SelectedBackground")
-                : System.Windows.Media.Brushes.Transparent;
-        }
-        catch
-        {
-            return System.Windows.Media.Brushes.Transparent;
-        }
-    }
-
-    private bool IsActiveSelection(Border row) => _filterActive && IsRowSelected(row);
 
     /// <summary>
     /// Re-applies the row tint after keyboard ownership changes; the rows are
@@ -725,7 +698,6 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
                 return;
             FavouritesPageList.Children.Clear();
             IReadOnlyList<FavouriteEntry> list = entries ?? Array.Empty<FavouriteEntry>();
-            FavouritesPageCount.Text = list.Count == 1 ? "1 favourite" : $"{list.Count} favourites";
             FavouritesPageEmpty.Visibility = list.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             for (int i = 0; i < list.Count; i++)
                 FavouritesPageList.Children.Add(BuildFavouritesPageRow(list[i], i, list.Count));
@@ -746,6 +718,7 @@ public partial class FolderPanelWindow : Window, IFolderPanelView
         {
             Text = FolderPanelFilter.NameOfPath(entry.Path),
             FontSize = AppTheme.FontSize("ResultNameFontSize", 14),
+            FontWeight = AppTheme.TitleFontWeight(),
             Foreground = AppTheme.Brush("PrimaryText"),
             TextTrimming = TextTrimming.CharacterEllipsis,
         };

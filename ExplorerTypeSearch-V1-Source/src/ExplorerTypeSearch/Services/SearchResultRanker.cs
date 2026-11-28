@@ -583,9 +583,10 @@ public static class SearchResultRanker
     /// Total length of a row's full path, the key behind the owner's Shortest
     /// path option (2026-11-22). A trailing separator is ignored so a folder
     /// is not ranked one character deeper than the same path without it.
+    /// Single owner for both rankers (SubfolderRanker.ShapeAll uses this).
     /// Never throws.
     /// </summary>
-    private static int PathLengthOf(string? path)
+    internal static int PathLengthOf(string? path)
     {
         if (string.IsNullOrEmpty(path))
             return 0;

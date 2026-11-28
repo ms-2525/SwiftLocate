@@ -1256,28 +1256,15 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     }
 
     /// <summary>
-    /// Ends the user-visible session and keeps the HWND GPU-warm off-screen
-    /// (opacity 0, click-through, no AutomationId) so the next
-    /// <see cref="ShowFor"/> is a move + fade, not a 500ms D3D rebuild.
-    /// Hides the session from UIA / E2E Find-Popup. Idempotent.
-    /// Perf: Esc does only the cheap visual teardown here (no Show, no
-    /// UpdateLayout — those were the slow-close bills); the full re-warm
-    /// compose tick is deferred to ApplicationIdle so Esc returns now.
-    /// </summary>
-    /// <summary>
-    /// Closes the lens settings menu if open. Called from <see cref="Hide"/>
-    /// so a dismissed session never leaves an orphan menu behind (the menu
-    /// is a separate window outside the popup rect — hiding the popup alone
-    /// would strand it). Also called by the controller before outside-click
-    /// / foreground dismissal while the menu is open. Never throws. Sets
-    /// <c>_menuOpen</c> directly as well as <c>IsOpen = false</c>: the
-    /// <c>Closed</c> event is the normal path, but a headless / already-torn
-    /// -down menu must not leave the flag stuck true (a stuck flag used to
-    /// suppress every later dismissal — the stuck-session bug).
+    /// Closes the lens settings menu if open, so a dismissed session never
+    /// leaves an orphan menu behind. Sets <c>_menuOpen</c> directly as well
+    /// as <c>IsOpen = false</c>: a headless / already-torn-down menu must
+    /// not leave the flag stuck true (that used to suppress every later
+    /// dismissal). Never throws.
     /// </summary>
     public void CloseMenu()
     {
-        try { _menuOpen = false; } catch { }
+        _menuOpen = false;
         try
         {
             var menu = ModeButton?.ContextMenu;
@@ -1287,6 +1274,12 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         catch { }
     }
 
+    /// <summary>
+    /// Ends the user-visible session and keeps the HWND GPU-warm off-screen,
+    /// so the next <see cref="ShowFor"/> is a move, not a D3D rebuild. Esc
+    /// does only the cheap visual teardown here; the re-warm compose tick is
+    /// deferred to ApplicationIdle. Idempotent.
+    /// </summary>
     public new void Hide()
     {
         // Captured before the session state is cleared: hiding the popup
@@ -1983,24 +1976,10 @@ public partial class SearchPopup : Window, ISearchPopupChrome
     }
 
     /// <summary>
-    /// Fits the popup inside the Explorer window, 1px in from the bottom and
-    /// right, and inside that monitor's work area. Open and Save sessions
-    /// use <see cref="PositionOnTaskbar"/> instead. A smaller window
-    /// shrinks the popup; the configured size is the maximum. All in
-    /// PHYSICAL pixels via <see cref="WindowPlacementPin.MovePhysical"/>. Physical is the only
-    /// unambiguous unit across monitors: WPF's <c>Window.Left/Top</c> are
-    /// 1/96" logical and get re-scaled by the window's current monitor DPI,
-    /// which put the popup off-screen once the mixed-DPI second monitor was
-    /// in play (dotnet/wpf#4127). Never throws: a positioning failure must
-    /// fall back, never break search.
-    /// </summary>
-    /// <summary>
     /// No real anchor window (missing or fake handle): park the window
     /// entirely off every monitor instead of flashing at the primary
-    /// work-area corner. Production always passes a live Explorer or dialog
-    /// handle, so this is the fail-soft path for a window that vanished
-    /// between the context read and the show — and it keeps automated tests
-    /// (which use fake handles) from painting anything on the desktop.
+    /// work-area corner — and keep automated tests (fake handles) from
+    /// painting anything on the desktop.
     /// </summary>
     private void ParkOffScreen()
     {
@@ -2013,6 +1992,12 @@ public partial class SearchPopup : Window, ISearchPopupChrome
         catch { }
     }
 
+    /// <summary>
+    /// Fits the popup inside the Explorer window, 1px in from the bottom and
+    /// right, and inside that monitor's work area. All in PHYSICAL pixels:
+    /// WPF's <c>Window.Left/Top</c> are 1/96" logical and get re-scaled by
+    /// the window's monitor DPI (dotnet/wpf#4127). Never throws.
+    /// </summary>
     private void PositionNearExplorer(IntPtr explorerHwnd)
     {
         try

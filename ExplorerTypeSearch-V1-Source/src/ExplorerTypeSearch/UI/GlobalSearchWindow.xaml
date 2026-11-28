@@ -84,30 +84,24 @@
 
                 <!-- ===== list ===== -->
                 <Grid Grid.Row="1" Margin="8,4,8,2">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
-                    <Grid Grid.Row="1">
-                        <ScrollViewer x:Name="Scroller"
-                                      VerticalScrollBarVisibility="Auto"
-                                      HorizontalScrollBarVisibility="Disabled"
-                                      Focusable="False">
-                            <StackPanel x:Name="SectionsHost"
-                                        AutomationProperties.AutomationId="ExplorerTypeSearch.GlobalSearchList"
-                                        AutomationProperties.Name="Folders"/>
-                        </ScrollViewer>
-                        <Border x:Name="EmptyCard"
-                                MaxWidth="420"
-                                Style="{StaticResource AppEmptyState}"
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Center"
-                                Visibility="Collapsed">
-                            <TextBlock x:Name="EmptyText"
-                                       Text="No folders yet"
-                                       Style="{StaticResource AppEmptyStateText}"/>
-                        </Border>
-                    </Grid>
+                    <ScrollViewer x:Name="Scroller"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  Focusable="False">
+                        <StackPanel x:Name="SectionsHost"
+                                    AutomationProperties.AutomationId="ExplorerTypeSearch.GlobalSearchList"
+                                    AutomationProperties.Name="Folders"/>
+                    </ScrollViewer>
+                    <Border x:Name="EmptyCard"
+                            MaxWidth="420"
+                            Style="{StaticResource AppEmptyState}"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Visibility="Collapsed">
+                        <TextBlock x:Name="EmptyText"
+                                   Text="No folders yet"
+                                   Style="{StaticResource AppEmptyStateText}"/>
+                    </Border>
                 </Grid>
 
                 <!-- ===== footer ===== -->
@@ -228,8 +222,8 @@
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <Border Grid.Column="0"
                                     Width="28" Height="28"
@@ -257,12 +251,28 @@
                                        FontWeight="{StaticResource PillFontWeight}"
                                        Foreground="{StaticResource PrimaryText}"
                                        VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="2"
-                                       Text="separate component · one switch"
-                                       FontSize="{StaticResource MetaFontSize}"
-                                       Foreground="{StaticResource HintText}"
-                                       HorizontalAlignment="Right"
-                                       VerticalAlignment="Center"/>
+                            <Border Grid.Column="2"
+                                    x:Name="SettingsCloseHotspot"
+                                    Width="32" Height="32"
+                                    CornerRadius="{StaticResource ControlCornerRadius}"
+                                    Background="Transparent"
+                                    Cursor="Hand"
+                                    VerticalAlignment="Center"
+                                    ToolTip="Close"
+                                    AutomationProperties.AutomationId="ExplorerTypeSearch.GlobalSearchSettingsClose"
+                                    AutomationProperties.Name="Close"
+                                    MouseLeftButtonDown="SettingsClose_Click"
+                                    MouseEnter="SettingsClose_MouseEnter"
+                                    MouseLeave="SettingsClose_MouseLeave">
+                                <Path x:Name="SettingsCloseGlyph"
+                                      Width="10" Height="10"
+                                      Stretch="Uniform"
+                                      Stroke="{StaticResource CloseGlyph}"
+                                      StrokeThickness="1.5"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      Data="M 1.5,1.5 L 8.5,8.5 M 8.5,1.5 L 1.5,8.5"/>
+                            </Border>
                         </Grid>
                     </Border>
                     <ScrollViewer Grid.Row="1"
@@ -425,7 +435,7 @@
                             BorderBrush="{StaticResource QueryBarBorder}"
                             BorderThickness="0,1,0,0"
                             Margin="0,0,0,0">
-                        <TextBlock Text="PANEL = Open/Save folder panel · SEARCH = Global Search · Esc goes back"
+                        <TextBlock Text="PANEL = Open/Save folder panel · SEARCH = Global Search"
                                    FontSize="{StaticResource MetaFontSize}"
                                    Foreground="{StaticResource HintText}"
                                    VerticalAlignment="Center"
@@ -587,7 +597,7 @@
                             BorderBrush="{StaticResource QueryBarBorder}"
                             BorderThickness="0,1,0,0"
                             Margin="0,0,0,0">
-                        <TextBlock Text="Excluded folders and everything inside them are hidden from every search. Favourites, History, and Recent are not filtered. Esc goes back"
+                        <TextBlock Text="Excluded folders and everything inside them are hidden from every search. Favourites, History, and Recent are not filtered."
                                    FontSize="{StaticResource MetaFontSize}"
                                    Foreground="{StaticResource HintText}"
                                    VerticalAlignment="Center"
@@ -783,7 +793,7 @@
                             BorderBrush="{StaticResource QueryBarBorder}"
                             BorderThickness="0,1,0,0"
                             Margin="0,0,0,0">
-                        <TextBlock Text="@alias = the folder and its subfolders · @alias~ = that folder only. Esc goes back"
+                        <TextBlock Text="@alias = the folder and its subfolders · @alias~ = that folder only"
                                    FontSize="{StaticResource MetaFontSize}"
                                    Foreground="{StaticResource HintText}"
                                    VerticalAlignment="Center"
@@ -947,7 +957,7 @@
                             BorderBrush="{StaticResource QueryBarBorder}"
                             BorderThickness="0,1,0,0"
                             Margin="0,0,0,0">
-                        <TextBlock Text="One name is either a folder alias or a list, never both. Esc goes back"
+                        <TextBlock Text="One name is either a folder alias or a list, never both"
                                    FontSize="{StaticResource MetaFontSize}"
                                    Foreground="{StaticResource HintText}"
                                    VerticalAlignment="Center"
@@ -1154,7 +1164,7 @@
                             BorderBrush="{StaticResource QueryBarBorder}"
                             BorderThickness="0,1,0,0"
                             Margin="0,0,0,0">
-                        <TextBlock Text="Up and down move a row. Sort A to Z saves at once. Esc goes back"
+                        <TextBlock Text="Up and down move a row. Sort A to Z saves at once"
                                    FontSize="{StaticResource MetaFontSize}"
                                    Foreground="{StaticResource HintText}"
                                    VerticalAlignment="Center"

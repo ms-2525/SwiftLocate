@@ -2972,12 +2972,13 @@ public sealed class GlobalSearchControllerTests
     }
 
     [Fact]
-    public void EachOfTheFourPages_OpensOnItsWord()
+    public void EachOfTheFivePages_OpensOnItsWord()
     {
         AssertOpens("favourites", h => h.View.FavouritesPageOpen);
         AssertOpens("myaliases", h => h.View.AliasesPageOpen);
         AssertOpens("excluded", h => h.View.ExclusionsPageOpen);
         AssertOpens("mylists", h => h.View.ListsPageOpen);
+        AssertOpens("settings", h => h.View.SettingsOpen);
 
         static void AssertOpens(string word, Func<Harness, bool> pageOpen)
         {
@@ -2987,6 +2988,27 @@ public sealed class GlobalSearchControllerTests
             h.View.ActivateCommand(word);
             Assert.True(pageOpen(h));
         }
+    }
+
+    [Fact]
+    public void EnterOnSettings_OpensSettingsInPlace_AndBackReturnsToTheList()
+    {
+        using var h = new Harness();
+        h.Controller.Open();
+        h.View.Type("settings");
+
+        h.View.ActivateCommand("settings");
+
+        Assert.True(h.View.SettingsOpen);
+        Assert.Equal("settings", h.View.Query);
+        Assert.Contains(
+            h.View.Sections, s => s.Kind == GlobalSearchSectionKind.Commands);
+
+        h.View.CloseSettings();
+
+        Assert.False(h.View.SettingsOpen);
+        Assert.Equal("settings", h.View.Query);
+        Assert.Equal(GlobalSearchSectionKind.Commands, h.View.Sections[0].Kind);
     }
 
     [Fact]

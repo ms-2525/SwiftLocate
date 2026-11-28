@@ -168,9 +168,11 @@
          square because the band is cut off by its own divider. -->
     <CornerRadius x:Key="PanelTopCornerRadius">12,12,0,0</CornerRadius>
 
-    <!-- type scale: six sizes, three weights (400 / 500 / 600).
+    <!-- type scale: six sizes, three shipped weights (400 / 600 / 700).
          Meta 10, Status 11, Path 12, Body 13, Name 14, Query 19.
-         Every literal font size in the UI maps to one of these. -->
+         Every literal font size in the UI maps to one of these. SemiBold
+         and Bold ship as real files (see Assets/Fonts); Medium does not,
+         so nothing uses it — synthetic 500 blurs at 10-13px Display mode. -->
     <sys:Double x:Key="MetaFontSize">10</sys:Double>
     <sys:Double x:Key="StatusFontSize">11</sys:Double>
     <sys:Double x:Key="PathFontSize">12</sys:Double>
@@ -249,7 +251,7 @@
     <sys:Double x:Key="IconButtonSize">26</sys:Double>
     <Thickness x:Key="ButtonPadding">12,0</Thickness>
     <sys:Double x:Key="ButtonDisabledOpacity">0.38</sys:Double>
-    <sys:Double x:Key="TooltipFontSize">10.5</sys:Double>
+    <sys:Double x:Key="TooltipFontSize">11</sys:Double>
     <Thickness x:Key="TooltipPadding">8,6</Thickness>
     <sys:Double x:Key="FocusRingThickness">2</sys:Double>
     <sys:Double x:Key="FocusRingOpacity">0.7</sys:Double>

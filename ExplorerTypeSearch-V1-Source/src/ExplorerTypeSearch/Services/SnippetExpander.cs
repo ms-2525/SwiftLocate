@@ -364,10 +364,14 @@ public sealed class SnippetExpander : ISnippetExpander
                 SnippetContext now = ReadContext();
                 if (now != context || IsOwnProcess(now.Foreground))
                     return;
-                bool injected = _inject(expansion.Trigger, expansion.Text);
+                // Date/time variables resolve at expansion moment, so the
+                // typed text is always "now" (rule 15). The saved template
+                // stays untouched; a bad format is left literal.
+                string resolved = SnippetDateTime.Resolve(expansion.Text, DateTime.Now);
+                bool injected = _inject(expansion.Trigger, resolved);
                 if (injected)
                 {
-                    AppLogger.SnippetExpanded(expansion.Trigger.Length, expansion.Text.Length);
+                    AppLogger.SnippetExpanded(expansion.Trigger.Length, resolved.Length);
                     try { _onExpanded?.Invoke(); } catch { }
                 }
                 else

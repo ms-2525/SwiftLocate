@@ -30,16 +30,16 @@
                 <!-- ===== header ===== -->
                 <Border x:Name="HeaderBand"
                         Grid.Row="0"
-                        Height="56"
+                        Height="64"
                         Background="{StaticResource QueryBarBackground}"
                         CornerRadius="{StaticResource PanelTopCornerRadius}"
                         BorderBrush="{StaticResource QueryBarBorder}"
                         BorderThickness="0,0,0,1"
-                        Padding="16,0"
+                        Padding="20,0"
                         MouseLeftButtonDown="Header_MouseDown">
                     <!-- Same content measure as the page body, so the title,
                          the list and the footer share one left edge. -->
-                    <Grid MaxWidth="1040">
+                    <Grid MaxWidth="960">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="*"/>
@@ -56,14 +56,14 @@
                                    x:Name="HeaderCount"
                                    FontFamily="{StaticResource AppMonoFontFamily}"
                                    FontSize="{StaticResource StatusCountFontSize}"
-                                   Foreground="{StaticResource HintText}"
+                                   Foreground="{StaticResource MutedText}"
                                    VerticalAlignment="Center"
-                                   Margin="12,0,0,0"/>
+                                   Margin="10,1,0,0"/>
                         <Border x:Name="EnabledPill"
                                 Grid.Column="2"
-                                Height="24"
-                                MinWidth="{StaticResource PillMinWidth}"
-                                Padding="{StaticResource PillPadding}"
+                                Height="28"
+                                MinWidth="68"
+                                Padding="12,0"
                                 CornerRadius="{StaticResource ControlCornerRadius}"
                                 BorderThickness="1"
                                 Background="{StaticResource QueryBarBackground}"
@@ -85,9 +85,9 @@
                         </Border>
                         <Border Grid.Column="3"
                                 x:Name="CloseHotspot"
-                                Width="26"
-                                Height="22"
-                                Margin="16,0,0,0"
+                                Width="32"
+                                Height="32"
+                                Margin="12,0,0,0"
                                 CornerRadius="{StaticResource ControlCornerRadius}"
                                 Background="Transparent"
                                 Cursor="Hand"
@@ -99,7 +99,7 @@
                                 MouseEnter="CloseHotspot_MouseEnter"
                                 MouseLeave="CloseHotspot_MouseLeave">
                             <Path x:Name="CloseGlyphIcon"
-                                  Width="9" Height="9"
+                                  Width="10" Height="10"
                                   Stretch="Uniform"
                                   Stroke="{StaticResource CloseGlyph}"
                                   StrokeThickness="1.5"
@@ -117,9 +117,18 @@
                      The content column is capped at a reading measure: a
                      1352-wide window must not put a row's actions 1,100px
                      from the row's text (critique 2026-11-19). -->
-                <Grid Grid.Row="1"
-                      Margin="18,10,18,6"
-                      MaxWidth="1040">
+                <!-- The whole body scrolls as one: with the add/edit card open
+                     (preview + format help), card plus list exceed the fixed
+                     window height, so a list-only scroller would collapse to
+                     nothing. The inner list scroller is therefore disabled. -->
+                <ScrollViewer x:Name="BodyScroller"
+                              Grid.Row="1"
+                              Margin="20,14,20,10"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              AutomationProperties.AutomationId="ExplorerTypeSearch.SnippetBody"
+                              AutomationProperties.Name="Snippets body">
+                <Grid MaxWidth="960">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
@@ -130,48 +139,49 @@
 
                     <TextBlock x:Name="StatusLine"
                                Grid.Row="0"
-                               FontSize="{StaticResource StatusFontSize}"
+                               FontSize="{StaticResource PathFontSize}"
                                Foreground="{StaticResource SecondaryText}"
                                TextWrapping="Wrap"
-                               Margin="2,0,2,10"/>
+                               Margin="2,2,2,12"/>
 
                     <!-- list toolbar: the add form appears only on request -->
-                    <Grid Grid.Row="1" Margin="0,0,0,10">
+                    <Grid Grid.Row="1" Margin="0,0,0,14">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0"
                                    Text="Saved snippets"
-                                   FontSize="{StaticResource PathFontSize}"
+                                   FontSize="{StaticResource BodyFontSize}"
                                    FontWeight="{StaticResource PillFontWeight}"
-                                   Foreground="{StaticResource SecondaryText}"
+                                   Foreground="{StaticResource PrimaryText}"
                                    VerticalAlignment="Center"/>
                         <Border x:Name="AddButton"
                                 Grid.Column="1"
-                                Height="30"
-                                Padding="14,0"
+                                Height="32"
+                                Padding="16,0"
                                 CornerRadius="{StaticResource ControlCornerRadius}"
-                                BorderBrush="{StaticResource MatchHighlight}"
+                                BorderBrush="{StaticResource ButtonPrimaryBackground}"
                                 BorderThickness="1"
-                                Background="{StaticResource BrandPillBackground}"
+                                Background="{StaticResource ButtonPrimaryBackground}"
                                 Cursor="Hand"
                                 AutomationProperties.AutomationId="ExplorerTypeSearch.SnippetAdd"
                                 AutomationProperties.Name="Add snippet"
                                 MouseLeftButtonDown="Add_Click">
-                            <StackPanel Orientation="Horizontal">
-                                <Path Width="8" Height="8"
-                                      Margin="0,0,7,0"
+                            <StackPanel Orientation="Horizontal"
+                                        VerticalAlignment="Center">
+                                <Path Width="9" Height="9"
+                                      Margin="0,0,8,0"
                                       Stretch="Uniform"
-                                      Stroke="{StaticResource MatchHighlight}"
-                                      StrokeThickness="1.6"
+                                      Stroke="{StaticResource ButtonPrimaryForeground}"
+                                      StrokeThickness="1.8"
                                       StrokeStartLineCap="Round"
                                       StrokeEndLineCap="Round"
                                       Data="M4,1 L4,7 M1,4 L7,4"/>
                                 <TextBlock Text="Add snippet"
-                                           FontSize="{StaticResource StatusFontSize}"
+                                           FontSize="{StaticResource PathFontSize}"
                                            FontWeight="{StaticResource PillFontWeight}"
-                                           Foreground="{StaticResource MatchHighlight}"
+                                           Foreground="{StaticResource ButtonPrimaryForeground}"
                                            VerticalAlignment="Center"/>
                             </StackPanel>
                         </Border>
@@ -179,53 +189,49 @@
 
                     <!-- add / edit card (revealed by + Add snippet or a row click).
                          Label column + field, the shape every Global Search page
-                         form uses, so the fields do not stretch the full page;
-                         the card itself stays at a form measure for the same
-                         reason. -->
-                    <Grid Grid.Row="2">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="640"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
+                         form uses. The card fills the content column so the
+                         fields use the same width as the saved list below. -->
                     <Border x:Name="AddCard"
+                            Grid.Row="2"
                             Visibility="Collapsed"
-                            Margin="0,0,0,12"
-                            Padding="14,12,14,14"
+                            Margin="0,0,0,16"
+                            Padding="18,16,18,18"
                             Background="{StaticResource QueryBarBackground}"
                             BorderBrush="{StaticResource QueryBarBorder}"
                             BorderThickness="1"
-                            CornerRadius="{StaticResource SmallCornerRadius}">
+                            CornerRadius="{StaticResource RowCornerRadius}">
+                        <!-- Stacked labels above their fields: one column, no
+                             label gutter to keep aligned. -->
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="140"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
 
                             <TextBlock x:Name="FormTitle"
                                        Grid.Row="0"
-                                       Grid.ColumnSpan="2"
                                        Text="New snippet"
-                                       FontSize="{StaticResource PathFontSize}"
+                                       FontSize="{StaticResource BodyFontSize}"
                                        FontWeight="{StaticResource PillFontWeight}"
                                        Foreground="{StaticResource PrimaryText}"
-                                       Margin="0,0,0,10"/>
+                                       Margin="0,0,0,12"/>
 
                             <TextBlock Grid.Row="1"
-                                       Grid.Column="0"
                                        Text="Trigger"
                                        FontSize="{StaticResource MetaFontSize}"
-                                       Foreground="{StaticResource HintText}"
-                                       VerticalAlignment="Center"/>
-                            <Border Grid.Row="1"
-                                    Grid.Column="1"
-                                    Height="34"
-                                    Padding="10,0"
+                                       FontWeight="Normal"
+                                       Foreground="{StaticResource MutedText}"/>
+                            <Border x:Name="TriggerField"
+                                    Grid.Row="2"
+                                    Height="38"
+                                    Margin="0,6,0,0"
+                                    Padding="12,0"
                                     Background="{StaticResource PopupBackground}"
                                     BorderBrush="{StaticResource QueryBarBorder}"
                                     BorderThickness="1"
@@ -251,18 +257,17 @@
                                 </Grid>
                             </Border>
 
-                            <TextBlock Grid.Row="2"
-                                       Grid.Column="0"
+                            <TextBlock Grid.Row="3"
                                        Text="Expansion"
                                        FontSize="{StaticResource MetaFontSize}"
-                                       Foreground="{StaticResource HintText}"
-                                       VerticalAlignment="Top"
-                                       Margin="0,12,0,0"/>
-                            <Border Grid.Row="2"
-                                    Grid.Column="1"
-                                    Height="96"
+                                       FontWeight="Normal"
+                                       Foreground="{StaticResource MutedText}"
+                                       Margin="0,14,0,0"/>
+                            <Border x:Name="ExpansionField"
+                                    Grid.Row="4"
+                                    Height="112"
                                     Margin="0,6,0,0"
-                                    Padding="10,8"
+                                    Padding="12,10"
                                     Background="{StaticResource PopupBackground}"
                                     BorderBrush="{StaticResource QueryBarBorder}"
                                     BorderThickness="1"
@@ -291,109 +296,153 @@
                                 </Grid>
                             </Border>
 
-                            <StackPanel Grid.Row="3"
-                                        Grid.Column="1"
+                            <StackPanel Grid.Row="5"
                                         Orientation="Horizontal"
-                                        Margin="0,10,0,0">
+                                        Margin="0,14,0,0">
                                 <Border x:Name="SubmitButton"
-                                        Height="30"
-                                        Padding="16,0"
+                                        Height="32"
+                                        Padding="20,0"
                                         CornerRadius="{StaticResource ControlCornerRadius}"
-                                        BorderBrush="{StaticResource MatchHighlight}"
+                                        BorderBrush="{StaticResource ButtonPrimaryBackground}"
                                         BorderThickness="1"
-                                        Background="{StaticResource BrandPillBackground}"
+                                        Background="{StaticResource ButtonPrimaryBackground}"
                                         Cursor="Hand"
                                         AutomationProperties.AutomationId="ExplorerTypeSearch.SnippetSubmit"
                                         AutomationProperties.Name="Add snippet"
                                         MouseLeftButtonDown="Submit_Click">
                                     <TextBlock x:Name="SubmitLabel"
                                                Text="Add"
-                                               FontSize="{StaticResource StatusFontSize}"
+                                               FontSize="{StaticResource PathFontSize}"
                                                FontWeight="{StaticResource PillFontWeight}"
-                                               Foreground="{StaticResource MatchHighlight}"
+                                               Foreground="{StaticResource ButtonPrimaryForeground}"
                                                HorizontalAlignment="Center"
                                                VerticalAlignment="Center"/>
                                 </Border>
                                 <Border x:Name="CancelButton"
-                                        Height="30"
-                                        Padding="14,0"
+                                        Height="32"
+                                        Padding="18,0"
                                         Margin="8,0,0,0"
                                         CornerRadius="{StaticResource ControlCornerRadius}"
-                                        BorderBrush="{StaticResource PillBorder}"
+                                        BorderBrush="{StaticResource ButtonSecondaryBorder}"
                                         BorderThickness="1"
-                                        Background="Transparent"
+                                        Background="{StaticResource ButtonSecondaryBackground}"
                                         Cursor="Hand"
                                         Visibility="Collapsed"
                                         AutomationProperties.AutomationId="ExplorerTypeSearch.SnippetCancel"
                                         AutomationProperties.Name="Cancel edit"
                                         MouseLeftButtonDown="CancelEdit_Click">
                                     <TextBlock Text="Cancel"
-                                               FontSize="{StaticResource StatusFontSize}"
+                                               FontSize="{StaticResource PathFontSize}"
                                                Foreground="{StaticResource SecondaryText}"
                                                HorizontalAlignment="Center"
                                                VerticalAlignment="Center"/>
                                 </Border>
                             </StackPanel>
+
+                            <!-- Live date/time preview (left) + format help (right,
+                                 bottom corner). Preview shows only while the
+                                 expansion holds a {date}/{time} variable. -->
+                            <Grid Grid.Row="6"
+                                  Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="DatePreview"
+                                           Grid.Column="0"
+                                           FontSize="{StaticResource StatusFontSize}"
+                                           Foreground="{StaticResource HintText}"
+                                           TextWrapping="Wrap"
+                                           VerticalAlignment="Center"
+                                           Visibility="Collapsed"
+                                           AutomationProperties.AutomationId="ExplorerTypeSearch.SnippetDatePreview"
+                                           AutomationProperties.Name="Date preview"/>
+                                <Border x:Name="InfoButton"
+                                        Grid.Column="1"
+                                        Width="22"
+                                        Height="22"
+                                        Margin="8,0,0,0"
+                                        CornerRadius="{StaticResource PanelCornerRadius}"
+                                        BorderBrush="{StaticResource PillBorder}"
+                                        BorderThickness="1"
+                                        Background="Transparent"
+                                        Cursor="Hand"
+                                        ToolTip="Date and time formats"
+                                        AutomationProperties.AutomationId="ExplorerTypeSearch.SnippetInfo"
+                                        AutomationProperties.Name="Date and time formats"
+                                        MouseLeftButtonDown="Info_Click">
+                                    <TextBlock Text="i"
+                                               FontSize="{StaticResource StatusFontSize}"
+                                               FontStyle="Italic"
+                                               FontWeight="{StaticResource PillFontWeight}"
+                                               Foreground="{StaticResource HintText}"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"/>
+                                </Border>
+                            </Grid>
+                            <!-- Format help is plain text, not a card in a card. -->
+                            <TextBlock x:Name="DateHelpCard"
+                                    Grid.Row="7"
+                                    Margin="0,8,0,0"
+                                    FontSize="{StaticResource PathFontSize}"
+                                    Foreground="{StaticResource MutedText}"
+                                    TextWrapping="Wrap"
+                                    Visibility="Collapsed"
+                                    AutomationProperties.AutomationId="ExplorerTypeSearch.SnippetDateHelp"
+                                    AutomationProperties.Name="Date and time formats help"
+                                    Text="Day: d (5)  dd (05)  ddd (Sat)  dddd (Saturday)&#x0a;Month: M (3)  MM (03)  MMM (Mar)  MMMM (March)&#x0a;Year: yy (26)  yyyy (2026)&#x0a;Hour: H (9)  HH (09)  h (9)  hh (09)&#x0a;Minute: m (5)  mm (05)&#x0a;Second: s (7)  ss (07)&#x0a;AM/PM: tt (PM)&#x0a;Use {date:dd-MM-yyyy}, {time:hh:mm tt}, {datetime:yyyy-MM-dd HH:mm}. MM is month, mm is minute."/>
                         </Grid>
                     </Border>
-                    </Grid>
 
                     <StackPanel Grid.Row="3">
                         <TextBlock x:Name="ErrorText"
-                                   FontSize="{StaticResource StatusFontSize}"
+                                   FontSize="{StaticResource PathFontSize}"
                                    Foreground="{StaticResource EngineStatusStopped}"
                                    TextWrapping="Wrap"
                                    Margin="2,0,2,8"
                                    Visibility="Collapsed"/>
                         <TextBlock x:Name="WarningText"
-                                   FontSize="{StaticResource StatusFontSize}"
+                                   FontSize="{StaticResource PathFontSize}"
                                    Foreground="{StaticResource FolderOpenForeground}"
                                    TextWrapping="Wrap"
                                    Margin="2,0,2,8"
                                    Visibility="Collapsed"/>
                     </StackPanel>
 
-                    <!-- saved list: the column headings stay put while rows scroll -->
+                    <!-- saved list -->
                     <Grid Grid.Row="4" Margin="0,2,0,0">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
-                        </Grid.RowDefinitions>
-                        <Border x:Name="TableHeader"
-                                Grid.Row="0"
-                                Margin="10,0,10,0"
-                                Padding="0,0,0,6"
-                                BorderBrush="{StaticResource DividerBrush}"
-                                BorderThickness="0,0,0,1"/>
-                        <Grid Grid.Row="1" Margin="0,6,0,0">
-                            <ScrollViewer VerticalScrollBarVisibility="Auto"
-                                          HorizontalScrollBarVisibility="Disabled">
-                                <StackPanel x:Name="SnippetList"
-                                            AutomationProperties.AutomationId="ExplorerTypeSearch.SnippetList"
-                                            AutomationProperties.Name="Snippets"/>
-                            </ScrollViewer>
-                            <TextBlock x:Name="EmptyText"
-                                       Text="No snippets yet. Use + Add snippet to create one."
-                                       Style="{StaticResource AppEmptyStateText}"
-                                       HorizontalAlignment="Center"
-                                       VerticalAlignment="Center"
-                                       MaxWidth="420"
-                                       Visibility="Collapsed"/>
-                        </Grid>
+                        <ScrollViewer x:Name="ListScroller"
+                                      VerticalScrollBarVisibility="Disabled"
+                                      HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel x:Name="SnippetList"
+                                        AutomationProperties.AutomationId="ExplorerTypeSearch.SnippetList"
+                                        AutomationProperties.Name="Snippets"/>
+                        </ScrollViewer>
+                        <TextBlock x:Name="EmptyText"
+                                   Text="No snippets yet. Use + Add snippet to create one."
+                                   Style="{StaticResource AppEmptyStateText}"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   MaxWidth="420"
+                                   Visibility="Collapsed"/>
                     </Grid>
                 </Grid>
+                </ScrollViewer>
 
                 <!-- ===== footer ===== -->
                 <Border Grid.Row="2"
-                        Height="34"
+                        Height="42"
+                        Background="Transparent"
                         BorderBrush="{StaticResource QueryBarBorder}"
-                        BorderThickness="0,1,0,0">
-                    <Grid MaxWidth="1040">
+                        BorderThickness="0,1,0,0"
+                        Padding="20,0">
+                    <Grid MaxWidth="960" VerticalAlignment="Center">
                         <TextBlock Text="Enter saves (Ctrl+Enter from the expansion). Esc closes the form, then the window. Triggers are case-sensitive and cannot be saved twice."
-                                   FontSize="{StaticResource MetaFontSize}"
-                                   Foreground="{StaticResource HintText}"
+                                   FontSize="{StaticResource StatusFontSize}"
+                                   Foreground="{StaticResource MutedText}"
                                    VerticalAlignment="Center"
-                                   TextTrimming="CharacterEllipsis"/>
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip="Enter saves (Ctrl+Enter from the expansion). Esc closes the form, then the window. Triggers are case-sensitive and cannot be saved twice."/>
                     </Grid>
                 </Border>
             </Grid>

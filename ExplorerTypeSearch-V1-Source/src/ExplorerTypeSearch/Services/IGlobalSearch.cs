@@ -87,7 +87,8 @@ public interface IGlobalSearchView
     /// and <paramref name="order"/> are the whole-disk presentation choices
     /// (owner requirement 2026-11-22). The three counts are the
     /// live sizes of the Excluded folders, Folder aliases and My lists
-    /// sections, shown once in each section title.
+    /// rows, shown once in each row title inside the Folders &amp; lists
+    /// section.
     /// </summary>
     void ShowSettings(
         bool open,

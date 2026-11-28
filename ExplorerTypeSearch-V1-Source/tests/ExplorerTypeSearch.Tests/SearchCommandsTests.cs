@@ -4,7 +4,7 @@ using Xunit;
 namespace ExplorerTypeSearch.Tests;
 
 /// <summary>
-/// Pins docs/Search-Commands-Logic.md Section 6: the five built-in command
+/// Pins docs/Search-Commands-Logic.md Section 6: the six built-in command
 /// words, and the cases where no command row may appear. Literal answers
 /// only, no internal mocks.
 /// </summary>
@@ -16,6 +16,7 @@ public sealed class SearchCommandsTests
     [InlineData("myaliases", SearchCommandPage.FolderAliases)]
     [InlineData("favourites", SearchCommandPage.Favourites)]
     [InlineData("excluded", SearchCommandPage.ExcludedFolders)]
+    [InlineData("settings", SearchCommandPage.Settings)]
     // Row 2: capitals are ignored. Row 3: surrounding spaces are ignored.
     [InlineData("Snippets", SearchCommandPage.Snippets)]
     [InlineData("  mylists  ", SearchCommandPage.MyLists)]
@@ -58,14 +59,14 @@ public sealed class SearchCommandsTests
     }
 
     [Fact]
-    public void All_ListsTheFiveWordsInTheOwnerOrder()
+    public void All_ListsTheSixWordsInTheOwnerOrder()
     {
         Assert.Equal(
-            new[] { "snippets", "mylists", "myaliases", "favourites", "excluded" },
+            new[] { "snippets", "mylists", "myaliases", "favourites", "excluded", "settings" },
             SearchCommands.All.Select(c => c.Word));
-        Assert.Equal(5, SearchCommands.All.Count);
+        Assert.Equal(6, SearchCommands.All.Count);
         Assert.Equal(
-            5, SearchCommands.All.Select(c => c.Page).Distinct().Count());
+            6, SearchCommands.All.Select(c => c.Page).Distinct().Count());
     }
 
     [Fact]

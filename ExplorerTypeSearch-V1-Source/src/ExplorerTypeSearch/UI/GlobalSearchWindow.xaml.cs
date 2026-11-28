@@ -603,8 +603,6 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             AliasesPage.Visibility = Visibility.Collapsed;
             ListsPage.Visibility = Visibility.Collapsed;
             ListItemsPage.Visibility = Visibility.Collapsed;
-            _renamingList = null;
-            _renamingFolderAlias = null;
             try
             {
                 ListsAddLabel.Text = "Add";
@@ -1098,17 +1096,11 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     }
 
     /// <summary>
-    /// One grey placeholder row for a loading stage
-    /// (docs/Global-Search-Phased-Loading-Logic.md). Never a result: no bool
-    /// Tag (the selection helpers only read those), no hit testing, no icon
-    /// slot. Three of these make the waiting area visible without pretending
-    /// to know how many rows will arrive.
-    /// </summary>
-    /// <summary>
-    /// One placeholder row for the loading band. Same builder as the popup,
-    /// so the shape the eye sees before results land is the shape it gets.
-    /// Never a result: no bool Tag (the selection helpers only read those),
-    /// no hit testing, no icon slot.
+    /// One placeholder row for the loading band
+    /// (docs/Global-Search-Phased-Loading-Logic.md). Same builder as the
+    /// popup, so the shape the eye sees before results land is the shape it
+    /// gets. Never a result: no bool Tag (the selection helpers only read
+    /// those), no hit testing, no icon slot.
     /// </summary>
     private static Border BuildSkeletonRow() => SkeletonRow.Build(44);
 
@@ -1160,6 +1152,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         var name = new TextBlock
         {
             FontSize = AppTheme.FontSize("ResultNameFontSize", 14),
+            FontWeight = AppTheme.TitleFontWeight(),
             Foreground = AppTheme.Brush("PrimaryText"),
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
@@ -1511,7 +1504,6 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     {
         try
         {
-            bool changed = _settingsOpen != open;
             _settingsOpen = open;
             // Remember what was drawn so the "i" toggle can rebuild this page
             // on its own (no controller round-trip, no other state touched).
@@ -1534,7 +1526,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             if (!open)
                 return;
             SettingsHost.Children.Clear();
-            SettingsHost.Children.Add(SettingsGroup("Component"));
+            SettingsHost.Children.Add(SettingsGroup("General"));
             SettingsHost.Children.Add(SettingsRow(
                 "Global Search",
                 enabled
@@ -1558,12 +1550,11 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
                 enabled ? _shortcutLabel : "Turn Global Search on to use a shortcut.",
                 shortcutActions));
 
-            SettingsHost.Children.Add(SettingsGroup("Show History in Global Search", "FolderHistoryForeground"));
+            SettingsHost.Children.Add(SettingsGroup("History & recent"));
             SettingsHost.Children.Add(SettingsRow(
                 "History", "Grey folder rows, newest first, capped at 20. The Open/Save folder panel always shows History.",
                 ToggleButton(showHistory, on => HistoryToggled?.Invoke(on))));
 
-            SettingsHost.Children.Add(SettingsGroup("Recent", "FolderRecentForeground"));
             Border clearRecent = ActionButton(
                 "Clear",
                 () =>
@@ -1610,18 +1601,17 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
                     : "Windows hides AppData and similar from this list. Global Search only.",
                 ToggleButton(_showHidden, on => ShowHiddenChanged?.Invoke(on))));
 
-            SettingsHost.Children.Add(SettingsGroup("Excluded folders", "CloseGlyph", _exclusionCount));
+            SettingsHost.Children.Add(SettingsGroup("Folders & lists"));
             Border manageExclusions = ActionButton(
                 "Manage…",
                 () => ExclusionsManageRequested?.Invoke(this, EventArgs.Empty));
             System.Windows.Automation.AutomationProperties.SetAutomationId(
                 manageExclusions, "ExplorerTypeSearch.GlobalSearchExclusionsSettingsManage");
             SettingsHost.Children.Add(SettingsRow(
-                null,
+                "Excluded folders · " + _exclusionCount,
                 "Hidden from every search, with everything inside it. Favourites, History, and Recent are not affected.",
                 manageExclusions));
 
-            SettingsHost.Children.Add(SettingsGroup("Folder aliases", "FolderAliasForeground", _aliasCount));
             Border manageAliases = ActionButton(
                 "Manage…",
                 () => AliasesManageRequested?.Invoke(this, EventArgs.Empty));
@@ -1635,49 +1625,28 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
             aliasActions.Children.Add(BuildAliasRulesButton());
             aliasActions.Children.Add(manageAliases);
             SettingsHost.Children.Add(SettingsRow(
-                null,
+                "Folder aliases · " + _aliasCount,
                 "Type @alias as the first word to search one folder. A matching alias turns the query green.",
                 aliasActions));
             if (_aliasRulesOpen)
                 SettingsHost.Children.Add(BuildAliasRulesTable());
 
-            SettingsHost.Children.Add(SettingsGroup("My lists", "FolderListForeground", _listCount));
             Border manageLists = ActionButton(
                 "Manage…",
                 () => ListsManageRequested?.Invoke(this, EventArgs.Empty));
             System.Windows.Automation.AutomationProperties.SetAutomationId(
                 manageLists, "ExplorerTypeSearch.GlobalSearchListsSettingsManage");
             SettingsHost.Children.Add(SettingsRow(
-                null,
+                "My lists · " + _listCount,
                 "Type @name as the first word to see only your picked files and folders.",
                 manageLists));
 
-            var note = new TextBlock
-            {
-                Text = "Favourites are managed from the Favourites page — the sliders button on the "
-                    + "Favourites header. Each favourite has its own PANEL and SEARCH switch. History "
-                    + "is shared by both surfaces; Recent remembers what you opened from Global Search. "
-                    + "Turning Global Search off removes its shortcut and window, while every list "
-                    + "stays saved.",
-                FontSize = AppTheme.FontSize("MetaFontSize", 10),
-                Foreground = AppTheme.Brush("HintText"),
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(2, 12, 2, 10),
-            };
-            SettingsHost.Children.Add(note);
-
-            SettingsHost.Children.Add(SettingsGroup("Shortcuts"));
+            SettingsHost.Children.Add(SettingsGroup("Shortcuts & commands"));
             SettingsHost.Children.Add(BuildShortcutReference());
 
-            // Rule 10: the five command words are listed here because nothing
+            // Rule 10: the six command words are listed here because nothing
             // else on screen reveals them (docs/Search-Commands-Logic.md).
-            SettingsHost.Children.Add(SettingsGroup("Type a word to open a page"));
             SettingsHost.Children.Add(BuildCommandReference());
-
-            if (changed)
-            {
-                SettingsHost.Children.Add(new Border { Height = 2 });
-            }
         }
         catch (Exception ex)
         {
@@ -1727,7 +1696,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     }
 
     /// <summary>
-    /// The five command words and the page each opens, read-only. Reuses the
+    /// The six command words and the page each opens, read-only. Reuses the
     /// shortcut reference's key caps and panel so the two references look the
     /// same (docs/Search-Commands-Logic.md rule 10).
     /// </summary>
@@ -2088,13 +2057,10 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     }
 
     /// <summary>
-    /// One settings group heading. A group that owns a list kind carries the
+    /// One settings group heading: a group that owns a list kind carries the
     /// same colour as that list's section header and rows (owner decision
-    /// 2026-11-17); neutral groups keep <c>HintText</c>. Never throws.
-    /// </summary>
-    /// <summary>
-    /// A settings section title in its list colour. The optional count is
-    /// drawn once, here, and never repeated as a row title inside the tile.
+    /// 2026-11-17), and the optional count is drawn once here, never repeated
+    /// as a row title inside the tile.
     /// </summary>
     private UIElement SettingsGroup(string title, string? brushToken = null, int? count = null)
     {
@@ -2469,6 +2435,7 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
         {
             Text = title,
             FontSize = AppTheme.FontSize("ResultNameFontSize", 14),
+            FontWeight = AppTheme.TitleFontWeight(),
             Foreground = AppTheme.Brush("PrimaryText"),
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
@@ -3506,6 +3473,37 @@ public partial class GlobalSearchWindow : Window, IGlobalSearchView
     {
         e.Handled = true;
         SettingsClosed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Settings header ×: closes the whole window, not just the page — the
+    /// same red chrome as the Snippets header, so every × behaves the same.
+    /// Never throws.
+    /// </summary>
+    private void SettingsClose_Click(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        DismissRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void SettingsClose_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        try
+        {
+            SettingsCloseGlyph.Stroke = AppTheme.Brush("CloseGlyphHover");
+            SettingsCloseHotspot.Background = AppTheme.Brush("ButtonDangerHover");
+        }
+        catch { }
+    }
+
+    private void SettingsClose_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        try
+        {
+            SettingsCloseGlyph.Stroke = AppTheme.Brush("CloseGlyph");
+            SettingsCloseHotspot.Background = System.Windows.Media.Brushes.Transparent;
+        }
+        catch { }
     }
 
     private void RecorderCancel_Click(object sender, MouseButtonEventArgs e)

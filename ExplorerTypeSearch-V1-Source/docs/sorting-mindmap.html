@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sorting Mind Map — Global Search · Explorer Popup · Folder Panel</title>
+<style>
+:root{--bg:#0f1420;--card:#182034;--card2:#1e2947;--line:#33456e;--ink:#eaf0ff;--mut:#a9b8d8;--acc:#6ea8ff;--acc2:#7ee2a8;--acc3:#ffcf6e;--acc4:#ff9d9d;--mono:Consolas,"Courier New",monospace}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(1200px 600px at 20% -10%,#22325c 0%,var(--bg) 55%) fixed,var(--bg);color:var(--ink);font:15px/1.55 -apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:28px 18px 60px}
+.hero{text-align:center;padding:18px 12px 6px}
+.hero h1{margin:.2em 0;font-size:30px;letter-spacing:.2px}
+.hero p{color:var(--mut);max-width:900px;margin:6px auto}
+.badges{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:12px 0 4px}
+.badge{border:1px solid var(--line);background:#141d33;border-radius:999px;padding:4px 12px;font-size:12.5px;color:var(--mut)}
+.badge b{color:var(--ink)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:16px}
+@media(max-width:900px){.grid{grid-template-columns:1fr}}
+.card{background:linear-gradient(180deg,var(--card),#141c31);border:1px solid var(--line);border-radius:14px;padding:16px 16px 14px}
+.card h2{margin:0 0 4px;font-size:17px}
+.card h2 .n{display:inline-block;min-width:30px;text-align:center;background:var(--acc);color:#0b1226;border-radius:8px;margin-right:8px;font-size:14px;padding:1px 6px}
+.card p{margin:8px 0;color:#dbe5ff}
+.card .dim{color:var(--mut);font-size:13.5px}
+.kv{display:grid;grid-template-columns:110px 1fr;gap:6px 10px;margin-top:10px;font-size:13.5px}
+.kv dt{color:var(--mut);font-weight:700}
+.kv dd{margin:0}
+code,.mono{font-family:var(--mono);font-size:12.5px;background:#0d1426;border:1px solid #2a3a63;border-radius:6px;padding:1px 6px;color:#cfe0ff}
+.ex{background:#0d1528;border-left:3px solid var(--acc2);border-radius:0 10px 10px 0;padding:8px 10px;margin-top:10px;font-size:13.5px}
+.ex b{color:var(--acc2)}
+.flow{counter-reset:step;background:#101830;border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:14px}
+.flow ol{margin:8px 0 0;padding:0;list-style:none}
+.flow li{position:relative;padding:10px 10px 10px 56px;border-left:2px solid var(--line);margin-left:18px}
+.flow li:last-child{border-left-color:transparent}
+.flow li::before{counter-increment:step;content:counter(step);position:absolute;left:-19px;top:8px;width:34px;height:34px;border-radius:50%;background:var(--acc);color:#0b1226;font-weight:800;display:flex;align-items:center;justify-content:center}
+.flow li b{color:#fff}
+table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13.5px}
+th,td{border:1px solid var(--line);padding:8px;vertical-align:top;text-align:left}
+th{background:#1a2440}
+tr:nth-child(even) td{background:#141d33}
+.tag{display:inline-block;border-radius:6px;padding:0 8px;font-size:12px;font-weight:700}
+.yes{background:#123f2b;color:#8df0b6;border:1px solid #1f6b47}
+.no{background:#442028;color:#ffb3b3;border:1px solid #743}
+.part{background:#4a3a14;color:#ffdf8a;border:1px solid #7a6220}
+details{background:#101a33;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:10px}
+summary{cursor:pointer;font-weight:700}
+.center{text-align:center}
+.rootmap{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin:14px 0}
+.node{border:2px solid var(--line);border-radius:14px;padding:10px 14px;min-width:200px;max-width:260px;background:#141d33}
+.node.core{border-color:var(--acc)}
+.node small{color:var(--mut)}
+footer{color:var(--mut);font-size:12.5px;text-align:center;margin-top:22px}
+a{color:var(--acc)}
+@media print{body{background:#fff;color:#000}.card,.flow,details{break-inside:avoid}code{background:#eee;color:#000}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="hero">
+<div class="badges"><span class="badge"><b>Source of truth:</b> SearchResultRanker.OrderRows · SubfolderRanker · EverythingSearchService · GlobalSearchSource · Recent · PanelFilter</span></div>
+<h1>Sorting mind map — where every result order comes from</h1>
+<p>One picture for <b>Global Search</b> (whole disk), <b>Explorer Popup</b> (type-ahead in folder / dialog / picker), and <b>Folder Panel + curated lists</b>.
+First key wins; the next key only breaks ties. Panel lists intentionally use <b>no relevance</b>.</p>
+<div class="rootmap">
+<div class="node">L0 FETCH<br><small>Everything SDK: NAME A→Z only.<br>Popup 100 · Global up to 50,000.<br>Never shown raw — always re-ranked.</small></div>
+<div class="node core"><b>SHARED CORE</b><br>OrderRows 1→10<br><small>Band → Usage → Tier → Words → Closeness → Position → CleanName → Shortest? → Name → Path</small></div>
+<div class="node">POPUP<br><small>Direct rows above deeper rows.<br><b>No usage boost</b> (rule 17).</small></div>
+<div class="node">GLOBAL SEARCH<br><small>+ Recent alive paths in pool.<br><b>Usage boost ON</b> (rule 16).<br>Stage&nbsp;1 names → Stage&nbsp;2 paths.</small></div>
+<div class="node">PANEL + LISTS<br><small>Fixed sections, newest-first,<br>manual order, opens→time→A→Z.<br>No relevance.</small></div>
+</div>
+</div>
+
+<div class="card">
+<h2><span class="n">0</span> L0 — Fetch order (invisible foundation)</h2>
+<dl class="kv">
+<dt>What it checks</dt><dd>Nothing about quality. <code>Everything_SetSort(NAME_ASCENDING)</code>, <code>QueryNative</code>.</dd>
+<dt>Why it exists</dt><dd>The engine cannot do relevance. Alphabetical is the only cheap cut; over-fetch guarantees the good row is in the bag (<code>publish</code>=1,515 names, <code>doc</code>=50,496).</dd>
+<dt>How (plain)</dt><dd>Grab a big alphabetical bag, then sort it properly in <code>Shape / OrderRows</code>.</dd>
+</dl>
+<div class="ex"><b>Example:</b> query <span class="mono">app</span> — engine returns <span class="mono">sapphire, apple, app-data</span> alphabetically; ranker later lifts <span class="mono">app-data</span> / <span class="mono">apple</span> above <span class="mono">sapphire</span>.</div>
+</div>
+
+<div class="flow">
+<h2 style="margin:0">Shared core — execution order (first key wins)</h2>
+<div class="dim">Whole-disk band starts at tier 8 (<span class="mono">PathPhrase</span>); deeper band starts at 6 (first relative-path tier). Same chain otherwise (ONE-ORDER-001).</div>
+<ol>
+<li><b>1 · Band — name above path.</b> <span class="dim">Tier &lt; threshold?</span><br>A file <i>called</i> X beats a file merely <i>under</i> X. <span class="mono">ShareX.exe</span> above <span class="mono">C:\Docs\ShareX\notes.txt</span>, in both Relevance and ShortestPath.</li>
+<li><b>2 · Usage — your opens lead (Global only).</b> <span class="dim">0-based Recent position; never-opened = MaxValue.</span><br>Your <span class="mono">publish.cmd</span> (opened 5×) leads its band even with 100s of <span class="mono">…\publish</span> folders. <b>Popup passes null/MaxValue</b> — match quality only; badge shows count but never re-sorts.</li>
+<li><b>3 · Tier — match quality 0–10.</b> <span class="dim">See tier table below.</span> Exact &gt; prefix &gt; word-boundary &gt; contains &gt; all-words ordered &gt; any-order &gt; OR partials &gt; path tiers.</li>
+<li><b>4 · MatchedWords — most words wins.</b> <span class="dim">Descending count.</span> <span class="mono">red-blue.txt</span> (2) above <span class="mono">red.txt</span> (1) in the same tier.</li>
+<li><b>5 · Closeness — nearest to the name (fzf pathname).</b> <span class="dim">Separators after match: 0 = own name, 1 = parent…</span> <span class="mono">…\ShareX\Screenshots</span> above <span class="mono">…\Screenshots\2026-03\img.png</span>.</li>
+<li><b>6 · Position — earliest hit.</b> <span class="dim">Phrase index, else earliest word.</span> <span class="mono">MonitorManager.exe</span> (pos 0) above <span class="mono">prefix_monitormanager_….png</span> (pos 7).</li>
+<li><b>7 · CleanName — clean beats noisy copy.</b> <span class="dim">Fires ONLY on prefix chains.</span> <span class="mono">FinancialStatementsApp</span> above <span class="mono">…\financialstatementsapp-01a84ce0</span>. Raw length was rejected (reordered <span class="mono">Publishing</span> vs <span class="mono">publish.cmd</span>).</li>
+<li><b>8 · ShortestPath — only if owner picked it.</b> <span class="dim">Trimmed full-path length.</span> Replaces <i>only</i> the alphabetical fallback; never moves bands/tiers/usage. <span class="mono">C:\A\rep.txt</span> above <span class="mono">C:\A\B\C\D\rep.txt</span>.</li>
+<li><b>9 · Name A→Z.</b> <span class="dim">OrdinalIgnoreCase, then Ordinal.</span> Deterministic; same-name file+folder pick is stable.</li>
+<li><b>10 · FullPath A→Z (path searches).</b> <span class="dim">IgnoreCase, then Ordinal.</span> Disambiguates identical names in different folders.</li>
+</ol>
+</div>
+
+<div class="card">
+<h2>Tier table 0–10 (what “quality” means)</h2>
+<table>
+<tr><th>Tier</th><th>Means (plain)</th><th>Example for <span class="mono">sharex shot</span></th></tr>
+<tr><td>0 exact</td><td>Name equals the whole phrase</td><td><span class="mono">sharex</span> beats everything</td></tr>
+<tr><td>1 prefix</td><td>Name starts with phrase (“app before sap”)</td><td><span class="mono">sharex-capture</span> &gt; <span class="mono">mysharex</span></td></tr>
+<tr><td>2 boundary</td><td>Phrase starts a word (space <span class="mono">- _ .</span> or camel hump)</td><td><span class="mono">my-sharex</span> &gt; <span class="mono">mysharex</span></td></tr>
+<tr><td>3 contains</td><td>Phrase anywhere in name</td><td><span class="mono">mysharex</span> &gt; multi-word rows</td></tr>
+<tr><td>4 / 5 all-words</td><td>Every word in name, in-order / any-order</td><td><span class="mono">sharex shot</span> &gt; <span class="mono">shot sharex</span></td></tr>
+<tr><td>6 / 7 OR partials</td><td>First word / other word (OR mode, &gt;1 word only)</td><td><span class="mono">sharex…</span> &gt; <span class="mono">…shot</span></td></tr>
+<tr><td>8 / 9 / 10 path-only</td><td>Phrase / in-order / any-order in full path (deeper: relative path + name, tiers 6–10)</td><td><span class="mono">…\ShareX\…</span> rows — never above a name match</td></tr>
+</table>
+<div class="dim">Single word = one-word phrase (both overloads delegate, never drift). Literals are case-insensitive contains; <span class="mono">* ?</span> words belong to Everything and are not re-filtered. All-wildcard stays alphabetical. AND needs every word; OR needs one. Kind words (<span class="mono">file: folder:</span>) filter kind; both = conflict = empty.</div>
+</div>
+
+<div class="grid">
+<div class="card">
+<h2>Popup flow (Explorer / dialog / picker)</h2>
+<dl class="kv">
+<dt>Disk first</dt><dd><code>DirectFolderListing.Read</code> (disk order, kind + contains + hidden filter). If readable + no wildcards, disk IS the answer — engine not asked (saves 250–500 ms).</dd>
+<dt>Otherwise</dt><dd>Engine alphabetical + <code>Merge</code> disk extras → <code>ShapeParsed</code> → <code>Cap</code>. Exclusions run <i>before</i> ranking so slots backfill.</dd>
+<dt>Subfolders</dt><dd>Direct ranked + deeper <code>SubfolderRanker.Shape</code> (relative path, band 6, no usage) ranked separately → <code>Combine</code>: all direct, then deeper, dedupe. Each group gets full count.</dd>
+<dt>Instant</dt><dd>Optimistic <code>ShapeForMode</code> on last rows + <code>EarlyDiskPaint.Compose</code>; wildcard keystrokes keep old rows.</dd>
+</dl>
+<div class="ex"><b>Example:</b> folder has <span class="mono">apple.txt, sapphire.txt</span> + deeper <span class="mono">sub\apple-pie.txt</span> for <span class="mono">app</span> → <span class="mono">apple.txt, sapphire.txt</span> (direct, ranked), then <span class="mono">sub\apple-pie.txt</span> (deeper). Usage never lifts a row here.</div>
+</div>
+<div class="card">
+<h2>Global Search flow (whole disk)</h2>
+<dl class="kv">
+<dt>Pool</dt><dd>Engine name band + path band + <code>AddKnownPaths</code> (alive Recent paths only — so your file appears even if the engine window missed it). Exclusions first.</dd>
+<dt>Rank → hide</dt><dd><code>RankAndKeep</code>: rank whole pool at <code>max(visible, pool)</code>, <i>then</i> <code>KeepVisible</code> drops hidden (hidden never steals a slot). <code>showHidden</code> opt-in finds <span class="mono">AppData</span>; popup always hides.</dd>
+<dt>Paint</dt><dd>Stage 1 names now (~60–130 ms), Stage 2 paths after 250 ms settle; skipped if Stage 1 fills the list. <code>IsNameMatch (= NameTierOf ≥ 0)</code> splits display = ranking, so rows never move. Dividers: pinned/History → <i>Search results</i> → <i>Also matching folder paths</i>.</dd>
+<dt>Order switch</dt><dd><code>GlobalSearchOrder Relevance</code> (default, then A→Z) vs <code>ShortestPath</code> (then shortest path). Bands + tiers + usage always outrank it.</dd>
+</dl>
+<div class="ex"><b>Example:</b> <span class="mono">publish</span> → your <span class="mono">D:\Tools\publish.cmd</span> (used, tier 0) tops the name band; <span class="mono">C:\X\publish\…</span> folders follow by tier/alpha; path-only rows paint later under the second divider.</div>
+</div>
+</div>
+
+<div class="card">
+<h2>Panel + curated lists — no relevance, on purpose</h2>
+<table>
+<tr><th>Surface</th><th>Order (exact)</th><th>Plain rule + example</th></tr>
+<tr><td>Folder Panel sections</td><td>Fixed: Open → Favourites → History; filter keeps input order</td><td>Typing filters by full-path contains; rows never re-sort. Headers <span class="mono">N</span> / <span class="mono">N of M</span>.</td></tr>
+<tr><td>History (cap 20)</td><td>Newest-first; revisit → top</td><td>Visit <span class="mono">D:\B</span> then <span class="mono">D:\A</span> → <span class="mono">A, B</span>. Missing folders hidden.</td></tr>
+<tr><td>Favourites</td><td>Manual owner order (+ up/down)</td><td>You pin <span class="mono">Z:\, C:\Work</span> → stays <span class="mono">Z:\, C:\Work</span>. Dead pin stays flagged, Enter does nothing.</td></tr>
+<tr><td>Recent (<span class="mono">@recent</span>)</td><td><span class="mono">opens ↓ → lastOpened ↓ → path A→Z</span>; evict lowest</td><td>3-opens beats 1-open; tie → newer wins; tie → A→Z.</td></tr>
+<tr><td>My lists</td><td>Manual up/down; <i>Sort A to Z</i> button = plain <span class="mono">OrdinalIgnoreCase</span> on path</td><td>Button sorts <span class="mono">c:\b, A:\a</span> → <span class="mono">A:\a, c:\b</span>, saved at once.</td></tr>
+</table>
+</div>
+
+<div class="card">
+<h2>Comparison — shared vs different</h2>
+<table>
+<tr><th>Rule</th><th>Popup</th><th>Global Search</th><th>Panel / Lists</th></tr>
+<tr><td>Engine A→Z fetch → re-rank</td><td><span class="tag yes">YES</span></td><td><span class="tag yes">YES</span></td><td><span class="tag no">NO</span></td></tr>
+<tr><td>OrderRows band→tier→…→A→Z</td><td><span class="tag yes">YES</span> (band 6 for deeper)</td><td><span class="tag yes">YES</span> (band 8)</td><td><span class="tag no">NO</span></td></tr>
+<tr><td>Usage boost</td><td><span class="tag no">NO</span> (rule 17)</td><td><span class="tag yes">YES</span> (rule 16)</td><td><span class="tag part">History recency instead</span></td></tr>
+<tr><td>ShortestPath switch</td><td><span class="tag yes">YES</span></td><td><span class="tag yes">YES</span></td><td><span class="tag no">NO</span></td></tr>
+<tr><td>Grouping</td><td>direct above deeper</td><td>Stage 1 names → Stage 2 paths</td><td>Open / Favs / History sections</td></tr>
+<tr><td>Hidden rows</td><td>always hide</td><td>hide after rank; opt-in show</td><td>n/a</td></tr>
+<tr><td>Kind-only / wildcard OR</td><td><span class="mono">ShapeAll</span> alpha · <span class="mono">ShapeFromFanOut</span> membership→alpha</td><td>same</td><td>n/a</td></tr>
+</table>
+<details><summary>Why not one rule for everything?</summary>
+<p class="dim">Relevance answers “what best matches this text”. Panel/Recent/Favourites answer “what did I pin / visit / open most” — re-sorting them by relevance would destroy owner control and hide recency. The engine can only sort alphabetically, so its order is always a fetch detail, never display order. The single intentional divergence (usage in Global, never in Popup) is documented as NOUSAGE-POPUP-001 — do not “fix” it.</p>
+</details>
+</div>
+
+<footer>Generated from the implementation (SearchResultRanker.OrderRows · SubfolderRanker · EverythingSearchService/SearchOrchestrator · EverythingGlobalSearchSource · GlobalSearchRecent · ListAliases · FolderPanelFilter/History/Favourites). No invented rules.</footer>
+</div>
+</body>
+</html>

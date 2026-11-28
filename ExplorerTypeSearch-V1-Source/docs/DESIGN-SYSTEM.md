@@ -171,7 +171,7 @@ here exists.
 | `IconButtonSize` | `26` |
 | `ButtonPadding` | `12,0` |
 | `ButtonDisabledOpacity` | `0.38` |
-| `TooltipFontSize` | `10.5` |
+| `TooltipFontSize` | `11` |
 | `TooltipPadding` | `8,6` |
 | `FocusRingThickness` | `2` |
 | `FocusRingOpacity` | `0.7` |
@@ -278,13 +278,15 @@ not a corner step.
 | `QueryFontSize` | 19 | the query line |
 
 Special-purpose sizes, all tokens: `PillFontSize` 11 (badge text),
-`StatusCountFontSize` 12 (counts and "N of M"), `TooltipFontSize` 10.5
-(tooltip copy), `KeyCapLabelSize` 9 + `KeyCapLabelEmSize` 12 (key-cap glyph
+`StatusCountFontSize` 12 (counts and "N of M"), `TooltipFontSize` 11
+(tooltip copy, same step as status text), `KeyCapLabelSize` 9 + `KeyCapLabelEmSize` 12 (key-cap glyph
 geometry, not reading type), `SubPathFontSize` 12 (sub-path line, removed with
 the Subfolder feature), `LensFontSize` 20 (the lens glyph only).
 
-Weights are 400 (`BodyFontWeight`), 500 (buttons) and 600 (`TitleFontWeight`,
-`PillFontWeight`). No other weight.
+Weights are 400 (`BodyFontWeight`: body, buttons, labels), 600
+(`TitleFontWeight`, `PillFontWeight`: result names, titles, pills) and 700
+(`StatusCountFontWeight`: status counts). No Medium ships with the app, so no
+other weight.
 
 **One typeface.** JetBrains Mono (`AppMonoFontFamily`, SIL OFL) is the app-wide
 font: names, paths, buttons, chips, badges and counts. Every implicit style

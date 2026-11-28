@@ -8,6 +8,7 @@ public enum SearchCommandPage
     FolderAliases,
     Favourites,
     ExcludedFolders,
+    Settings,
 }
 
 /// <summary>
@@ -18,7 +19,7 @@ public sealed record SearchCommand(
     string Word, string Title, string Description, SearchCommandPage Page);
 
 /// <summary>
-/// The five command words (docs/Search-Commands-Logic.md). They are built in:
+/// The six command words (docs/Search-Commands-Logic.md). They are built in:
 /// never saved, never editable, never reserved, and never painted while the
 /// box is empty. Rule 2 is the whole of <see cref="Match"/>: only the whole
 /// box, one word, capitals and surrounding spaces ignored — so "snip",
@@ -43,11 +44,13 @@ public static class SearchCommands
             "Add, remove or sort favourites", SearchCommandPage.Favourites),
         new("excluded", "Excluded folders",
             "Add or remove folders hidden from search", SearchCommandPage.ExcludedFolders),
+        new("settings", "Settings",
+            "Open Global Search settings", SearchCommandPage.Settings),
     };
 
     /// <summary>
     /// The command the box names, or null. Only a whole box holding exactly one
-    /// of the five words matches, ignoring case; a part of a word, a second
+    /// of the six words matches, ignoring case; a part of a word, a second
     /// word, an <c>@word</c> or a keyword never does.
     /// </summary>
     public static SearchCommand? Match(string? box)

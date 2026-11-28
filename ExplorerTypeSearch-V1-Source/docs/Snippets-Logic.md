@@ -40,6 +40,7 @@
 - **Rule 12 (Fail-soft):** unreadable settings load as master OFF with no snippets. A Windows refusal to install the listener or to inject never crashes the app and is never retried in a loop.
 - **Rule 13 (Audible confirmation):** every successful expansion plays the bundled chime once (`assets/snippet expanded.wav`, 1.03 s, peak −16.8 dBFS — just under the Windows notification chimes' −9.8 to −12.2 dBFS, so it plays at full volume with no attenuation, at whatever level Windows is set to). One pre-loaded `SoundPlayer` owns playback, so the chime starts within milliseconds of the expansion. If audio cannot play, the expansion still completes silently; the chime never touches the buffer or the injection.
 - **Rule 14 (A word is an alias or a snippet — never both):** a typed trigger shaped like a folder-alias token (`@` plus 1–16 letters, numbers, `-` or `_`, ignoring case and a trailing `~`) is refused when a saved alias owns that word: **"That word is a folder alias — pick a different trigger."** The Aliases page refuses the mirror case with **"That word is a snippet trigger — pick a different alias."** Both pages dim Add before it can be pressed, both stores refuse the save, and pausing a snippet does not free its word. Editing an existing snippet's text never trips the rule (its trigger is unchanged). The documented snippet shape `@gm@` can never collide, because an alias name cannot contain a second `@`.
+- **Rule 15 (Date/time variables, owner request 2026-11-28):** `{date}`, `{time}`, `{datetime}` expand to the system short date / short time / short both; `{date:<format>}`, `{time:<format>}` use that .NET custom format with the current culture (e.g. `{date:dd-MM-yyyy}`, `{time:hh:mm tt}`). Resolution happens once at expansion moment with the current time — the saved template is never rewritten. Unknown names, bad formats, and a missing `}` stay literal; `{{date}}` types a literal `{date}`. `MM` is month, `mm` is minute. The page shows a live `Will type: …` preview while the expansion holds a variable and an ⓘ button lists every code.
 
 - **4-Path Shadow Data Check:**
   - **Path 1 (Normal valid input):** with `@gm@` saved, typing `@gm@` in Notepad leaves `gmail.com` and the trigger is gone.
@@ -65,7 +66,7 @@
   - Undo after an expansion is whatever the target app supports.
 
 ## 4. Out of Scope (Not Built in This Task)
-- `{date}` / `{time}` / clipboard placeholders, rich text, or images.
+- Clipboard placeholders, rich text, or images.
 - Case propagation (`@gm@` → `Gmail.com` when shifted).
 - Per-app or per-window enable rules, password-field detection.
 - Import/export or cloud sync of the snippet list.

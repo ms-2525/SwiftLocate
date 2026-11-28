@@ -137,6 +137,23 @@ public sealed class SnippetWindowRenderTests : IDisposable
         });
     }
 
+    /// <summary>
+    /// The whole body scrolls as one (the open card plus the list exceed the
+    /// fixed window height), so the inner list scroller stays disabled and can
+    /// never collapse the rows to nothing. Never throws.
+    /// </summary>
+    [Fact]
+    public void Body_ScrollsAsOne_AndTheInnerListNeverScrolls()
+    {
+        RunOnSta(window =>
+        {
+            var body = (ScrollViewer)window.FindName("BodyScroller")!;
+            Assert.Equal(ScrollBarVisibility.Auto, body.VerticalScrollBarVisibility);
+            var list = (ScrollViewer)window.FindName("ListScroller")!;
+            Assert.Equal(ScrollBarVisibility.Disabled, list.VerticalScrollBarVisibility);
+        });
+    }
+
     [Fact]
     public void Render_DrawsEverySnippetAndTheMasterState()
     {

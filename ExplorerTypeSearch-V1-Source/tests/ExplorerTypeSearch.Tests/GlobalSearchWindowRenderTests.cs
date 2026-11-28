@@ -469,24 +469,10 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
             view.ShowSettings(true, true, "Ctrl Ctrl", true, "folder:", "file:", null, 20, true);
             var settings = (StackPanel)window.FindName("SettingsHost")!;
 
-            Assert.Same(
-                AppTheme.Brush("FolderHistoryForeground"),
-                GroupLabel(settings, "SHOW HISTORY IN GLOBAL SEARCH").Foreground);
-            Assert.Same(
-                AppTheme.Brush("FolderRecentForeground"),
-                GroupLabel(settings, "RECENT").Foreground);
-            Assert.Same(
-                AppTheme.Brush("CloseGlyph"),
-                GroupLabel(settings, "EXCLUDED FOLDERS").Foreground);
-            Assert.Same(
-                AppTheme.Brush("FolderAliasForeground"),
-                GroupLabel(settings, "FOLDER ALIASES").Foreground);
-            Assert.Same(
-                AppTheme.Brush("FolderListForeground"),
-                GroupLabel(settings, "MY LISTS").Foreground);
-            Assert.Same(
-                AppTheme.Brush("HintText"),
-                GroupLabel(settings, "SEARCH RESULTS").Foreground);
+            // Layout 2026-11-28: merged sections are neutral; list colours
+            // live on the management pages and result rows only.
+            foreach (string group in new[] { "GENERAL", "HISTORY & RECENT", "SEARCH KEYWORDS", "SEARCH RESULTS", "FOLDERS & LISTS", "SHORTCUTS & COMMANDS" })
+                Assert.Same(AppTheme.Brush("HintText"), GroupLabel(settings, group).Foreground);
 
             view.ShowAliasesPage(
                 true, [new FolderAliasPageEntry("od", @"D:\OneDrive", true)], null);
@@ -524,9 +510,9 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
     }
 
     /// <summary>
-    /// Owner request 18/11: the three list sections show how many items they
-    /// hold, once, in the section title's colour — and the tile no longer
-    /// repeats the section name as a row title.
+    /// Layout 2026-11-28: Excluded folders, Folder aliases and My lists share
+    /// one "Folders & lists" section; each row carries its own name and live
+    /// count so the section scans without singletons.
     /// </summary>
     [Fact]
     public void SettingsSections_ShowTheirItemCount_AndDoNotRepeatTheNameInTheRow()
@@ -541,20 +527,10 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
             var host = (StackPanel)window.FindName("SettingsHost")!;
             var texts = Descendants<TextBlock>(host).ToList();
 
-            void CountIs(string text, string brush)
-            {
-                TextBlock count = texts.Single(t => t.Text == text);
-                Assert.Same(AppTheme.Brush(brush), count.Foreground);
-            }
-
-            CountIs("· 3", "CloseGlyph");
-            CountIs("· 2", "FolderAliasForeground");
-            CountIs("· 4", "FolderListForeground");
-
-            // The name appears only as the section title, never again in a row.
-            Assert.DoesNotContain(texts, t => t.Text == "Excluded folders");
-            Assert.DoesNotContain(texts, t => t.Text == "Folder aliases");
-            Assert.DoesNotContain(texts, t => t.Text == "My lists");
+            Assert.Contains(texts, t => t.Text == "FOLDERS & LISTS");
+            Assert.Contains(texts, t => t.Text == "Excluded folders · 3");
+            Assert.Contains(texts, t => t.Text == "Folder aliases · 2");
+            Assert.Contains(texts, t => t.Text == "My lists · 4");
 
             // A later paint updates the numbers instead of keeping stale ones.
             view.ShowSettings(
@@ -562,10 +538,10 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
                 exclusionCount: 7, aliasCount: 0, listCount: 1);
             host = (StackPanel)window.FindName("SettingsHost")!;
             texts = Descendants<TextBlock>(host).ToList();
-            Assert.Contains(texts, t => t.Text == "· 7");
-            Assert.Contains(texts, t => t.Text == "· 0");
-            Assert.Contains(texts, t => t.Text == "· 1");
-            Assert.DoesNotContain(texts, t => t.Text == "· 3");
+            Assert.Contains(texts, t => t.Text == "Excluded folders · 7");
+            Assert.Contains(texts, t => t.Text == "Folder aliases · 0");
+            Assert.Contains(texts, t => t.Text == "My lists · 1");
+            Assert.DoesNotContain(texts, t => t.Text == "Excluded folders · 3");
         });
     }
 
@@ -584,13 +560,41 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
                 .Select(t => t.Text)
                 .ToList();
 
-            Assert.Contains("SHOW HISTORY IN GLOBAL SEARCH", texts);
+            Assert.Contains("HISTORY & RECENT", texts);
+            Assert.Contains("History", texts);
             Assert.Contains(
                 "Grey folder rows, newest first, capped at 20. The Open/Save folder panel always shows History.",
                 texts);
             Assert.DoesNotContain("SHOW HISTORY IN THE OPEN/SAVE FOLDER PANEL", texts);
             Assert.DoesNotContain(
                 "The same history list, shown inside Open and Save windows.", texts);
+        });
+    }
+
+    [Fact]
+    public void SettingsPageClose_ClosesTheWholeWindow_WhileBackReturnsToTheList()
+    {
+        RunOnSta(window =>
+        {
+            var view = (IGlobalSearchView)window;
+            view.ShowSettings(true, true, "Ctrl Ctrl", true, "folder:", "file:", null, 20, true);
+
+            var close = (Border)window.FindName("SettingsCloseHotspot")!;
+            Assert.Equal(
+                "ExplorerTypeSearch.GlobalSearchSettingsClose",
+                AutomationProperties.GetAutomationId(close));
+            Assert.Equal("Close", AutomationProperties.GetName(close));
+            var glyph = (System.Windows.Shapes.Path)window.FindName("SettingsCloseGlyph")!;
+            Assert.Same(AppTheme.Brush("CloseGlyph"), glyph.Stroke);
+
+            var dismissed = 0;
+            var back = 0;
+            view.DismissRequested += (_, _) => dismissed++;
+            view.SettingsClosed += (_, _) => back++;
+            ClickLeft(close);
+
+            Assert.Equal(1, dismissed);
+            Assert.Equal(0, back);
         });
     }
 
@@ -631,8 +635,8 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
                 .Select(t => t.Text)
                 .ToList();
 
-            Assert.Contains("EXCLUDED FOLDERS", texts);
-            Assert.DoesNotContain("Excluded folders", texts);
+            Assert.Contains("FOLDERS & LISTS", texts);
+            Assert.Contains(texts, t => t.StartsWith("Excluded folders ·", StringComparison.Ordinal));
             Assert.Contains("Manage…", texts);
             Assert.Contains(
                 texts, t => t.StartsWith("Hidden from every search", StringComparison.Ordinal));
@@ -689,7 +693,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
                 .Select(t => t.Text)
                 .ToList();
 
-            Assert.Contains("SHORTCUTS", texts);
+            Assert.Contains("SHORTCUTS & COMMANDS", texts);
 
             Border card = Descendants<Border>(host).Single(b =>
                 Descendants<TextBlock>(b).Any(t =>
@@ -729,8 +733,9 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
                 .Select(t => t.Text)
                 .ToList();
 
-            Assert.Contains("FOLDER ALIASES", texts);
-            Assert.DoesNotContain("Folder aliases", texts);
+            Assert.Contains("FOLDERS & LISTS", texts);
+            Assert.Contains(
+                texts, t => t.StartsWith("Folder aliases ·", StringComparison.Ordinal));
             Assert.Contains(
                 texts, t => t.StartsWith("Type @alias as the first word", StringComparison.Ordinal));
             Assert.Contains(
@@ -832,8 +837,9 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
                 .Select(t => t.Text)
                 .ToList();
 
-            Assert.Contains("MY LISTS", texts);
-            Assert.DoesNotContain("My lists", texts);
+            Assert.Contains("FOLDERS & LISTS", texts);
+            Assert.Contains(
+                texts, t => t.StartsWith("My lists ·", StringComparison.Ordinal));
             Assert.Contains(
                 texts, t => t.StartsWith("Type @name as the first word", StringComparison.Ordinal));
             Assert.Contains(
@@ -1665,7 +1671,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
     }
 
     [Fact]
-    public void SettingsPage_ListsTheFiveCommandWords()
+    public void SettingsPage_ListsTheCommandWords()
     {
         RunOnSta(window =>
         {
@@ -1674,7 +1680,7 @@ public sealed class GlobalSearchWindowRenderTests : IDisposable
                 true, true, "Ctrl Ctrl", true, "folder:", "file:", null, 20, false);
 
             var host = (StackPanel)window.FindName("SettingsHost")!;
-            GroupLabel(host, "TYPE A WORD TO OPEN A PAGE");
+            GroupLabel(host, "SHORTCUTS & COMMANDS");
             List<string> texts = Descendants<TextBlock>(host)
                 .Select(t => t.Text.Replace("\u200B", string.Empty, StringComparison.Ordinal))
                 .ToList();
