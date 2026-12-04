@@ -108,7 +108,10 @@ First key wins; the next key only breaks ties. Panel lists intentionally use <b>
 <tr><td>4 / 5 all-words</td><td>Every word in name, in-order / any-order</td><td><span class="mono">sharex shot</span> &gt; <span class="mono">shot sharex</span></td></tr>
 <tr><td>6 / 7 OR partials</td><td>First word / other word (OR mode, &gt;1 word only)</td><td><span class="mono">sharex…</span> &gt; <span class="mono">…shot</span></td></tr>
 <tr><td>8 / 9 / 10 path-only</td><td>Phrase / in-order / any-order in full path (deeper: relative path + name, tiers 6–10)</td><td><span class="mono">…\ShareX\…</span> rows — never above a name match</td></tr>
+<tr><td>no-space join</td><td>Not a separate tier — falls into tier 4/5 when every word is found back-to-back</td><td>see box below: <span class="mono">financial statement</span> still finds <span class="mono">financialstatement</span></td></tr>
 </table>
+<div class="ex"><b>Yes — it shows. Example: search <span class="mono">financial statement</span> finds <span class="mono">financialstatement</span>.</b><br>
+Why: the phrase with the space (<span class="mono">financial statement</span>) is not in the name, so tiers 0–3 miss. But each word IS in the name (<span class="mono">financial</span> at 0, <span class="mono">statement</span> at 9, left-to-right via <span class="mono">NameMatcher</span> case-insensitive contains), so it lands in <b>tier 4 — every word in the name, in order</b>. It ranks below a name that has the real spaced phrase, but above any-order (tier 5), OR partials, and every path-only row. Same rule in Popup, deeper block, and Global Search — all share <span class="mono">NameTierOf</span>.</div>
 <div class="dim">Single word = one-word phrase (both overloads delegate, never drift). Literals are case-insensitive contains; <span class="mono">* ?</span> words belong to Everything and are not re-filtered. All-wildcard stays alphabetical. AND needs every word; OR needs one. Kind words (<span class="mono">file: folder:</span>) filter kind; both = conflict = empty.</div>
 </div>
 
