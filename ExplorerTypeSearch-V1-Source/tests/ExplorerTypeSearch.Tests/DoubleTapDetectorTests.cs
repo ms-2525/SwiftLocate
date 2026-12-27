@@ -94,6 +94,53 @@ public sealed class DoubleTapDetectorTests
         Assert.False(detector.Observe(Up(VkControl, 1040)));
     }
 
+    [Theory]
+    [InlineData(500, 40)]   // long first hold
+    [InlineData(40, 500)]   // long second hold
+    public void HeldShift_IsNotATap(int firstHoldMs, int secondHoldMs)
+    {
+        var detector = new DoubleTapDetector(VkShift);
+        detector.Observe(Down(VkShift, 0));
+        detector.Observe(Down(VkShift, firstHoldMs - 10));   // auto-repeat must not restart the hold
+        detector.Observe(Up(VkShift, firstHoldMs));
+        int second = firstHoldMs + 100;
+        detector.Observe(Down(VkShift, second));
+        Assert.False(detector.Observe(Up(VkShift, second + secondHoldMs)));
+    }
+
+    [Theory]
+    [InlineData(1, 1, 2, 2)]   // Shift+letter twice
+    [InlineData(0, 0, 1, 1)]   // letter between the taps
+    [InlineData(0, 0, 0, 1)]   // letter during the second hold only
+    public void SwallowedLetter_NeverFires(long up1, long gap, long down2, long up2)
+    {
+        // The typing hook ate the letter, so only its running count tells.
+        var detector = new DoubleTapDetector(VkShift);
+        detector.SyncSwallowedKeys(0);
+        detector.Observe(Down(VkShift, 0));
+        detector.SyncSwallowedKeys(up1);
+        detector.Observe(Up(VkShift, 80));
+        detector.SyncSwallowedKeys(gap);
+        detector.SyncSwallowedKeys(down2);
+        detector.Observe(Down(VkShift, 200));
+        detector.SyncSwallowedKeys(up2);
+        Assert.False(detector.Observe(Up(VkShift, 280)));
+    }
+
+    [Fact]
+    public void EarlierSwallowedLetters_DoNotBlockACleanDoubleTap()
+    {
+        var detector = new DoubleTapDetector(VkShift);
+        detector.SyncSwallowedKeys(7);
+        detector.Observe(Down(VkShift, 0));
+        detector.SyncSwallowedKeys(7);
+        detector.Observe(Up(VkShift, 80));
+        detector.SyncSwallowedKeys(7);
+        detector.Observe(Down(VkShift, 200));
+        detector.SyncSwallowedKeys(7);
+        Assert.True(detector.Observe(Up(VkShift, 280)));
+    }
+
     [Fact]
     public void TwoDifferentModifiers_DoNotCombine()
     {

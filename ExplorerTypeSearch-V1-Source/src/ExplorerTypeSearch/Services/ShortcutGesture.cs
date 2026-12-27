@@ -50,6 +50,9 @@ public sealed record ShortcutGesture(bool IsDoubleTap, int DoubleTapModifier, IR
     /// <summary>Longest accepted tap gap in milliseconds.</summary>
     public const int MaxTapGapMs = 400;
 
+    /// <summary>Longest a modifier may be held and still count as a tap.</summary>
+    public const int MaxTapHoldMs = 300;
+
     private static readonly string[] ModifierNames = ["ctrl", "alt", "shift", "win"];
 
     /// <summary>Shortcut reserved by Windows; never accepted.</summary>

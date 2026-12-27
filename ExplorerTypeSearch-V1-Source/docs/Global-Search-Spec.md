@@ -474,7 +474,8 @@ Fixture History entries, newest first:
 
 - `Services/ShortcutGesture.cs` — parse / format / validate / is-refused.
 - `Services/DoubleTapDetector.cs` — pure state machine: `Observe(vk, isDown, timestamp)` → fires
-  only for a clean double tap within 400 ms.
+  only for a clean double tap within 400 ms, each tap held at most 300 ms; a key swallowed by the
+  typing hook counts as a key press.
 - `Services/GlobalSearchSettings.cs` — `Read` / `MergeSavedJson` / defaults.
 - `Services/GlobalSearchQuery.cs` — `Build(words)` → Everything text (both kinds, keyword macro, no `parent:`).
 - `Services/GlobalSearchFilter.cs` — sections, local matches, merge + dedupe, counts, keyword kind.

@@ -47,6 +47,14 @@ public sealed class KeyboardHookService : GlobalHook
         Install(WH_KEYBOARD_LL, HookCallback);
     }
 
+    private static long _swallowedKeys;
+
+    /// <summary>
+    /// Keys swallowed so far. Hooks installed before this one never see those
+    /// keys, so the double-tap shortcut reads this to know a key was typed.
+    /// </summary>
+    internal static long SwallowedKeys => Interlocked.Read(ref _swallowedKeys);
+
     private IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
         // Extremely lightweight by contract: capture the virtual-key code
@@ -83,7 +91,10 @@ public sealed class KeyboardHookService : GlobalHook
                 long hookTimestamp = Stopwatch.GetTimestamp();
                 _dispatch?.Invoke(KeyboardEvent.FromVirtualKey(vk, press.Ctrl, press.Alt, press.Win, hookTimestamp, shift));
                 if (_sessionOwnsKey?.Invoke(press) == true)
+                {
+                    Interlocked.Increment(ref _swallowedKeys);
                     return (IntPtr)1;
+                }
             }
             catch
             {

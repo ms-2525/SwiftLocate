@@ -17,7 +17,9 @@ public readonly record struct ModifierEvent(int VirtualKey, bool IsDown, long Ti
 /// <item>no other key was pressed while that modifier was held — so
 /// <c>Ctrl+C</c>, <c>Ctrl+V</c>, <c>Ctrl+Shift+S</c> never count as a tap;
 /// </item>
-/// <item>no other modifier was held at either tap.</item>
+/// <item>no other modifier was held at either tap;</item>
+/// <item>each tap is short (<see cref="ShortcutGesture.MaxTapHoldMs"/>): a
+/// Shift held for a capital letter is not a tap.</item>
 /// </list>
 /// The fire therefore happens on the second RELEASE, never on a press, so a
 /// chord can never open Global Search. Observational only: this type decides,
@@ -27,9 +29,13 @@ public sealed class DoubleTapDetector
 {
     private readonly int _modifierVk;
     private readonly long _gapTicks;
+    private static readonly long HoldTicks =
+        ShortcutGesture.MaxTapHoldMs * System.Diagnostics.Stopwatch.Frequency / 1000;
     private bool _down;
     private bool _dirty;
     private long _lastReleaseTicks;
+    private long _downTicks;
+    private long _swallowedKeys;
     private bool _armed;
 
     /// <summary>
@@ -89,6 +95,19 @@ public sealed class DoubleTapDetector
     }
 
     /// <summary>
+    /// Feeds the running count of keys the typing hook swallowed. Such a key
+    /// may never reach the shortcut hook, so a changed count is a key press.
+    /// Never throws.
+    /// </summary>
+    public void SyncSwallowedKeys(long total)
+    {
+        if (total == _swallowedKeys)
+            return;
+        _swallowedKeys = total;
+        OnOtherKeyPressed();
+    }
+
+    /// <summary>
     /// Reports that a different modifier was held during this tap
     /// (Ctrl+Shift tapped together is not a Ctrl tap). Never throws.
     /// </summary>
@@ -118,6 +137,7 @@ public sealed class DoubleTapDetector
         // A second press only counts when the previous tap was still armed.
         bool wasArmed = _armed && ticks - _lastReleaseTicks <= _gapTicks;
         _down = true;
+        _downTicks = ticks;
         _dirty = false;
         _armed = wasArmed;
         return false;
@@ -131,7 +151,7 @@ public sealed class DoubleTapDetector
             return false;
         }
         _down = false;
-        if (_dirty)
+        if (_dirty || ticks - _downTicks > HoldTicks)
         {
             Clear();
             return false;

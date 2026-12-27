@@ -458,6 +458,7 @@ public sealed class GlobalShortcutService : IDisposable
             }
             if (vk != _detector.ModifierVirtualKey)
                 return;
+            _detector.SyncSwallowedKeys(KeyboardHookService.SwallowedKeys);
             long ticks = Stopwatch.GetTimestamp();
             bool fired = _detector.Observe(new ModifierEvent(vk, isDown, ticks));
             AppLogger.GlobalSearchShortcutObserved(isDown, _detector.IsArmed, fired);
